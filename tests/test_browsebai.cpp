@@ -542,6 +542,15 @@ int main() {
     const auto csugs = ParseGoogleSuggestJson(R"(["hi",["hi","hilton","high school"],[],[],{"google:suggesttype":["QUERY"]}])", 5);
     assert(csugs.size() == 3 && csugs[1] == "hilton");
 
-    std::cout << "All BrowseBai v1.7.4 pure-logic tests passed (43 suites).\n";
+    
+    // 44. v1.7.5: Self-healing extension popup retry guard
+    assert(ShouldRetryExtensionPopupLoad("chrome-extension://ejoleppdfgjdndddcjoehopknmiglojp/popup.html", true, false, false));
+    assert(!ShouldRetryExtensionPopupLoad("chrome-extension://ejoleppdfgjdndddcjoehopknmiglojp/popup.html", true, true, false));
+    assert(!ShouldRetryExtensionPopupLoad("chrome-extension://ejoleppdfgjdndddcjoehopknmiglojp/popup.html", false, false, false));
+    assert(!ShouldRetryExtensionPopupLoad("chrome-extension://ejoleppdfgjdndddcjoehopknmiglojp/popup.html", true, false, true));
+    assert(!ShouldRetryExtensionPopupLoad("", true, false, false));
+    assert(!ShouldRetryExtensionPopupLoad("https://example.com/", true, false, false));
+
+    std::cout << "All BrowseBai v1.7.5 pure-logic tests passed (44 suites).\n";
     return 0;
 }

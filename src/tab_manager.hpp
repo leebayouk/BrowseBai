@@ -240,6 +240,9 @@ public:
     void GetInstalledExtensions(std::function<void(std::vector<ExtensionInfo>)> on_done);
     void SetExtensionEnabledById(const std::wstring& ext_id, bool enable,
                                  std::function<void(bool ok, const std::wstring& message)> on_done);
+    void SoftReloadExtensionById(const std::wstring& ext_id,
+                                 std::function<void(bool ok)> on_done);
+    void WakeEnabledExtensions(std::function<void(int woke_count)> on_done);
     void RemoveExtensionById(const std::wstring& ext_id,
                              std::function<void(bool ok, const std::wstring& message)> on_done);
 

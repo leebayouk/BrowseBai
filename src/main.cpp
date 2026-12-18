@@ -1600,6 +1600,19 @@ private:
                 }
             }
 
+            // WebView2 unpacked extensions can stay dormant across restarts until soft-reloaded once
+            if (!m_extensionsWokenOnStartup && !m_cachedExtensions.empty() && m_tabs) {
+                m_extensionsWokenOnStartup = true;
+                m_tabs->WakeEnabledExtensions([this](int woke) {
+                    if (woke > 0 && m_tabs) {
+                        if (const auto* tab = m_tabs->ActiveTab();
+                            tab && !tab->is_internal_page && !tab->is_native_start) {
+                            m_tabs->ReloadOrStop();
+                        }
+                    }
+                });
+            }
+
             DeduplicateInstalledExtensions();
             RebuildPinnedExtensionBadges();
             LayoutControls();
@@ -3555,6 +3568,7 @@ private:
     bool m_autoPinNextExt = false;
     bool m_savedExtsRestored = false;
     int m_savedExtsRestoring = 0;
+    bool m_extensionsWokenOnStartup = false;
     bool m_updateInProgress = false;
     int m_updatePercent = 0;
     std::wstring m_updateStageText;

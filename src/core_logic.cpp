@@ -32,6 +32,11 @@ std::string ToLowerAscii(std::string_view sv) {
     return out;
 }
 
+bool ShouldRetryExtensionPopupLoad(std::string_view url, bool ext_enabled, bool already_retried, bool used_fallback) {
+    if (!ext_enabled || already_retried || used_fallback) return false;
+    return url.starts_with("chrome-extension://");
+}
+
 bool ShouldShowCustomErrorPage(int http_status_code, bool non_catastrophic_error) {
     if (non_catastrophic_error) return false;
     // WebView2 sets IsSuccess=FALSE for HTTP 4xx/5xx responses (including Google /sorry/index HTTP 429 reCAPTCHA).

@@ -67,6 +67,7 @@ bool IsInternalPageUrl(std::string_view url);
 std::string Trim(std::string_view sv);
 std::string ToLowerAscii(std::string_view sv);
 bool ShouldShowCustomErrorPage(int http_status_code, bool non_catastrophic_error);
+bool ShouldRetryExtensionPopupLoad(std::string_view url, bool ext_enabled, bool already_retried, bool used_fallback);
 std::string NormalizeAddressInput(std::string_view raw_input,
                                   std::string_view search_template = "https://www.google.com/search?q=");
 

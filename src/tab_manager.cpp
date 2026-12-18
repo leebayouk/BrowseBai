@@ -2243,7 +2243,7 @@ void TabManager::OpenExtensionPopup(HINSTANCE hInst, int anchor_right_x, int anc
     m_env->CreateCoreWebView2Controller(
         popup_hwnd,
         Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
-            [this, alive, popup_hwnd, url, fallback_html](HRESULT hr, ICoreWebView2Controller* ctrl) -> HRESULT {
+            [this, alive, popup_hwnd, ext_id, ext_enabled, url, fallback_html](HRESULT hr, ICoreWebView2Controller* ctrl) -> HRESULT {
                 if (!alive->load(std::memory_order_acquire) || m_extPopupHwnd != popup_hwnd) {
                     if (ctrl) ctrl->Close();
                     return S_OK;
@@ -2335,16 +2335,35 @@ void TabManager::OpenExtensionPopup(HINSTANCE hInst, int anchor_right_x, int anc
                         }).Get(), &m_popupNewWinTok);
 
                 auto used_fallback = std::make_shared<bool>(url.empty());
+                auto retried_wake = std::make_shared<bool>(false);
                 m_extPopupWebView->add_NavigationCompleted(
                     Callback<ICoreWebView2NavigationCompletedEventHandler>(
-                        [this, alive, fallback_html, used_fallback](ICoreWebView2* sender, ICoreWebView2NavigationCompletedEventArgs* args) -> HRESULT {
+                        [this, alive, popup_hwnd, ext_id, ext_enabled, url, fallback_html, used_fallback, retried_wake](
+                            ICoreWebView2* sender, ICoreWebView2NavigationCompletedEventArgs* args) -> HRESULT {
                             if (!alive->load(std::memory_order_acquire)) return S_OK;
                             BOOL ok = TRUE;
                             if (args) args->get_IsSuccess(&ok);
-                            if (!ok && !(*used_fallback) && sender) {
-                                *used_fallback = true;
-                                sender->NavigateToString(Utf8ToWide(fallback_html).c_str());
-                                return S_OK;
+                            if (!ok && sender) {
+                                if (ShouldRetryExtensionPopupLoad(WideToUtf8(url), ext_enabled, *retried_wake, *used_fallback)) {
+                                    *retried_wake = true;
+                                    SoftReloadExtensionById(ext_id, [this, alive, popup_hwnd, url, fallback_html, used_fallback](bool woke_ok) {
+                                        if (!alive->load(std::memory_order_acquire) || m_extPopupHwnd != popup_hwnd || !m_extPopupWebView) {
+                                            return;
+                                        }
+                                        if (woke_ok) {
+                                            m_extPopupWebView->Navigate(url.c_str());
+                                        } else if (!(*used_fallback)) {
+                                            *used_fallback = true;
+                                            m_extPopupWebView->NavigateToString(Utf8ToWide(fallback_html).c_str());
+                                        }
+                                    });
+                                    return S_OK;
+                                }
+                                if (!(*used_fallback)) {
+                                    *used_fallback = true;
+                                    sender->NavigateToString(Utf8ToWide(fallback_html).c_str());
+                                    return S_OK;
+                                }
                             }
                             ResizeExtPopupToContent();
                             if (m_extPopupHwnd) SetTimer(m_extPopupHwnd, 91, 240, nullptr);
@@ -3047,6 +3066,129 @@ void TabManager::SetExtensionEnabledById(
                     }
                 }
                 if (on_done) on_done(false, L"Extension not found.");
+                return S_OK;
+            }).Get());
+}
+
+void TabManager::SoftReloadExtensionById(
+    const std::wstring& ext_id,
+    std::function<void(bool ok)> on_done) {
+    auto profile7 = GetActiveProfile7();
+    if (!profile7 || ext_id.empty()) {
+        if (on_done) on_done(false);
+        return;
+    }
+
+    auto alive = m_alive;
+    profile7->GetBrowserExtensions(
+        Callback<ICoreWebView2ProfileGetBrowserExtensionsCompletedHandler>(
+            [alive, ext_id, on_done](HRESULT err, ICoreWebView2BrowserExtensionList* list) -> HRESULT {
+                if (!alive->load(std::memory_order_acquire)) return S_OK;
+                if (FAILED(err) || !list) {
+                    if (on_done) on_done(false);
+                    return S_OK;
+                }
+                UINT count = 0;
+                list->get_Count(&count);
+                for (UINT i = 0; i < count; ++i) {
+                    ComPtr<ICoreWebView2BrowserExtension> ext;
+                    if (SUCCEEDED(list->GetValueAtIndex(i, &ext)) && ext) {
+                        LPWSTR id_raw = nullptr;
+                        ext->get_Id(&id_raw);
+                        std::wstring cur_id = id_raw ? id_raw : L"";
+                        if (id_raw) CoTaskMemFree(id_raw);
+                        if (cur_id == ext_id) {
+                            ext->Enable(
+                                FALSE,
+                                Callback<ICoreWebView2BrowserExtensionEnableCompletedHandler>(
+                                    [alive, ext, on_done](HRESULT dis_err) -> HRESULT {
+                                        if (!alive->load(std::memory_order_acquire)) return S_OK;
+                                        if (FAILED(dis_err)) {
+                                            if (on_done) on_done(false);
+                                            return S_OK;
+                                        }
+                                        ext->Enable(
+                                            TRUE,
+                                            Callback<ICoreWebView2BrowserExtensionEnableCompletedHandler>(
+                                                [alive, on_done](HRESULT en_err) -> HRESULT {
+                                                    if (!alive->load(std::memory_order_acquire)) return S_OK;
+                                                    if (on_done) on_done(SUCCEEDED(en_err));
+                                                    return S_OK;
+                                                }).Get());
+                                        return S_OK;
+                                    }).Get());
+                            return S_OK;
+                        }
+                    }
+                }
+                if (on_done) on_done(false);
+                return S_OK;
+            }).Get());
+}
+
+void TabManager::WakeEnabledExtensions(std::function<void(int woke_count)> on_done) {
+    auto profile7 = GetActiveProfile7();
+    if (!profile7) {
+        if (on_done) on_done(0);
+        return;
+    }
+
+    auto alive = m_alive;
+    profile7->GetBrowserExtensions(
+        Callback<ICoreWebView2ProfileGetBrowserExtensionsCompletedHandler>(
+            [alive, on_done](HRESULT err, ICoreWebView2BrowserExtensionList* list) -> HRESULT {
+                if (!alive->load(std::memory_order_acquire)) return S_OK;
+                if (FAILED(err) || !list) {
+                    if (on_done) on_done(0);
+                    return S_OK;
+                }
+                UINT count = 0;
+                list->get_Count(&count);
+                std::vector<ComPtr<ICoreWebView2BrowserExtension>> enabled_exts;
+                enabled_exts.reserve(count);
+                for (UINT i = 0; i < count; ++i) {
+                    ComPtr<ICoreWebView2BrowserExtension> ext;
+                    if (SUCCEEDED(list->GetValueAtIndex(i, &ext)) && ext) {
+                        BOOL is_en = FALSE;
+                        if (SUCCEEDED(ext->get_IsEnabled(&is_en)) && is_en == TRUE) {
+                            enabled_exts.push_back(ext);
+                        }
+                    }
+                }
+                if (enabled_exts.empty()) {
+                    if (on_done) on_done(0);
+                    return S_OK;
+                }
+
+                struct WakeState {
+                    int remaining = 0;
+                    int woke = 0;
+                };
+                auto st = std::make_shared<WakeState>();
+                st->remaining = static_cast<int>(enabled_exts.size());
+
+                for (auto& ext : enabled_exts) {
+                    ext->Enable(
+                        FALSE,
+                        Callback<ICoreWebView2BrowserExtensionEnableCompletedHandler>(
+                            [alive, ext, st, on_done](HRESULT dis_err) -> HRESULT {
+                                if (!alive->load(std::memory_order_acquire)) return S_OK;
+                                if (FAILED(dis_err)) {
+                                    if (--st->remaining == 0 && on_done) on_done(st->woke);
+                                    return S_OK;
+                                }
+                                ext->Enable(
+                                    TRUE,
+                                    Callback<ICoreWebView2BrowserExtensionEnableCompletedHandler>(
+                                        [alive, st, on_done](HRESULT en_err) -> HRESULT {
+                                            if (!alive->load(std::memory_order_acquire)) return S_OK;
+                                            if (SUCCEEDED(en_err)) ++st->woke;
+                                            if (--st->remaining == 0 && on_done) on_done(st->woke);
+                                            return S_OK;
+                                        }).Get());
+                                return S_OK;
+                            }).Get());
+                }
                 return S_OK;
             }).Get());
 }
