@@ -2384,6 +2384,14 @@ private:
                 m_dpi = HIWORD(wp);
                 m_renderer.SetDpi(m_dpi);
                 RecreateEditFonts();
+                m_appMenu.Hide();
+                if (m_tabs) m_tabs->DestroyPooledFlyout();
+                if (m_qlAddWnd) {
+                    DestroyWindow(m_qlAddWnd);
+                    m_qlAddWnd = nullptr;
+                    m_qlTitleEdit = nullptr;
+                    m_qlUrlEdit = nullptr;
+                }
                 const auto* suggested = reinterpret_cast<const RECT*>(lp);
                 if (suggested) {
                     SetWindowPos(m_hwnd, nullptr, suggested->left, suggested->top,

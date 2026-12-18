@@ -1692,8 +1692,8 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
             // Design 3: Bottom centered frosted status capsule
             if (m_subFormat) {
                 const wchar_t* foot = state.shield_enabled
-                    ? L"BrowseBai v1.8.4  \u2022  Auto Gaming Mode Ready  \u2022  Shield Active"
-                    : L"BrowseBai v1.8.4  \u2022  Auto Gaming Mode Ready  \u2022  Shield Paused";
+                    ? L"BrowseBai v1.8.5  \u2022  Auto Gaming Mode Ready  \u2022  Shield Active"
+                    : L"BrowseBai v1.8.5  \u2022  Auto Gaming Mode Ready  \u2022  Shield Paused";
                 const float fw = std::min<float>(410.0f * s, max_cw);
                 const D2D1_ROUNDED_RECT fp = D2D1::RoundedRect(
                     D2D1::RectF(cx_mid - fw * 0.5f, static_cast<float>(start_h) - 44.0f * s,

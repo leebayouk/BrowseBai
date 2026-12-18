@@ -233,8 +233,13 @@ void SaveConfig(const AppConfig& cfg) {
         out << "bookmarks_bar=" << (cfg.show_bookmarks_bar ? "1" : "0") << "\n";
         out << "auto_update=" << (cfg.auto_install_updates ? "1" : "0") << "\n";
         out << "ad_shield=" << (cfg.ad_shield_enabled ? "1" : "0") << "\n";
+        out << "cosmetic_hide=" << (cfg.cosmetic_hiding_enabled ? "1" : "0") << "\n";
+        out << "auto_gaming=" << (cfg.auto_gaming_mode ? "1" : "0") << "\n";
         for (const auto& h : cfg.shield_whitelist) {
             out << "shield_allow=" << h << "\n";
+        }
+        for (const auto& dom : cfg.custom_ad_domains) {
+            out << "custom_block=" << dom << "\n";
         }
         out << "search_engine=" << cfg.search_engine << "\n";
         out << "accent=" << NormalizeAccentId(cfg.accent_color) << "\n";
@@ -255,6 +260,9 @@ void SaveConfig(const AppConfig& cfg) {
         }
         for (const auto& id : cfg.pinned_extensions) {
             out << "pin_ext=" << id << "\n";
+        }
+        for (const auto& folder : cfg.saved_extension_folders) {
+            out << "saved_ext=" << sanitize(WideToUtf8(folder)) << "\n";
         }
         for (const auto& ql : cfg.quick_links) {
             out << "ql=" << sanitize(WideToUtf8(ql.title)) << "\t" << WideToUtf8(ql.url) << "\n";
