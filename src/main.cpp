@@ -501,11 +501,6 @@ private:
         return !m_isFullscreen && !m_detectedExtensions.empty();
     }
 
-    static std::string ToLowerAsciiStr(std::string s) {
-        std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-        return s;
-    }
-
     static std::wstring MakeMonogram(const std::wstring& name) {
         std::wstring out;
         bool take = true;
@@ -543,9 +538,9 @@ private:
         const auto clean = PrepareCleanExtensionFolder(FindManifestFolder(folder_path));
         if (clean.empty()) return;
         const std::wstring w = clean.wstring();
-        const std::string wl = ToLowerAsciiStr(WideToUtf8(w));
+        const std::string wl = ToLowerAscii(WideToUtf8(w));
         for (const auto& existing : m_config.saved_extension_folders) {
-            if (ToLowerAsciiStr(WideToUtf8(existing)) == wl) return;
+            if (ToLowerAscii(WideToUtf8(existing)) == wl) return;
         }
         m_config.saved_extension_folders.push_back(w);
         ScheduleConfigSave();
@@ -553,16 +548,16 @@ private:
     }
 
     void ForgetSavedExtensionFolder(const std::string& ext_id, const std::string& ext_name) {
-        const std::string id_l = ToLowerAsciiStr(ext_id);
-        const std::string name_l = ToLowerAsciiStr(ext_name);
+        const std::string id_l = ToLowerAscii(ext_id);
+        const std::string name_l = ToLowerAscii(ext_name);
         bool changed = false;
         std::vector<std::wstring> kept;
         for (const auto& f : m_config.saved_extension_folders) {
-            const std::string fl = ToLowerAsciiStr(WideToUtf8(f));
+            const std::string fl = ToLowerAscii(WideToUtf8(f));
             bool match = (!id_l.empty() && fl.find(id_l) != std::string::npos);
             if (!match && !name_l.empty()) {
                 const auto meta = ResolveFolderExtensionMeta(std::filesystem::path(f));
-                if (meta.found && ToLowerAsciiStr(WideToUtf8(meta.display_name)) == name_l) {
+                if (meta.found && ToLowerAscii(WideToUtf8(meta.display_name)) == name_l) {
                     match = true;
                 }
             }
@@ -602,12 +597,13 @@ private:
             const std::string eid = WideToUtf8(e.id);
             if (dup_set.contains(eid) &&
                 std::find(m_config.pinned_extensions.begin(), m_config.pinned_extensions.end(), eid) != m_config.pinned_extensions.end()) {
-                pinned_dup_names.insert(ToLowerAsciiStr(WideToUtf8(e.name)));
+                pinned_dup_names.insert(ToLowerAscii(WideToUtf8(e.name)));
             }
         }
 
         bool pins_changed = false;
         std::vector<std::string> clean_pins;
+        clean_pins.reserve(m_config.pinned_extensions.size());
         std::unordered_set<std::string> seen_pin_ids;
         for (const auto& pid : m_config.pinned_extensions) {
             if (!valid_ids.contains(pid) || dup_set.contains(pid) || seen_pin_ids.contains(pid)) {
@@ -620,7 +616,7 @@ private:
         // If a duplicate copy was pinned and the surviving official copy wasn't pinned yet, pin the surviving copy
         for (const auto& e : m_cachedExtensions) {
             const std::string eid = WideToUtf8(e.id);
-            const std::string ename = ToLowerAsciiStr(WideToUtf8(e.name));
+            const std::string ename = ToLowerAscii(WideToUtf8(e.name));
             if (!dup_set.contains(eid) && pinned_dup_names.contains(ename) && !seen_pin_ids.contains(eid)) {
                 seen_pin_ids.insert(eid);
                 clean_pins.push_back(eid);
@@ -678,12 +674,12 @@ private:
                 label = !meta.display_name.empty() ? meta.display_name : pid_w;
                 disk_has_key = meta.has_key;
             }
-            const std::string name_key = ToLowerAsciiStr(WideToUtf8(label));
+            const std::string name_key = ToLowerAscii(WideToUtf8(label));
             if (!name_key.empty() && seen_names.contains(name_key)) {
                 // On cold start, if this later entry is the official keyed copy, replace the earlier unkeyed badge
                 if (disk_has_key) {
                     for (auto& existing : next) {
-                        if (ToLowerAsciiStr(WideToUtf8(existing.name)) == name_key) {
+                        if (ToLowerAscii(WideToUtf8(existing.name)) == name_key) {
                             existing.id = pid_w;
                             existing.name = label;
                             existing.monogram = MakeMonogram(label);
@@ -783,8 +779,8 @@ private:
     }
 
     void ClearDismissedForExtension(const std::string& ext_id, const std::string& ext_name) {
-        if (!ext_id.empty()) m_config.dismissed_extensions.erase("id:" + ToLowerAsciiStr(ext_id));
-        if (!ext_name.empty()) m_config.dismissed_extensions.erase("name:" + ToLowerAsciiStr(ext_name));
+        if (!ext_id.empty()) m_config.dismissed_extensions.erase("id:" + ToLowerAscii(ext_id));
+        if (!ext_name.empty()) m_config.dismissed_extensions.erase("name:" + ToLowerAscii(ext_name));
     }
 
     bool ShowZoomPill() const {
@@ -1139,14 +1135,14 @@ private:
         if (!m_tabSwitchList || !m_tabs) return;
         wchar_t qbuf[256]{};
         if (m_tabSwitchEdit) GetWindowTextW(m_tabSwitchEdit, qbuf, 256);
-        std::string q = ToLowerAsciiStr(WideToUtf8(qbuf));
+        std::string q = ToLowerAscii(WideToUtf8(qbuf));
 
         SendMessageW(m_tabSwitchList, LB_RESETCONTENT, 0, 0);
         m_tabSwitchIndices.clear();
         for (int i = 0; i < static_cast<int>(m_tabs->Tabs().size()); ++i) {
             const auto& t = m_tabs->Tabs()[static_cast<size_t>(i)];
-            const std::string tl = ToLowerAsciiStr(WideToUtf8(t->title));
-            const std::string ul = ToLowerAsciiStr(WideToUtf8(t->url));
+            const std::string tl = ToLowerAscii(WideToUtf8(t->title));
+            const std::string ul = ToLowerAscii(WideToUtf8(t->url));
             if (!q.empty() && tl.find(q) == std::string::npos && ul.find(q) == std::string::npos) {
                 continue;
             }
@@ -1405,6 +1401,7 @@ private:
         }
 
         std::vector<AutocompleteCandidate> pool;
+        pool.reserve(m_config.quick_links.size() + m_config.bookmarks.size() + m_config.history.size());
         for (const auto& ql : m_config.quick_links) {
             pool.push_back({WideToUtf8(ql.title), WideToUtf8(ql.url), true});
         }
@@ -1420,10 +1417,10 @@ private:
         // Append instant 0ms popular site suggestions (e.g. typing "facebook" -> https://www.facebook.com/)
         std::unordered_set<std::string> seen_urls;
         for (const auto& it : m_autoItems) {
-            seen_urls.insert(ToLowerAsciiStr(it.url));
+            seen_urls.insert(ToLowerAscii(it.url));
         }
         for (const auto& site : MatchTopSites(query, 4)) {
-            const std::string ul = ToLowerAsciiStr(site.url);
+            const std::string ul = ToLowerAscii(site.url);
             if (!seen_urls.contains(ul) && m_autoItems.size() < 6) {
                 seen_urls.insert(ul);
                 m_autoItems.push_back(site);
@@ -1433,13 +1430,13 @@ private:
         RenderAutocompleteList();
 
         // Schedule debounced live web search suggestions (140ms) for search queries
-        const std::string ql = ToLowerAsciiStr(query);
+        const std::string ql = ToLowerAscii(query);
         const bool is_explicit_url = ql.starts_with("http://") || ql.starts_with("https://") ||
                                      ql.starts_with("browsebai://") || ql.starts_with("file://");
         ++m_suggestGen;
         if (!is_explicit_url && query.size() >= 2 && m_hwnd) {
             m_pendingSuggestQuery = query;
-            SetTimer(m_hwnd, kSuggestTimerId, 140, nullptr);
+            SetTimer(m_hwnd, kSuggestTimerId, 260, nullptr);
         } else if (m_hwnd) {
             KillTimer(m_hwnd, kSuggestTimerId);
         }
@@ -1545,10 +1542,10 @@ private:
             {
                 std::error_code ec;
                 const auto bb_ext_root = GetAppDataDir() / L"Extensions";
-                const std::string root_l = ToLowerAsciiStr(WideToUtf8(bb_ext_root.wstring()));
+                const std::string root_l = ToLowerAscii(WideToUtf8(bb_ext_root.wstring()));
                 for (const auto& e : m_cachedExtensions) {
                     const auto dir = LocateExtensionManifestDir(e.id, e.name);
-                    if (!dir.empty() && ToLowerAsciiStr(WideToUtf8(dir.wstring())).starts_with(root_l)) {
+                    if (!dir.empty() && ToLowerAscii(WideToUtf8(dir.wstring())).starts_with(root_l)) {
                         RememberSavedExtensionFolder(dir);
                     }
                 }
@@ -2055,9 +2052,9 @@ private:
             }
             m_tabs->RemoveExtensionById(target_id_w, [this, value, target_id_w, removed_name](bool ok, const std::wstring& msg) {
                 if (ok) {
-                    m_config.dismissed_extensions.insert("id:" + ToLowerAsciiStr(value));
+                    m_config.dismissed_extensions.insert("id:" + ToLowerAscii(value));
                     if (!removed_name.empty()) {
-                        m_config.dismissed_extensions.insert("name:" + ToLowerAsciiStr(removed_name));
+                        m_config.dismissed_extensions.insert("name:" + ToLowerAscii(removed_name));
                     }
                     auto pit = std::find(m_config.pinned_extensions.begin(), m_config.pinned_extensions.end(), value);
                     if (pit != m_config.pinned_extensions.end()) m_config.pinned_extensions.erase(pit);
@@ -3136,12 +3133,12 @@ private:
                     const auto search_tpl = GetSearchEngineTemplate(m_config.search_engine);
                     std::unordered_set<std::string> seen;
                     for (const auto& it : m_autoItems) {
-                        seen.insert(ToLowerAsciiStr(it.title));
-                        seen.insert(ToLowerAsciiStr(it.url));
+                        seen.insert(ToLowerAscii(it.title));
+                        seen.insert(ToLowerAscii(it.url));
                     }
                     for (const auto& sug : payload->suggestions) {
                         if (m_autoItems.size() >= 7) break;
-                        const std::string sl = ToLowerAsciiStr(sug);
+                        const std::string sl = ToLowerAscii(sug);
                         if (seen.contains(sl)) continue;
                         seen.insert(sl);
                         m_autoItems.push_back({"Search: " + sug, NormalizeAddressInput(sug, search_tpl), false});

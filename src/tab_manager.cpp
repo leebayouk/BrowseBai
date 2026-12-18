@@ -75,12 +75,20 @@ std::string MapWebErrorStatus(COREWEBVIEW2_WEB_ERROR_STATUS st) {
         case COREWEBVIEW2_WEB_ERROR_STATUS_HOST_NAME_NOT_RESOLVED: return "ERR_NAME_NOT_RESOLVED";
         case COREWEBVIEW2_WEB_ERROR_STATUS_CANNOT_CONNECT: return "ERR_CONNECTION_REFUSED";
         case COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_RESET: return "ERR_CONNECTION_RESET";
+        case COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_ABORTED: return "ERR_CONNECTION_ABORTED";
         case COREWEBVIEW2_WEB_ERROR_STATUS_DISCONNECTED: return "ERR_INTERNET_DISCONNECTED";
         case COREWEBVIEW2_WEB_ERROR_STATUS_TIMEOUT: return "ERR_TIMED_OUT";
         case COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_EXPIRED: return "ERR_CERT_DATE_INVALID";
         case COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_COMMON_NAME_IS_INCORRECT: return "ERR_CERT_COMMON_NAME_INVALID";
+        case COREWEBVIEW2_WEB_ERROR_STATUS_CLIENT_CERTIFICATE_CONTAINS_ERRORS: return "ERR_BAD_SSL_CLIENT_AUTH_CERT";
+        case COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_REVOKED: return "ERR_CERT_REVOKED";
         case COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_IS_INVALID: return "ERR_CERT_INVALID";
         case COREWEBVIEW2_WEB_ERROR_STATUS_SERVER_UNREACHABLE: return "ERR_ADDRESS_UNREACHABLE";
+        case COREWEBVIEW2_WEB_ERROR_STATUS_ERROR_HTTP_INVALID_SERVER_RESPONSE: return "ERR_INVALID_HTTP_RESPONSE";
+        case COREWEBVIEW2_WEB_ERROR_STATUS_REDIRECT_FAILED: return "ERR_TOO_MANY_REDIRECTS";
+        case COREWEBVIEW2_WEB_ERROR_STATUS_VALID_AUTHENTICATION_CREDENTIALS_REQUIRED: return "HTTP_401_AUTH_REQUIRED";
+        case COREWEBVIEW2_WEB_ERROR_STATUS_VALID_PROXY_AUTHENTICATION_REQUIRED: return "HTTP_407_PROXY_AUTH_REQUIRED";
+        case COREWEBVIEW2_WEB_ERROR_STATUS_UNEXPECTED_ERROR: return "ERR_UNEXPECTED";
         default: return "ERR_CONNECTION_FAILED";
     }
 }
@@ -1295,8 +1303,17 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
                             if (!ok) {
                                 COREWEBVIEW2_WEB_ERROR_STATUS err_st{};
                                 args->get_WebErrorStatus(&err_st);
-                                if (err_st != COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED &&
-                                    err_st != COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_ABORTED) {
+                                int http_status = 0;
+                                ComPtr<ICoreWebView2NavigationCompletedEventArgs2> args2;
+                                if (SUCCEEDED(args->QueryInterface(IID_PPV_ARGS(&args2))) && args2) {
+                                    args2->get_HttpStatusCode(&http_status);
+                                }
+                                const bool skip_err =
+                                    err_st == COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED ||
+                                    err_st == COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_ABORTED ||
+                                    err_st == COREWEBVIEW2_WEB_ERROR_STATUS_VALID_AUTHENTICATION_CREDENTIALS_REQUIRED ||
+                                    err_st == COREWEBVIEW2_WEB_ERROR_STATUS_VALID_PROXY_AUTHENTICATION_REQUIRED;
+                                if (ShouldShowCustomErrorPage(http_status, skip_err)) {
                                     const std::string failed_url = WideToUtf8(t->url);
                                     if (failed_url.starts_with("http://") || failed_url.starts_with("https://")) {
                                         t->is_internal_page = true;
@@ -1522,6 +1539,17 @@ void TabManager::OpenTabForNewWindowRequest(ICoreWebView2NewWindowRequestedEvent
                 return S_OK;
             }
             if (FAILED(result) || !controller) {
+                for (int i = 0; i < static_cast<int>(m_tabs.size()); ++i) {
+                    if (m_tabs[i] && m_tabs[i]->id == new_tab_id) {
+                        CloseTab(i);
+                        break;
+                    }
+                }
+                deferral->Complete();
+                return S_OK;
+            }
+            if (!FindTabById(new_tab_id)) {
+                controller->Close();
                 deferral->Complete();
                 return S_OK;
             }
@@ -2824,6 +2852,7 @@ void TabManager::OpenLatestDownloadFolder() {
 void TabManager::SaveSessionTabs() {
     m_config.session_tabs.clear();
     if (!m_config.restore_session) return;
+    m_config.session_tabs.reserve(m_tabs.size());
     for (const auto& tab : m_tabs) {
         if (!tab->is_private && IsRestorableTabUrl(WideToUtf8(tab->url))) {
             m_config.session_tabs.push_back(tab->url);

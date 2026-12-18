@@ -24,8 +24,6 @@ std::string Trim(std::string_view sv) {
     return std::string(sv.substr(start, end - start));
 }
 
-namespace {
-
 std::string ToLowerAscii(std::string_view sv) {
     std::string out(sv);
     std::transform(out.begin(), out.end(), out.begin(), [](unsigned char c) {
@@ -33,6 +31,16 @@ std::string ToLowerAscii(std::string_view sv) {
     });
     return out;
 }
+
+bool ShouldShowCustomErrorPage(int http_status_code, bool non_catastrophic_error) {
+    if (non_catastrophic_error) return false;
+    // WebView2 sets IsSuccess=FALSE for HTTP 4xx/5xx responses (including Google /sorry/index HTTP 429 reCAPTCHA).
+    // Preserve the server's actual HTML response whenever an HTTP status >= 400 was received.
+    if (http_status_code >= 400) return false;
+    return true;
+}
+
+namespace {
 
 std::string UrlEncode(std::string_view sv) {
     static constexpr char kHex[] = "0123456789ABCDEF";

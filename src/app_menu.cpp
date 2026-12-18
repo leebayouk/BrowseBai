@@ -74,6 +74,8 @@ void AppMenuPopup::Hide() {
 void AppMenuPopup::BuildRows() {
     m_quickTiles.clear();
     m_rows.clear();
+    if (m_quickTiles.capacity() < 4) m_quickTiles.reserve(4);
+    if (m_rows.capacity() < 32) m_rows.reserve(32);
     m_subHits.clear();
     const float s = m_state.dpi_scale;
     const float wf = static_cast<float>(m_width);

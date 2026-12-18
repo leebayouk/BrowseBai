@@ -40,24 +40,40 @@ std::wstring Utf8ToWide(const std::string& s) {
     return out;
 }
 
-std::filesystem::path GetAppDataDir() {
-    PWSTR path = nullptr;
-    std::filesystem::path result;
-    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &path)) && path) {
-        result = std::filesystem::path(path) / L"BrowseBai";
-        CoTaskMemFree(path);
-    } else {
-        result = GetExeDir() / L"Data";
-    }
-    std::error_code ec;
-    std::filesystem::create_directories(result, ec);
-    return result;
+std::filesystem::path GetExeDir() {
+    static const std::filesystem::path s_exeDir = []() {
+        std::wstring buf(MAX_PATH, L'\0');
+        DWORD len = 0;
+        while (true) {
+            len = GetModuleFileNameW(nullptr, buf.data(), static_cast<DWORD>(buf.size()));
+            if (len == 0) return std::filesystem::path{};
+            if (len < buf.size() - 1) {
+                buf.resize(len);
+                break;
+            }
+            if (buf.size() >= 32768) break;
+            buf.resize(buf.size() * 2);
+        }
+        return std::filesystem::path(buf).parent_path();
+    }();
+    return s_exeDir;
 }
 
-std::filesystem::path GetExeDir() {
-    wchar_t buf[MAX_PATH]{};
-    GetModuleFileNameW(nullptr, buf, MAX_PATH);
-    return std::filesystem::path(buf).parent_path();
+std::filesystem::path GetAppDataDir() {
+    static const std::filesystem::path s_appDataDir = []() {
+        PWSTR path = nullptr;
+        std::filesystem::path result;
+        if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &path)) && path) {
+            result = std::filesystem::path(path) / L"BrowseBai";
+            CoTaskMemFree(path);
+        } else {
+            result = GetExeDir() / L"Data";
+        }
+        std::error_code ec;
+        std::filesystem::create_directories(result, ec);
+        return result;
+    }();
+    return s_appDataDir;
 }
 
 AppConfig LoadConfig() {
@@ -69,6 +85,10 @@ AppConfig LoadConfig() {
         return cfg;
     }
 
+    cfg.bookmarks.reserve(64);
+    cfg.history.reserve(150);
+    cfg.saved_downloads.reserve(50);
+    cfg.quick_links.reserve(8);
     std::string line;
     while (std::getline(in, line)) {
         if (line.starts_with("suspend_min=")) {

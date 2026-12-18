@@ -9,12 +9,45 @@
 
 #include <algorithm>
 #include <fstream>
+#include <mutex>
 #include <sstream>
 #include <unordered_set>
 
 namespace browsebai {
 
 namespace {
+
+constexpr const wchar_t* kBrowserUserAgent =
+    L"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36";
+
+struct ScopedWinHttp {
+    HINTERNET h = nullptr;
+    ScopedWinHttp() = default;
+    explicit ScopedWinHttp(HINTERNET handle) : h(handle) {}
+    ~ScopedWinHttp() { if (h) WinHttpCloseHandle(h); }
+    ScopedWinHttp(const ScopedWinHttp&) = delete;
+    ScopedWinHttp& operator=(const ScopedWinHttp&) = delete;
+    operator bool() const { return h != nullptr; }
+    HINTERNET get() const { return h; }
+};
+
+HINTERNET GetSharedHttpSession() {
+    static std::mutex s_mu;
+    static HINTERNET s_session = nullptr;
+    std::lock_guard<std::mutex> lock(s_mu);
+    if (!s_session) {
+        s_session = WinHttpOpen(kBrowserUserAgent, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+                                WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+        if (!s_session) {
+            s_session = WinHttpOpen(kBrowserUserAgent, WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+                                    WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+        }
+        if (s_session) {
+            WinHttpSetTimeouts(s_session, 6000, 6000, 12000, 30000);
+        }
+    }
+    return s_session;
+}
 
 std::wstring EscapePsQuoteW(const std::wstring& s) {
     std::wstring out;
@@ -53,67 +86,72 @@ bool DownloadBinaryHttps(const std::wstring& full_url, std::vector<uint8_t>& out
     if (uc.dwExtraInfoLength > 0) path.append(uc.lpszExtraInfo, uc.dwExtraInfoLength);
     if (path.empty()) path = L"/";
 
-    HINTERNET hSession = WinHttpOpen(
-        L"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-        WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
-    if (!hSession) {
-        hSession = WinHttpOpen(L"BrowseBai/1.2", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
-                               WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
-    }
+    HINTERNET hSession = GetSharedHttpSession();
     if (!hSession) {
         win_err = GetLastError();
         return false;
     }
 
-    WinHttpSetTimeouts(hSession, 10000, 10000, 20000, 45000);
-
-    HINTERNET hConnect = WinHttpConnect(hSession, host.c_str(), uc.nPort, 0);
+    ScopedWinHttp hConnect(WinHttpConnect(hSession, host.c_str(), uc.nPort, 0));
     if (!hConnect) {
         win_err = GetLastError();
-        WinHttpCloseHandle(hSession);
         return false;
     }
 
     const DWORD flags = (uc.nScheme == INTERNET_SCHEME_HTTPS) ? WINHTTP_FLAG_SECURE : 0;
-    HINTERNET hRequest = WinHttpOpenRequest(hConnect, L"GET", path.c_str(), nullptr,
-                                            WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, flags);
-    bool ok = false;
-    if (hRequest) {
-        DWORD redirect = WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS;
-        WinHttpSetOption(hRequest, WINHTTP_OPTION_REDIRECT_POLICY, &redirect, sizeof(redirect));
-
-        if (WinHttpSendRequest(hRequest, WINHTTP_NO_ADDITIONAL_HEADERS, 0,
-                               WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
-            WinHttpReceiveResponse(hRequest, nullptr)) {
-            DWORD sz = sizeof(http_status);
-            WinHttpQueryHeaders(hRequest, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
-                                WINHTTP_HEADER_NAME_BY_INDEX, &http_status, &sz, WINHTTP_NO_HEADER_INDEX);
-            if (http_status == 200) {
-                DWORD avail = 0;
-                while (WinHttpQueryDataAvailable(hRequest, &avail) && avail > 0) {
-                    const size_t prev = out_bytes.size();
-                    out_bytes.resize(prev + avail);
-                    DWORD read = 0;
-                    if (!WinHttpReadData(hRequest, out_bytes.data() + prev, avail, &read)) {
-                        win_err = GetLastError();
-                        out_bytes.resize(prev);
-                        break;
-                    }
-                    out_bytes.resize(prev + read);
-                }
-                ok = !out_bytes.empty();
-            }
-        } else {
-            win_err = GetLastError();
-        }
-        WinHttpCloseHandle(hRequest);
-    } else {
+    ScopedWinHttp hRequest(WinHttpOpenRequest(hConnect.get(), L"GET", path.c_str(), nullptr,
+                                              WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, flags));
+    if (!hRequest) {
         win_err = GetLastError();
+        return false;
     }
 
-    WinHttpCloseHandle(hConnect);
-    WinHttpCloseHandle(hSession);
-    return ok;
+    DWORD redirect = WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS;
+    WinHttpSetOption(hRequest.get(), WINHTTP_OPTION_REDIRECT_POLICY, &redirect, sizeof(redirect));
+    WinHttpSetTimeouts(hRequest.get(), 10000, 10000, 20000, 45000);
+
+    if (!WinHttpSendRequest(hRequest.get(), WINHTTP_NO_ADDITIONAL_HEADERS, 0,
+                            WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
+        !WinHttpReceiveResponse(hRequest.get(), nullptr)) {
+        win_err = GetLastError();
+        return false;
+    }
+
+    DWORD sz = sizeof(http_status);
+    WinHttpQueryHeaders(hRequest.get(), WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                        WINHTTP_HEADER_NAME_BY_INDEX, &http_status, &sz, WINHTTP_NO_HEADER_INDEX);
+    if (http_status != 200) return false;
+
+    constexpr size_t kMaxDownloadBytes = 64ULL * 1024ULL * 1024ULL;
+    wchar_t cl_buf[64]{};
+    DWORD cl_sz = sizeof(cl_buf);
+    if (WinHttpQueryHeaders(hRequest.get(), WINHTTP_QUERY_CONTENT_LENGTH,
+                            WINHTTP_HEADER_NAME_BY_INDEX, cl_buf, &cl_sz, WINHTTP_NO_HEADER_INDEX)) {
+        try {
+            const long long cl = std::stoll(cl_buf);
+            if (cl > 0 && static_cast<size_t>(cl) <= kMaxDownloadBytes) {
+                out_bytes.reserve(static_cast<size_t>(cl));
+            }
+        } catch (...) {}
+    }
+
+    DWORD avail = 0;
+    while (WinHttpQueryDataAvailable(hRequest.get(), &avail) && avail > 0) {
+        if (out_bytes.size() + avail > kMaxDownloadBytes) {
+            out_bytes.clear();
+            return false;
+        }
+        const size_t prev = out_bytes.size();
+        out_bytes.resize(prev + avail);
+        DWORD read = 0;
+        if (!WinHttpReadData(hRequest.get(), out_bytes.data() + prev, avail, &read)) {
+            win_err = GetLastError();
+            out_bytes.resize(prev);
+            break;
+        }
+        out_bytes.resize(prev + read);
+    }
+    return !out_bytes.empty();
 }
 
 bool ExtractZipArchive(const std::filesystem::path& zip_path, const std::filesystem::path& dest_dir) {
@@ -121,22 +159,36 @@ bool ExtractZipArchive(const std::filesystem::path& zip_path, const std::filesys
     std::filesystem::remove_all(dest_dir, ec);
     std::filesystem::create_directories(dest_dir, ec);
 
-    std::wstring cmd = L"powershell.exe -NoProfile -ExecutionPolicy Bypass -Command \"Expand-Archive -LiteralPath '" +
-                       EscapePsQuoteW(zip_path.wstring()) + L"' -DestinationPath '" +
-                       EscapePsQuoteW(dest_dir.wstring()) + L"' -Force\"";
+    auto run_wait = [](std::wstring& cmd, DWORD timeout_ms) -> bool {
+        STARTUPINFOW si{};
+        si.cb = sizeof(si);
+        PROCESS_INFORMATION pi{};
+        if (!CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
+            return false;
+        }
+        const DWORD wait_res = WaitForSingleObject(pi.hProcess, timeout_ms);
+        DWORD exit_code = 1;
+        if (wait_res == WAIT_OBJECT_0) {
+            GetExitCodeProcess(pi.hProcess, &exit_code);
+        } else {
+            TerminateProcess(pi.hProcess, 1);
+        }
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+        return wait_res == WAIT_OBJECT_0 && exit_code == 0;
+    };
 
-    STARTUPINFOW si{};
-    si.cb = sizeof(si);
-    PROCESS_INFORMATION pi{};
-    if (!CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
-        return false;
+    // Fast path: Windows built-in bsdtar (avoids PowerShell startup overhead)
+    std::wstring tar_cmd = L"tar.exe -xf \"" + zip_path.wstring() + L"\" -C \"" + dest_dir.wstring() + L"\"";
+    if (run_wait(tar_cmd, 20000)) {
+        return true;
     }
-    WaitForSingleObject(pi.hProcess, 25000);
-    DWORD exit_code = 1;
-    GetExitCodeProcess(pi.hProcess, &exit_code);
-    CloseHandle(pi.hThread);
-    CloseHandle(pi.hProcess);
-    return exit_code == 0;
+
+    // Fallback: PowerShell Expand-Archive
+    std::wstring ps_cmd = L"powershell.exe -NoProfile -ExecutionPolicy Bypass -Command \"Expand-Archive -LiteralPath '" +
+                          EscapePsQuoteW(zip_path.wstring()) + L"' -DestinationPath '" +
+                          EscapePsQuoteW(dest_dir.wstring()) + L"' -Force\"";
+    return run_wait(ps_cmd, 25000);
 }
 
 std::string ReadSmallFile(const std::filesystem::path& p) {
@@ -145,13 +197,6 @@ std::string ReadSmallFile(const std::filesystem::path& p) {
     std::ostringstream ss;
     ss << in.rdbuf();
     return ss.str();
-}
-
-std::string ToLowerStr(std::string s) {
-    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) {
-        return static_cast<char>(std::tolower(c));
-    });
-    return s;
 }
 
 std::string ResolveLocalizedExtensionName(const std::filesystem::path& manifest_dir,
@@ -233,8 +278,8 @@ std::filesystem::path PrepareCleanExtensionFolder(const std::filesystem::path& s
     std::filesystem::create_directories(bb_ext_root, ec);
 
     // If already inside BrowseBai\Extensions, just remove _metadata in place
-    const std::string src_lower = ToLowerStr(WideToUtf8(source_manifest_dir.wstring()));
-    const std::string root_lower = ToLowerStr(WideToUtf8(bb_ext_root.wstring()));
+    const std::string src_lower = ToLowerAscii(WideToUtf8(source_manifest_dir.wstring()));
+    const std::string root_lower = ToLowerAscii(WideToUtf8(bb_ext_root.wstring()));
     if (src_lower.starts_with(root_lower)) {
         std::filesystem::remove_all(source_manifest_dir / L"_metadata", ec);
         return source_manifest_dir;
@@ -404,20 +449,20 @@ void PurgeStagedExtensionFiles(const std::string& ext_id, const std::string& ext
     std::error_code ec;
     if (!std::filesystem::exists(bb_ext, ec)) return;
 
-    const std::string id_l = ToLowerStr(ext_id);
-    const std::string name_l = ToLowerStr(ext_name);
+    const std::string id_l = ToLowerAscii(ext_id);
+    const std::string name_l = ToLowerAscii(ext_name);
     std::vector<std::filesystem::path> to_delete;
 
     for (const auto& entry : std::filesystem::directory_iterator(bb_ext, ec)) {
         if (!entry.is_directory()) continue;
-        const std::string folder_l = ToLowerStr(WideToUtf8(entry.path().filename().wstring()));
+        const std::string folder_l = ToLowerAscii(WideToUtf8(entry.path().filename().wstring()));
         if (!id_l.empty() && folder_l == id_l) {
             to_delete.push_back(entry.path());
             continue;
         }
         const auto mf = entry.path() / L"manifest.json";
         if (std::filesystem::exists(mf, ec)) {
-            const std::string resolved = ToLowerStr(ResolveLocalizedExtensionName(entry.path(), ReadSmallFile(mf)));
+            const std::string resolved = ToLowerAscii(ResolveLocalizedExtensionName(entry.path(), ReadSmallFile(mf)));
             if (!name_l.empty() && resolved == name_l) {
                 to_delete.push_back(entry.path());
             }
@@ -496,7 +541,7 @@ bool DecodeImageFileToPbgra(const std::filesystem::path& file_path,
 
 std::filesystem::path LocateExtensionManifestDir(const std::wstring& ext_id, const std::wstring& ext_name) {
     const std::string id_utf8 = WideToUtf8(ext_id);
-    const std::string name_l = ToLowerStr(WideToUtf8(ext_name));
+    const std::string name_l = ToLowerAscii(WideToUtf8(ext_name));
     const std::string name_alnum = NormalizeAlnumLower(name_l);
     std::error_code ec;
 
@@ -531,7 +576,7 @@ std::filesystem::path LocateExtensionManifestDir(const std::wstring& ext_id, con
                  bb_ext, std::filesystem::directory_options::skip_permission_denied, ec)) {
             if (!entry.is_regular_file() || entry.path().filename() != L"manifest.json") continue;
             const auto dir = entry.path().parent_path();
-            const std::string resolved = ToLowerStr(ResolveLocalizedExtensionName(dir, ReadSmallFile(entry.path())));
+            const std::string resolved = ToLowerAscii(ResolveLocalizedExtensionName(dir, ReadSmallFile(entry.path())));
             if (!name_l.empty() && resolved == name_l) {
                 return dir;
             }
@@ -586,9 +631,9 @@ std::filesystem::path FindFallbackIconFile(const std::filesystem::path& dir) {
     for (const auto& entry : std::filesystem::recursive_directory_iterator(
              dir, std::filesystem::directory_options::skip_permission_denied, ec)) {
         if (!entry.is_regular_file()) continue;
-        const std::string ext = ToLowerStr(WideToUtf8(entry.path().extension().wstring()));
+        const std::string ext = ToLowerAscii(WideToUtf8(entry.path().extension().wstring()));
         if (ext != ".png" && ext != ".ico") continue;
-        const std::string fn = ToLowerStr(WideToUtf8(entry.path().filename().wstring()));
+        const std::string fn = ToLowerAscii(WideToUtf8(entry.path().filename().wstring()));
         int score = 1;
         if (fn.find("icon") != std::string::npos || fn.find("logo") != std::string::npos) score += 10;
         if (fn.find("32") != std::string::npos || fn.find("48") != std::string::npos || fn.find("64") != std::string::npos) score += 6;
@@ -708,44 +753,38 @@ bool LoadQuickLinkFaviconPbgra(const std::string& host,
     // 2. Network fetch via WinHTTP (Google S2 high-res PNG favicon service, fallback to site /favicon.ico)
     auto fetch_bytes = [](const std::wstring& host_w, const std::wstring& path_w, std::string& out_bytes) -> bool {
         out_bytes.clear();
-        HINTERNET hSession = WinHttpOpen(L"BrowseBai-Favicon/1.6", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
-                                         WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+        HINTERNET hSession = GetSharedHttpSession();
         if (!hSession) return false;
-        WinHttpSetTimeouts(hSession, 4000, 4000, 5000, 6000);
-        HINTERNET hConnect = WinHttpConnect(hSession, host_w.c_str(), INTERNET_DEFAULT_HTTPS_PORT, 0);
-        bool ok = false;
-        if (hConnect) {
-            HINTERNET hReq = WinHttpOpenRequest(hConnect, L"GET", path_w.c_str(), nullptr,
-                                                WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
-            if (hReq) {
-                DWORD redir = WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS;
-                WinHttpSetOption(hReq, WINHTTP_OPTION_REDIRECT_POLICY, &redir, sizeof(redir));
-                if (WinHttpSendRequest(hReq, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
-                    WinHttpReceiveResponse(hReq, nullptr)) {
-                    DWORD status = 0, sz = sizeof(status);
-                    WinHttpQueryHeaders(hReq, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
-                                        WINHTTP_HEADER_NAME_BY_INDEX, &status, &sz, WINHTTP_NO_HEADER_INDEX);
-                    if (status == 200) {
-                        DWORD avail = 0;
-                        while (WinHttpQueryDataAvailable(hReq, &avail) && avail > 0 && out_bytes.size() < 512 * 1024) {
-                            const size_t prev = out_bytes.size();
-                            out_bytes.resize(prev + avail);
-                            DWORD read = 0;
-                            if (!WinHttpReadData(hReq, out_bytes.data() + prev, avail, &read)) {
-                                out_bytes.resize(prev);
-                                break;
-                            }
-                            out_bytes.resize(prev + read);
-                        }
-                        ok = out_bytes.size() > 32;
-                    }
-                }
-                WinHttpCloseHandle(hReq);
-            }
-            WinHttpCloseHandle(hConnect);
+        ScopedWinHttp hConnect(WinHttpConnect(hSession, host_w.c_str(), INTERNET_DEFAULT_HTTPS_PORT, 0));
+        if (!hConnect) return false;
+        ScopedWinHttp hReq(WinHttpOpenRequest(hConnect.get(), L"GET", path_w.c_str(), nullptr,
+                                              WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE));
+        if (!hReq) return false;
+
+        DWORD redir = WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS;
+        WinHttpSetOption(hReq.get(), WINHTTP_OPTION_REDIRECT_POLICY, &redir, sizeof(redir));
+        WinHttpSetTimeouts(hReq.get(), 4000, 4000, 5000, 6000);
+        if (!WinHttpSendRequest(hReq.get(), WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
+            !WinHttpReceiveResponse(hReq.get(), nullptr)) {
+            return false;
         }
-        WinHttpCloseHandle(hSession);
-        return ok;
+        DWORD status = 0, sz = sizeof(status);
+        WinHttpQueryHeaders(hReq.get(), WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                            WINHTTP_HEADER_NAME_BY_INDEX, &status, &sz, WINHTTP_NO_HEADER_INDEX);
+        if (status != 200) return false;
+
+        DWORD avail = 0;
+        while (WinHttpQueryDataAvailable(hReq.get(), &avail) && avail > 0 && out_bytes.size() < 512 * 1024) {
+            const size_t prev = out_bytes.size();
+            out_bytes.resize(prev + avail);
+            DWORD read = 0;
+            if (!WinHttpReadData(hReq.get(), out_bytes.data() + prev, avail, &read)) {
+                out_bytes.resize(prev);
+                break;
+            }
+            out_bytes.resize(prev + read);
+        }
+        return out_bytes.size() > 32;
     };
 
     std::string raw;
@@ -771,47 +810,72 @@ bool LoadQuickLinkFaviconPbgra(const std::string& host,
 std::vector<std::string> FetchWebSearchSuggestions(const std::string& query, size_t max_results) {
     const std::string trimmed = Trim(query);
     if (trimmed.size() < 2 || max_results == 0) return {};
+    const std::string cache_key = ToLowerAscii(trimmed);
 
-    const std::wstring path = L"/complete/search?client=firefox&q=" + Utf8ToWide(UrlEncodeQueryComponent(trimmed));
-    std::string body;
+    static std::mutex s_sugMu;
+    static std::vector<std::pair<std::string, std::vector<std::string>>> s_cache;
+    static ULONGLONG s_backoffUntil = 0;
 
-    HINTERNET hSession = WinHttpOpen(L"Mozilla/5.0 (Windows NT 10.0; Win64; x64) BrowseBai/1.7",
-                                     WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
-                                     WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
-    if (!hSession) return {};
-    WinHttpSetTimeouts(hSession, 1500, 1500, 1500, 2000);
-
-    HINTERNET hConnect = WinHttpConnect(hSession, L"suggestqueries.google.com", INTERNET_DEFAULT_HTTPS_PORT, 0);
-    if (hConnect) {
-        HINTERNET hReq = WinHttpOpenRequest(hConnect, L"GET", path.c_str(), nullptr,
-                                            WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
-        if (hReq) {
-            if (WinHttpSendRequest(hReq, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
-                WinHttpReceiveResponse(hReq, nullptr)) {
-                DWORD status = 0, sz = sizeof(status);
-                WinHttpQueryHeaders(hReq, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
-                                    WINHTTP_HEADER_NAME_BY_INDEX, &status, &sz, WINHTTP_NO_HEADER_INDEX);
-                if (status == 200) {
-                    DWORD avail = 0;
-                    while (WinHttpQueryDataAvailable(hReq, &avail) && avail > 0 && body.size() < 32768) {
-                        const size_t prev = body.size();
-                        body.resize(prev + avail);
-                        DWORD read = 0;
-                        if (!WinHttpReadData(hReq, body.data() + prev, avail, &read)) {
-                            body.resize(prev);
-                            break;
-                        }
-                        body.resize(prev + read);
-                    }
-                }
+    const ULONGLONG now = GetTickCount64();
+    {
+        std::lock_guard<std::mutex> lock(s_sugMu);
+        for (const auto& [k, vals] : s_cache) {
+            if (k == cache_key) {
+                if (vals.size() <= max_results) return vals;
+                return std::vector<std::string>(vals.begin(), vals.begin() + static_cast<ptrdiff_t>(max_results));
             }
-            WinHttpCloseHandle(hReq);
         }
-        WinHttpCloseHandle(hConnect);
+        if (now < s_backoffUntil) {
+            return {};
+        }
     }
-    WinHttpCloseHandle(hSession);
 
-    return ParseGoogleSuggestJson(body, max_results);
+    const std::wstring path = L"/complete/search?client=chrome&q=" + Utf8ToWide(UrlEncodeQueryComponent(trimmed));
+    std::string body;
+    DWORD status = 0;
+
+    HINTERNET hSession = GetSharedHttpSession();
+    if (!hSession) return {};
+    ScopedWinHttp hConnect(WinHttpConnect(hSession, L"suggestqueries.google.com", INTERNET_DEFAULT_HTTPS_PORT, 0));
+    if (!hConnect) return {};
+    ScopedWinHttp hReq(WinHttpOpenRequest(hConnect.get(), L"GET", path.c_str(), nullptr,
+                                          WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE));
+    if (!hReq) return {};
+
+    WinHttpSetTimeouts(hReq.get(), 1500, 1500, 1500, 2000);
+    if (WinHttpSendRequest(hReq.get(), WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
+        WinHttpReceiveResponse(hReq.get(), nullptr)) {
+        DWORD sz = sizeof(status);
+        WinHttpQueryHeaders(hReq.get(), WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                            WINHTTP_HEADER_NAME_BY_INDEX, &status, &sz, WINHTTP_NO_HEADER_INDEX);
+        if (status == 200) {
+            DWORD avail = 0;
+            while (WinHttpQueryDataAvailable(hReq.get(), &avail) && avail > 0 && body.size() < 32768) {
+                const size_t prev = body.size();
+                body.resize(prev + avail);
+                DWORD read = 0;
+                if (!WinHttpReadData(hReq.get(), body.data() + prev, avail, &read)) {
+                    body.resize(prev);
+                    break;
+                }
+                body.resize(prev + read);
+            }
+        }
+    }
+
+    if (status == 429 || status == 503) {
+        std::lock_guard<std::mutex> lock(s_sugMu);
+        s_backoffUntil = GetTickCount64() + 300000ULL; // Pause live suggest for 5 min on rate-limit
+        return {};
+    }
+
+    auto parsed = ParseGoogleSuggestJson(body, max_results);
+    if (!parsed.empty()) {
+        std::lock_guard<std::mutex> lock(s_sugMu);
+        if (s_cache.size() >= 64) s_cache.erase(s_cache.begin());
+        s_cache.push_back({cache_key, parsed});
+    }
+    return parsed;
 }
 
 std::vector<DetectedExtension> ScanLocalExtensions(
@@ -820,7 +884,7 @@ std::vector<DetectedExtension> ScanLocalExtensions(
     std::vector<DetectedExtension> found;
     std::unordered_set<std::string> installed_lower;
     for (const auto& s : installed_names_or_ids) {
-        installed_lower.insert(ToLowerStr(WideToUtf8(s)));
+        installed_lower.insert(ToLowerAscii(WideToUtf8(s)));
     }
     std::unordered_set<std::string> seen_names;
 
@@ -829,13 +893,13 @@ std::vector<DetectedExtension> ScanLocalExtensions(
         const auto manifest_path = manifest_dir / L"manifest.json";
         if (!std::filesystem::exists(manifest_path, ec)) return;
 
-        const std::string key = ToLowerStr(WideToUtf8(manifest_dir.wstring()));
-        const std::string id_lower = ToLowerStr(fallback_id);
+        const std::string key = ToLowerAscii(WideToUtf8(manifest_dir.wstring()));
+        const std::string id_lower = ToLowerAscii(fallback_id);
         if (dismissed_keys.contains(key) || dismissed_keys.contains("id:" + id_lower)) return;
 
         std::string name = ResolveLocalizedExtensionName(manifest_dir, ReadSmallFile(manifest_path));
         if (name.empty()) name = fallback_id;
-        const std::string name_lower = ToLowerStr(name);
+        const std::string name_lower = ToLowerAscii(name);
 
         if (dismissed_keys.contains("name:" + name_lower)) return;
         if (installed_lower.contains(name_lower) || installed_lower.contains(id_lower)) return;

@@ -86,7 +86,7 @@ std::string SharedBridgeScript(const UiPageSnapshot& snap) {
     return "<script>let STATE=" + SerializeSnapshotJson(snap) + ";"
            "function send(action,value=''){if(window.chrome&&window.chrome.webview){window.chrome.webview.postMessage(action+'|'+value);}}"
            "function esc(s){return String(s==null?'':s).replace(/[&<>\"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',\"'\":'&#39;'}[c]));}"
-           "const ACCENTS={cyan:['#38bdf8','#7dd3fc'],indigo:['#818cf8','#a5b4fc'],emerald:['#34d399','#6ee7b7'],amber:['#fbbf24','#fde68a'],rose:['#fb7185','#fda4af']};function applyAccent(){const a=ACCENTS[STATE.accent_color]||ACCENTS.cyan;document.documentElement.style.setProperty('--accent',a[0]);document.documentElement.style.setProperty('--accent-hover',a[1]);}applyAccent();window.__bbUpdate=function(next){STATE=next;applyAccent();if(typeof render==='function')render();};"
+           "const ACCENTS={cyan:['#38bdf8','#7dd3fc'],neon:['#22d3ee','#c084fc'],indigo:['#818cf8','#a5b4fc'],emerald:['#34d399','#6ee7b7'],amber:['#fbbf24','#fde68a'],rose:['#fb7185','#fda4af']};function applyAccent(){const a=ACCENTS[STATE.accent_color]||ACCENTS.cyan;document.documentElement.style.setProperty('--accent',a[0]);document.documentElement.style.setProperty('--accent-hover',a[1]);}applyAccent();window.__bbUpdate=function(next){STATE=next;applyAccent();if(typeof render==='function')render();};"
            "</script>";
 }
 
@@ -514,78 +514,130 @@ render();
 } // namespace
 
 std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
-    std::ostringstream j;
-    j << "{"
-      << "\"app_version\":\"" << JsonEscape(snap.app_version) << "\","
-      << "\"search_engine\":\"" << JsonEscape(snap.search_engine) << "\","
-      << "\"accent_color\":\"" << JsonEscape(snap.accent_color) << "\","
-      << "\"idle_suspend_minutes\":" << snap.idle_suspend_minutes << ","
-      << "\"hard_discard_minutes\":" << snap.hard_discard_minutes << ","
-      << "\"tracking_prevention_level\":" << snap.tracking_prevention_level << ","
-      << "\"prefer_dark_web\":" << (snap.prefer_dark_web ? "true" : "false") << ","
-      << "\"restore_session\":" << (snap.restore_session ? "true" : "false") << ","
-      << "\"clear_on_exit\":" << (snap.clear_on_exit ? "true" : "false") << ","
-      << "\"external_downloader_handoff\":" << (snap.external_downloader_handoff ? "true" : "false") << ","
-      << "\"auto_detect_extensions\":" << (snap.auto_detect_extensions ? "true" : "false") << ","
-      << "\"show_bookmarks_bar\":" << (snap.show_bookmarks_bar ? "true" : "false") << ","
-      << "\"auto_install_updates\":" << (snap.auto_install_updates ? "true" : "false") << ","
-      << "\"ad_shield_enabled\":" << (snap.ad_shield_enabled ? "true" : "false") << ","
-      << "\"cosmetic_hiding_enabled\":" << (snap.cosmetic_hiding_enabled ? "true" : "false") << ","
-      << "\"open_tabs\":" << snap.open_tabs << ","
-      << "\"suspended_tabs\":" << snap.suspended_tabs << ","
-      << "\"discarded_tabs\":" << snap.discarded_tabs << ","
-      << "\"total_ram_mb\":" << snap.total_ram_mb << ","
-      << "\"update_status\":\"" << JsonEscape(snap.update_status) << "\","
-      << "\"update_available\":" << (snap.update_available ? "true" : "false") << ","
-      << "\"update_in_progress\":" << (snap.update_in_progress ? "true" : "false") << ","
-      << "\"update_percent\":" << snap.update_percent << ","
-      << "\"latest_tag\":\"" << JsonEscape(snap.latest_tag) << "\","
-      << "\"banner_notice\":\"" << JsonEscape(snap.banner_notice) << "\","
-      << "\"quick_links\":[";
+    std::string j;
+    j.reserve(1024 + (snap.bookmarks.size() + snap.history.size() + snap.extensions.size()) * 96);
+
+    auto append_str = [&](std::string_view sv) {
+        j.push_back('"');
+        j.append(JsonEscape(sv));
+        j.push_back('"');
+    };
+    auto append_bool = [&](bool v) {
+        j.append(v ? "true" : "false");
+    };
+    auto append_u64 = [&](uint64_t v) {
+        j.append(std::to_string(v));
+    };
+
+    j.append("{\"app_version\":"); append_str(snap.app_version);
+    j.append(",\"search_engine\":"); append_str(snap.search_engine);
+    j.append(",\"accent_color\":"); append_str(snap.accent_color);
+    j.append(",\"idle_suspend_minutes\":"); append_u64(snap.idle_suspend_minutes);
+    j.append(",\"hard_discard_minutes\":"); append_u64(snap.hard_discard_minutes);
+    j.append(",\"tracking_prevention_level\":"); j.append(std::to_string(snap.tracking_prevention_level));
+    j.append(",\"prefer_dark_web\":"); append_bool(snap.prefer_dark_web);
+    j.append(",\"restore_session\":"); append_bool(snap.restore_session);
+    j.append(",\"clear_on_exit\":"); append_bool(snap.clear_on_exit);
+    j.append(",\"external_downloader_handoff\":"); append_bool(snap.external_downloader_handoff);
+    j.append(",\"auto_detect_extensions\":"); append_bool(snap.auto_detect_extensions);
+    j.append(",\"show_bookmarks_bar\":"); append_bool(snap.show_bookmarks_bar);
+    j.append(",\"auto_install_updates\":"); append_bool(snap.auto_install_updates);
+    j.append(",\"ad_shield_enabled\":"); append_bool(snap.ad_shield_enabled);
+    j.append(",\"cosmetic_hiding_enabled\":"); append_bool(snap.cosmetic_hiding_enabled);
+    j.append(",\"open_tabs\":"); append_u64(snap.open_tabs);
+    j.append(",\"suspended_tabs\":"); append_u64(snap.suspended_tabs);
+    j.append(",\"discarded_tabs\":"); append_u64(snap.discarded_tabs);
+    j.append(",\"total_ram_mb\":"); append_u64(snap.total_ram_mb);
+    j.append(",\"update_status\":"); append_str(snap.update_status);
+    j.append(",\"update_available\":"); append_bool(snap.update_available);
+    j.append(",\"update_in_progress\":"); append_bool(snap.update_in_progress);
+    j.append(",\"update_percent\":"); j.append(std::to_string(snap.update_percent));
+    j.append(",\"latest_tag\":"); append_str(snap.latest_tag);
+    j.append(",\"banner_notice\":"); append_str(snap.banner_notice);
+
+    j.append(",\"quick_links\":[");
     for (size_t i = 0; i < snap.quick_links.size(); ++i) {
-        if (i) j << ",";
-        j << "{\"title\":\"" << JsonEscape(snap.quick_links[i].title) << "\",\"url\":\"" << JsonEscape(snap.quick_links[i].url) << "\"}";
+        if (i) j.push_back(',');
+        j.append("{\"title\":"); append_str(snap.quick_links[i].title);
+        j.append(",\"url\":"); append_str(snap.quick_links[i].url);
+        j.push_back('}');
     }
-    j << "],\"bookmarks\":[";
+    j.append("],\"bookmarks\":[");
     for (size_t i = 0; i < snap.bookmarks.size(); ++i) {
-        if (i) j << ",";
-        j << "{\"title\":\"" << JsonEscape(snap.bookmarks[i].title) << "\",\"url\":\"" << JsonEscape(snap.bookmarks[i].url) << "\"}";
+        if (i) j.push_back(',');
+        j.append("{\"title\":"); append_str(snap.bookmarks[i].title);
+        j.append(",\"url\":"); append_str(snap.bookmarks[i].url);
+        j.push_back('}');
     }
-    j << "],\"history\":[";
+    j.append("],\"history\":[");
     for (size_t i = 0; i < snap.history.size(); ++i) {
-        if (i) j << ",";
-        j << "{\"title\":\"" << JsonEscape(snap.history[i].title) << "\",\"url\":\"" << JsonEscape(snap.history[i].url) << "\"}";
+        if (i) j.push_back(',');
+        j.append("{\"title\":"); append_str(snap.history[i].title);
+        j.append(",\"url\":"); append_str(snap.history[i].url);
+        j.push_back('}');
     }
-    j << "],\"extensions\":[";
+    j.append("],\"extensions\":[");
     for (size_t i = 0; i < snap.extensions.size(); ++i) {
-        if (i) j << ",";
-        j << "{\"id\":\"" << JsonEscape(snap.extensions[i].id) << "\",\"name\":\"" << JsonEscape(snap.extensions[i].name)
-          << "\",\"enabled\":" << (snap.extensions[i].enabled ? "true" : "false") << "}";
+        if (i) j.push_back(',');
+        const auto& e = snap.extensions[i];
+        j.append("{\"id\":"); append_str(e.id);
+        j.append(",\"name\":"); append_str(e.name);
+        j.append(",\"enabled\":"); append_bool(e.enabled);
+        j.append(",\"pinned\":"); append_bool(e.pinned);
+        j.push_back('}');
     }
-    j << "],\"detected_extensions\":[";
+    j.append("],\"detected_extensions\":[");
     for (size_t i = 0; i < snap.detected_extensions.size(); ++i) {
-        if (i) j << ",";
+        if (i) j.push_back(',');
         const auto& d = snap.detected_extensions[i];
-        j << "{\"key\":\"" << JsonEscape(d.key) << "\",\"name\":\"" << JsonEscape(d.name)
-          << "\",\"source\":\"" << JsonEscape(d.source) << "\",\"folder_path\":\"" << JsonEscape(d.folder_path) << "\"}";
+        j.append("{\"key\":"); append_str(d.key);
+        j.append(",\"name\":"); append_str(d.name);
+        j.append(",\"source\":"); append_str(d.source);
+        j.append(",\"folder_path\":"); append_str(d.folder_path);
+        j.push_back('}');
     }
-    j << "],\"downloads\":[";
+    j.append("],\"downloads\":[");
     for (size_t i = 0; i < snap.downloads.size(); ++i) {
-        if (i) j << ",";
+        if (i) j.push_back(',');
         const auto& d = snap.downloads[i];
-        j << "{\"id\":" << d.id << ",\"filename\":\"" << JsonEscape(d.filename) << "\",\"url\":\"" << JsonEscape(d.url)
-          << "\",\"bytes_received\":" << d.bytes_received << ",\"total_bytes\":" << d.total_bytes
-          << ",\"status\":\"" << JsonEscape(d.status) << "\"}";
+        j.append("{\"id\":"); j.append(std::to_string(d.id));
+        j.append(",\"filename\":"); append_str(d.filename);
+        j.append(",\"url\":"); append_str(d.url);
+        j.append(",\"bytes_received\":"); j.append(std::to_string(d.bytes_received));
+        j.append(",\"total_bytes\":"); j.append(std::to_string(d.total_bytes));
+        j.append(",\"status\":"); append_str(d.status);
+        j.push_back('}');
     }
-    j << "],\"permissions\":[";
+    j.append("],\"permissions\":[");
     for (size_t i = 0; i < snap.permissions.size(); ++i) {
-        if (i) j << ",";
+        if (i) j.push_back(',');
         const auto& p = snap.permissions[i];
-        j << "{\"key\":\"" << JsonEscape(p.key) << "\",\"host\":\"" << JsonEscape(p.host)
-          << "\",\"kind\":\"" << JsonEscape(p.kind) << "\",\"allow\":" << (p.allow ? "true" : "false") << "}";
+        j.append("{\"key\":"); append_str(p.key);
+        j.append(",\"host\":"); append_str(p.host);
+        j.append(",\"kind\":"); append_str(p.kind);
+        j.append(",\"allow\":"); append_bool(p.allow);
+        j.push_back('}');
     }
-    j << "]}";
-    return j.str();
+    j.append("],\"active_bookmarked\":"); append_bool(snap.active_bookmarked);
+    j.append(",\"active_bookmarkable\":"); append_bool(snap.active_bookmarkable);
+    j.append(",\"active_title\":"); append_str(snap.active_title);
+    j.append(",\"active_url\":"); append_str(snap.active_url);
+    j.append(",\"active_host\":"); append_str(snap.active_host);
+    j.append(",\"active_site_shield_enabled\":"); append_bool(snap.active_site_shield_enabled);
+    j.append(",\"active_blocked_count\":"); j.append(std::to_string(snap.active_blocked_count));
+    j.append(",\"media_tabs\":[");
+    for (size_t i = 0; i < snap.media_tabs.size(); ++i) {
+        if (i) j.push_back(',');
+        const auto& m = snap.media_tabs[i];
+        j.append("{\"tab_index\":"); j.append(std::to_string(m.tab_index));
+        j.append(",\"title\":"); append_str(m.title);
+        j.append(",\"url\":"); append_str(m.url);
+        j.append(",\"audible\":"); append_bool(m.audible);
+        j.append(",\"muted\":"); append_bool(m.muted);
+        j.push_back('}');
+    }
+    j.append("]}");
+    return j;
 }
 
 std::string BuildInternalPageHtml(std::string_view internal_url, const UiPageSnapshot& snap) {
@@ -764,7 +816,7 @@ std::string BuildToolbarFlyoutHtml(std::string_view kind, const UiPageSnapshot& 
       << "    renderListOnly();"
       << "  }"
       << "}"
-      << "window.__bbUpdate=function(next){STATE=next;render();};"
+      << "window.__bbUpdate=function(next){STATE=next;const q=document.querySelector('.qbox');const hadFocus=q&&(document.activeElement===q);if(hadFocus&&document.getElementById('fly-list')){renderListOnly();return;}render();};"
       << "render();"
       << "</script></body></html>";
     return h.str();

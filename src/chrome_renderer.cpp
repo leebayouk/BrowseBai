@@ -438,25 +438,40 @@ float ChromeRenderer::MaxTabScrollX(int client_w, const TabManager* tabs) const 
     if (!tabs) return 0.0f;
     const float s = m_metrics.scale;
     const float strip_avail = std::max<float>(120.0f, static_cast<float>(client_w - m_metrics.win_btn_w * 3) - 48.0f * s);
+    const int active_idx = tabs->ActiveIndex();
+    const int split_idx = tabs->SplitTabIndex();
+    const int tab_count = static_cast<int>(tabs->Tabs().size());
+
     int pinned_count = 0;
     int normal_count = 0;
-    for (const auto& t : tabs->Tabs()) {
+    float group_pills_w = 0.0f;
+    std::wstring prev_group;
+    for (int i = 0; i < tab_count; ++i) {
+        const auto& t = tabs->Tabs()[i];
+        if (!t->group_name.empty() && t->group_name != prev_group) {
+            group_pills_w += std::clamp(static_cast<float>(t->group_name.size()) * 7.2f * s + 18.0f * s, 44.0f * s, 92.0f * s) + 4.0f * s;
+        }
+        prev_group = t->group_name;
+        const bool collapsed = !t->group_name.empty() && tabs->IsGroupCollapsed(t->group_name) &&
+                               (i != active_idx) && (i != split_idx);
+        if (collapsed) continue;
         if (t->is_pinned) ++pinned_count;
         else ++normal_count;
     }
     const float pinned_total = static_cast<float>(pinned_count * m_metrics.pinned_tab_w);
-    const float normal_avail = std::max<float>(0.0f, strip_avail - pinned_total);
+    const float normal_avail = std::max<float>(0.0f, strip_avail - pinned_total - group_pills_w);
     const float normal_w = normal_count > 0
                                ? std::clamp(normal_avail / static_cast<float>(normal_count),
                                             static_cast<float>(m_metrics.tab_min_w),
                                             static_cast<float>(m_metrics.tab_max_w))
                                : static_cast<float>(m_metrics.tab_max_w);
-    const float total_w = pinned_total + normal_w * static_cast<float>(normal_count);
+    const float total_w = group_pills_w + pinned_total + normal_w * static_cast<float>(normal_count);
     return std::max<float>(0.0f, total_w - strip_avail);
 }
 
 void ChromeRenderer::RebuildHitRegions(const ChromeRenderState& state) {
     m_hits.clear();
+    if (m_hits.capacity() < 64) m_hits.reserve(64);
     if (state.is_fullscreen) return;
 
     const float s = m_metrics.scale;

@@ -16,6 +16,17 @@ namespace browsebai {
 
 namespace {
 
+struct ScopedWinHttp {
+    HINTERNET h = nullptr;
+    ScopedWinHttp() = default;
+    explicit ScopedWinHttp(HINTERNET handle) : h(handle) {}
+    ~ScopedWinHttp() { if (h) WinHttpCloseHandle(h); }
+    ScopedWinHttp(const ScopedWinHttp&) = delete;
+    ScopedWinHttp& operator=(const ScopedWinHttp&) = delete;
+    operator bool() const { return h != nullptr; }
+    HINTERNET get() const { return h; }
+};
+
 struct ParsedUrl {
     std::wstring host;
     std::wstring path_and_query;
@@ -70,96 +81,94 @@ bool HttpGetUrl(const std::wstring& full_url,
         return false;
     }
 
-    HINTERNET hSession = WinHttpOpen(L"BrowseBai-Updater/1.6", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
-                                     WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    ScopedWinHttp hSession(WinHttpOpen(L"BrowseBai-Updater/1.7", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+                                       WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0));
     if (!hSession) {
-        hSession = WinHttpOpen(L"BrowseBai-Updater/1.6", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
-                               WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+        hSession.h = WinHttpOpen(L"BrowseBai-Updater/1.7", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+                                 WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     }
     if (!hSession) {
         win_err_out = GetLastError();
         return false;
     }
 
-    WinHttpSetTimeouts(hSession, 10000, 10000, 15000, 30000);
+    WinHttpSetTimeouts(hSession.get(), 10000, 10000, 15000, 30000);
 
-    HINTERNET hConnect = WinHttpConnect(hSession, parsed.host.c_str(), parsed.port, 0);
+    ScopedWinHttp hConnect(WinHttpConnect(hSession.get(), parsed.host.c_str(), parsed.port, 0));
     if (!hConnect) {
         win_err_out = GetLastError();
-        WinHttpCloseHandle(hSession);
         return false;
     }
 
     const DWORD flags = parsed.is_https ? WINHTTP_FLAG_SECURE : 0;
-    HINTERNET hRequest = WinHttpOpenRequest(hConnect, L"GET", parsed.path_and_query.c_str(), nullptr,
-                                            WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, flags);
-    bool ok = false;
-    if (hRequest) {
-        DWORD redirect = WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS;
-        WinHttpSetOption(hRequest, WINHTTP_OPTION_REDIRECT_POLICY, &redirect, sizeof(redirect));
-
-        if (is_github_api) {
-            WinHttpAddRequestHeaders(
-                hRequest,
-                L"Accept: application/vnd.github+json\r\nX-GitHub-Api-Version: 2022-11-28\r\n",
-                -1L, WINHTTP_ADDREQ_FLAG_ADD);
-        } else {
-            WinHttpAddRequestHeaders(hRequest, L"Accept: */*\r\n", -1L, WINHTTP_ADDREQ_FLAG_ADD);
-        }
-
-        if (WinHttpSendRequest(hRequest, WINHTTP_NO_ADDITIONAL_HEADERS, 0,
-                               WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
-            WinHttpReceiveResponse(hRequest, nullptr)) {
-            DWORD sz = sizeof(http_status_out);
-            WinHttpQueryHeaders(hRequest, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
-                                WINHTTP_HEADER_NAME_BY_INDEX, &http_status_out, &sz, WINHTTP_NO_HEADER_INDEX);
-
-            int64_t total_len = 0;
-            wchar_t cl_buf[64]{};
-            DWORD cl_sz = sizeof(cl_buf);
-            if (WinHttpQueryHeaders(hRequest, WINHTTP_QUERY_CONTENT_LENGTH,
-                                    WINHTTP_HEADER_NAME_BY_INDEX, cl_buf, &cl_sz, WINHTTP_NO_HEADER_INDEX)) {
-                try { total_len = std::stoll(cl_buf); } catch (...) {}
-            }
-
-            if (http_status_out == 200) {
-                if (total_len > 0 && total_len < 200LL * 1024LL * 1024LL) {
-                    body_out.reserve(static_cast<size_t>(total_len));
-                }
-                DWORD avail = 0;
-                int64_t last_reported = 0;
-                while (WinHttpQueryDataAvailable(hRequest, &avail) && avail > 0) {
-                    const size_t prev = body_out.size();
-                    body_out.resize(prev + avail);
-                    DWORD read = 0;
-                    if (!WinHttpReadData(hRequest, body_out.data() + prev, avail, &read)) {
-                        win_err_out = GetLastError();
-                        body_out.resize(prev);
-                        break;
-                    }
-                    body_out.resize(prev + read);
-                    const int64_t rec = static_cast<int64_t>(body_out.size());
-                    if (on_chunk && (rec - last_reported >= 32768 || (total_len > 0 && rec >= total_len))) {
-                        last_reported = rec;
-                        on_chunk(rec, total_len);
-                    }
-                }
-                if (on_chunk) {
-                    on_chunk(static_cast<int64_t>(body_out.size()), total_len);
-                }
-                ok = !body_out.empty();
-            }
-        } else {
-            win_err_out = GetLastError();
-        }
-        WinHttpCloseHandle(hRequest);
-    } else {
+    ScopedWinHttp hRequest(WinHttpOpenRequest(hConnect.get(), L"GET", parsed.path_and_query.c_str(), nullptr,
+                                              WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, flags));
+    if (!hRequest) {
         win_err_out = GetLastError();
+        return false;
     }
 
-    WinHttpCloseHandle(hConnect);
-    WinHttpCloseHandle(hSession);
-    return ok;
+    DWORD redirect = WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS;
+    WinHttpSetOption(hRequest.get(), WINHTTP_OPTION_REDIRECT_POLICY, &redirect, sizeof(redirect));
+    if (is_github_api) {
+        WinHttpAddRequestHeaders(
+            hRequest.get(),
+            L"Accept: application/vnd.github+json\r\nX-GitHub-Api-Version: 2022-11-28\r\n",
+            -1L, WINHTTP_ADDREQ_FLAG_ADD);
+    }
+
+    if (!WinHttpSendRequest(hRequest.get(), WINHTTP_NO_ADDITIONAL_HEADERS, 0,
+                            WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
+        !WinHttpReceiveResponse(hRequest.get(), nullptr)) {
+        win_err_out = GetLastError();
+        return false;
+    }
+
+    DWORD sz = sizeof(http_status_out);
+    WinHttpQueryHeaders(hRequest.get(), WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                        WINHTTP_HEADER_NAME_BY_INDEX, &http_status_out, &sz, WINHTTP_NO_HEADER_INDEX);
+
+    int64_t total_len = 0;
+    wchar_t cl_buf[64]{};
+    DWORD cl_sz = sizeof(cl_buf);
+    if (WinHttpQueryHeaders(hRequest.get(), WINHTTP_QUERY_CONTENT_LENGTH,
+                            WINHTTP_HEADER_NAME_BY_INDEX, cl_buf, &cl_sz, WINHTTP_NO_HEADER_INDEX)) {
+        try { total_len = std::stoll(cl_buf); } catch (...) {}
+    }
+
+    if (http_status_out != 200) return false;
+
+    constexpr size_t kMaxUpdateBytes = 200ULL * 1024ULL * 1024ULL;
+    if (total_len > 0 && static_cast<size_t>(total_len) <= kMaxUpdateBytes) {
+        body_out.reserve(static_cast<size_t>(total_len));
+    }
+
+    DWORD avail = 0;
+    int64_t last_reported = 0;
+    while (WinHttpQueryDataAvailable(hRequest.get(), &avail) && avail > 0) {
+        if (body_out.size() + avail > kMaxUpdateBytes) {
+            body_out.clear();
+            return false;
+        }
+        const size_t prev = body_out.size();
+        body_out.resize(prev + avail);
+        DWORD read = 0;
+        if (!WinHttpReadData(hRequest.get(), body_out.data() + prev, avail, &read)) {
+            win_err_out = GetLastError();
+            body_out.resize(prev);
+            break;
+        }
+        body_out.resize(prev + read);
+        const int64_t rec = static_cast<int64_t>(body_out.size());
+        if (on_chunk && (rec - last_reported >= 32768 || (total_len > 0 && rec >= total_len))) {
+            last_reported = rec;
+            on_chunk(rec, total_len);
+        }
+    }
+    if (on_chunk) {
+        on_chunk(static_cast<int64_t>(body_out.size()), total_len);
+    }
+    return !body_out.empty();
 }
 
 bool HttpGetRedirectLocation(const std::wstring& full_url,
@@ -176,68 +185,61 @@ bool HttpGetRedirectLocation(const std::wstring& full_url,
         return false;
     }
 
-    HINTERNET hSession = WinHttpOpen(L"BrowseBai-Updater/1.6", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
-                                     WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    ScopedWinHttp hSession(WinHttpOpen(L"BrowseBai-Updater/1.7", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+                                       WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0));
     if (!hSession) {
-        hSession = WinHttpOpen(L"BrowseBai-Updater/1.6", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
-                               WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+        hSession.h = WinHttpOpen(L"BrowseBai-Updater/1.7", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+                                 WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     }
     if (!hSession) {
         win_err_out = GetLastError();
         return false;
     }
 
-    WinHttpSetTimeouts(hSession, 8000, 8000, 12000, 15000);
+    WinHttpSetTimeouts(hSession.get(), 8000, 8000, 12000, 15000);
 
-    HINTERNET hConnect = WinHttpConnect(hSession, parsed.host.c_str(), parsed.port, 0);
+    ScopedWinHttp hConnect(WinHttpConnect(hSession.get(), parsed.host.c_str(), parsed.port, 0));
     if (!hConnect) {
         win_err_out = GetLastError();
-        WinHttpCloseHandle(hSession);
         return false;
     }
 
     const DWORD flags = parsed.is_https ? WINHTTP_FLAG_SECURE : 0;
-    bool ok = false;
     for (const wchar_t* verb : {L"HEAD", L"GET"}) {
-        HINTERNET hRequest = WinHttpOpenRequest(hConnect, verb, parsed.path_and_query.c_str(), nullptr,
-                                                WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, flags);
+        ScopedWinHttp hRequest(WinHttpOpenRequest(hConnect.get(), verb, parsed.path_and_query.c_str(), nullptr,
+                                                  WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, flags));
         if (!hRequest) {
             win_err_out = GetLastError();
             continue;
         }
         DWORD no_redirect = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
-        WinHttpSetOption(hRequest, WINHTTP_OPTION_REDIRECT_POLICY, &no_redirect, sizeof(no_redirect));
+        WinHttpSetOption(hRequest.get(), WINHTTP_OPTION_REDIRECT_POLICY, &no_redirect, sizeof(no_redirect));
 
-        if (WinHttpSendRequest(hRequest, WINHTTP_NO_ADDITIONAL_HEADERS, 0,
+        if (WinHttpSendRequest(hRequest.get(), WINHTTP_NO_ADDITIONAL_HEADERS, 0,
                                WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
-            WinHttpReceiveResponse(hRequest, nullptr)) {
+            WinHttpReceiveResponse(hRequest.get(), nullptr)) {
             DWORD sz = sizeof(http_status_out);
-            WinHttpQueryHeaders(hRequest, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+            WinHttpQueryHeaders(hRequest.get(), WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
                                 WINHTTP_HEADER_NAME_BY_INDEX, &http_status_out, &sz, WINHTTP_NO_HEADER_INDEX);
             if (http_status_out >= 300 && http_status_out < 400) {
                 DWORD loc_bytes = 0;
-                WinHttpQueryHeaders(hRequest, WINHTTP_QUERY_LOCATION, WINHTTP_HEADER_NAME_BY_INDEX,
+                WinHttpQueryHeaders(hRequest.get(), WINHTTP_QUERY_LOCATION, WINHTTP_HEADER_NAME_BY_INDEX,
                                     WINHTTP_NO_OUTPUT_BUFFER, &loc_bytes, WINHTTP_NO_HEADER_INDEX);
                 if (GetLastError() == ERROR_INSUFFICIENT_BUFFER && loc_bytes >= sizeof(wchar_t)) {
                     std::wstring buf(loc_bytes / sizeof(wchar_t), L'\0');
-                    if (WinHttpQueryHeaders(hRequest, WINHTTP_QUERY_LOCATION, WINHTTP_HEADER_NAME_BY_INDEX,
+                    if (WinHttpQueryHeaders(hRequest.get(), WINHTTP_QUERY_LOCATION, WINHTTP_HEADER_NAME_BY_INDEX,
                                             buf.data(), &loc_bytes, WINHTTP_NO_HEADER_INDEX)) {
                         while (!buf.empty() && buf.back() == L'\0') buf.pop_back();
                         location_out = std::move(buf);
-                        ok = !location_out.empty();
+                        if (!location_out.empty()) return true;
                     }
                 }
             }
         } else {
             win_err_out = GetLastError();
         }
-        WinHttpCloseHandle(hRequest);
-        if (ok) break;
     }
-
-    WinHttpCloseHandle(hConnect);
-    WinHttpCloseHandle(hSession);
-    return ok;
+    return false;
 }
 
 bool IsDirectoryWritable(const std::filesystem::path& dir) {

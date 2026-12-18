@@ -515,6 +515,33 @@ int main() {
     auto missing_dedup = FindMissingSavedExtensionFolders(dup_saved, {});
     assert(missing_dedup.size() == 1);
 
-    std::cout << "All BrowseBai v1.7.3 pure-logic tests passed (40 suites).\n";
+    
+    // 41. v1.7.4: ShouldShowCustomErrorPage preserves HTTP 4xx/5xx server bodies (e.g. Google /sorry/index HTTP 429)
+    assert(!ShouldShowCustomErrorPage(429, false));
+    assert(!ShouldShowCustomErrorPage(403, false));
+    assert(!ShouldShowCustomErrorPage(404, false));
+    assert(!ShouldShowCustomErrorPage(503, false));
+    assert(!ShouldShowCustomErrorPage(0, true));
+    assert(ShouldShowCustomErrorPage(0, false));
+    assert(ShouldShowCustomErrorPage(200, false));
+
+    // 42. v1.7.4: Exported ToLowerAscii & SerializeSnapshotJson includes extension pinned field + Neon accent
+    assert(ToLowerAscii("BrowseBai-V1.7.4") == "browsebai-v1.7.4");
+    UiPageSnapshot s174;
+    s174.accent_color = "neon";
+    s174.extensions.push_back({"ejoleppdfgjdndddcjoehopknmiglojp", "Mister Download Manager", true, true});
+    const std::string j174 = SerializeSnapshotJson(s174);
+    assert(j174.find("\"pinned\":true") != std::string::npos);
+    assert(j174.find("\"accent_color\":\"neon\"") != std::string::npos);
+    const std::string st174 = BuildInternalPageHtml(kSettingsUrl, s174);
+    assert(st174.find("neon:['#22d3ee','#c084fc']") != std::string::npos);
+
+    // 43. v1.7.4: Flyout live-update preserves search input focus & Google client=chrome suggest format
+    const std::string fly174 = BuildToolbarFlyoutHtml("extensions", s174);
+    assert(fly174.find("hadFocus&&document.getElementById('fly-list')") != std::string::npos);
+    const auto csugs = ParseGoogleSuggestJson(R"(["hi",["hi","hilton","high school"],[],[],{"google:suggesttype":["QUERY"]}])", 5);
+    assert(csugs.size() == 3 && csugs[1] == "hilton");
+
+    std::cout << "All BrowseBai v1.7.4 pure-logic tests passed (43 suites).\n";
     return 0;
 }
