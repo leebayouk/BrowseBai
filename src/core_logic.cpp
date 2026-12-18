@@ -1235,4 +1235,20 @@ std::string BuildExtensionFallbackPopupHtml(std::string_view ext_name,
     return h.str();
 }
 
+
+std::string FormatUpdateErrorSummary(std::string_view raw_log) {
+    std::string s = Trim(raw_log);
+    if (s.empty()) return {};
+    // Take first non-empty line and cap length for crisp banner display
+    const size_t nl = s.find_first_of("\r\n");
+    if (nl != std::string::npos) {
+        s = Trim(s.substr(0, nl));
+    }
+    if (s.size() > 120) {
+        s.resize(117);
+        s += "...";
+    }
+    return s;
+}
+
 } // namespace browsebai

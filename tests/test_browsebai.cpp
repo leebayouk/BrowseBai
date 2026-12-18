@@ -331,6 +331,13 @@ int main() {
     assert(fb_html.find("Disable Extension") != std::string::npos);
     assert(fb_html.find("ext_popup_toggle:mnjggcdmjocbbbhaepdhchncahnbgone:0") != std::string::npos);
 
-    std::cout << "All BrowseBai v1.6.5 pure-logic tests passed (24 suites).\n";
+    
+    // 25. v1.6.6: Update error log summary formatting
+    assert(FormatUpdateErrorSummary("  Access to path 'C:\\Program Files\\BrowseBai' is denied.\r\nAt line:1 char:1") ==
+           "Access to path 'C:\\Program Files\\BrowseBai' is denied.");
+    assert(FormatUpdateErrorSummary("   \r\n  ").empty());
+    assert(FormatUpdateErrorSummary(std::string(150, 'x')).size() == 120);
+
+    std::cout << "All BrowseBai v1.6.6 pure-logic tests passed (25 suites).\n";
     return 0;
 }

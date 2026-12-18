@@ -1054,7 +1054,9 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
                                           D2D1::RectF(24.0f * s, uy1 + 6.0f * s, wf - 24.0f * s, uy2 - 6.0f * s), m_brText.Get());
                 }
             } else {
-                std::wstring umsg = L"New BrowseBai update available: " + state.update_tag + L"  (SHA-256 verified)";
+                std::wstring umsg = !state.update_error_text.empty()
+                    ? (L"Update failed: " + state.update_error_text)
+                    : (L"New BrowseBai update available: " + state.update_tag + L"  (SHA-256 verified)");
                 if (m_textFormat) {
                     m_dcTarget->DrawTextW(umsg.c_str(), static_cast<UINT32>(umsg.size()), m_textFormat.Get(),
                                           D2D1::RectF(14.0f * s, uy1, wf - 284.0f * s, uy2), m_brText.Get());
@@ -1483,9 +1485,8 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
         const int bot_h_cur = BottomChromeHeight(false, state.has_download_bar);
         RECT div_rc{state.split_divider_x - 3, top_h, state.split_divider_x + 3, h - bot_h_cur};
         const bool div_hov = (state.hover.kind == HitKind::SplitDivider);
-        HBRUSH div_br = CreateSolidBrush(div_hov ? RGB(56, 189, 248) : RGB(36, 48, 68));
-        FillRect(paint_dc, &div_rc, div_br);
-        DeleteObject(div_br);
+        SetDCBrushColor(paint_dc, div_hov ? RGB(56, 189, 248) : RGB(36, 48, 68));
+        FillRect(paint_dc, &div_rc, reinterpret_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
     }
 
     // Bottom Download Bar strip (release GDI DIB immediately when hidden)

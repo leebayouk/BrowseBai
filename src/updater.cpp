@@ -5,6 +5,7 @@
 
 #include <windows.h>
 #include <bcrypt.h>
+#include <shellapi.h>
 #include <winhttp.h>
 
 #include <algorithm>
@@ -239,6 +240,15 @@ bool HttpGetRedirectLocation(const std::wstring& full_url,
     return ok;
 }
 
+bool IsDirectoryWritable(const std::filesystem::path& dir) {
+    const auto probe = dir / (L".bb_write_test_" + std::to_wstring(GetCurrentProcessId()) + L".tmp");
+    HANDLE h = CreateFileW(probe.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+                           FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    CloseHandle(h);
+    return true;
+}
+
 std::string EscapePsSingleQuote(const std::string& s) {
     std::string out;
     out.reserve(s.size());
@@ -250,6 +260,22 @@ std::string EscapePsSingleQuote(const std::string& s) {
 }
 
 } // namespace
+
+std::wstring ConsumeLastUpdateErrorLog() {
+    const auto log_path = GetAppDataDir() / L"update_stage" / L"update.log";
+    std::error_code ec;
+    if (!std::filesystem::exists(log_path, ec)) return {};
+    std::string raw;
+    {
+        std::ifstream in(log_path, std::ios::binary);
+        if (in.is_open()) {
+            raw.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+        }
+    }
+    std::filesystem::remove(log_path, ec);
+    const std::string summary = FormatUpdateErrorSummary(raw);
+    return summary.empty() ? std::wstring{} : Utf8ToWide(summary);
+}
 
 bool ComputeFileSha256Hex(const std::filesystem::path& file_path, std::string& hex_out) {
     hex_out.clear();
@@ -468,8 +494,17 @@ bool DownloadAndApplyUpdate(const UpdateCheckResult& info,
     const auto extract_dir = stage_dir / L"extracted";
     const auto log_path = stage_dir / L"update.log";
     const auto ps_path = stage_dir / L"apply_update.ps1";
+    std::filesystem::remove(log_path, ec);
+
     {
-        std::ofstream ps(ps_path, std::ios::trunc);
+        std::ofstream ps(ps_path, std::ios::binary | std::ios::trunc);
+        if (!ps.is_open()) {
+            status_out = L"Failed to create updater helper script.";
+            report(0, 0, 0, status_out, true, false);
+            return false;
+        }
+        // UTF-8 BOM ensures Windows PowerShell 5.1 parses Unicode user/folder paths accurately
+        ps.write("\xEF\xBB\xBF", 3);
         ps << "$ErrorActionPreference = 'Stop'\n"
            << "$pidToWait = " << GetCurrentProcessId() << "\n"
            << "$zip = '" << EscapePsSingleQuote(WideToUtf8(zip_path.wstring())) << "'\n"
@@ -477,32 +512,91 @@ bool DownloadAndApplyUpdate(const UpdateCheckResult& info,
            << "$dst = '" << EscapePsSingleQuote(WideToUtf8(exe_dir.wstring())) << "'\n"
            << "$exe = '" << EscapePsSingleQuote(WideToUtf8(exe_path.wstring())) << "'\n"
            << "$log = '" << EscapePsSingleQuote(WideToUtf8(log_path.wstring())) << "'\n"
-           << "try { Wait-Process -Id $pidToWait -Timeout 15 -ErrorAction SilentlyContinue } catch {}\n"
-           << "Start-Sleep -Milliseconds 600\n"
-           << "if (Test-Path -LiteralPath $ext) { Remove-Item -LiteralPath $ext -Recurse -Force -ErrorAction SilentlyContinue }\n"
-           << "Expand-Archive -LiteralPath $zip -DestinationPath $ext -Force\n"
            << "$applied = $false\n"
            << "$lastErr = ''\n"
-           << "for ($i = 0; $i -lt 20; $i++) {\n"
-           << "  try {\n"
-           << "    $items = Get-ChildItem -LiteralPath $ext -Force\n"
-           << "    foreach ($it in $items) {\n"
-           << "      $target = Join-Path -Path $dst -ChildPath $it.Name\n"
-           << "      if (-not $it.PSIsContainer -and (Test-Path -LiteralPath $target)) {\n"
-           << "        $bak = $target + '.old'\n"
-           << "        if (Test-Path -LiteralPath $bak) { Remove-Item -LiteralPath $bak -Force -ErrorAction SilentlyContinue }\n"
-           << "        try { Move-Item -LiteralPath $target -Destination $bak -Force -ErrorAction Stop } catch {}\n"
-           << "      }\n"
-           << "      Copy-Item -LiteralPath $it.FullName -Destination $dst -Recurse -Force -ErrorAction Stop\n"
-           << "    }\n"
-           << "    $applied = $true\n"
-           << "    break\n"
-           << "  } catch {\n"
-           << "    $lastErr = $_.Exception.Message\n"
-           << "    Start-Sleep -Milliseconds 400\n"
+           << "try {\n"
+           << "  try { Wait-Process -Id $pidToWait -Timeout 20 -ErrorAction SilentlyContinue } catch {}\n"
+           << "  # Wait for any other BrowseBai.exe instances running from the same folder to exit\n"
+           << "  $normDst = $dst.TrimEnd('\\').ToLowerInvariant()\n"
+           << "  for ($w = 0; $w -lt 15; $w++) {\n"
+           << "    $others = @(Get-Process -Name 'BrowseBai' -ErrorAction SilentlyContinue | Where-Object {\n"
+           << "      try { $_.MainModule.FileName.ToLowerInvariant().StartsWith($normDst + '\\') } catch { $false }\n"
+           << "    })\n"
+           << "    if ($others.Count -eq 0) { break }\n"
+           << "    Start-Sleep -Milliseconds 300\n"
            << "  }\n"
+           << "  Start-Sleep -Milliseconds 700\n"
+           << "  if (Test-Path -LiteralPath $ext) { Remove-Item -LiteralPath $ext -Recurse -Force -ErrorAction SilentlyContinue }\n"
+           << "  New-Item -ItemType Directory -Path $ext -Force | Out-Null\n"
+           << "  $extractedOk = $false\n"
+           << "  for ($e = 0; $e -lt 6; $e++) {\n"
+           << "    try {\n"
+           << "      Add-Type -AssemblyName System.IO.Compression.FileSystem\n"
+           << "      $arch = [System.IO.Compression.ZipFile]::OpenRead($zip)\n"
+           << "      try {\n"
+           << "        foreach ($entry in $arch.Entries) {\n"
+           << "          if ([string]::IsNullOrEmpty($entry.Name)) { continue }\n"
+           << "          $outPath = Join-Path -Path $ext -ChildPath $entry.FullName\n"
+           << "          $outDir = Split-Path -Path $outPath -Parent\n"
+           << "          if (-not (Test-Path -LiteralPath $outDir)) { New-Item -ItemType Directory -Path $outDir -Force | Out-Null }\n"
+           << "          [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $outPath, $true)\n"
+           << "        }\n"
+           << "      } finally { $arch.Dispose() }\n"
+           << "      $extractedOk = $true\n"
+           << "      break\n"
+           << "    } catch {\n"
+           << "      $lastErr = 'Extract failed: ' + $_.Exception.Message\n"
+           << "      Start-Sleep -Milliseconds 350\n"
+           << "    }\n"
+           << "  }\n"
+           << "  if (-not $extractedOk) {\n"
+           << "    Expand-Archive -LiteralPath $zip -DestinationPath $ext -Force\n"
+           << "  }\n"
+           << "  # Locate payload directory (supports flat ZIP or single subfolder ZIP)\n"
+           << "  $srcDir = $ext\n"
+           << "  if (-not (Test-Path -LiteralPath (Join-Path $srcDir 'BrowseBai.exe'))) {\n"
+           << "    $foundExe = Get-ChildItem -LiteralPath $ext -Filter 'BrowseBai.exe' -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1\n"
+           << "    if ($foundExe) { $srcDir = $foundExe.DirectoryName }\n"
+           << "  }\n"
+           << "  $newExeSrc = Join-Path -Path $srcDir -ChildPath 'BrowseBai.exe'\n"
+           << "  if (-not (Test-Path -LiteralPath $newExeSrc)) {\n"
+           << "    throw 'Update archive is missing BrowseBai.exe'\n"
+           << "  }\n"
+           << "  for ($i = 0; $i -lt 25; $i++) {\n"
+           << "    try {\n"
+           << "      $items = Get-ChildItem -LiteralPath $srcDir -Force\n"
+           << "      foreach ($it in $items) {\n"
+           << "        $target = Join-Path -Path $dst -ChildPath $it.Name\n"
+           << "        if (-not $it.PSIsContainer -and (Test-Path -LiteralPath $target)) {\n"
+           << "          $bak = $target + '.old'\n"
+           << "          if (Test-Path -LiteralPath $bak) { Remove-Item -LiteralPath $bak -Force -ErrorAction SilentlyContinue }\n"
+           << "          try { Move-Item -LiteralPath $target -Destination $bak -Force -ErrorAction Stop } catch {}\n"
+           << "        }\n"
+           << "        if ($it.PSIsContainer) {\n"
+           << "          Copy-Item -LiteralPath $it.FullName -Destination $dst -Recurse -Force -ErrorAction Stop\n"
+           << "        } else {\n"
+           << "          Copy-Item -LiteralPath $it.FullName -Destination $target -Force -ErrorAction Stop\n"
+           << "        }\n"
+           << "      }\n"
+           << "      $expectedLen = (Get-Item -LiteralPath $newExeSrc).Length\n"
+           << "      $actualLen = (Get-Item -LiteralPath $exe).Length\n"
+           << "      if ($actualLen -ne $expectedLen) {\n"
+           << "        throw 'BrowseBai.exe size mismatch after copy'\n"
+           << "      }\n"
+           << "      $applied = $true\n"
+           << "      break\n"
+           << "    } catch {\n"
+           << "      $lastErr = $_.Exception.Message\n"
+           << "      Start-Sleep -Milliseconds 400\n"
+           << "    }\n"
+           << "  }\n"
+           << "} catch {\n"
+           << "  $lastErr = $_.Exception.Message\n"
            << "}\n"
-           << "if (-not $applied) { Set-Content -LiteralPath $log -Value $lastErr -ErrorAction SilentlyContinue }\n"
+           << "if (-not $applied) {\n"
+           << "  if ([string]::IsNullOrWhiteSpace($lastErr)) { $lastErr = 'Could not replace BrowseBai.exe (file locked or access denied).' }\n"
+           << "  Set-Content -LiteralPath $log -Value $lastErr -Encoding UTF8 -ErrorAction SilentlyContinue\n"
+           << "}\n"
            << "Remove-Item -LiteralPath $ext -Recurse -Force -ErrorAction SilentlyContinue\n"
            << "Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue\n"
            << "if ($applied) {\n"
@@ -512,26 +606,48 @@ bool DownloadAndApplyUpdate(const UpdateCheckResult& info,
            << "}\n";
     }
 
-    std::wstring cmd = L"powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" +
-                       ps_path.wstring() + L"\"";
-    STARTUPINFOW si{};
-    si.cb = sizeof(si);
-    PROCESS_INFORMATION pi{};
-    const DWORD breakaway_flags = CREATE_NO_WINDOW | CREATE_BREAKAWAY_FROM_JOB | DETACHED_PROCESS;
-    BOOL launched = CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, breakaway_flags, nullptr, nullptr, &si, &pi);
-    if (!launched) {
-        // Fallback if an external parent job object disallows breakaway
-        std::wstring cmd_retry = cmd;
-        launched = CreateProcessW(nullptr, cmd_retry.data(), nullptr, nullptr, FALSE,
-                                  CREATE_NO_WINDOW | DETACHED_PROCESS, nullptr, nullptr, &si, &pi);
+    const std::wstring ps_args = L"-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" +
+                                 ps_path.wstring() + L"\"";
+    const bool need_elevation = !IsDirectoryWritable(exe_dir);
+    BOOL launched = FALSE;
+
+    if (need_elevation) {
+        SHELLEXECUTEINFOW sei{};
+        sei.cbSize = sizeof(sei);
+        sei.fMask = SEE_MASK_NOCLOSEPROCESS;
+        sei.lpVerb = L"runas";
+        sei.lpFile = L"powershell.exe";
+        sei.lpParameters = ps_args.c_str();
+        sei.nShow = SW_HIDE;
+        launched = ShellExecuteExW(&sei);
+        if (launched && sei.hProcess) {
+            CloseHandle(sei.hProcess);
+        }
+    } else {
+        std::wstring cmd = L"powershell.exe " + ps_args;
+        STARTUPINFOW si{};
+        si.cb = sizeof(si);
+        PROCESS_INFORMATION pi{};
+        const DWORD breakaway_flags = CREATE_NO_WINDOW | CREATE_BREAKAWAY_FROM_JOB | DETACHED_PROCESS;
+        launched = CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, breakaway_flags, nullptr, nullptr, &si, &pi);
+        if (!launched) {
+            std::wstring cmd_retry = L"powershell.exe " + ps_args;
+            launched = CreateProcessW(nullptr, cmd_retry.data(), nullptr, nullptr, FALSE,
+                                      CREATE_NO_WINDOW | DETACHED_PROCESS, nullptr, nullptr, &si, &pi);
+        }
+        if (launched) {
+            CloseHandle(pi.hThread);
+            CloseHandle(pi.hProcess);
+        }
     }
+
     if (!launched) {
-        status_out = L"Verified SHA-256, but failed to launch updater helper.";
+        status_out = need_elevation
+            ? L"Update canceled or requires Administrator permission for this install folder."
+            : L"Verified SHA-256, but failed to launch updater helper.";
         report(0, 0, 0, status_out, true, false);
         return false;
     }
-    CloseHandle(pi.hThread);
-    CloseHandle(pi.hProcess);
 
     status_out = L"SHA-256 verified. Restarting to install " + tag_w + L"...";
     report(100, static_cast<int64_t>(zip_bytes.size()), static_cast<int64_t>(zip_bytes.size()),

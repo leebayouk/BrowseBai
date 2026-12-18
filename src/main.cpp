@@ -393,6 +393,10 @@ public:
 
         RebuildPinnedExtensionBadges();
         RebuildQuickLinkIcons();
+        m_updateErrorText = ConsumeLastUpdateErrorLog();
+        if (!m_updateErrorText.empty()) {
+            m_bannerNotice = L"Previous update failed: " + m_updateErrorText;
+        }
         StartUpdateCheckAsync(false);
 
         SetTimer(m_hwnd, kSuspendTimerId, 30000, nullptr);
@@ -440,6 +444,8 @@ private:
         SaveConfig(m_config);
         m_updateInProgress = true;
         m_updateBannerDismissed = false;
+        m_updateErrorText.clear();
+        m_hover = {};
         m_updatePercent = 1;
         m_updateStageText = L"Starting BrowseBai " + Utf8ToWide(m_lastUpdate.latest_tag) + L" update...";
         LayoutControls();
@@ -629,6 +635,7 @@ private:
         st.update_percent = m_updatePercent;
         st.update_tag = Utf8ToWide(m_lastUpdate.latest_tag);
         st.update_stage_text = m_updateStageText;
+        st.update_error_text = m_updateErrorText;
         st.has_perm_banner = HasPermissionBanner();
         if (const auto* perm = m_tabs ? m_tabs->ActivePermissionPrompt() : nullptr) {
             st.perm_prompt_text = perm->display_label;
@@ -2620,6 +2627,8 @@ private:
                             DestroyWindow(m_hwnd);
                             return 0;
                         }
+                        m_updateErrorText = info->stage_text;
+                        m_lastUpdate.message = info->stage_text;
                         m_bannerNotice = info->stage_text;
                     }
                     LayoutControls();
@@ -3069,6 +3078,7 @@ private:
     bool m_updateInProgress = false;
     int m_updatePercent = 0;
     std::wstring m_updateStageText;
+    std::wstring m_updateErrorText;
     bool m_tabAnimActive = false;
     bool m_configDirty = false;
     bool m_lastPermBannerVisible = false;
@@ -3181,8 +3191,8 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmd_line, int) {
         code = app.RunLoop();
     }
     CoUninitialize();
+    if (hMutex) CloseHandle(hMutex);
     browsebai::g_appJob = nullptr;
     if (hJob) CloseHandle(hJob);
-    if (hMutex) CloseHandle(hMutex);
     return code;
 }

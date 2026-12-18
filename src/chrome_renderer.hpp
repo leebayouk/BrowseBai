@@ -146,6 +146,7 @@ struct ChromeRenderState {
     const std::vector<QuickLinkIconBadge>* quick_link_icons = nullptr;
     std::wstring update_tag;
     std::wstring update_stage_text;
+    std::wstring update_error_text;
     std::wstring perm_prompt_text;
     std::wstring hover_url;
     HitRegion hover{};

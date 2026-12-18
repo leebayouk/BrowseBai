@@ -32,6 +32,7 @@ using UpdateProgressCallback = std::function<void(const UpdateProgressInfo&)>;
 UpdateCheckResult CheckForGitHubUpdate();
 
 bool ComputeFileSha256Hex(const std::filesystem::path& file_path, std::string& hex_out);
+std::wstring ConsumeLastUpdateErrorLog();
 
 bool DownloadAndApplyUpdate(const UpdateCheckResult& info,
                             std::wstring& status_out,

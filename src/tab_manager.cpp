@@ -1397,14 +1397,22 @@ void TabManager::GoForward() {
 }
 
 void TabManager::ReloadOrStop() {
-    if (auto* tab = ActiveTab(); tab && tab->webview) {
-        if (tab->is_internal_page || IsInternalPageUrl(WideToUtf8(tab->url))) {
-            NavigateTabToCurrentUrl(tab);
-        } else if (tab->is_loading) {
-            tab->webview->Stop();
-        } else {
-            tab->webview->Reload();
-        }
+    auto* tab = ActiveTab();
+    if (!tab || tab->is_native_start) return;
+    if (!tab->webview) {
+        tab->is_suspended = false;
+        tab->is_discarded = false;
+        EnsureEnvironmentInitialized();
+        if (m_envReady) AttachWebViewToTab(tab->id);
+        NotifyChanged(false);
+        return;
+    }
+    if (tab->is_internal_page || IsInternalPageUrl(WideToUtf8(tab->url))) {
+        NavigateTabToCurrentUrl(tab);
+    } else if (tab->is_loading) {
+        tab->webview->Stop();
+    } else {
+        tab->webview->Reload();
     }
 }
 
@@ -1691,6 +1699,7 @@ void TabManager::CloseExtensionPopup() {
 void TabManager::ResizeExtPopupToContent() {
     if (!m_extPopupHwnd || !m_extPopupWebView) return;
     auto alive = m_alive;
+    HWND target_hwnd = m_extPopupHwnd;
     m_extPopupWebView->ExecuteScript(
         L"(() => {"
         L"  const b = document.body, d = document.documentElement;"
@@ -1699,8 +1708,9 @@ void TabManager::ResizeExtPopupToContent() {
         L"  return w + 'x' + h;"
         L"})();",
         Callback<ICoreWebView2ExecuteScriptCompletedHandler>(
-            [this, alive](HRESULT err, LPCWSTR res_json) -> HRESULT {
-                if (!alive->load(std::memory_order_acquire) || FAILED(err) || !res_json || !m_extPopupHwnd) return S_OK;
+            [this, alive, target_hwnd](HRESULT err, LPCWSTR res_json) -> HRESULT {
+                if (!alive->load(std::memory_order_acquire) || FAILED(err) || !res_json ||
+                    !m_extPopupHwnd || m_extPopupHwnd != target_hwnd) return S_OK;
                 std::wstring s(res_json);
                 if (s.size() >= 2 && s.front() == L'"' && s.back() == L'"') s = s.substr(1, s.size() - 2);
                 const size_t x = s.find(L'x');
@@ -1950,12 +1960,10 @@ LRESULT CALLBACK TabManager::ExtPopupWndProc(HWND hwnd, UINT msg, WPARAM wp, LPA
             HDC dc = reinterpret_cast<HDC>(wp);
             RECT rc{};
             GetClientRect(hwnd, &rc);
-            HBRUSH bg = CreateSolidBrush(RGB(18, 24, 36));
-            FillRect(dc, &rc, bg);
-            DeleteObject(bg);
-            HBRUSH border = CreateSolidBrush(RGB(43, 53, 72));
-            FrameRect(dc, &rc, border);
-            DeleteObject(border);
+            SetDCBrushColor(dc, RGB(18, 24, 36));
+            FillRect(dc, &rc, reinterpret_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
+            SetDCBrushColor(dc, RGB(43, 53, 72));
+            FrameRect(dc, &rc, reinterpret_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
             return 1;
         }
         case WM_TIMER:
@@ -2083,20 +2091,53 @@ void TabManager::DuplicateTab(int index) {
 void TabManager::CloseOtherTabs(int index) {
     if (index < 0 || index >= static_cast<int>(m_tabs.size())) return;
     const int keep_id = m_tabs[index]->id;
+    bool removed_any = false;
     for (int i = static_cast<int>(m_tabs.size()) - 1; i >= 0; --i) {
         if (m_tabs[i]->id != keep_id && !m_tabs[i]->is_pinned) {
-            CloseTab(i);
+            const int cid = m_tabs[i]->id;
+            if (cid == m_splitTabId) m_splitTabId = -1;
+            if (!m_tabs[i]->is_private && IsRestorableTabUrl(WideToUtf8(m_tabs[i]->url))) {
+                m_closedTabs.push_back(m_tabs[i]->url);
+                if (m_closedTabs.size() > 30) m_closedTabs.erase(m_closedTabs.begin());
+            }
+            RecycleOrCloseController(*m_tabs[i]);
+            m_tabs.erase(m_tabs.begin() + i);
+            if (m_onTabClosed) m_onTabClosed(cid);
+            removed_any = true;
         }
     }
+    if (!removed_any) return;
+    int new_active = 0;
+    for (int i = 0; i < static_cast<int>(m_tabs.size()); ++i) {
+        if (m_tabs[i]->id == keep_id) { new_active = i; break; }
+    }
+    ActivateTab(new_active);
 }
 
 void TabManager::CloseTabsToRight(int index) {
     if (index < 0 || index >= static_cast<int>(m_tabs.size())) return;
+    const int active_id = ActiveTab() ? ActiveTab()->id : -1;
+    bool removed_any = false;
     for (int i = static_cast<int>(m_tabs.size()) - 1; i > index; --i) {
         if (!m_tabs[i]->is_pinned) {
-            CloseTab(i);
+            const int cid = m_tabs[i]->id;
+            if (cid == m_splitTabId) m_splitTabId = -1;
+            if (!m_tabs[i]->is_private && IsRestorableTabUrl(WideToUtf8(m_tabs[i]->url))) {
+                m_closedTabs.push_back(m_tabs[i]->url);
+                if (m_closedTabs.size() > 30) m_closedTabs.erase(m_closedTabs.begin());
+            }
+            RecycleOrCloseController(*m_tabs[i]);
+            m_tabs.erase(m_tabs.begin() + i);
+            if (m_onTabClosed) m_onTabClosed(cid);
+            removed_any = true;
         }
     }
+    if (!removed_any) return;
+    int new_active = std::min<int>(index, static_cast<int>(m_tabs.size()) - 1);
+    for (int i = 0; i < static_cast<int>(m_tabs.size()); ++i) {
+        if (m_tabs[i]->id == active_id) { new_active = i; break; }
+    }
+    ActivateTab(new_active);
 }
 
 void TabManager::AdjustZoom(double delta) {
