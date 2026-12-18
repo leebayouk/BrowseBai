@@ -173,7 +173,7 @@ public:
         StartUpdateCheckAsync(false);
 
         SetTimer(m_hwnd, kSuspendTimerId, 30000, nullptr);
-        ShowWindow(m_hwnd, SW_SHOW);
+        ShowWindow(m_hwnd, SW_SHOWMAXIMIZED);
         UpdateWindow(m_hwnd);
         LayoutControls();
         return true;
@@ -1456,6 +1456,28 @@ private:
     static LRESULT CALLBACK UrlEditProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         auto* self = reinterpret_cast<BrowserWindow*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
         if (!self) return DefWindowProcW(hwnd, msg, wp, lp);
+        if (msg == WM_SETFOCUS) {
+            const LRESULT res = CallWindowProcW(self->m_origEditProc, hwnd, msg, wp, lp);
+            SendMessageW(hwnd, EM_SETSEL, 0, -1);
+            if ((GetKeyState(VK_LBUTTON) & 0x8000) != 0) {
+                self->m_urlSelectAllOnMouseUp = true;
+            }
+            return res;
+        }
+        if (msg == WM_LBUTTONUP && self->m_urlSelectAllOnMouseUp) {
+            self->m_urlSelectAllOnMouseUp = false;
+            const LRESULT res = CallWindowProcW(self->m_origEditProc, hwnd, msg, wp, lp);
+            DWORD sel_start = 0, sel_end = 0;
+            SendMessageW(hwnd, EM_GETSEL, reinterpret_cast<WPARAM>(&sel_start), reinterpret_cast<LPARAM>(&sel_end));
+            // If user clicked without dragging a custom range, select the entire URL
+            if (sel_start == sel_end) {
+                SendMessageW(hwnd, EM_SETSEL, 0, -1);
+            }
+            return res;
+        }
+        if (msg == WM_KILLFOCUS) {
+            self->m_urlSelectAllOnMouseUp = false;
+        }
         if (msg == WM_CHAR) {
             if (wp == VK_RETURN || wp == VK_ESCAPE || wp == VK_TAB || wp == 1 /*Ctrl+A*/) {
                 return 0;
@@ -1557,6 +1579,7 @@ private:
     bool m_updateBannerDismissed = false;
     bool m_loadTimerActive = false;
     bool m_suppressAutoChange = false;
+    bool m_urlSelectAllOnMouseUp = false;
     bool m_isDraggingTab = false;
     int m_dragTabIndex = -1;
     float m_dragStartX = 0.0f;
@@ -1586,6 +1609,18 @@ private:
 } // namespace browsebai
 
 int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
+    SetCurrentProcessExplicitAppUserModelID(L"leebayouk.BrowseBai");
+
+    // Bind BrowseBai and all child WebView2 processes to a Job Object so zero orphan processes remain on exit
+    HANDLE hJob = CreateJobObjectW(nullptr, nullptr);
+    if (hJob) {
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION info{};
+        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        if (SetInformationJobObject(hJob, JobObjectExtendedLimitInformation, &info, sizeof(info))) {
+            AssignProcessToJobObject(hJob, GetCurrentProcess());
+        }
+    }
+
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     browsebai::BrowserWindow app;
     int code = 0;
@@ -1593,5 +1628,6 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
         code = app.RunLoop();
     }
     CoUninitialize();
+    if (hJob) CloseHandle(hJob);
     return code;
 }

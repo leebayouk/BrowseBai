@@ -119,6 +119,8 @@ int main() {
 
     const std::string nt = BuildInternalPageHtml(kNewTabUrl, snap);
     assert(nt.find("Bookmarks") != std::string::npos && nt.find("Extensions") != std::string::npos && nt.find("Reopen Tab") != std::string::npos);
+    assert(nt.find("<svg viewBox='0 0 24 24'><rect x='2' y='5'") != std::string::npos);
+    assert(nt.find("<span>GitHub</span>") != std::string::npos && nt.find("<span>Twitch</span>") != std::string::npos);
     const std::string st = BuildInternalPageHtml(kSettingsUrl, snap);
     assert(st.find("adblock-rust") == std::string::npos);
     assert(st.find("Auto-Detect Extensions") != std::string::npos);
@@ -147,6 +149,6 @@ int main() {
     assert(ac[0].url == "https://github.com/leebayouk/BrowseBai"); // bookmark boost puts it first
     assert(FilterAutocompleteSuggestions("   ", pool, 5).empty());
 
-    std::cout << "All BrowseBai v1.3.1 pure-logic tests passed (11 suites, Google default + pinned popup parser).\n";
+    std::cout << "All BrowseBai v1.3.2 pure-logic tests passed (11 suites, Quick Link SVG icons included).\n";
     return 0;
 }
