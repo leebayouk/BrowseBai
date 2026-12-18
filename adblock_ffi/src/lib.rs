@@ -42,7 +42,7 @@ pub unsafe extern "C" fn browsebai_adblock_create(filter_list_utf8: *const c_cha
             filter_set.add_filter_list(text.to_owned(), ParseOptions::default());
         }
     }
-    let engine = Engine::from_filter_set(filter_set, true);
+    let engine = Engine::new_with_filter_set(filter_set);
     Box::into_raw(Box::new(AdblockHandle { engine }))
 }
 
@@ -82,18 +82,19 @@ pub unsafe extern "C" fn browsebai_adblock_check(
         CStr::from_ptr(request_type_utf8).to_str().unwrap_or("other")
     };
 
-    let Ok(req) = Request::new(url_str, source_str, type_str) else {
+    let Ok(req) = Request::new(url_str, source_str, type_str, "get") else {
         return allow;
     };
 
     let result = (*handle).engine.check_network_request(&req);
+    let blocked = result.should_block();
     let redirect = result
         .redirect
         .map(to_c_string_ptr)
         .unwrap_or(ptr::null_mut());
 
     BrowseBaiBlockDecision {
-        blocked: result.matched,
+        blocked,
         redirect_data_uri: redirect,
     }
 }
