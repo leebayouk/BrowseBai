@@ -56,12 +56,15 @@ struct HitRegion {
     D2D1_RECT_F rect{};
 };
 
+} // namespace
+
 class BrowserWindow {
 public:
     bool Create(HINSTANCE hInst) {
         m_hInst = hInst;
         m_config = LoadConfig();
-        m_adblock.LoadFromDisk();
+        m_adblock = std::make_shared<AdblockEngine>();
+        m_adblock->LoadFromDisk();
 
         WNDCLASSEXW wc{};
         wc.cbSize = sizeof(wc);
@@ -89,7 +92,7 @@ public:
         InitD2D();
         CreateUrlBar();
 
-        m_tabs = std::make_unique<TabManager>(m_hwnd, m_config, m_adblock);
+        m_tabs = std::make_unique<TabManager>(m_hwnd, m_config, *m_adblock);
         m_tabs->Initialize([this]() {
             SyncUrlBarFromActiveTab();
             InvalidateRect(m_hwnd, nullptr, FALSE);
@@ -176,10 +179,13 @@ private:
         GetClientRect(m_hwnd, &rc);
         D2D1_SIZE_U sz = D2D1::SizeU(static_cast<UINT32>(std::max<LONG>(1, rc.right - rc.left)),
                                      static_cast<UINT32>(kChromeHeight));
-        m_d2dFactory->CreateHwndRenderTarget(
-            D2D1::RenderTargetProperties(),
-            D2D1::HwndRenderTargetProperties(m_hwnd, sz, D2D1_PRESENT_OPTIONS_NONE),
-            m_rt.GetAddressOf());
+        if (SUCCEEDED(m_d2dFactory->CreateHwndRenderTarget(
+                D2D1::RenderTargetProperties(),
+                D2D1::HwndRenderTargetProperties(m_hwnd, sz, D2D1_PRESENT_OPTIONS_NONE),
+                m_rt.GetAddressOf())) && m_rt) {
+            // Keep Direct2D in 1:1 physical pixels to match Win32 hit-testing at any DPI
+            m_rt->SetDpi(96.0f, 96.0f);
+        }
     }
 
     void CreateUrlBar() {
@@ -246,6 +252,7 @@ private:
         for (int i = 0; i < tab_count; ++i) {
             D2D1_RECT_F tr = D2D1::RectF(x, 6.0f, x + static_cast<float>(tab_w) - 4.0f, static_cast<float>(kTabBarHeight));
             D2D1_RECT_F cr = D2D1::RectF(tr.right - 22.0f, 12.0f, tr.right - 6.0f, 28.0f);
+            // TabClose precedes Tab so hit-testing resolves close clicks first
             m_hits.push_back({HitKind::TabClose, i, cr});
             m_hits.push_back({HitKind::Tab, i, tr});
             x += static_cast<float>(tab_w);
@@ -303,13 +310,16 @@ private:
         m_rt->FillRoundedRectangle(pill, br_pill.Get());
         m_rt->DrawRoundedRectangle(pill, br_tab_active.Get(), 1.0f);
 
+        // Pass 1: Tabs and toolbar controls (skip TabClose so it renders on top of tab fills)
         const int active_idx = m_tabs ? m_tabs->ActiveIndex() : -1;
         for (const auto& h : m_hits) {
+            if (h.kind == HitKind::TabClose) continue;
             const bool hovered = (h.kind == m_hover.kind && h.index == m_hover.index);
             if (h.kind == HitKind::Tab && m_tabs && h.index >= 0 && h.index < static_cast<int>(m_tabs->Tabs().size())) {
                 const auto& tab = m_tabs->Tabs()[h.index];
                 const bool active = (h.index == active_idx);
-                if (active || hovered) {
+                const bool tab_hovered = hovered || (m_hover.kind == HitKind::TabClose && m_hover.index == h.index);
+                if (active || tab_hovered) {
                     m_rt->FillRoundedRectangle(D2D1::RoundedRect(h.rect, 8.0f, 8.0f),
                                                active ? br_tab_active.Get() : br_tab_hover.Get());
                 }
@@ -322,13 +332,6 @@ private:
                 if (m_textFormat) {
                     m_rt->DrawTextW(label.c_str(), static_cast<UINT32>(label.size()), m_textFormat.Get(),
                                     text_rc, active ? br_text.Get() : br_muted.Get());
-                }
-            } else if (h.kind == HitKind::TabClose) {
-                if (hovered) {
-                    m_rt->FillRoundedRectangle(D2D1::RoundedRect(h.rect, 4.0f, 4.0f), br_tab_hover.Get());
-                }
-                if (m_badgeFormat) {
-                    m_rt->DrawTextW(L"x", 1, m_badgeFormat.Get(), h.rect, hovered ? br_text.Get() : br_muted.Get());
                 }
             } else if (h.kind == HitKind::NewTab) {
                 if (hovered) m_rt->FillRoundedRectangle(D2D1::RoundedRect(h.rect, 6.0f, 6.0f), br_tab_hover.Get());
@@ -368,6 +371,18 @@ private:
             }
         }
 
+        // Pass 2: Draw TabClose buttons on top of tabs
+        for (const auto& h : m_hits) {
+            if (h.kind != HitKind::TabClose) continue;
+            const bool hovered = (h.kind == m_hover.kind && h.index == m_hover.index);
+            if (hovered) {
+                m_rt->FillRoundedRectangle(D2D1::RoundedRect(h.rect, 4.0f, 4.0f), br_danger.Get());
+            }
+            if (m_badgeFormat) {
+                m_rt->DrawTextW(L"x", 1, m_badgeFormat.Get(), h.rect, hovered ? br_text.Get() : br_muted.Get());
+            }
+        }
+
         const HRESULT hr = m_rt->EndDraw();
         if (hr == D2DERR_RECREATE_TARGET) {
             m_rt.Reset();
@@ -389,15 +404,19 @@ private:
         DestroyMenu(menu);
 
         if (cmd == 1) {
-            std::thread([hwnd = m_hwnd, adblock = &m_adblock]() {
+            std::thread([hwnd = m_hwnd, adblock = m_adblock]() {
                 auto* msg = new std::wstring();
                 adblock->SyncOnlineLists(*msg);
-                PostMessageW(hwnd, WM_APP_FILTER_RESULT, 0, reinterpret_cast<LPARAM>(msg));
+                if (!PostMessageW(hwnd, WM_APP_FILTER_RESULT, 0, reinterpret_cast<LPARAM>(msg))) {
+                    delete msg;
+                }
             }).detach();
         } else if (cmd == 2) {
             std::thread([hwnd = m_hwnd]() {
                 auto* res = new UpdateCheckResult(CheckForGitHubUpdate());
-                PostMessageW(hwnd, WM_APP_UPDATE_RESULT, 0, reinterpret_cast<LPARAM>(res));
+                if (!PostMessageW(hwnd, WM_APP_UPDATE_RESULT, 0, reinterpret_cast<LPARAM>(res))) {
+                    delete res;
+                }
             }).detach();
         } else if (cmd == 3) {
             if (m_config.bookmarks.empty()) {
@@ -434,7 +453,7 @@ private:
             std::wstring info = L"BrowseBai v" + std::wstring(kAppVersion) +
                                 L"\nUltra-light Win32 + Direct2D + WebView2 browser" +
                                 L"\nAdblock Core: Brave adblock-rust (" +
-                                std::to_wstring(m_adblock.LoadedRuleLines()) + L" rules loaded)" +
+                                std::to_wstring(m_adblock->LoadedRuleLines()) + L" rules loaded)" +
                                 L"\nGitHub: https://github.com/leebayouk/BrowseBai";
             MessageBoxW(m_hwnd, info.c_str(), L"About BrowseBai", MB_OK | MB_ICONINFORMATION);
         }
@@ -443,7 +462,18 @@ private:
     LRESULT HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
         switch (msg) {
             case WM_NCCALCSIZE:
-                if (wp == TRUE) return 0;
+                if (wp == TRUE) {
+                    if (IsZoomed(m_hwnd)) {
+                        auto* params = reinterpret_cast<NCCALCSIZE_PARAMS*>(lp);
+                        HMONITOR mon = MonitorFromWindow(m_hwnd, MONITOR_DEFAULTTONEAREST);
+                        MONITORINFO mi{};
+                        mi.cbSize = sizeof(mi);
+                        if (GetMonitorInfoW(mon, &mi)) {
+                            params->rgrc[0] = mi.rcWork;
+                        }
+                    }
+                    return 0;
+                }
                 break;
 
             case WM_NCHITTEST: {
@@ -479,6 +509,11 @@ private:
                 return 0;
 
             case WM_MOUSEMOVE: {
+                if (!m_trackingMouse) {
+                    TRACKMOUSEEVENT tme{sizeof(tme), TME_LEAVE, m_hwnd, 0};
+                    TrackMouseEvent(&tme);
+                    m_trackingMouse = true;
+                }
                 const auto hit = HitTestPoint(static_cast<float>(GET_X_LPARAM(lp)),
                                               static_cast<float>(GET_Y_LPARAM(lp)));
                 if (hit.kind != m_hover.kind || hit.index != m_hover.index) {
@@ -487,6 +522,14 @@ private:
                 }
                 return 0;
             }
+
+            case WM_MOUSELEAVE:
+                m_trackingMouse = false;
+                if (m_hover.kind != HitKind::None) {
+                    m_hover = {};
+                    InvalidateRect(m_hwnd, nullptr, FALSE);
+                }
+                return 0;
 
             case WM_LBUTTONUP: {
                 const auto hit = HitTestPoint(static_cast<float>(GET_X_LPARAM(lp)),
@@ -580,12 +623,19 @@ private:
 
     static LRESULT CALLBACK UrlEditProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         auto* self = reinterpret_cast<BrowserWindow*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
-        if (msg == WM_KEYDOWN && wp == VK_RETURN && self && self->m_tabs) {
-            wchar_t buf[2048]{};
-            GetWindowTextW(hwnd, buf, 2048);
-            self->m_tabs->NavigateActive(buf);
-            SetFocus(self->m_hwnd);
-            return 0;
+        if (!self) return DefWindowProcW(hwnd, msg, wp, lp);
+        if (msg == WM_KEYDOWN) {
+            if (wp == VK_RETURN && self->m_tabs) {
+                wchar_t buf[2048]{};
+                GetWindowTextW(hwnd, buf, 2048);
+                self->m_tabs->NavigateActive(buf);
+                SetFocus(self->m_hwnd);
+                return 0;
+            }
+            if (wp == 'A' && (GetKeyState(VK_CONTROL) & 0x8000)) {
+                SendMessageW(hwnd, EM_SETSEL, 0, -1);
+                return 0;
+            }
         }
         return CallWindowProcW(self->m_origEditProc, hwnd, msg, wp, lp);
     }
@@ -609,6 +659,7 @@ private:
     WNDPROC m_origEditProc = nullptr;
     HBRUSH m_editBgBrush = nullptr;
     HFONT m_editFont = nullptr;
+    bool m_trackingMouse = false;
 
     ComPtr<ID2D1Factory> m_d2dFactory;
     ComPtr<ID2D1HwndRenderTarget> m_rt;
@@ -617,7 +668,7 @@ private:
     ComPtr<IDWriteTextFormat> m_badgeFormat;
 
     AppConfig m_config;
-    AdblockEngine m_adblock;
+    std::shared_ptr<AdblockEngine> m_adblock;
     std::unique_ptr<TabManager> m_tabs;
     std::vector<HitRegion> m_hits;
     HitRegion m_hover{};

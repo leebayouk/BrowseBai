@@ -109,6 +109,17 @@ std::string ExtractJsonStringField(const std::string& json, const std::string& k
     return json.substr(q1 + 1, q2 - q1 - 1);
 }
 
+
+std::string EscapePsSingleQuote(const std::string& s) {
+    std::string out;
+    out.reserve(s.size());
+    for (char c : s) {
+        if (c == '\'') out += "''";
+        else out.push_back(c);
+    }
+    return out;
+}
+
 } // namespace
 
 bool ComputeFileSha256Hex(const std::filesystem::path& file_path, std::string& hex_out) {
@@ -254,9 +265,9 @@ bool DownloadAndApplyUpdate(const UpdateCheckResult& info, std::wstring& status_
         ps << "$pidToWait = " << GetCurrentProcessId() << "\n"
            << "Wait-Process -Id $pidToWait -ErrorAction SilentlyContinue\n"
            << "Start-Sleep -Milliseconds 400\n"
-           << "Expand-Archive -Path '" << WideToUtf8(zip_path.wstring()) << "' -DestinationPath '"
-           << WideToUtf8(exe_dir.wstring()) << "' -Force\n"
-           << "Start-Process -FilePath '" << WideToUtf8(exe_path.wstring()) << "'\n";
+           << "Expand-Archive -Path '" << EscapePsSingleQuote(WideToUtf8(zip_path.wstring())) << "' -DestinationPath '"
+           << EscapePsSingleQuote(WideToUtf8(exe_dir.wstring())) << "' -Force\n"
+           << "Start-Process -FilePath '" << EscapePsSingleQuote(WideToUtf8(exe_path.wstring())) << "'\n";
     }
 
     std::wstring cmd = L"powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" +

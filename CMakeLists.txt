@@ -54,6 +54,7 @@ if(WIN32)
         ws2_32
         userenv
         ntdll
+        synchronization
         advapi32
         version
     )
