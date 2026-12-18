@@ -625,6 +625,6 @@ int main() {
     assert(dp2.find("Monday, March 5") != std::string::npos);
     assert(dp2.find("3:07 PM") != std::string::npos);
 
-    std::cout << "All BrowseBai v1.8.3 pure-logic tests passed (53 suites).\n";
+    std::cout << "All BrowseBai v1.8.4 pure-logic tests passed (53 suites).\n";
     return 0;
 }

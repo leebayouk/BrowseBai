@@ -150,6 +150,7 @@ constexpr int kAutoCompleteId = 2003;
 constexpr int kQlTitleEditId = 2006;
 constexpr int kQlUrlEditId = 2007;
 constexpr int kQlSaveBtnId = 2008;
+constexpr int kQlCancelBtnId = 2009;
 constexpr UINT WM_APP_UPDATE_RESULT = WM_APP + 10;
 constexpr UINT WM_APP_STORE_RESULT = WM_APP + 12;
 constexpr UINT WM_APP_DETECT_RESULT = WM_APP + 13;
@@ -1037,45 +1038,52 @@ private:
 
     void ShowAddQuickLinkPopup() {
         const float s = m_renderer.Metrics().scale;
-        const int pw = static_cast<int>(std::lround(360.0f * s));
-        const int ph = static_cast<int>(std::lround(142.0f * s));
+        const int pw = static_cast<int>(std::lround(388.0f * s));
+        const int ph = static_cast<int>(std::lround(238.0f * s));
         if (!m_qlAddWnd) {
             m_qlAddWnd = CreateWindowExW(
                 WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
-                L"BrowseBaiQuickLinkAdd", L"Add Quick Link",
-                WS_POPUP | WS_BORDER,
+                L"BrowseBaiQuickLinkAdd", L"Add Start Page Shortcut",
+                WS_POPUP,
                 0, 0, pw, ph,
                 m_hwnd, nullptr, m_hInst, this);
             if (!m_qlAddWnd) return;
             BOOL dark = TRUE;
             DwmSetWindowAttribute(m_qlAddWnd, 20, &dark, sizeof(dark));
-            DWORD corner = 2;
+            DWORD corner = 2 /*DWMWCP_ROUND*/;
             DwmSetWindowAttribute(m_qlAddWnd, 33, &corner, sizeof(corner));
 
             m_qlTitleEdit = CreateWindowExW(
-                WS_EX_CLIENTEDGE, L"EDIT", L"",
+                0, L"EDIT", L"",
                 WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL,
-                static_cast<int>(14 * s), static_cast<int>(16 * s), pw - static_cast<int>(28 * s), static_cast<int>(26 * s),
+                static_cast<int>(26 * s), static_cast<int>(84 * s), pw - static_cast<int>(52 * s), static_cast<int>(22 * s),
                 m_qlAddWnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kQlTitleEditId)), m_hInst, nullptr);
             SendMessageW(m_qlTitleEdit, WM_SETFONT, reinterpret_cast<WPARAM>(m_editFont), TRUE);
-            SendMessageW(m_qlTitleEdit, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(L"Site name (e.g. YouTube)"));
+            SendMessageW(m_qlTitleEdit, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(L"e.g. YouTube"));
             SetWindowLongPtrW(m_qlTitleEdit, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
             m_origQlEditProc = reinterpret_cast<WNDPROC>(SetWindowLongPtrW(m_qlTitleEdit, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(QuickLinkEditProc)));
 
             m_qlUrlEdit = CreateWindowExW(
-                WS_EX_CLIENTEDGE, L"EDIT", L"",
+                0, L"EDIT", L"",
                 WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL,
-                static_cast<int>(14 * s), static_cast<int>(52 * s), pw - static_cast<int>(28 * s), static_cast<int>(26 * s),
+                static_cast<int>(26 * s), static_cast<int>(142 * s), pw - static_cast<int>(52 * s), static_cast<int>(22 * s),
                 m_qlAddWnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kQlUrlEditId)), m_hInst, nullptr);
             SendMessageW(m_qlUrlEdit, WM_SETFONT, reinterpret_cast<WPARAM>(m_editFont), TRUE);
-            SendMessageW(m_qlUrlEdit, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(L"https://example.com"));
+            SendMessageW(m_qlUrlEdit, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(L"e.g. https://youtube.com"));
             SetWindowLongPtrW(m_qlUrlEdit, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
             SetWindowLongPtrW(m_qlUrlEdit, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(QuickLinkEditProc));
 
+            HWND cancel_btn = CreateWindowExW(
+                0, L"BUTTON", L"Cancel",
+                WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
+                pw - static_cast<int>(226 * s), static_cast<int>(188 * s), static_cast<int>(88 * s), static_cast<int>(32 * s),
+                m_qlAddWnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kQlCancelBtnId)), m_hInst, nullptr);
+            SendMessageW(cancel_btn, WM_SETFONT, reinterpret_cast<WPARAM>(m_editFont), TRUE);
+
             HWND save_btn = CreateWindowExW(
-                0, L"BUTTON", L"Save Quick Link",
-                WS_CHILD | WS_VISIBLE | BS_DEFPUSHBUTTON,
-                pw - static_cast<int>(134 * s), static_cast<int>(92 * s), static_cast<int>(120 * s), static_cast<int>(30 * s),
+                0, L"BUTTON", L"Save Shortcut",
+                WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
+                pw - static_cast<int>(130 * s), static_cast<int>(188 * s), static_cast<int>(112 * s), static_cast<int>(32 * s),
                 m_qlAddWnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kQlSaveBtnId)), m_hInst, nullptr);
             SendMessageW(save_btn, WM_SETFONT, reinterpret_cast<WPARAM>(m_editFont), TRUE);
         }
@@ -1086,6 +1094,7 @@ private:
         SetWindowTextW(m_qlTitleEdit, L"");
         SetWindowTextW(m_qlUrlEdit, L"");
         SetWindowPos(m_qlAddWnd, HWND_TOPMOST, x, y, pw, ph, SWP_SHOWWINDOW);
+        InvalidateRect(m_qlAddWnd, nullptr, TRUE);
         SetForegroundWindow(m_qlAddWnd);
         SetFocus(m_qlTitleEdit);
     }
@@ -3265,9 +3274,14 @@ private:
         auto* self = reinterpret_cast<BrowserWindow*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
         if (!self) return DefWindowProcW(hwnd, msg, wp, lp);
         if (msg == WM_CHAR && (wp == VK_RETURN || wp == VK_ESCAPE)) return 0;
+        if (msg == WM_CHAR && (wp == VK_RETURN || wp == VK_ESCAPE || wp == VK_TAB)) return 0;
         if (msg == WM_KEYDOWN) {
             if (wp == VK_RETURN) { self->SaveQuickLinkFromPopup(); return 0; }
             if (wp == VK_ESCAPE) { self->HideAddQuickLinkPopup(); return 0; }
+            if (wp == VK_TAB) {
+                SetFocus(hwnd == self->m_qlTitleEdit ? self->m_qlUrlEdit : self->m_qlTitleEdit);
+                return 0;
+            }
         }
         return CallWindowProcW(self->m_origQlEditProc, hwnd, msg, wp, lp);
     }
@@ -3288,11 +3302,63 @@ private:
             return 0;
         }
         if (msg == WM_ERASEBKGND) {
-            HDC dc = reinterpret_cast<HDC>(wp);
+            return 1;
+        }
+        if (msg == WM_PAINT) {
+            PAINTSTRUCT ps{};
+            HDC dc = BeginPaint(hwnd, &ps);
             RECT rc{};
             GetClientRect(hwnd, &rc);
-            FillRect(dc, &rc, self->m_hoverBgBrush ? self->m_hoverBgBrush : reinterpret_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
-            return 1;
+            const float s = self->m_renderer.Metrics().scale;
+
+            HBRUSH bg = CreateSolidBrush(RGB(22, 30, 44));
+            FillRect(dc, &rc, bg);
+            DeleteObject(bg);
+
+            HPEN border_pen = CreatePen(PS_SOLID, 1, RGB(58, 76, 104));
+            HGDIOBJ old_pen = SelectObject(dc, border_pen);
+            HGDIOBJ old_br = SelectObject(dc, GetStockObject(NULL_BRUSH));
+            Rectangle(dc, rc.left, rc.top, rc.right, rc.bottom);
+
+            // Frosted rounded frames around the two input boxes
+            HBRUSH field_bg = CreateSolidBrush(RGB(35, 47, 68));
+            SelectObject(dc, field_bg);
+            const int r_px = static_cast<int>(std::lround(10.0f * s));
+            RoundRect(dc, static_cast<int>(18 * s), static_cast<int>(78 * s), rc.right - static_cast<int>(18 * s), static_cast<int>(112 * s), r_px, r_px);
+            RoundRect(dc, static_cast<int>(18 * s), static_cast<int>(136 * s), rc.right - static_cast<int>(18 * s), static_cast<int>(170 * s), r_px, r_px);
+            SelectObject(dc, old_br);
+            SelectObject(dc, old_pen);
+            DeleteObject(field_bg);
+            DeleteObject(border_pen);
+
+            SetBkMode(dc, TRANSPARENT);
+            HFONT title_font = CreateFontW(-static_cast<int>(std::lround(16.0f * s)), 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
+                                           DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
+            HFONT lbl_font = CreateFontW(-static_cast<int>(std::lround(12.5f * s)), 0, 0, 0, FW_MEDIUM, FALSE, FALSE, FALSE,
+                                         DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
+
+            HGDIOBJ old_f = SelectObject(dc, title_font ? title_font : self->m_editFont);
+            SetTextColor(dc, RGB(241, 245, 249));
+            RECT tr{static_cast<int>(18 * s), static_cast<int>(14 * s), rc.right - static_cast<int>(18 * s), static_cast<int>(36 * s)};
+            DrawTextW(dc, L"Add Start Page Shortcut", -1, &tr, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+
+            SelectObject(dc, lbl_font ? lbl_font : self->m_editFont);
+            SetTextColor(dc, RGB(148, 163, 184));
+            RECT subr{static_cast<int>(18 * s), static_cast<int>(36 * s), rc.right - static_cast<int>(18 * s), static_cast<int>(54 * s)};
+            DrawTextW(dc, L"Pin a website to your Start Page grid  (Enter to save)", -1, &subr, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+
+            SetTextColor(dc, RGB(203, 213, 225));
+            RECT l1{static_cast<int>(18 * s), static_cast<int>(58 * s), rc.right - static_cast<int>(18 * s), static_cast<int>(76 * s)};
+            DrawTextW(dc, L"Shortcut Name", -1, &l1, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+
+            RECT l2{static_cast<int>(18 * s), static_cast<int>(116 * s), rc.right - static_cast<int>(18 * s), static_cast<int>(134 * s)};
+            DrawTextW(dc, L"Website URL", -1, &l2, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+
+            SelectObject(dc, old_f);
+            if (title_font) DeleteObject(title_font);
+            if (lbl_font) DeleteObject(lbl_font);
+            EndPaint(hwnd, &ps);
+            return 0;
         }
         if (msg == WM_CTLCOLOREDIT) {
             HDC dc = reinterpret_cast<HDC>(wp);
@@ -3300,9 +3366,49 @@ private:
             SetBkColor(dc, RGB(35, 47, 68));
             return reinterpret_cast<LRESULT>(self->m_editBgBrush);
         }
-        if (msg == WM_COMMAND && LOWORD(wp) == kQlSaveBtnId) {
-            self->SaveQuickLinkFromPopup();
-            return 0;
+        if (msg == WM_DRAWITEM) {
+            auto* dis = reinterpret_cast<DRAWITEMSTRUCT*>(lp);
+            if (dis && (dis->CtlID == kQlSaveBtnId || dis->CtlID == kQlCancelBtnId)) {
+                HDC dc = dis->hDC;
+                RECT r = dis->rcItem;
+                const float s = self->m_renderer.Metrics().scale;
+                const bool is_save = (dis->CtlID == kQlSaveBtnId);
+                const bool pressed = (dis->itemState & ODS_SELECTED) != 0;
+
+                HBRUSH win_bg = CreateSolidBrush(RGB(22, 30, 44));
+                FillRect(dc, &r, win_bg);
+                DeleteObject(win_bg);
+
+                const auto pal = GetAccentPalette(self->m_config.accent_color);
+                const COLORREF acc_rgb = RGB((pal.rgb >> 16) & 0xFF, (pal.rgb >> 8) & 0xFF, pal.rgb & 0xFF);
+                HBRUSH btn_br = CreateSolidBrush(is_save ? acc_rgb : (pressed ? RGB(45, 59, 84) : RGB(35, 47, 68)));
+                HPEN btn_pen = CreatePen(PS_SOLID, 1, is_save ? acc_rgb : RGB(64, 83, 114));
+                HGDIOBJ old_p = SelectObject(dc, btn_pen);
+                HGDIOBJ old_b = SelectObject(dc, btn_br);
+                const int rad = static_cast<int>(std::lround(10.0f * s));
+                RoundRect(dc, r.left, r.top, r.right, r.bottom, rad, rad);
+                SelectObject(dc, old_b);
+                SelectObject(dc, old_p);
+                DeleteObject(btn_br);
+                DeleteObject(btn_pen);
+
+                SetBkMode(dc, TRANSPARENT);
+                SetTextColor(dc, is_save ? RGB(11, 15, 23) : RGB(226, 232, 240));
+                HGDIOBJ old_f = SelectObject(dc, self->m_editFont);
+                DrawTextW(dc, is_save ? L"Save Shortcut" : L"Cancel", -1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+                SelectObject(dc, old_f);
+                return TRUE;
+            }
+        }
+        if (msg == WM_COMMAND) {
+            if (LOWORD(wp) == kQlSaveBtnId) {
+                self->SaveQuickLinkFromPopup();
+                return 0;
+            }
+            if (LOWORD(wp) == kQlCancelBtnId) {
+                self->HideAddQuickLinkPopup();
+                return 0;
+            }
         }
         return DefWindowProcW(hwnd, msg, wp, lp);
     }
