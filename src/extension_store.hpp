@@ -26,6 +26,7 @@ struct StoreDownloadResult {
 // Copies an unpacked extension into %LOCALAPPDATA%\BrowseBai\Extensions\staged_<name>
 // while stripping Chromium's reserved "_metadata" folder so WebView2 AddBrowserExtension succeeds.
 std::filesystem::path FindManifestFolder(const std::filesystem::path& root);
+std::filesystem::path LocateExtensionManifestDir(const std::wstring& ext_id, const std::wstring& ext_name = L"");
 std::filesystem::path PrepareCleanExtensionFolder(const std::filesystem::path& source_manifest_dir);
 StoreDownloadResult UnpackExtensionZipFile(const std::filesystem::path& zip_path);
 

@@ -492,6 +492,8 @@ bool DecodeImageFileToPbgra(const std::filesystem::path& file_path,
     return true;
 }
 
+} // namespace
+
 std::filesystem::path LocateExtensionManifestDir(const std::wstring& ext_id, const std::wstring& ext_name) {
     const std::string id_utf8 = WideToUtf8(ext_id);
     const std::string name_l = ToLowerStr(WideToUtf8(ext_name));
@@ -600,7 +602,6 @@ std::filesystem::path FindFallbackIconFile(const std::filesystem::path& dir) {
     return best;
 }
 
-} // namespace
 
 ExtensionLaunchInfo FindExtensionLaunchInfo(const std::wstring& ext_id, const std::wstring& ext_name) {
     const auto dir = LocateExtensionManifestDir(ext_id, ext_name);

@@ -229,6 +229,7 @@ void TabManager::UnregisterTabTokens(BrowserTab& tab) {
         if (tab.tokens.history_changed.value) tab.webview->remove_HistoryChanged(tab.tokens.history_changed);
         if (tab.tokens.title.value) tab.webview->remove_DocumentTitleChanged(tab.tokens.title);
         if (tab.tokens.new_win.value) tab.webview->remove_NewWindowRequested(tab.tokens.new_win);
+        if (tab.tokens.win_close.value) tab.webview->remove_WindowCloseRequested(tab.tokens.win_close);
         if (tab.tokens.proc_failed.value) tab.webview->remove_ProcessFailed(tab.tokens.proc_failed);
         if (tab.tokens.permission.value) tab.webview->remove_PermissionRequested(tab.tokens.permission);
         if (tab.tokens.web_res.value) tab.webview->remove_WebResourceRequested(tab.tokens.web_res);
@@ -766,7 +767,7 @@ void TabManager::AttachWebViewToTab(int tab_id) {
     m_env->CreateCoreWebView2Controller(m_hwnd, on_controller.Get());
 }
 
-void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller* controller) {
+void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller* controller, bool skip_initial_navigate) {
     if (!controller) return;
     BrowserTab* tab = FindTabById(tab_id);
     if (!tab || tab->is_native_start) {
@@ -1432,24 +1433,123 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
             tab->webview->add_NewWindowRequested(
                 Callback<ICoreWebView2NewWindowRequestedEventHandler>(
                     [this, alive, tab_id](ICoreWebView2*, ICoreWebView2NewWindowRequestedEventArgs* args) -> HRESULT {
-                        if (!alive->load(std::memory_order_acquire)) return S_OK;
+                        if (!alive->load(std::memory_order_acquire) || !args) return S_OK;
                         BrowserTab* t = FindTabById(tab_id);
                         const bool priv = t ? t->is_private : false;
+                        std::wstring target;
                         LPWSTR uri_raw = nullptr;
                         if (SUCCEEDED(args->get_Uri(&uri_raw)) && uri_raw) {
-                            std::wstring target(uri_raw);
+                            target = uri_raw;
                             CoTaskMemFree(uri_raw);
-                            args->put_Handled(TRUE);
-                            CreateTab(target, true, priv);
                         }
+                        OpenTabForNewWindowRequest(args, priv, target);
                         return S_OK;
                     }).Get(), &tab->tokens.new_win);
 
-            NavigateTabToCurrentUrl(tab);
+            tab->webview->add_WindowCloseRequested(
+                Callback<ICoreWebView2WindowCloseRequestedEventHandler>(
+                    [this, alive, tab_id](ICoreWebView2*, IUnknown*) -> HRESULT {
+                        if (!alive->load(std::memory_order_acquire)) return S_OK;
+                        if (m_tabs.size() <= 1) return S_OK;
+                        for (int i = 0; i < static_cast<int>(m_tabs.size()); ++i) {
+                            if (m_tabs[i] && m_tabs[i]->id == tab_id) {
+                                CloseTab(i);
+                                break;
+                            }
+                        }
+                        return S_OK;
+                    }).Get(), &tab->tokens.win_close);
+
+            if (!skip_initial_navigate) {
+                NavigateTabToCurrentUrl(tab);
+            }
 
     if (!m_profileNotified) {
         m_profileNotified = true;
         if (m_onProfileReady) m_onProfileReady();
+    }
+}
+
+void TabManager::OpenTabForNewWindowRequest(ICoreWebView2NewWindowRequestedEventArgs* args,
+                                            bool is_private, const std::wstring& target_url) {
+    if (!args || !m_env) {
+        if (args && !target_url.empty()) {
+            args->put_Handled(TRUE);
+            CreateTab(target_url, true, is_private);
+        }
+        return;
+    }
+
+    // Internal browsebai:// links don't need a WindowProxy deferral
+    if (!target_url.empty() && IsInternalPageUrl(WideToUtf8(target_url))) {
+        args->put_Handled(TRUE);
+        CreateTab(target_url, true, is_private);
+        return;
+    }
+
+    // Defer the NewWindowRequested event and attach a fresh, un-navigated WebView2 via put_NewWindow()
+    // so window.open(), POST form targets, Referer-checked download mirrors, and JS second-link redirects all work.
+    ComPtr<ICoreWebView2Deferral> deferral;
+    if (FAILED(args->GetDeferral(&deferral)) || !deferral) {
+        if (!target_url.empty()) {
+            args->put_Handled(TRUE);
+            CreateTab(target_url, true, is_private);
+        }
+        return;
+    }
+
+    ComPtr<ICoreWebView2NewWindowRequestedEventArgs> args_ref(args);
+
+    auto tab = std::make_unique<BrowserTab>();
+    tab->id = m_nextTabId++;
+    tab->is_private = is_private;
+    tab->url = target_url.empty() ? L"about:blank" : target_url;
+    tab->title = is_private ? L"InPrivate" : L"Loading...";
+    tab->is_loading = true;
+    tab->last_active_ms = GetTickCount64();
+    const int new_tab_id = tab->id;
+    m_tabs.push_back(std::move(tab));
+    const int new_idx = static_cast<int>(m_tabs.size()) - 1;
+    ActivateTab(new_idx);
+    NotifyChanged(true);
+
+    auto alive = m_alive;
+    auto on_controller = Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
+        [this, alive, new_tab_id, args_ref, deferral](HRESULT result, ICoreWebView2Controller* controller) -> HRESULT {
+            if (!alive->load(std::memory_order_acquire)) {
+                if (controller) controller->Close();
+                deferral->Complete();
+                return S_OK;
+            }
+            if (FAILED(result) || !controller) {
+                deferral->Complete();
+                return S_OK;
+            }
+            ConfigureAttachedController(new_tab_id, controller, true /*skip_initial_navigate*/);
+            if (BrowserTab* nt = FindTabById(new_tab_id); nt && nt->webview) {
+                args_ref->put_NewWindow(nt->webview.Get());
+                args_ref->put_Handled(TRUE);
+                LayoutVisibleControllers();
+                NotifyChanged(true);
+            }
+            deferral->Complete();
+            return S_OK;
+        });
+
+    if (is_private) {
+        ComPtr<ICoreWebView2Environment10> env10;
+        if (SUCCEEDED(m_env.As(&env10)) && env10) {
+            ComPtr<ICoreWebView2ControllerOptions> ctrl_opts;
+            if (SUCCEEDED(env10->CreateCoreWebView2ControllerOptions(&ctrl_opts)) && ctrl_opts) {
+                ctrl_opts->put_IsInPrivateModeEnabled(TRUE);
+                if (SUCCEEDED(env10->CreateCoreWebView2ControllerWithOptions(m_hwnd, ctrl_opts.Get(), on_controller.Get()))) {
+                    return;
+                }
+            }
+        }
+    }
+    if (FAILED(m_env->CreateCoreWebView2Controller(m_hwnd, on_controller.Get()))) {
+        deferral->Complete();
     }
 }
 

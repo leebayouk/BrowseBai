@@ -549,6 +549,7 @@ private:
         }
         m_config.saved_extension_folders.push_back(w);
         ScheduleConfigSave();
+        FlushConfigSave();
     }
 
     void ForgetSavedExtensionFolder(const std::string& ext_id, const std::string& ext_name) {
@@ -574,11 +575,12 @@ private:
         if (changed) {
             m_config.saved_extension_folders = std::move(kept);
             ScheduleConfigSave();
+            FlushConfigSave();
         }
     }
 
     void DeduplicateInstalledExtensions(const std::string& preferred_id = "") {
-        if (!m_tabs || m_cachedExtensions.empty()) return;
+        if (!m_tabs || m_cachedExtensions.empty() || m_savedExtsRestoring > 0) return;
 
         // 1. Collect identities with disk manifest "key" status so official Store copies always win over old unpacked copies
         std::unordered_set<std::string> valid_ids;
@@ -1539,6 +1541,25 @@ private:
             m_cachedExtensions = std::move(exts);
             SyncNativeMessagingHostsToEdge();
 
+            // Sync any currently-loaded or pinned BrowseBai-staged extensions into saved_extension_folders
+            {
+                std::error_code ec;
+                const auto bb_ext_root = GetAppDataDir() / L"Extensions";
+                const std::string root_l = ToLowerAsciiStr(WideToUtf8(bb_ext_root.wstring()));
+                for (const auto& e : m_cachedExtensions) {
+                    const auto dir = LocateExtensionManifestDir(e.id, e.name);
+                    if (!dir.empty() && ToLowerAsciiStr(WideToUtf8(dir.wstring())).starts_with(root_l)) {
+                        RememberSavedExtensionFolder(dir);
+                    }
+                }
+                for (const auto& pid : m_config.pinned_extensions) {
+                    const auto cand = bb_ext_root / Utf8ToWide(pid);
+                    if (std::filesystem::exists(cand / L"manifest.json", ec)) {
+                        RememberSavedExtensionFolder(cand);
+                    }
+                }
+            }
+
             // Auto-restore any user-enabled extensions that WebView2 dropped between sessions
             if (!m_savedExtsRestored && !m_config.saved_extension_folders.empty() && m_tabs) {
                 m_savedExtsRestored = true;
@@ -1560,10 +1581,22 @@ private:
                 }
                 const auto missing_folders = FindMissingSavedExtensionFolders(saved_entries, installed_ids);
                 if (!missing_folders.empty()) {
+                    m_savedExtsRestoring += static_cast<int>(missing_folders.size());
+                    auto any_ok = std::make_shared<bool>(false);
                     for (const auto& mf : missing_folders) {
                         m_tabs->InstallExtensionFromFolder(std::filesystem::path(Utf8ToWide(mf)),
-                            [this, run_detector](bool ok, const std::wstring&) {
-                                if (ok) RefreshExtensionsAndMaybeDetect(run_detector);
+                            [this, run_detector, any_ok](bool ok, const std::wstring&) {
+                                if (ok) *any_ok = true;
+                                if (m_savedExtsRestoring > 0) --m_savedExtsRestoring;
+                                if (m_savedExtsRestoring == 0) {
+                                    RefreshExtensionsAndMaybeDetect(run_detector);
+                                    if (*any_ok && m_tabs) {
+                                        if (const auto* tab = m_tabs->ActiveTab();
+                                            tab && !tab->is_internal_page && !tab->is_native_start) {
+                                            m_tabs->ReloadOrStop();
+                                        }
+                                    }
+                                }
                             });
                     }
                     return;
@@ -3524,6 +3557,7 @@ private:
     bool m_skipAutoUpdate = false;
     bool m_autoPinNextExt = false;
     bool m_savedExtsRestored = false;
+    int m_savedExtsRestoring = 0;
     bool m_updateInProgress = false;
     int m_updatePercent = 0;
     std::wstring m_updateStageText;

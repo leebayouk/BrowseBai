@@ -68,6 +68,7 @@ struct TabTokens {
     EventRegistrationToken history_changed{};
     EventRegistrationToken title{};
     EventRegistrationToken new_win{};
+    EventRegistrationToken win_close{};
     EventRegistrationToken proc_failed{};
     EventRegistrationToken favicon{};
     EventRegistrationToken status_bar{};
@@ -259,7 +260,8 @@ private:
     void FetchFaviconForTab(int tab_id);
     void NavigateTabToCurrentUrl(BrowserTab* tab);
     void AttachWebViewToTab(int tab_id);
-    void ConfigureAttachedController(int tab_id, ICoreWebView2Controller* controller);
+    void ConfigureAttachedController(int tab_id, ICoreWebView2Controller* controller, bool skip_initial_navigate = false);
+    void OpenTabForNewWindowRequest(ICoreWebView2NewWindowRequestedEventArgs* args, bool is_private, const std::wstring& target_url);
     void ApplyAdShieldFilters(BrowserTab& tab, bool enable);
     void RecycleOrCloseController(BrowserTab& tab);
     void EvictStalePooledController(bool force);

@@ -506,6 +506,15 @@ int main() {
     assert(sugs.size() == 3 && sugs[0] == "facebook login" && sugs[2] == "facebook marketplace");
     assert(ParseGoogleSuggestJson("invalid", 5).empty());
 
-    std::cout << "All BrowseBai v1.7.2 pure-logic tests passed (39 suites).\n";
+    
+    // 40. v1.7.3: Saved extension restore deduplication across case & duplicate folder paths
+    std::vector<SavedExtEntry> dup_saved = {
+        {"C:\\Ext\\ejoleppdfgjdndddcjoehopknmiglojp", "ejoleppdfgjdndddcjoehopknmiglojp", "Mister Download Manager"},
+        {"c:\\ext\\ejoleppdfgjdndddcjoehopknmiglojp", "ejoleppdfgjdndddcjoehopknmiglojp", "Mister Download Manager"},
+    };
+    auto missing_dedup = FindMissingSavedExtensionFolders(dup_saved, {});
+    assert(missing_dedup.size() == 1);
+
+    std::cout << "All BrowseBai v1.7.3 pure-logic tests passed (40 suites).\n";
     return 0;
 }
