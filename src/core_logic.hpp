@@ -131,4 +131,16 @@ std::string ExportBookmarksNetscapeHtml(const std::vector<BookmarkExportItem>& b
 std::vector<BookmarkExportItem> ImportBookmarksNetscapeHtml(std::string_view html);
 std::string BuildErrorPageHtml(std::string_view failed_url, std::string_view error_name);
 
+
+struct AccentPalette {
+    std::string_view id;
+    std::string_view name;
+    uint32_t rgb;           // 0xRRGGBB for Direct2D ColorF
+    std::string_view hex;   // "#RRGGBB" for CSS --accent
+    std::string_view hover; // "#RRGGBB" for CSS --accent-hover
+};
+
+AccentPalette GetAccentPalette(std::string_view accent_id);
+std::string NormalizeAccentId(std::string_view accent_id);
+
 } // namespace browsebai

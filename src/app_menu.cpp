@@ -74,16 +74,16 @@ void AppMenuPopup::BuildRows() {
     m_subHits.clear();
     const float s = m_state.dpi_scale;
     const float wf = static_cast<float>(m_width);
-    const float row_h = 29.0f * s;
-    const float sec_h = 18.0f * s;
-    const float sep_h = 8.0f * s;
-    const float pad_x = 10.0f * s;
-    float y = 10.0f * s;
+    const float row_h = 26.0f * s;
+    const float sec_h = 15.0f * s;
+    const float sep_h = 6.0f * s;
+    const float pad_x = 8.0f * s;
+    float y = 8.0f * s;
 
-    // 1. Top 4-tile Quick Action Strip (New Tab, InPrivate, Bookmarks, Settings)
+    // 1. Compact 4-tile Quick Action Strip
     {
-        const float tile_h = 48.0f * s;
-        const float gap = 6.0f * s;
+        const float tile_h = 42.0f * s;
+        const float gap = 5.0f * s;
         const float tile_w = (wf - pad_x * 2.0f - gap * 3.0f) * 0.25f;
         const struct {
             AppMenuCommand cmd;
@@ -103,7 +103,7 @@ void AppMenuPopup::BuildRows() {
             tx += tile_w + gap;
         }
         m_rows.push_back({RowKind::QuickTiles, AppMenuCommand::None, IconKind::None, L"", L"", y, y + tile_h});
-        y += tile_h + 6.0f * s;
+        y += tile_h + 4.0f * s;
     }
 
     auto add_sep = [&]() {
@@ -121,7 +121,7 @@ void AppMenuPopup::BuildRows() {
     };
 
     add_sep();
-    add_section(L"WINDOW & TABS");
+    add_section(L"TABS & WINDOW");
     add_action(AppMenuCommand::NewWindow, IconKind::NewWindow, L"New window", L"Ctrl+N");
     add_action(AppMenuCommand::ReopenClosedTab, IconKind::ReopenTab, L"Reopen closed tab", L"Ctrl+Shift+T");
     add_action(AppMenuCommand::TabSwitcher, IconKind::TabStack, L"Tab switcher...", L"Ctrl+Shift+A");
@@ -129,49 +129,46 @@ void AppMenuPopup::BuildRows() {
     add_sep();
     add_section(L"LIBRARY");
     {
-        const float h = 32.0f * s;
+        const float h = 29.0f * s;
         m_rows.push_back({RowKind::BookmarksBarToggle, AppMenuCommand::None, IconKind::BookmarksBar, L"Bookmarks bar", L"", y, y + h});
-        m_subHits.push_back({AppMenuCommand::ToggleBookmarksBarOn, D2D1::RectF(wf - 94.0f * s, y + 4.0f * s, wf - 52.0f * s, y + h - 4.0f * s), false});
-        m_subHits.push_back({AppMenuCommand::ToggleBookmarksBarOff, D2D1::RectF(wf - 50.0f * s, y + 4.0f * s, wf - 10.0f * s, y + h - 4.0f * s), false});
+        m_subHits.push_back({AppMenuCommand::ToggleBookmarksBarOn, D2D1::RectF(wf - 86.0f * s, y + 3.0f * s, wf - 48.0f * s, y + h - 3.0f * s), false});
+        m_subHits.push_back({AppMenuCommand::ToggleBookmarksBarOff, D2D1::RectF(wf - 46.0f * s, y + 3.0f * s, wf - 8.0f * s, y + h - 3.0f * s), false});
         y += h;
     }
     add_action(AppMenuCommand::History, IconKind::HistoryClock, L"History", L"Ctrl+H");
     add_action(AppMenuCommand::Downloads, IconKind::DownloadsTray, L"Downloads", L"Ctrl+J");
     add_action(AppMenuCommand::Extensions, IconKind::ExtensionsTiles, L"Extensions", L"");
-    add_action(AppMenuCommand::ClearBrowsingData, IconKind::ClearSweep, L"Clear browsing data...", L"Ctrl+Shift+Del");
+    add_action(AppMenuCommand::ClearBrowsingData, IconKind::ClearSweep, L"Clear data...", L"Ctrl+Shift+Del");
 
     add_sep();
-    add_section(L"VIEW & TOOLS");
+    add_section(L"PAGE & TOOLS");
     {
-        const float h = 32.0f * s;
+        const float h = 29.0f * s;
         m_rows.push_back({RowKind::ZoomRow, AppMenuCommand::None, IconKind::ZoomLens, L"Zoom", L"", y, y + h});
-        m_subHits.push_back({AppMenuCommand::ZoomOut, D2D1::RectF(wf - 150.0f * s, y + 4.0f * s, wf - 122.0f * s, y + h - 4.0f * s), false});
-        m_subHits.push_back({AppMenuCommand::ZoomReset, D2D1::RectF(wf - 120.0f * s, y + 4.0f * s, wf - 74.0f * s, y + h - 4.0f * s), false});
-        m_subHits.push_back({AppMenuCommand::ZoomIn, D2D1::RectF(wf - 72.0f * s, y + 4.0f * s, wf - 44.0f * s, y + h - 4.0f * s), false});
-        m_subHits.push_back({AppMenuCommand::ToggleFullscreen, D2D1::RectF(wf - 38.0f * s, y + 4.0f * s, wf - 10.0f * s, y + h - 4.0f * s), true});
+        m_subHits.push_back({AppMenuCommand::ZoomOut, D2D1::RectF(wf - 140.0f * s, y + 3.0f * s, wf - 114.0f * s, y + h - 3.0f * s), false});
+        m_subHits.push_back({AppMenuCommand::ZoomReset, D2D1::RectF(wf - 112.0f * s, y + 3.0f * s, wf - 68.0f * s, y + h - 3.0f * s), false});
+        m_subHits.push_back({AppMenuCommand::ZoomIn, D2D1::RectF(wf - 66.0f * s, y + 3.0f * s, wf - 40.0f * s, y + h - 3.0f * s), false});
+        m_subHits.push_back({AppMenuCommand::ToggleFullscreen, D2D1::RectF(wf - 36.0f * s, y + 3.0f * s, wf - 8.0f * s, y + h - 3.0f * s), true});
         y += h;
     }
-    add_action(AppMenuCommand::Print, IconKind::PrintDoc, L"Print / Save PDF...", L"Ctrl+P");
-    add_action(AppMenuCommand::FindInPage, IconKind::FindPage, L"Find in page...", L"Ctrl+F");
+    add_action(AppMenuCommand::Print, IconKind::PrintDoc, L"Print / Save PDF", L"Ctrl+P");
+    add_action(AppMenuCommand::FindInPage, IconKind::FindPage, L"Find in page", L"Ctrl+F");
     add_action(AppMenuCommand::SavePage, IconKind::SavePage, L"Save page as...", L"Ctrl+S");
-    add_action(AppMenuCommand::PictureInPicture, IconKind::PipWindow, L"Picture-in-Picture", L"Ctrl+Shift+P");
     add_action(AppMenuCommand::ToggleMuteAll, IconKind::AudioMute,
                m_state.all_audible_muted ? L"Unmute all audio" : L"Mute all audio", L"Ctrl+Shift+M");
     add_action(AppMenuCommand::DevTools, IconKind::DevCode, L"Developer tools", L"F12");
-    add_action(AppMenuCommand::ViewSource, IconKind::ViewSource, L"View page source", L"Ctrl+U");
 
     add_sep();
     add_action(AppMenuCommand::Exit, IconKind::ExitDoor, L"Exit BrowseBai", L"Alt+F4");
     add_sep();
 
-    // Footer with version + clickable Update pill
     {
-        const float fh = 28.0f * s;
+        const float fh = 25.0f * s;
         std::wstring ver = L"BrowseBai v" + std::wstring(kAppVersion);
         m_rows.push_back({RowKind::Footer, AppMenuCommand::None, IconKind::UpdateSpark, ver, L"", y, y + fh});
         m_subHits.push_back({AppMenuCommand::CheckUpdates,
-                             D2D1::RectF(wf - 118.0f * s, y + 3.0f * s, wf - 10.0f * s, y + fh - 3.0f * s), true});
-        y += fh + 8.0f * s;
+                             D2D1::RectF(wf - 108.0f * s, y + 2.0f * s, wf - 8.0f * s, y + fh - 2.0f * s), true});
+        y += fh + 6.0f * s;
     }
 
     m_height = static_cast<int>(std::lround(y));
@@ -182,7 +179,7 @@ void AppMenuPopup::Show(HINSTANCE hInst, HWND owner, int anchor_right_screen_x, 
     m_owner = owner;
     m_state = state;
     m_onCommand = std::move(on_command);
-    m_width = static_cast<int>(std::lround(314.0f * m_state.dpi_scale));
+    m_width = static_cast<int>(std::lround(278.0f * m_state.dpi_scale));
     BuildRows();
 
     if (!m_hwnd) {
@@ -285,6 +282,7 @@ void AppMenuPopup::EnsureD2D() {
         }
     }
 
+    if (m_brAccent) m_brAccent->SetColor(D2D1::ColorF(m_state.accent_rgb));
     if (!m_dcTarget && m_d2dFactory) {
         D2D1_RENDER_TARGET_PROPERTIES props = D2D1::RenderTargetProperties(
             D2D1_RENDER_TARGET_TYPE_DEFAULT,
@@ -293,13 +291,13 @@ void AppMenuPopup::EnsureD2D() {
             D2D1_RENDER_TARGET_USAGE_NONE,
             D2D1_FEATURE_LEVEL_DEFAULT);
         if (SUCCEEDED(m_d2dFactory->CreateDCRenderTarget(&props, m_dcTarget.GetAddressOf())) && m_dcTarget) {
-            m_dcTarget->CreateSolidColorBrush(D2D1::ColorF(0x131923), m_brBg.GetAddressOf());
+            m_dcTarget->CreateSolidColorBrush(D2D1::ColorF(0x121824), m_brBg.GetAddressOf());
             m_dcTarget->CreateSolidColorBrush(D2D1::ColorF(0x2B3548), m_brBorder.GetAddressOf());
             m_dcTarget->CreateSolidColorBrush(D2D1::ColorF(0x1E293B), m_brHover.GetAddressOf());
             m_dcTarget->CreateSolidColorBrush(D2D1::ColorF(0x3B1622), m_brDangerHover.GetAddressOf());
             m_dcTarget->CreateSolidColorBrush(D2D1::ColorF(0xF43F5E), m_brDanger.GetAddressOf());
             m_dcTarget->CreateSolidColorBrush(D2D1::ColorF(0x1A2232), m_brPill.GetAddressOf());
-            m_dcTarget->CreateSolidColorBrush(D2D1::ColorF(0x38BDF8), m_brAccent.GetAddressOf());
+            m_dcTarget->CreateSolidColorBrush(D2D1::ColorF(m_state.accent_rgb), m_brAccent.GetAddressOf());
             m_dcTarget->CreateSolidColorBrush(D2D1::ColorF(0x10B981), m_brOk.GetAddressOf());
             m_dcTarget->CreateSolidColorBrush(D2D1::ColorF(0xE2E8F0), m_brText.GetAddressOf());
             m_dcTarget->CreateSolidColorBrush(D2D1::ColorF(0x94A3B8), m_brMuted.GetAddressOf());
@@ -547,7 +545,7 @@ void AppMenuPopup::Paint(HDC dc) {
         const float hf = static_cast<float>(m_height);
 
         m_dcTarget->BeginDraw();
-        m_dcTarget->Clear(D2D1::ColorF(0x131923));
+        m_dcTarget->Clear(D2D1::ColorF(0x121824));
         m_dcTarget->DrawRoundedRectangle(
             D2D1::RoundedRect(D2D1::RectF(0.5f, 0.5f, wf - 0.5f, hf - 0.5f), 8.0f * s, 8.0f * s),
             m_brBorder.Get(), 1.0f);
@@ -559,11 +557,11 @@ void AppMenuPopup::Paint(HDC dc) {
                                              hov ? m_brHover.Get() : m_brPill.Get());
             m_dcTarget->DrawRoundedRectangle(D2D1::RoundedRect(qt.rect, 8.0f * s, 8.0f * s),
                                              hov ? m_brAccent.Get() : m_brSep.Get(), 1.0f);
-            D2D1_RECT_F icon_rc{qt.rect.left, qt.rect.top + 6.0f * s, qt.rect.right, qt.rect.top + 28.0f * s};
+            D2D1_RECT_F icon_rc{qt.rect.left, qt.rect.top + 4.0f * s, qt.rect.right, qt.rect.top + 24.0f * s};
             DrawOriginalIcon(qt.icon, icon_rc, hov ? m_brText.Get() : m_brMuted.Get(),
                              qt.cmd == AppMenuCommand::Settings && m_state.update_available);
             if (m_tileFmt) {
-                D2D1_RECT_F lbl_rc{qt.rect.left + 2.0f * s, qt.rect.top + 28.0f * s, qt.rect.right - 2.0f * s, qt.rect.bottom - 3.0f * s};
+                D2D1_RECT_F lbl_rc{qt.rect.left + 2.0f * s, qt.rect.top + 24.0f * s, qt.rect.right - 2.0f * s, qt.rect.bottom - 2.0f * s};
                 m_dcTarget->DrawTextW(qt.label.c_str(), static_cast<UINT32>(qt.label.size()),
                                       m_tileFmt.Get(), lbl_rc, hov ? m_brText.Get() : m_brMuted.Get());
             }

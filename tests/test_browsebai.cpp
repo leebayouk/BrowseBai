@@ -199,6 +199,21 @@ int main() {
     const std::string bm_page = BuildInternalPageHtml(kBookmarksUrl, snap);
     assert(bm_page.find("Import HTML") != std::string::npos && bm_page.find("Export HTML") != std::string::npos);
 
-    std::cout << "All BrowseBai v1.5.0 pure-logic tests passed (13 suites).\n";
+    
+    // 14. v1.5.2: Accent color palettes & Settings accent picker
+    assert(GetAccentPalette("cyan").rgb == 0x38BDF8u);
+    assert(GetAccentPalette("indigo").rgb == 0x818CF8u);
+    assert(GetAccentPalette("emerald").rgb == 0x34D399u);
+    assert(GetAccentPalette("amber").rgb == 0xFBBF24u);
+    assert(GetAccentPalette("rose").rgb == 0xFB7185u);
+    assert(NormalizeAccentId("  ROSE ") == "rose");
+    assert(NormalizeAccentId("invalid") == "cyan");
+
+    snap.accent_color = "emerald";
+    const std::string st152 = BuildInternalPageHtml(kSettingsUrl, snap);
+    assert(st152.find("Accent Color") != std::string::npos);
+    assert(st152.find("\"accent_color\":\"emerald\"") != std::string::npos);
+
+    std::cout << "All BrowseBai v1.5.2 pure-logic tests passed (14 suites).\n";
     return 0;
 }

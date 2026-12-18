@@ -200,6 +200,7 @@ public:
                      SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
 
         m_renderer.Initialize(m_dpi);
+        ApplyAccentColor();
         CreateChildControls();
         CreateTooltipControl();
         CreateHoverPreviewWindow();
@@ -451,6 +452,16 @@ private:
         return st;
     }
 
+    void ApplyAccentColor() {
+        const auto pal = GetAccentPalette(m_config.accent_color);
+        m_renderer.SetAccentRgb(pal.rgb);
+        const BYTE r = static_cast<BYTE>((pal.rgb >> 16) & 0xFF);
+        const BYTE g = static_cast<BYTE>((pal.rgb >> 8) & 0xFF);
+        const BYTE b = static_cast<BYTE>(pal.rgb & 0xFF);
+        if (m_acAccentBrush) DeleteObject(m_acAccentBrush);
+        m_acAccentBrush = CreateSolidBrush(RGB(r, g, b));
+    }
+
     void ScheduleConfigSave() {
         m_configDirty = true;
         if (m_hwnd) {
@@ -505,6 +516,7 @@ private:
         st.all_audible_muted = (m_tabs && m_tabs->AreAllAudibleMuted());
         st.zoom_percent = static_cast<int>(std::lround((m_tabs ? m_tabs->ActiveZoomFactor() : 1.0) * 100.0));
         st.dpi_scale = m_renderer.Metrics().scale;
+        st.accent_rgb = GetAccentPalette(m_config.accent_color).rgb;
 
         m_appMenu.Show(m_hInst, m_hwnd, pt.x, pt.y, st, [this](AppMenuCommand cmd) {
             HandleAppMenuCommand(cmd);
@@ -724,7 +736,7 @@ private:
     }
 
     void CreateChildControls() {
-        m_editBgBrush = CreateSolidBrush(RGB(28, 34, 46));
+        m_editBgBrush = CreateSolidBrush(RGB(23, 31, 46));
         m_hoverBgBrush = CreateSolidBrush(RGB(20, 26, 36));
         m_acSelBgBrush = CreateSolidBrush(RGB(30, 39, 56));
         m_acAccentBrush = CreateSolidBrush(RGB(56, 189, 248));
@@ -903,6 +915,7 @@ private:
         UiPageSnapshot s;
         s.app_version = kAppVersionUtf8;
         s.search_engine = m_config.search_engine;
+        s.accent_color = m_config.accent_color;
         s.idle_suspend_minutes = m_config.idle_suspend_minutes;
         s.tracking_prevention_level = m_config.tracking_prevention_level;
         s.prefer_dark_web = m_config.prefer_dark_web;
@@ -1095,6 +1108,14 @@ private:
             return;
         }
 
+        if (action == "set_accent") {
+            m_config.accent_color = NormalizeAccentId(value);
+            ApplyAccentColor();
+            ScheduleConfigSave();
+            InvalidateAllChrome();
+            m_tabs->PushSnapshotToInternalTabs();
+            return;
+        }
         if (action == "set_search") {
             m_config.search_engine = value;
             SaveConfig(m_config);
@@ -1964,7 +1985,7 @@ private:
             case WM_CTLCOLORLISTBOX: {
                 HDC hdc = reinterpret_cast<HDC>(wp);
                 SetTextColor(hdc, RGB(226, 232, 240));
-                SetBkColor(hdc, RGB(28, 34, 46));
+                SetBkColor(hdc, RGB(23, 31, 46));
                 return reinterpret_cast<LRESULT>(m_editBgBrush);
             }
 
@@ -2234,7 +2255,7 @@ private:
         if (msg == WM_CTLCOLOREDIT || msg == WM_CTLCOLORLISTBOX) {
             HDC dc = reinterpret_cast<HDC>(wp);
             SetTextColor(dc, RGB(226, 232, 240));
-            SetBkColor(dc, RGB(28, 34, 46));
+            SetBkColor(dc, RGB(23, 31, 46));
             return reinterpret_cast<LRESULT>(self->m_editBgBrush);
         }
         if (msg == WM_COMMAND) {

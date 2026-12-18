@@ -48,6 +48,7 @@ struct AppMenuState {
     bool all_audible_muted = false;
     int zoom_percent = 100;
     float dpi_scale = 1.0f;
+    uint32_t accent_rgb = 0x38BDF8u;
 };
 
 class AppMenuPopup {
@@ -152,8 +153,8 @@ private:
     std::vector<MenuRow> m_rows;
     std::vector<SubHit> m_subHits;
     AppMenuCommand m_hoverCmd = AppMenuCommand::None;
-    int m_width = 314;
-    int m_height = 610;
+    int m_width = 278;
+    int m_height = 468;
     bool m_tracking = false;
     CachedBuffer m_buffer;
 

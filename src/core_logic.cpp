@@ -831,4 +831,18 @@ std::string BuildErrorPageHtml(std::string_view failed_url, std::string_view err
     return h.str();
 }
 
+
+AccentPalette GetAccentPalette(std::string_view accent_id) {
+    const std::string id = ToLowerAscii(Trim(accent_id));
+    if (id == "indigo")  return {"indigo",  "Indigo",  0x818CF8u, "#818cf8", "#a5b4fc"};
+    if (id == "emerald") return {"emerald", "Emerald", 0x34D399u, "#34d399", "#6ee7b7"};
+    if (id == "amber")   return {"amber",   "Amber",   0xFBBF24u, "#fbbf24", "#fde68a"};
+    if (id == "rose")    return {"rose",    "Rose",    0xFB7185u, "#fb7185", "#fda4af"};
+    return {"cyan", "Cyan", 0x38BDF8u, "#38bdf8", "#7dd3fc"};
+}
+
+std::string NormalizeAccentId(std::string_view accent_id) {
+    return std::string(GetAccentPalette(accent_id).id);
+}
+
 } // namespace browsebai

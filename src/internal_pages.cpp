@@ -9,7 +9,7 @@ namespace {
 
 constexpr const char* kSharedCss = R"CSS(
 *{box-sizing:border-box;margin:0;padding:0;font-family:'Segoe UI',system-ui,-apple-system,sans-serif}
-:root{--bg:#0e121a;--panel:#141a24;--card:#182030;--border:#253044;--accent:#38bdf8;--accent-hover:#7dd3fc;--ok:#10b981;--warn:#f59e0b;--danger:#e11d48;--text:#e2e8f0;--muted:#94a3b8}
+:root{--bg:#0b0f17;--panel:#121824;--card:#171f2e;--border:#243044;--accent:#38bdf8;--accent-hover:#7dd3fc;--ok:#10b981;--warn:#f59e0b;--danger:#e11d48;--text:#e2e8f0;--muted:#94a3b8}
 body{background:var(--bg);color:var(--text);min-height:100vh;line-height:1.45}
 a{color:var(--accent);text-decoration:none}
 .topbar{position:sticky;top:0;z-index:10;background:rgba(14,18,26,.94);backdrop-filter:blur(10px);border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;padding:12px 24px;gap:16px}
@@ -86,7 +86,7 @@ std::string SharedBridgeScript(const UiPageSnapshot& snap) {
     return "<script>let STATE=" + SerializeSnapshotJson(snap) + ";"
            "function send(action,value=''){if(window.chrome&&window.chrome.webview){window.chrome.webview.postMessage(action+'|'+value);}}"
            "function esc(s){return String(s==null?'':s).replace(/[&<>\"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',\"'\":'&#39;'}[c]));}"
-           "window.__bbUpdate=function(next){STATE=next;if(typeof render==='function')render();};"
+           "const ACCENTS={cyan:['#38bdf8','#7dd3fc'],indigo:['#818cf8','#a5b4fc'],emerald:['#34d399','#6ee7b7'],amber:['#fbbf24','#fde68a'],rose:['#fb7185','#fda4af']};function applyAccent(){const a=ACCENTS[STATE.accent_color]||ACCENTS.cyan;document.documentElement.style.setProperty('--accent',a[0]);document.documentElement.style.setProperty('--accent-hover',a[1]);}applyAccent();window.__bbUpdate=function(next){STATE=next;applyAccent();if(typeof render==='function')render();};"
            "</script>";
 }
 
@@ -272,6 +272,7 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
       << "<div class='row'><div><div class='row-title'>Default Search Engine</div><div class='row-desc'>Used for address bar searches and the New Tab search box</div></div><div id='se-pills' class='pills'></div></div>"
       << "<div class='row'><div><div class='row-title'>Restore Open Tabs on Startup</div><div class='row-desc'>Reopen your previous browsing session automatically</div></div>"
       << "<label class='switch'><input id='chk-restore' type='checkbox' onchange=\"send('toggle_restore',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
+      << "<div class='row'><div><div class='row-title'>Accent Color</div><div class='row-desc'>Applies live to tabs, URL bar focus ring, App Menu, and internal pages</div></div><div id='accent-pills' class='pills'></div></div>"
       << "<div class='row'><div><div class='row-title'>Show Bookmarks Bar (Ctrl+Shift+B)</div><div class='row-desc'>Compact bookmarks strip below the address bar for one-click access</div></div>"
       << "<label class='switch'><input id='chk-bmbar' type='checkbox' onchange=\"send('toggle_bmbar',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
       << "<div class='row'><div><div class='row-title'>Auto-Detect Extensions on Startup</div><div class='row-desc'>Scan BrowseBai and local Chrome/Edge/Brave folders and prompt to enable or disable</div></div>"
@@ -305,6 +306,7 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
 const ENGINES=[['google','Google'],['duckduckgo','DuckDuckGo'],['brave','Brave Search'],['bing','Bing'],['startpage','Startpage']];
 const RAM_OPTS=[[5,'5 min'],[10,'10 min'],[30,'30 min'],[0,'Off']];
 const TRACK_OPTS=[[0,'Off'],[1,'Basic'],[2,'Balanced'],[3,'Strict']];
+const ACCENT_OPTS=[['cyan','Cyan','#38bdf8'],['indigo','Indigo','#818cf8'],['emerald','Emerald','#34d399'],['amber','Amber','#fbbf24'],['rose','Rose','#fb7185']];
 function render(){
   const b=document.getElementById('banner');
   if(STATE.banner_notice){b.textContent=STATE.banner_notice;b.classList.add('show');}else{b.classList.remove('show');}
@@ -313,6 +315,7 @@ function render(){
   document.getElementById('track-pills').innerHTML=TRACK_OPTS.map(([lvl,lbl])=>`<button class="pill ${STATE.tracking_prevention_level===lvl?'active':''}" onclick="send('set_tracking','${lvl}')">${lbl}</button>`).join('');
   document.getElementById('chk-darkweb').checked=!!STATE.prefer_dark_web;
   document.getElementById('chk-restore').checked=!!STATE.restore_session;
+  document.getElementById('accent-pills').innerHTML=ACCENT_OPTS.map(([id,lbl,hex])=>`<button class="pill ${STATE.accent_color===id?'active':''}" onclick="send('set_accent','${id}')"><span style="display:inline-block;width:9px;height:9px;border-radius:999px;background:${hex};margin-right:6px;vertical-align:middle"></span>${lbl}</button>`).join('');
   document.getElementById('chk-bmbar').checked=!!STATE.show_bookmarks_bar;
   document.getElementById('chk-autodetect').checked=!!STATE.auto_detect_extensions;
   document.getElementById('chk-autoupd').checked=!!STATE.auto_install_updates;
@@ -503,6 +506,7 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
     j << "{"
       << "\"app_version\":\"" << JsonEscape(snap.app_version) << "\","
       << "\"search_engine\":\"" << JsonEscape(snap.search_engine) << "\","
+      << "\"accent_color\":\"" << JsonEscape(snap.accent_color) << "\","
       << "\"idle_suspend_minutes\":" << snap.idle_suspend_minutes << ","
       << "\"tracking_prevention_level\":" << snap.tracking_prevention_level << ","
       << "\"prefer_dark_web\":" << (snap.prefer_dark_web ? "true" : "false") << ","

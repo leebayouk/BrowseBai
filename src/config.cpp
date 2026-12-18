@@ -93,6 +93,8 @@ AppConfig LoadConfig() {
         } else if (line.starts_with("search_engine=")) {
             const std::string eng = line.substr(14);
             if (!eng.empty()) cfg.search_engine = eng;
+        } else if (line.starts_with("accent=")) {
+            cfg.accent_color = NormalizeAccentId(line.substr(7));
         } else if (line.starts_with("dismiss_ext=")) {
             const auto k = line.substr(12);
             if (!k.empty()) cfg.dismissed_extensions.insert(k);
@@ -185,6 +187,7 @@ void SaveConfig(const AppConfig& cfg) {
         out << "bookmarks_bar=" << (cfg.show_bookmarks_bar ? "1" : "0") << "\n";
         out << "auto_update=" << (cfg.auto_install_updates ? "1" : "0") << "\n";
         out << "search_engine=" << cfg.search_engine << "\n";
+        out << "accent=" << NormalizeAccentId(cfg.accent_color) << "\n";
         out << "home=browsebai://newtab\n";
         for (const auto& k : cfg.dismissed_extensions) {
             out << "dismiss_ext=" << k << "\n";

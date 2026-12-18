@@ -76,9 +76,9 @@ struct HitRegion {
 
 struct ChromeLayoutMetrics {
     float scale = 1.0f;
-    int tab_bar_h = 38;
-    int nav_bar_h = 42;
-    int chrome_h = 80;
+    int tab_bar_h = 34;
+    int nav_bar_h = 38;
+    int chrome_h = 72;
     int bookmarks_bar_h = 28;
     int update_bar_h = 40;
     int perm_bar_h = 36;
@@ -149,6 +149,7 @@ public:
 
     void Initialize(UINT dpi);
     void SetDpi(UINT dpi);
+    void SetAccentRgb(uint32_t rgb);
     void ReleaseResources();
 
     const ChromeLayoutMetrics& Metrics() const { return m_metrics; }
@@ -227,6 +228,7 @@ private:
     std::unordered_map<int, float> m_tabAnimX;
     std::vector<HitRegion> m_hits;
     bool m_hitsDirty = true;
+    uint32_t m_accentRgb = 0x38BDF8u;
 };
 
 } // namespace browsebai
