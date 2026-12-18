@@ -29,6 +29,7 @@ if(WIN32)
         src/updater.cpp
         src/tab_manager.cpp
         ${CMAKE_BINARY_DIR}/generated/app.rc
+        resources/app.manifest
     )
 
     target_include_directories(BrowseBai PRIVATE
