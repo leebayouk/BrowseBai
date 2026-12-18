@@ -270,4 +270,10 @@ std::string NextWorkspaceName(std::string_view current, const std::vector<std::s
 std::string SerializeWorkspaceUrls(const std::vector<std::string>& urls);
 std::vector<std::string> ParseWorkspaceUrls(std::string_view raw);
 
+
+std::string NormalizeIdmExtensions(std::string_view raw_csv);
+bool ShouldHandoffDownloadToIdm(std::string_view filename, std::string_view url,
+                                int64_t total_bytes, int min_size_mb,
+                                std::string_view allowed_exts_csv);
+
 } // namespace browsebai

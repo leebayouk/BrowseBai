@@ -718,6 +718,33 @@ int main() {
     assert(st200.find("set_start_bg") != std::string::npos);
     assert(st200.find("switch_workspace") != std::string::npos);
 
-    std::cout << "All BrowseBai v2.0.0 pure-logic tests passed (63 suites).\n";
+    
+    // 64. v2.0.1: NormalizeIdmExtensions & ShouldHandoffDownloadToIdm
+    assert(NormalizeIdmExtensions(".ZIP, rar; .7z  ZIP ") == "zip,rar,7z");
+    assert(ShouldHandoffDownloadToIdm("archive.zip", "https://example.com/archive.zip", 10LL * 1024 * 1024, 5, "zip,rar,exe"));
+    assert(!ShouldHandoffDownloadToIdm("tiny.zip", "https://example.com/tiny.zip", 1024LL * 1024, 5, "zip,rar,exe")); // 1MB < 5MB
+    assert(!ShouldHandoffDownloadToIdm("photo.png", "https://example.com/photo.png", 20LL * 1024 * 1024, 5, "zip,rar,exe")); // wrong ext
+    assert(ShouldHandoffDownloadToIdm("installer.exe", "https://example.com/installer.exe", 0, 5, "zip,exe")); // unknown size + matching ext
+    assert(ShouldHandoffDownloadToIdm("anything.dat", "https://example.com/anything.dat", 1024, 0, "")); // 0MB + empty filter = allow all
+
+    // 65. v2.0.1: Settings & Shield flyout expose Per-Site Dark Mode, IDM rules, and Workspace tab counts
+    UiPageSnapshot s201;
+    s201.active_site_dark_mode = true;
+    s201.idm_min_size_mb = 25;
+    s201.idm_extensions = "zip,iso";
+    s201.workspace_counts = {{"Daily", 4}, {"Dev", 2}};
+    const std::string j201 = SerializeSnapshotJson(s201);
+    assert(j201.find("\"active_site_dark_mode\":true") != std::string::npos);
+    assert(j201.find("\"idm_min_size_mb\":25") != std::string::npos);
+    assert(j201.find("\"idm_extensions\":\"zip,iso\"") != std::string::npos);
+    assert(j201.find("\"workspace_counts\":{\"Daily\":4,\"Dev\":2}") != std::string::npos);
+    const std::string st201 = BuildInternalPageHtml(kSettingsUrl, s201);
+    assert(st201.find("set_idm_min_mb") != std::string::npos);
+    assert(st201.find("set_idm_exts") != std::string::npos);
+    const std::string sh201 = BuildToolbarFlyoutHtml("shield", s201);
+    assert(sh201.find("toggle_site_dark") != std::string::npos);
+    assert(sh201.find("Native Dark Mode") != std::string::npos);
+
+    std::cout << "All BrowseBai v2.0.1 pure-logic tests passed (65 suites).\n";
     return 0;
 }

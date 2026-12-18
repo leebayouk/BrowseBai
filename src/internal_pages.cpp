@@ -302,6 +302,8 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
       << "<label class='switch'><input id='chk-clear-exit' type='checkbox' onchange=\"send('toggle_clear_exit',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
       << "<div class='row'><div><div class='row-title'>Auto-Handoff Downloads to IDM</div><div class='row-desc'>Route file downloads to Internet Download Manager when installed</div></div>"
       << "<label class='switch'><input id='chk-idm' type='checkbox' onchange=\"send('toggle_idm',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
+      << "<div class='row'><div><div class='row-title'>IDM Minimum File Size</div><div class='row-desc'>Keep tiny files inside BrowseBai and hand off larger files to IDM</div></div><div id='idm-size-pills' class='pills'></div></div>"
+      << "<div class='row' style='flex-direction:column;align-items:stretch;gap:8px'><div class='row-title'>IDM File Types (comma-separated)</div><div class='actions'><input id='inp-idm-exts' class='inp' placeholder='zip,rar,7z,exe,msi,iso,mp4,mkv,pdf'><button class='btn primary' onclick=\"send('set_idm_exts',document.getElementById('inp-idm-exts').value)\">Save Types</button></div></div>"
       << "<div class='row'><div><div class='row-title'>Clear Browsing Data Now</div><div class='row-desc'>Immediately clears cookies, cache, DOM storage, and download history</div></div>"
       << "<button class='btn danger' onclick=\"send('clear_data_now')\">Clear Data</button></div>"
       << "</section>"
@@ -330,6 +332,7 @@ const ENGINES=[['google','Google'],['duckduckgo','DuckDuckGo'],['brave','Brave S
 const MEM_MODES=[['balanced','Balanced'],['ultralight','Ultra-Light']];
 const START_BGS=[['slate','Frosted Slate'],['indigo','Midnight Indigo'],['emerald','Aurora Emerald'],['crimson','Crimson Dusk'],['obsidian','Obsidian OLED']];
 const WORKSPACES=['Daily','Dev','Gaming','Study'];
+const IDM_SIZES=[[0,'All'],[5,'5 MB'],[10,'10 MB'],[25,'25 MB'],[50,'50 MB']];
 const RAM_OPTS=[[5,'5 min'],[10,'10 min'],[30,'30 min'],[0,'Off']];
 const DISCARD_OPTS=[[15,'15 min'],[30,'30 min'],[60,'60 min'],[0,'Off']];
 const TRACK_OPTS=[[0,'Off'],[1,'Basic'],[2,'Balanced'],[3,'Strict']];
@@ -359,7 +362,10 @@ function render(){
   const sndEl=document.getElementById('chk-sounds'); if(sndEl) sndEl.checked=!!STATE.ui_sounds_enabled;
   const vtEl=document.getElementById('chk-vtabs'); if(vtEl) vtEl.checked=!!STATE.vertical_tabs_enabled;
   const bgEl=document.getElementById('startbg-pills'); if(bgEl) bgEl.innerHTML=START_BGS.map(([id,lbl])=>`<button class="pill ${(STATE.start_bg_preset||'slate')===id?'active':''}" onclick="send('set_start_bg','${id}')">${lbl}</button>`).join('');
-  const wsEl=document.getElementById('ws-pills'); if(wsEl) wsEl.innerHTML=WORKSPACES.map(w=>`<button class="pill ${(STATE.active_workspace||'Daily')===w?'active':''}" onclick="send('switch_workspace','${w}')">${w}</button>`).join('');
+  const wsCounts=STATE.workspace_counts||{};
+  const wsEl=document.getElementById('ws-pills'); if(wsEl) wsEl.innerHTML=WORKSPACES.map(w=>{const c=wsCounts[w]||0;return `<button class="pill ${(STATE.active_workspace||'Daily')===w?'active':''}" onclick="send('switch_workspace','${w}')">${w}${c>0?' ('+c+')':''}</button>`;}).join('');
+  const iszEl=document.getElementById('idm-size-pills'); if(iszEl) iszEl.innerHTML=IDM_SIZES.map(([mb,lbl])=>`<button class="pill ${(STATE.idm_min_size_mb??5)===mb?'active':''}" onclick="send('set_idm_min_mb','${mb}')">${lbl}</button>`).join('');
+  const ieEl=document.getElementById('inp-idm-exts'); if(ieEl && document.activeElement!==ieEl) ieEl.value=STATE.idm_extensions||'';
   document.getElementById('chk-autodetect').checked=!!STATE.auto_detect_extensions;
   document.getElementById('chk-autoupd').checked=!!STATE.auto_install_updates;
   document.getElementById('chk-clear-exit').checked=!!STATE.clear_on_exit;
@@ -566,6 +572,14 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
     j.append(",\"memory_mode\":"); append_str(snap.memory_mode);
     j.append(",\"start_bg_preset\":"); append_str(snap.start_bg_preset);
     j.append(",\"active_workspace\":"); append_str(snap.active_workspace);
+    j.append(",\"workspace_counts\":{");
+    for (size_t i = 0; i < snap.workspace_counts.size(); ++i) {
+        if (i) j.push_back(',');
+        append_str(snap.workspace_counts[i].first);
+        j.push_back(':');
+        j.append(std::to_string(snap.workspace_counts[i].second));
+    }
+    j.push_back('}');
     j.append(",\"idle_suspend_minutes\":"); append_u64(snap.idle_suspend_minutes);
     j.append(",\"hard_discard_minutes\":"); append_u64(snap.hard_discard_minutes);
     j.append(",\"tracking_prevention_level\":"); j.append(std::to_string(snap.tracking_prevention_level));
@@ -573,6 +587,8 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
     j.append(",\"restore_session\":"); append_bool(snap.restore_session);
     j.append(",\"clear_on_exit\":"); append_bool(snap.clear_on_exit);
     j.append(",\"external_downloader_handoff\":"); append_bool(snap.external_downloader_handoff);
+    j.append(",\"idm_min_size_mb\":"); j.append(std::to_string(snap.idm_min_size_mb));
+    j.append(",\"idm_extensions\":"); append_str(snap.idm_extensions);
     j.append(",\"auto_detect_extensions\":"); append_bool(snap.auto_detect_extensions);
     j.append(",\"show_bookmarks_bar\":"); append_bool(snap.show_bookmarks_bar);
     j.append(",\"ui_sounds_enabled\":"); append_bool(snap.ui_sounds_enabled);
@@ -660,6 +676,7 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
     j.append(",\"active_url\":"); append_str(snap.active_url);
     j.append(",\"active_host\":"); append_str(snap.active_host);
     j.append(",\"active_site_shield_enabled\":"); append_bool(snap.active_site_shield_enabled);
+    j.append(",\"active_site_dark_mode\":"); append_bool(snap.active_site_dark_mode);
     j.append(",\"active_blocked_count\":"); j.append(std::to_string(snap.active_blocked_count));
     j.append(",\"media_tabs\":[");
     for (size_t i = 0; i < snap.media_tabs.size(); ++i) {
@@ -836,7 +853,9 @@ std::string BuildToolbarFlyoutHtml(std::string_view kind, const UiPageSnapshot& 
       << "      <div class='hero'><div class='hero-info'><div class='hero-t'>${esc(host)}</div><div class='hero-u'>${siteOn?'Blocking 3rd-party ads &amp; trackers':'Shield paused for this site'}</div></div>"
       << "      <button class='btn ${siteOn?'dg':'pri'}' onclick=\"send('toggle_site_shield')\">${siteOn?'Pause Site':'Resume Site'}</button></div>"
       << "      <div class='list'><div class='row'><div class='row-main'><div class='row-t'>Cosmetic Ad Hiding</div><div class='row-sub'>Collapses empty ad frames left after network blocking</div></div>"
-      << "      <button class='btn ${cosOn?'pri':''}' onclick=\"send('toggle_cosmetic','${cosOn?'0':'1'}')\">${cosOn?'On':'Off'}</button></div></div>"
+      << "      <button class='btn ${cosOn?'pri':''}' onclick=\"send('toggle_cosmetic','${cosOn?'0':'1'}')\">${cosOn?'On':'Off'}</button></div>"
+      << "      <div class='row'><div class='row-main'><div class='row-t'>Native Dark Mode</div><div class='row-sub'>Instant per-site dark theme without heavy extensions</div></div>"
+      << "      <button class='btn ${STATE.active_site_dark_mode?'pri':''}' onclick=\"send('toggle_site_dark')\">${STATE.active_site_dark_mode?'On':'Off'}</button></div></div>"
       << "      <div class='ft'><button class='ft-link' onclick=\"send('open_internal','browsebai://settings')\">Shield Settings &rarr;</button>"
       << "      <button class='ft-link' onclick=\"send('sleep_trim_ram')\">Trim RAM</button></div>`;"
       << "  } else if(KIND==='media'){"

@@ -178,6 +178,8 @@ public:
 
     // Native Ad Shield
     bool IsActiveSiteShieldEnabled() const;
+    bool IsActiveSiteDarkModeEnabled() const;
+    void ToggleActiveSiteDarkMode();
     int ActiveTabBlockedCount() const;
     void ToggleActiveSiteShield();
 
@@ -274,6 +276,7 @@ private:
     void ConfigureAttachedController(int tab_id, ICoreWebView2Controller* controller, bool skip_initial_navigate = false);
     void OpenTabForNewWindowRequest(ICoreWebView2NewWindowRequestedEventArgs* args, bool is_private, const std::wstring& target_url);
     void ApplyAdShieldFilters(BrowserTab& tab, bool enable);
+    void ApplySiteDarkMode(BrowserTab& tab);
     void RecycleOrCloseController(BrowserTab& tab);
     void EvictStalePooledController(bool force);
     BrowserTab* FindTabById(int tab_id);

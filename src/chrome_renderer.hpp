@@ -134,6 +134,7 @@ struct ChromeRenderState {
     bool url_focused = false;
     double active_zoom = 1.0;
     float tab_scroll_x = 0.0f;
+    float vert_tab_scroll_y = 0.0f;
     float nav_progress = 0.0f;
     float nav_progress_alpha = 0.0f;
     float nav_progress_shimmer = 0.0f;
@@ -202,6 +203,7 @@ public:
     int UrlEditLeftInset(int blocked_count) const;
     int BottomChromeHeight(bool is_fullscreen, bool has_download_bar) const;
     int LeftChromeWidth(bool is_fullscreen, bool vertical_tabs, bool sidebar_collapsed) const;
+    float MaxVerticalTabScrollY(int avail_h, const TabManager* tabs) const;
     float MaxTabScrollX(int client_w, const TabManager* tabs) const;
 
     void MarkHitsDirty() { m_hitsDirty = true; }

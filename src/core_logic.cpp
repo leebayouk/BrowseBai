@@ -2046,4 +2046,64 @@ std::vector<std::string> ParseWorkspaceUrls(std::string_view raw) {
     return out;
 }
 
+
+std::string NormalizeIdmExtensions(std::string_view raw_csv) {
+    std::string out;
+    std::unordered_set<std::string> seen;
+    size_t pos = 0;
+    while (pos < raw_csv.size()) {
+        const size_t sep = raw_csv.find_first_of(",; ", pos);
+        const std::string_view tok = (sep == std::string_view::npos) ? raw_csv.substr(pos) : raw_csv.substr(pos, sep - pos);
+        std::string clean = ToLowerAscii(Trim(tok));
+        while (!clean.empty() && clean.front() == '.') clean.erase(clean.begin());
+        clean.erase(std::remove_if(clean.begin(), clean.end(), [](unsigned char c) {
+            return !std::isalnum(c);
+        }), clean.end());
+        if (!clean.empty() && clean.size() <= 12 && seen.insert(clean).second) {
+            if (!out.empty()) out.push_back(',');
+            out.append(clean);
+        }
+        if (sep == std::string_view::npos) break;
+        pos = sep + 1;
+    }
+    return out;
+}
+
+bool ShouldHandoffDownloadToIdm(std::string_view filename, std::string_view url,
+                                int64_t total_bytes, int min_size_mb,
+                                std::string_view allowed_exts_csv) {
+    if (min_size_mb > 0 && total_bytes > 0) {
+        const int64_t min_bytes = static_cast<int64_t>(min_size_mb) * 1024LL * 1024LL;
+        if (total_bytes < min_bytes) return false;
+    }
+    const std::string norm_exts = NormalizeIdmExtensions(allowed_exts_csv);
+    if (norm_exts.empty()) return true;
+
+    auto extract_ext = [](std::string_view s) -> std::string {
+        const size_t q = s.find_first_of("?#");
+        if (q != std::string_view::npos) s = s.substr(0, q);
+        const size_t slash = s.find_last_of("/\\");
+        if (slash != std::string_view::npos) s = s.substr(slash + 1);
+        const size_t dot = s.rfind('.');
+        if (dot == std::string_view::npos || dot + 1 >= s.size()) return {};
+        return ToLowerAscii(Trim(s.substr(dot + 1)));
+    };
+
+    std::string ext = extract_ext(filename);
+    if (ext.empty()) ext = extract_ext(url);
+    if (ext.empty()) return false;
+
+    size_t pos = 0;
+    while (pos < norm_exts.size()) {
+        const size_t sep = norm_exts.find(',', pos);
+        const std::string_view item = (sep == std::string_view::npos)
+            ? std::string_view(norm_exts).substr(pos)
+            : std::string_view(norm_exts).substr(pos, sep - pos);
+        if (item == ext) return true;
+        if (sep == std::string_view::npos) break;
+        pos = sep + 1;
+    }
+    return false;
+}
+
 } // namespace browsebai

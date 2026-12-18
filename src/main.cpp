@@ -811,6 +811,7 @@ private:
         st.url_focused = (m_urlEdit && GetFocus() == m_urlEdit);
         st.active_zoom = m_tabs ? m_tabs->ActiveZoomFactor() : 1.0;
         st.tab_scroll_x = m_tabScrollX;
+        st.vert_tab_scroll_y = m_vertTabScrollY;
         st.nav_progress = m_navAnim.progress;
         st.nav_progress_alpha = m_navAnim.alpha;
         st.nav_progress_shimmer = m_navAnim.shimmer;
@@ -1394,6 +1395,15 @@ private:
         s.memory_mode = NormalizeMemoryMode(m_config.memory_mode);
         s.start_bg_preset = NormalizeStartBgPreset(m_config.start_bg_preset);
         s.active_workspace = NormalizeWorkspaceName(m_config.active_workspace);
+        for (const auto& wn : DefaultWorkspaceNames()) {
+            int cnt = 0;
+            if (wn == s.active_workspace && m_tabs) {
+                cnt = static_cast<int>(m_tabs->Tabs().size());
+            } else if (auto it = m_config.workspaces.find(wn); it != m_config.workspaces.end()) {
+                cnt = static_cast<int>(it->second.size());
+            }
+            s.workspace_counts.push_back({wn, cnt});
+        }
         s.idle_suspend_minutes = m_config.idle_suspend_minutes;
         s.hard_discard_minutes = m_config.hard_discard_minutes;
         s.tracking_prevention_level = m_config.tracking_prevention_level;
@@ -1401,6 +1411,8 @@ private:
         s.restore_session = m_config.restore_session;
         s.clear_on_exit = m_config.clear_on_exit;
         s.external_downloader_handoff = m_config.external_downloader_handoff;
+        s.idm_min_size_mb = m_config.idm_min_size_mb;
+        s.idm_extensions = NormalizeIdmExtensions(m_config.idm_extensions);
         s.auto_detect_extensions = m_config.auto_detect_extensions;
         s.show_bookmarks_bar = m_config.show_bookmarks_bar;
         s.ui_sounds_enabled = m_config.ui_sounds_enabled;
@@ -1457,6 +1469,7 @@ private:
             s.active_url = WideToUtf8(tab->url);
             s.active_host = ExtractHost(s.active_url);
             s.active_site_shield_enabled = m_tabs->IsActiveSiteShieldEnabled();
+        s.active_site_dark_mode = m_tabs->IsActiveSiteDarkModeEnabled();
             s.active_blocked_count = m_tabs->ActiveTabBlockedCount();
         }
         if (m_tabs) {
@@ -1541,15 +1554,10 @@ private:
                 }
             }
 
-            // WebView2 unpacked extensions can stay dormant across restarts until soft-reloaded once
-            if (!m_extensionsWokenOnStartup && !m_cachedExtensions.empty() && m_tabs) {
-                m_extensionsWokenOnStartup = true;
-                m_tabs->WakeEnabledExtensions([this](int woke) {
-                    if (woke > 0 && m_tabs) {
-                        m_tabs->ForceReloadWebTabs();
-                    }
-                });
-            } else if (m_tabs) {
+            // Mark extension startup ready immediately for instant popup opens;
+            // OpenExtensionPopup() soft-reloads a specific extension on demand only if navigation fails.
+            m_extensionsWokenOnStartup = true;
+            if (m_tabs) {
                 m_tabs->MarkExtensionsStartupComplete();
             }
 
@@ -1812,6 +1820,13 @@ private:
             m_tabs->PushSnapshotToInternalTabs();
             return;
         }
+        if (action == "toggle_site_dark") {
+            m_tabs->ToggleActiveSiteDarkMode();
+            m_sounds.Play(UiSoundKind::Click);
+            ScheduleConfigSave();
+            m_tabs->PushSnapshotToInternalTabs();
+            return;
+        }
         if (action == "toggle_site_shield") {
             m_tabs->ToggleActiveSiteShield();
             LayoutControls();
@@ -1888,6 +1903,19 @@ private:
         if (action == "toggle_clear_exit") {
             m_config.clear_on_exit = (value == "1");
             ScheduleConfigSave();
+            m_tabs->PushSnapshotToInternalTabs();
+            return;
+        }
+        if (action == "set_idm_min_mb") {
+            try { m_config.idm_min_size_mb = std::clamp(std::stoi(value), 0, 1024); } catch (...) {}
+            ScheduleConfigSave();
+            m_tabs->PushSnapshotToInternalTabs();
+            return;
+        }
+        if (action == "set_idm_exts") {
+            m_config.idm_extensions = NormalizeIdmExtensions(value);
+            ScheduleConfigSave();
+            m_bannerNotice = L"Updated IDM file types.";
             m_tabs->PushSnapshotToInternalTabs();
             return;
         }
@@ -2374,6 +2402,9 @@ private:
         const int h = std::max<int>(200, rc.bottom - rc.top);
 
         m_tabScrollX = std::clamp(m_tabScrollX, 0.0f, m_renderer.MaxTabScrollX(w, m_tabs.get()));
+        const int v_top_h = m_renderer.TopChromeTotalHeight(m_isFullscreen, m_config.show_bookmarks_bar, HasUpdateBanner(), HasPermissionBanner(), HasExtensionPromptBar(), m_findVisible);
+        const int v_bot_h = m_renderer.BottomChromeHeight(m_isFullscreen, m_tabs && m_tabs->HasActiveDownloadBar());
+        m_vertTabScrollY = std::clamp(m_vertTabScrollY, 0.0f, m_renderer.MaxVerticalTabScrollY(std::max<int>(1, h - v_top_h - v_bot_h), m_tabs.get()));
 
         if (m_isFullscreen) {
             if (m_tabs) {
@@ -2560,9 +2591,20 @@ private:
                 if (m_isFullscreen || !m_tabs) return 0;
                 POINT pt{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
                 ScreenToClient(m_hwnd, &pt);
-                if (pt.y >= 0 && pt.y < m_renderer.Metrics().tab_bar_h) {
-                    RECT rc{};
-                    GetClientRect(m_hwnd, &rc);
+                RECT rc{};
+                GetClientRect(m_hwnd, &rc);
+                const int left_w = m_renderer.LeftChromeWidth(false, m_config.vertical_tabs_enabled, m_config.sidebar_collapsed);
+                const int top_h = m_renderer.TopChromeTotalHeight(false, m_config.show_bookmarks_bar, HasUpdateBanner(), HasPermissionBanner(), HasExtensionPromptBar(), m_findVisible);
+                const int bot_h = m_renderer.BottomChromeHeight(false, m_tabs && m_tabs->HasActiveDownloadBar());
+                if (left_w > 0 && pt.x >= 0 && pt.x < left_w && pt.y >= top_h && pt.y < (rc.bottom - rc.top - bot_h)) {
+                    const float max_v = m_renderer.MaxVerticalTabScrollY(std::max<int>(1, (rc.bottom - rc.top) - top_h - bot_h), m_tabs.get());
+                    const int delta = GET_WHEEL_DELTA_WPARAM(wp);
+                    m_vertTabScrollY = std::clamp(m_vertTabScrollY - static_cast<float>(delta) * 0.45f, 0.0f, max_v);
+                    m_renderer.RebuildHitRegions(BuildRenderState());
+                    InvalidateAllChrome();
+                    return 0;
+                }
+                if (!m_config.vertical_tabs_enabled && pt.y >= 0 && pt.y < m_renderer.Metrics().tab_bar_h) {
                     const float max_scroll = m_renderer.MaxTabScrollX(rc.right - rc.left, m_tabs.get());
                     const int delta = GET_WHEEL_DELTA_WPARAM(wp);
                     m_tabScrollX = std::clamp(m_tabScrollX - static_cast<float>(delta) * 0.5f, 0.0f, max_scroll);
@@ -2693,6 +2735,31 @@ private:
                 if (m_isFullscreen || !m_tabs) return 0;
                 const auto hit = m_renderer.HitTestPoint(static_cast<float>(GET_X_LPARAM(lp)),
                                                          static_cast<float>(GET_Y_LPARAM(lp)));
+                if (hit.kind == HitKind::WorkspacePill) {
+                    HMENU menu = CreatePopupMenu();
+                    const auto ws_list = DefaultWorkspaceNames();
+                    const std::string cur_ws = NormalizeWorkspaceName(m_config.active_workspace);
+                    for (size_t i = 0; i < ws_list.size(); ++i) {
+                        int cnt = 0;
+                        if (ws_list[i] == cur_ws) {
+                            cnt = static_cast<int>(m_tabs->Tabs().size());
+                        } else if (auto it = m_config.workspaces.find(ws_list[i]); it != m_config.workspaces.end()) {
+                            cnt = static_cast<int>(it->second.size());
+                        }
+                        std::wstring lbl = Utf8ToWide(ws_list[i]);
+                        if (cnt > 0) lbl += L"  (" + std::to_wstring(cnt) + L")";
+                        UINT flags = MF_STRING | (ws_list[i] == cur_ws ? MF_CHECKED : 0);
+                        AppendMenuW(menu, flags, static_cast<UINT_PTR>(i + 1), lbl.c_str());
+                    }
+                    POINT pt{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+                    ClientToScreen(m_hwnd, &pt);
+                    const int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_LEFTALIGN, pt.x, pt.y, 0, m_hwnd, nullptr);
+                    DestroyMenu(menu);
+                    if (cmd >= 1 && static_cast<size_t>(cmd) <= ws_list.size()) {
+                        SwitchWorkspace(ws_list[static_cast<size_t>(cmd - 1)]);
+                    }
+                    return 0;
+                }
                 if (hit.kind == HitKind::StartQuickLink && hit.index >= 0 &&
                     hit.index < static_cast<int>(m_config.quick_links.size())) {
                     HMENU menu = CreatePopupMenu();
@@ -3635,6 +3702,7 @@ private:
     int m_dragTabIndex = -1;
     float m_dragStartX = 0.0f;
     float m_tabScrollX = 0.0f;
+    float m_vertTabScrollY = 0.0f;
     NavProgressState m_navAnim{};
     double m_lastLoadAnimSec = 0.0;
     double m_lastTabAnimSec = 0.0;

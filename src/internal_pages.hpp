@@ -61,12 +61,13 @@ struct UiDownloadEntry {
 };
 
 struct UiPageSnapshot {
-    std::string app_version = "2.0.0";
+    std::string app_version = "2.0.1";
     std::string search_engine = "google";
     std::string accent_color = "cyan";
     std::string memory_mode = "balanced";
     std::string start_bg_preset = "slate";
     std::string active_workspace = "Daily";
+    std::vector<std::pair<std::string, int>> workspace_counts;
     uint64_t idle_suspend_minutes = 10;
     uint64_t hard_discard_minutes = 30;
     int tracking_prevention_level = 2;
@@ -74,6 +75,8 @@ struct UiPageSnapshot {
     bool restore_session = false;
     bool clear_on_exit = false;
     bool external_downloader_handoff = false;
+    int idm_min_size_mb = 5;
+    std::string idm_extensions = "zip,rar,7z,exe,msi,iso,mp4,mkv,pdf,bin,tar,gz";
     bool auto_detect_extensions = true;
     bool show_bookmarks_bar = false;
     bool ui_sounds_enabled = true;
@@ -107,6 +110,7 @@ struct UiPageSnapshot {
     std::string active_url;
     std::string active_host;
     bool active_site_shield_enabled = true;
+    bool active_site_dark_mode = false;
     int active_blocked_count = 0;
 };
 

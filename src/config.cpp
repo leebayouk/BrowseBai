@@ -105,6 +105,10 @@ AppConfig LoadConfig() {
             cfg.clear_on_exit = (line.substr(14) == "1");
         } else if (line.starts_with("ext_dl_handoff=")) {
             cfg.external_downloader_handoff = (line.substr(15) == "1");
+        } else if (line.starts_with("idm_min_mb=")) {
+            try { cfg.idm_min_size_mb = std::clamp(std::stoi(line.substr(11)), 0, 1024); } catch (...) {}
+        } else if (line.starts_with("idm_exts=")) {
+            cfg.idm_extensions = NormalizeIdmExtensions(line.substr(9));
         } else if (line.starts_with("auto_detect_ext=")) {
             cfg.auto_detect_extensions = (line.substr(16) != "0");
         } else if (line.starts_with("ql_custom=")) {
@@ -141,6 +145,9 @@ AppConfig LoadConfig() {
         } else if (line.starts_with("custom_block=")) {
             const auto dom = NormalizeBlockDomain(line.substr(13));
             if (!dom.empty()) cfg.custom_ad_domains.insert(dom);
+        } else if (line.starts_with("dark_site=")) {
+            const std::string dom = NormalizeBlockDomain(line.substr(10));
+            if (!dom.empty()) cfg.dark_mode_sites.insert(dom);
         } else if (line.starts_with("shield_allow=")) {
             std::string h = line.substr(13);
             while (!h.empty() && std::isspace(static_cast<unsigned char>(h.front()))) h.erase(h.begin());
@@ -249,6 +256,8 @@ void SaveConfig(const AppConfig& cfg) {
         out << "restore_session=" << (cfg.restore_session ? "1" : "0") << "\n";
         out << "clear_on_exit=" << (cfg.clear_on_exit ? "1" : "0") << "\n";
         out << "ext_dl_handoff=" << (cfg.external_downloader_handoff ? "1" : "0") << "\n";
+        out << "idm_min_mb=" << std::clamp(cfg.idm_min_size_mb, 0, 1024) << "\n";
+        out << "idm_exts=" << NormalizeIdmExtensions(cfg.idm_extensions) << "\n";
         out << "auto_detect_ext=" << (cfg.auto_detect_extensions ? "1" : "0") << "\n";
         out << "ql_custom=" << (cfg.quick_links_customized ? "1" : "0") << "\n";
         out << "bookmarks_bar=" << (cfg.show_bookmarks_bar ? "1" : "0") << "\n";
@@ -271,6 +280,9 @@ void SaveConfig(const AppConfig& cfg) {
         }
         for (const auto& dom : cfg.custom_ad_domains) {
             out << "custom_block=" << dom << "\n";
+        }
+        for (const auto& dom : cfg.dark_mode_sites) {
+            out << "dark_site=" << dom << "\n";
         }
         out << "search_engine=" << cfg.search_engine << "\n";
         out << "accent=" << NormalizeAccentId(cfg.accent_color) << "\n";

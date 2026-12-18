@@ -1,5 +1,5 @@
 #pragma once
-// bb-internal-rev: 200-leebayouk
+// bb-internal-rev: 201-leebayouk
 
 #include <cstdint>
 #include <filesystem>
@@ -40,6 +40,8 @@ struct AppConfig {
     bool restore_session = false;
     bool clear_on_exit = false;
     bool external_downloader_handoff = false;
+    int idm_min_size_mb = 5;
+    std::string idm_extensions = "zip,rar,7z,exe,msi,iso,mp4,mkv,pdf,bin,tar,gz";
     bool auto_detect_extensions = true;
     bool quick_links_customized = false;
     bool show_bookmarks_bar = false;
@@ -59,6 +61,7 @@ struct AppConfig {
     std::unordered_set<std::string> dismissed_extensions;
     std::unordered_set<std::string> shield_whitelist;
     std::unordered_set<std::string> custom_ad_domains;
+    std::unordered_set<std::string> dark_mode_sites;
     std::unordered_map<std::string, bool> site_permissions;
     std::unordered_map<std::string, double> zoom_by_host;
     std::vector<std::string> pinned_extensions;

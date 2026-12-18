@@ -459,6 +459,14 @@ int ChromeRenderer::LeftChromeWidth(bool is_fullscreen, bool vertical_tabs, bool
     return ScalePx(sidebar_collapsed ? 52 : 224, m_metrics.scale);
 }
 
+float ChromeRenderer::MaxVerticalTabScrollY(int avail_h, const TabManager* tabs) const {
+    if (!tabs) return 0.0f;
+    const float s = m_metrics.scale;
+    const float list_h = std::max<float>(40.0f, static_cast<float>(avail_h) - 88.0f * s);
+    const float content_h = static_cast<float>(tabs->Tabs().size()) * (38.0f * s);
+    return std::max<float>(0.0f, content_h - list_h);
+}
+
 float ChromeRenderer::MaxTabScrollX(int client_w, const TabManager* tabs) const {
     if (!tabs) return 0.0f;
     const float s = m_metrics.scale;
@@ -532,23 +540,27 @@ void ChromeRenderer::RebuildHitRegions(const ChromeRenderState& state) {
             m_hits.push_back({HitKind::SidebarCollapse, -1, D2D1::RectF(lw - 34.0f * s, hdr_y, lw - 8.0f * s, hdr_y + hdr_h)});
         }
 
-        float vy = hdr_y + hdr_h + 8.0f * s;
+        const float list_top = hdr_y + hdr_h + 8.0f * s;
+        const float list_bot = rail_bot - 44.0f * s;
+        float vy = list_top - state.vert_tab_scroll_y;
         const float row_h = 34.0f * s;
         const float row_gap = 4.0f * s;
         const int tab_count = state.tabs ? static_cast<int>(state.tabs->Tabs().size()) : 0;
         for (int i = 0; i < tab_count; ++i) {
-            if (vy + row_h > rail_bot - 44.0f * s) break;
+            const float item_top = vy;
+            const float item_bot = vy + row_h;
+            vy += row_h + row_gap;
+            if (item_bot <= list_top || item_top >= list_bot) continue;
             const auto& tab = state.tabs->Tabs()[i];
-            D2D1_RECT_F vr = D2D1::RectF(6.0f * s, vy, lw - 6.0f * s, vy + row_h);
+            D2D1_RECT_F vr = D2D1::RectF(6.0f * s, std::max<float>(item_top, list_top), lw - 6.0f * s, std::min<float>(item_bot, list_bot));
             const float vcy = (vr.top + vr.bottom) * 0.5f;
-            if (!state.sidebar_collapsed && !tab->is_pinned) {
+            if (!state.sidebar_collapsed && !tab->is_pinned && (vr.bottom - vr.top) >= 18.0f * s) {
                 m_hits.push_back({HitKind::TabClose, i, D2D1::RectF(vr.right - 22.0f * s, vcy - 8.0f * s, vr.right - 6.0f * s, vcy + 8.0f * s)});
                 if (tab->is_playing_audio || tab->is_muted) {
                     m_hits.push_back({HitKind::TabMute, i, D2D1::RectF(vr.right - 44.0f * s, vcy - 9.0f * s, vr.right - 24.0f * s, vcy + 9.0f * s)});
                 }
             }
             m_hits.push_back({HitKind::Tab, i, vr});
-            vy += row_h + row_gap;
         }
         const float nt_y = std::min<float>(vy + 4.0f * s, std::max<float>(hdr_y + hdr_h + 8.0f * s, rail_bot - 40.0f * s));
         m_hits.push_back({HitKind::NewTab, -1, D2D1::RectF(6.0f * s, nt_y, lw - 6.0f * s, nt_y + 32.0f * s)});
@@ -1898,7 +1910,7 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
             // Design 3: Bottom centered frosted status capsule with live RAM readout
             if (m_subFormat) {
                 m_scratchSub.clear();
-                m_scratchSub.append(L"BrowseBai v2.0.0  \u2022  ");
+                m_scratchSub.append(L"BrowseBai v2.0.1  \u2022  ");
                 if (state.total_ram_mb > 0) {
                     m_scratchSub.append(std::to_wstring(state.total_ram_mb));
                     m_scratchSub.append(L" MB RAM  \u2022  ");

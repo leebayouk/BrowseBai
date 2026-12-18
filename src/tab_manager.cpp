@@ -1186,7 +1186,13 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
                                 }
                             }
 
+                            INT64 total_bytes_dl = 0;
+                            op->get_TotalBytesToReceive(&total_bytes_dl);
                             if (m_config.external_downloader_handoff && !url.empty() &&
+                                ShouldHandoffDownloadToIdm(WideToUtf8(fname), WideToUtf8(url),
+                                                           static_cast<int64_t>(total_bytes_dl),
+                                                           m_config.idm_min_size_mb,
+                                                           m_config.idm_extensions) &&
                                 TryHandoffToExternalDownloader(url)) {
                                 args->put_Cancel(TRUE);
                                 auto item = std::make_unique<DownloadItem>();
@@ -1385,6 +1391,9 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
                                     L"})();";
                                 sender->ExecuteScript(kCosmeticJs, nullptr);
                             }
+                        }
+                        if (!t->is_internal_page) {
+                            ApplySiteDarkMode(*t);
                         }
 
                         if (!t->is_internal_page && t->controller) {
@@ -1843,6 +1852,49 @@ size_t TabManager::DiscardAllBackgroundTabs() {
         PushSnapshotToInternalTabs();
     }
     return count;
+}
+
+void TabManager::ApplySiteDarkMode(BrowserTab& tab) {
+    if (!tab.webview || tab.is_internal_page || tab.is_native_start) return;
+    const std::string host = ExtractHost(WideToUtf8(tab.url));
+    const bool want_dark = !host.empty() && m_config.dark_mode_sites.contains(host);
+    if (want_dark) {
+        static constexpr const wchar_t* kDarkCssJs =
+            L"(() => {"
+            L"  if (document.getElementById('bb-site-dark')) return;"
+            L"  const s = document.createElement('style');"
+            L"  s.id = 'bb-site-dark';"
+            L"  s.textContent = 'html{filter:invert(0.92) hue-rotate(180deg)!important;background:#111!important;color-scheme:dark!important}"
+            L"img,video,picture,canvas,svg,iframe,[style*=\"background-image\"]{filter:invert(1) hue-rotate(180deg)!important}';"
+            L"  (document.head || document.documentElement).appendChild(s);"
+            L"})();";
+        tab.webview->ExecuteScript(kDarkCssJs, nullptr);
+    } else {
+        static constexpr const wchar_t* kRemoveDarkJs =
+            L"(() => { const el = document.getElementById('bb-site-dark'); if (el) el.remove(); })();";
+        tab.webview->ExecuteScript(kRemoveDarkJs, nullptr);
+    }
+}
+
+bool TabManager::IsActiveSiteDarkModeEnabled() const {
+    const auto* tab = ActiveTab();
+    if (!tab || tab->is_internal_page || tab->is_native_start) return false;
+    const std::string host = ExtractHost(WideToUtf8(tab->url));
+    return !host.empty() && m_config.dark_mode_sites.contains(host);
+}
+
+void TabManager::ToggleActiveSiteDarkMode() {
+    auto* tab = ActiveTab();
+    if (!tab || tab->is_internal_page || tab->is_native_start) return;
+    const std::string host = ExtractHost(WideToUtf8(tab->url));
+    if (host.empty()) return;
+    if (m_config.dark_mode_sites.contains(host)) {
+        m_config.dark_mode_sites.erase(host);
+    } else {
+        m_config.dark_mode_sites.insert(host);
+    }
+    MarkConfigDirty();
+    ApplySiteDarkMode(*tab);
 }
 
 bool TabManager::IsActiveSiteShieldEnabled() const {
@@ -2501,7 +2553,7 @@ void TabManager::OpenExtensionPopup(HINSTANCE hInst, int anchor_right_x, int anc
                                         }
                                         if (woke_ok) {
                                             m_extPopupRetryUrl = url;
-                                            SetTimer(popup_hwnd, 92, 180, nullptr);
+                                            SetTimer(popup_hwnd, 92, 100, nullptr);
                                         } else if (!(*used_fallback)) {
                                             *used_fallback = true;
                                             m_extPopupWebView->NavigateToString(Utf8ToWide(fallback_html).c_str());
@@ -2528,10 +2580,13 @@ void TabManager::OpenExtensionPopup(HINSTANCE hInst, int anchor_right_x, int anc
                     if (ShouldDeferExtensionNavigation(WideToUtf8(url), IsExtensionsWaking())) {
                         const std::string loading_html = BuildExtensionLoadingPopupHtml(WideToUtf8(ext_name), accent_hex);
                         m_extPopupWebView->NavigateToString(Utf8ToWide(loading_html).c_str());
+                        m_extPopupRetryUrl = url;
+                        SetTimer(popup_hwnd, 93, 1500, nullptr);
                         WhenExtensionsReady([this, alive, popup_hwnd, url]() {
                             if (!alive->load(std::memory_order_acquire) || m_extPopupHwnd != popup_hwnd || !m_extPopupWebView) return;
+                            KillTimer(popup_hwnd, 93);
                             m_extPopupRetryUrl = url;
-                            SetTimer(popup_hwnd, 92, 180, nullptr);
+                            SetTimer(popup_hwnd, 92, 100, nullptr);
                         });
                     } else {
                         m_extPopupWebView->Navigate(url.c_str());
@@ -2571,8 +2626,9 @@ LRESULT CALLBACK TabManager::ExtPopupWndProc(HWND hwnd, UINT msg, WPARAM wp, LPA
                 self->ResizeExtPopupToContent();
                 return 0;
             }
-            if (wp == 92) {
+            if (wp == 92 || wp == 93) {
                 KillTimer(hwnd, 92);
+                KillTimer(hwnd, 93);
                 if (self->m_extPopupHwnd == hwnd && self->m_extPopupWebView && !self->m_extPopupRetryUrl.empty()) {
                     const std::wstring target = std::move(self->m_extPopupRetryUrl);
                     self->m_extPopupRetryUrl.clear();
@@ -3370,6 +3426,7 @@ void TabManager::WakeEnabledExtensions(std::function<void(int woke_count)> on_do
     }
     auto profile7 = GetActiveProfile7();
     if (!profile7) {
+        MarkExtensionsStartupComplete();
         if (on_done) on_done(0);
         return;
     }
