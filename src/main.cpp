@@ -523,8 +523,6 @@ private:
         }
         st.has_audible_tab = (m_tabs && m_tabs->HasAnyAudibleTab());
         st.all_audible_muted = (m_tabs && m_tabs->AreAllAudibleMuted());
-        st.split_view_active = (m_tabs && m_tabs->HasSplitView());
-        st.combined_ram_bytes = QueryCombinedJobRamBytes();
         st.has_prompt_bar = HasExtensionPromptBar();
         st.pinned_extensions = &m_pinnedBadges;
         st.has_download_bar = (m_tabs && m_tabs->HasActiveDownloadBar());
@@ -2772,7 +2770,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmd_line, int) {
     // Single-instance handoff (unless --new-window was explicitly requested via Ctrl+N)
     HANDLE hMutex = nullptr;
     if (!force_new_window) {
-        hMutex = CreateMutexW(nullptr, FALSE, L"Local\BrowseBaiSingleInstanceMutex");
+        hMutex = CreateMutexW(nullptr, FALSE, L"Local\\BrowseBaiSingleInstanceMutex");
         if (hMutex && GetLastError() == ERROR_ALREADY_EXISTS) {
             HWND existing = FindWindowW(L"BrowseBaiMainWindow", nullptr);
             if (existing) {

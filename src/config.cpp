@@ -5,6 +5,7 @@
 #include <shlobj.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <fstream>
 #include <sstream>
@@ -93,7 +94,10 @@ AppConfig LoadConfig() {
         } else if (line.starts_with("ad_shield=")) {
             cfg.ad_shield_enabled = (line.substr(10) != "0");
         } else if (line.starts_with("shield_allow=")) {
-            const auto h = ToLowerAscii(Trim(line.substr(13)));
+            std::string h = line.substr(13);
+            while (!h.empty() && std::isspace(static_cast<unsigned char>(h.front()))) h.erase(h.begin());
+            while (!h.empty() && std::isspace(static_cast<unsigned char>(h.back()))) h.pop_back();
+            std::transform(h.begin(), h.end(), h.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
             if (!h.empty()) cfg.shield_whitelist.insert(h);
         } else if (line.starts_with("search_engine=")) {
             const std::string eng = line.substr(14);
