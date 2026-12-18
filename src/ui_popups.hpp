@@ -1,0 +1,134 @@
+#pragma once
+
+#include "core_logic.hpp"
+
+#include <windows.h>
+#include <d2d1.h>
+#include <dwrite.h>
+#include <wrl/client.h>
+
+#include <cstdint>
+#include <functional>
+#include <string>
+#include <vector>
+
+namespace browsebai {
+
+struct AutocompletePopupRow {
+    std::wstring title;
+    std::wstring url;
+    std::string kind; // "bookmark", "url", "search"
+};
+
+class AutocompletePopup {
+public:
+    AutocompletePopup() = default;
+    ~AutocompletePopup();
+
+    void Show(HINSTANCE hInst, HWND owner, int left_screen_x, int top_screen_y, int width_px,
+              float dpi_scale, uint32_t accent_rgb,
+              std::vector<AutocompletePopupRow> rows,
+              std::function<void(int index)> on_select);
+    void Hide();
+    bool IsVisible() const;
+    int Count() const { return static_cast<int>(m_rows.size()); }
+    int SelectedIndex() const { return m_selectedIndex; }
+    void MoveSelection(int delta);
+    void SetAccentRgb(uint32_t rgb);
+
+private:
+    struct CachedBuffer {
+        HDC dc = nullptr;
+        HBITMAP bmp = nullptr;
+        HGDIOBJ old_bmp = nullptr;
+        int w = 0;
+        int h = 0;
+        bool Ensure(HDC ref_dc, int nw, int nh);
+        void Release();
+        ~CachedBuffer() { Release(); }
+    };
+
+    bool EnsureD2D();
+    void ReleaseD2D();
+    void Paint(HDC paint_dc);
+    int HitTestRow(float py) const;
+
+    static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
+
+    HWND m_hwnd = nullptr;
+    float m_scale = 1.0f;
+    uint32_t m_accentRgb = 0x38BDF8u;
+    int m_width = 400;
+    int m_height = 120;
+    int m_rowHeight = 42;
+    int m_padY = 6;
+    int m_selectedIndex = -1;
+    int m_hoverIndex = -1;
+    bool m_trackingMouse = false;
+    std::vector<AutocompletePopupRow> m_rows;
+    std::function<void(int)> m_onSelect;
+
+    CachedBuffer m_buffer;
+    Microsoft::WRL::ComPtr<ID2D1Factory> m_d2dFactory;
+    Microsoft::WRL::ComPtr<ID2D1DCRenderTarget> m_dcTarget;
+    Microsoft::WRL::ComPtr<IDWriteFactory> m_dwrite;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> m_titleFmt;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> m_subFmt;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> m_badgeFmt;
+    Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> m_brDynamic;
+};
+
+struct TabHoverCardData {
+    std::wstring title;
+    std::wstring host;
+    std::wstring status_label;
+    uint32_t status_rgb = 0x38BDF8u;
+    bool is_private = false;
+};
+
+class TabHoverCardPopup {
+public:
+    TabHoverCardPopup() = default;
+    ~TabHoverCardPopup();
+
+    void Show(HINSTANCE hInst, HWND owner, int anchor_left_x, int anchor_top_y,
+              float dpi_scale, uint32_t accent_rgb, const TabHoverCardData& data);
+    void Hide();
+    bool IsVisible() const;
+
+private:
+    struct CachedBuffer {
+        HDC dc = nullptr;
+        HBITMAP bmp = nullptr;
+        HGDIOBJ old_bmp = nullptr;
+        int w = 0;
+        int h = 0;
+        bool Ensure(HDC ref_dc, int nw, int nh);
+        void Release();
+        ~CachedBuffer() { Release(); }
+    };
+
+    bool EnsureD2D();
+    void ReleaseD2D();
+    void Paint(HDC paint_dc);
+
+    static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
+
+    HWND m_hwnd = nullptr;
+    float m_scale = 1.0f;
+    uint32_t m_accentRgb = 0x38BDF8u;
+    int m_width = 276;
+    int m_height = 84;
+    TabHoverCardData m_data;
+
+    CachedBuffer m_buffer;
+    Microsoft::WRL::ComPtr<ID2D1Factory> m_d2dFactory;
+    Microsoft::WRL::ComPtr<ID2D1DCRenderTarget> m_dcTarget;
+    Microsoft::WRL::ComPtr<IDWriteFactory> m_dwrite;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> m_titleFmt;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> m_hostFmt;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> m_pillFmt;
+    Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> m_brDynamic;
+};
+
+} // namespace browsebai

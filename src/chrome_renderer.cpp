@@ -1708,7 +1708,7 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
             // Design 3: Bottom centered frosted status capsule with live RAM readout
             if (m_subFormat) {
                 m_scratchSub.clear();
-                m_scratchSub.append(L"BrowseBai v1.9.0  \u2022  ");
+                m_scratchSub.append(L"BrowseBai v1.9.1  \u2022  ");
                 if (state.total_ram_mb > 0) {
                     m_scratchSub.append(std::to_wstring(state.total_ram_mb));
                     m_scratchSub.append(L" MB RAM  \u2022  ");

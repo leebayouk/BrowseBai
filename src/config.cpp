@@ -119,6 +119,8 @@ AppConfig LoadConfig() {
             cfg.cosmetic_hiding_enabled = (line.substr(14) != "0");
         } else if (line.starts_with("auto_gaming=")) {
             cfg.auto_gaming_mode = (line.substr(12) != "0");
+        } else if (line.starts_with("ui_sounds=")) {
+            cfg.ui_sounds_enabled = (line.substr(10) != "0");
         } else if (line.starts_with("custom_block=")) {
             const auto dom = NormalizeBlockDomain(line.substr(13));
             if (!dom.empty()) cfg.custom_ad_domains.insert(dom);
@@ -237,6 +239,7 @@ void SaveConfig(const AppConfig& cfg) {
         out << "ad_shield=" << (cfg.ad_shield_enabled ? "1" : "0") << "\n";
         out << "cosmetic_hide=" << (cfg.cosmetic_hiding_enabled ? "1" : "0") << "\n";
         out << "auto_gaming=" << (cfg.auto_gaming_mode ? "1" : "0") << "\n";
+        out << "ui_sounds=" << (cfg.ui_sounds_enabled ? "1" : "0") << "\n";
         for (const auto& h : cfg.shield_whitelist) {
             out << "shield_allow=" << h << "\n";
         }

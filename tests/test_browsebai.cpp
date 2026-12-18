@@ -8,6 +8,7 @@
 
 #include "core_logic.hpp"
 #include "internal_pages.hpp"
+#include "ui_sounds.hpp"
 
 using namespace browsebai;
 
@@ -658,6 +659,38 @@ int main() {
     assert(!IsBenignPopupNavError(15));
     assert(!IsBenignPopupNavError(6));
 
-    std::cout << "All BrowseBai v1.9.0 pure-logic tests passed (57 suites).\n";
+    
+    // 58. v1.9.1: ClassifyAutocompleteKind & DescribeTabHoverStatus
+    assert(ClassifyAutocompleteKind(true, "https://github.com") == "bookmark");
+    assert(ClassifyAutocompleteKind(false, "https://youtube.com") == "url");
+    assert(ClassifyAutocompleteKind(false, "browsebai://settings") == "url");
+    assert(ClassifyAutocompleteKind(false, "weather panabo") == "search");
+
+    assert(DescribeTabHoverStatus(false, true, true, false, false, false, false, 0x38BDF8u).label == "Discarded (0 MB RAM)");
+    assert(DescribeTabHoverStatus(false, false, true, false, false, false, false, 0x38BDF8u).label == "Sleeping (Low RAM)");
+    assert(DescribeTabHoverStatus(false, false, false, false, false, true, false, 0x38BDF8u).label == "Playing Audio");
+    assert(DescribeTabHoverStatus(false, false, false, false, false, true, true, 0x38BDF8u).label == "Audio Muted");
+    assert(DescribeTabHoverStatus(false, false, false, false, true, false, false, 0x38BDF8u).label == "InPrivate Tab");
+    assert(DescribeTabHoverStatus(true, false, false, false, false, false, false, 0x38BDF8u).label == "Active Tab");
+
+    // 59. v1.9.1: SynthesizeUiSoundWav produces valid RIFF/WAVE PCM payloads for all 4 sound kinds
+    for (UiSoundKind k : {UiSoundKind::TabOpen, UiSoundKind::TabClose, UiSoundKind::Click, UiSoundKind::Notify}) {
+        const auto wav = SynthesizeUiSoundWav(k);
+        assert(wav.size() > 44);
+        assert(wav[0] == 'R' && wav[1] == 'I' && wav[2] == 'F' && wav[3] == 'F');
+        assert(wav[8] == 'W' && wav[9] == 'A' && wav[10] == 'V' && wav[11] == 'E');
+        assert(wav[36] == 'd' && wav[37] == 'a' && wav[38] == 't' && wav[39] == 'a');
+    }
+
+    // 60. v1.9.1: Settings snapshot & HTML expose UI Sound Effects toggle and Test button
+    UiPageSnapshot s191;
+    s191.ui_sounds_enabled = false;
+    const std::string j191 = SerializeSnapshotJson(s191);
+    assert(j191.find("\"ui_sounds_enabled\":false") != std::string::npos);
+    const std::string st191 = BuildInternalPageHtml(kSettingsUrl, s191);
+    assert(st191.find("toggle_ui_sounds") != std::string::npos);
+    assert(st191.find("test_ui_sound") != std::string::npos);
+
+    std::cout << "All BrowseBai v1.9.1 pure-logic tests passed (60 suites).\n";
     return 0;
 }

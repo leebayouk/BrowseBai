@@ -1,5 +1,5 @@
 #pragma once
-// bb-internal-rev: 190-leebayouk
+// bb-internal-rev: 191-leebayouk
 
 #include <cstdint>
 #include <filesystem>
@@ -47,6 +47,7 @@ struct AppConfig {
     bool ad_shield_enabled = true;
     bool cosmetic_hiding_enabled = true;
     bool auto_gaming_mode = true;
+    bool ui_sounds_enabled = true;
     std::string search_engine = "google";
     std::string accent_color = "cyan";
     std::string memory_mode = "balanced";

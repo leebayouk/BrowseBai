@@ -1955,4 +1955,28 @@ bool ShouldRecycleClosedTabController(bool is_private, bool has_pooled, bool is_
     return true;
 }
 
+
+std::string ClassifyAutocompleteKind(bool is_bookmark, std::string_view url) {
+    if (is_bookmark) return "bookmark";
+    const std::string ul = ToLowerAscii(Trim(url));
+    if (ul.starts_with("http://") || ul.starts_with("https://") ||
+        ul.starts_with("browsebai://") || ul.starts_with("file://")) {
+        return "url";
+    }
+    return "search";
+}
+
+TabHoverStatusInfo DescribeTabHoverStatus(bool is_active, bool is_discarded, bool is_suspended,
+                                          bool is_pinned, bool is_private, bool is_playing_audio,
+                                          bool is_muted, uint32_t accent_rgb) {
+    if (is_discarded) return {"Discarded (0 MB RAM)", 0x94A3B8u};
+    if (is_suspended) return {"Sleeping (Low RAM)", 0xF59E0Bu};
+    if (is_muted) return {"Audio Muted", 0xF43F5Eu};
+    if (is_playing_audio) return {"Playing Audio", 0x10B981u};
+    if (is_private) return {"InPrivate Tab", 0xA855F7u};
+    if (is_pinned) return {"Pinned Tab", accent_rgb};
+    if (is_active) return {"Active Tab", accent_rgb};
+    return {"Background Tab", 0x94A3B8u};
+}
+
 } // namespace browsebai

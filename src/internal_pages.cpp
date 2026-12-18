@@ -275,6 +275,8 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
       << "<div class='row'><div><div class='row-title'>Accent Color</div><div class='row-desc'>Applies live to tabs, URL bar focus ring, App Menu, and internal pages</div></div><div id='accent-pills' class='pills'></div></div>"
       << "<div class='row'><div><div class='row-title'>Show Bookmarks Bar (Ctrl+Shift+B)</div><div class='row-desc'>Compact bookmarks strip below the address bar for one-click access</div></div>"
       << "<label class='switch'><input id='chk-bmbar' type='checkbox' onchange=\"send('toggle_bmbar',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
+      << "<div class='row'><div><div class='row-title'>UI Sound Effects</div><div class='row-desc'>Subtle synthesized chimes for opening/closing tabs and toolbar actions</div></div>"
+      << "<div class='actions'><button class='btn' onclick=\"send('test_ui_sound')\">Test</button><label class='switch'><input id='chk-sounds' type='checkbox' onchange=\"send('toggle_ui_sounds',this.checked?'1':'0')\"><span class='slider'></span></label></div></div>"
       << "<div class='row'><div><div class='row-title'>Auto-Detect Extensions on Startup</div><div class='row-desc'>Scan BrowseBai and local Chrome/Edge/Brave folders and prompt to enable or disable</div></div>"
       << "<label class='switch'><input id='chk-autodetect' type='checkbox' onchange=\"send('toggle_autodetect',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
       << "</section>"
@@ -352,6 +354,7 @@ function render(){
   document.getElementById('chk-restore').checked=!!STATE.restore_session;
   document.getElementById('accent-pills').innerHTML=ACCENT_OPTS.map(([id,lbl,hex])=>`<button class="pill ${STATE.accent_color===id?'active':''}" onclick="send('set_accent','${id}')"><span style="display:inline-block;width:9px;height:9px;border-radius:999px;background:${hex};margin-right:6px;vertical-align:middle"></span>${lbl}</button>`).join('');
   document.getElementById('chk-bmbar').checked=!!STATE.show_bookmarks_bar;
+  const sndEl=document.getElementById('chk-sounds'); if(sndEl) sndEl.checked=!!STATE.ui_sounds_enabled;
   document.getElementById('chk-autodetect').checked=!!STATE.auto_detect_extensions;
   document.getElementById('chk-autoupd').checked=!!STATE.auto_install_updates;
   document.getElementById('chk-clear-exit').checked=!!STATE.clear_on_exit;
@@ -565,6 +568,7 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
     j.append(",\"external_downloader_handoff\":"); append_bool(snap.external_downloader_handoff);
     j.append(",\"auto_detect_extensions\":"); append_bool(snap.auto_detect_extensions);
     j.append(",\"show_bookmarks_bar\":"); append_bool(snap.show_bookmarks_bar);
+    j.append(",\"ui_sounds_enabled\":"); append_bool(snap.ui_sounds_enabled);
     j.append(",\"auto_install_updates\":"); append_bool(snap.auto_install_updates);
     j.append(",\"ad_shield_enabled\":"); append_bool(snap.ad_shield_enabled);
     j.append(",\"cosmetic_hiding_enabled\":"); append_bool(snap.cosmetic_hiding_enabled);

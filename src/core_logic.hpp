@@ -81,6 +81,14 @@ std::string FormatStartDatePill(int day_of_week, int month, int day, int hour_24
 std::string NormalizeMemoryMode(std::string_view raw_mode);
 bool ShouldEvictHiddenFlyout(uint64_t now_ms, uint64_t hidden_at_ms, bool is_ultralight);
 bool ShouldRecycleClosedTabController(bool is_private, bool has_pooled, bool is_ultralight);
+struct TabHoverStatusInfo {
+    std::string label;
+    uint32_t color_rgb = 0x38BDF8u;
+};
+std::string ClassifyAutocompleteKind(bool is_bookmark, std::string_view url);
+TabHoverStatusInfo DescribeTabHoverStatus(bool is_active, bool is_discarded, bool is_suspended,
+                                          bool is_pinned, bool is_private, bool is_playing_audio,
+                                          bool is_muted, uint32_t accent_rgb);
 bool ShouldThrottleSnapshotPush(uint64_t now_ms, uint64_t last_push_ms, bool force);
 std::string NormalizeAddressInput(std::string_view raw_input,
                                   std::string_view search_template = "https://www.google.com/search?q=");

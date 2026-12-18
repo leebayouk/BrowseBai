@@ -19,6 +19,8 @@
 #include <vector>
 
 #include "app_menu.hpp"
+#include "ui_popups.hpp"
+#include "ui_sounds.hpp"
 #include "chrome_renderer.hpp"
 #include "config.hpp"
 #include "core_logic.hpp"
@@ -146,7 +148,6 @@ constexpr UINT_PTR kConfigSaveTimerId = 4;
 constexpr UINT_PTR kSuggestTimerId = 5;
 constexpr int kUrlEditId = 2001;
 constexpr int kFindEditId = 2002;
-constexpr int kAutoCompleteId = 2003;
 constexpr int kQlTitleEditId = 2006;
 constexpr int kQlUrlEditId = 2007;
 constexpr int kQlSaveBtnId = 2008;
@@ -338,6 +339,7 @@ public:
                      SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
 
         m_renderer.Initialize(m_hwnd, m_dpi);
+        m_sounds.SetEnabled(m_config.ui_sounds_enabled);
         ApplyAccentColor();
         CreateChildControls();
         CreateTooltipControl();
@@ -836,11 +838,7 @@ private:
     void ApplyAccentColor() {
         const auto pal = GetAccentPalette(m_config.accent_color);
         m_renderer.SetAccentRgb(pal.rgb);
-        const BYTE r = static_cast<BYTE>((pal.rgb >> 16) & 0xFF);
-        const BYTE g = static_cast<BYTE>((pal.rgb >> 8) & 0xFF);
-        const BYTE b = static_cast<BYTE>(pal.rgb & 0xFF);
-        if (m_acAccentBrush) DeleteObject(m_acAccentBrush);
-        m_acAccentBrush = CreateSolidBrush(RGB(r, g, b));
+        m_autoPopup.SetAccentRgb(pal.rgb);
     }
 
     void ScheduleConfigSave() {
@@ -1162,8 +1160,6 @@ private:
     void CreateChildControls() {
         m_editBgBrush = CreateSolidBrush(RGB(35, 47, 68));
         m_hoverBgBrush = CreateSolidBrush(RGB(20, 26, 36));
-        m_acSelBgBrush = CreateSolidBrush(RGB(30, 39, 56));
-        m_acAccentBrush = CreateSolidBrush(RGB(56, 189, 248));
         RecreateEditFonts();
 
         m_urlEdit = CreateWindowExW(
@@ -1187,19 +1183,7 @@ private:
             SetWindowLongPtrW(m_findEdit, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(FindEditProc)));
 
         // Floating autocomplete dropdown popup above WebView2
-        m_autoList = CreateWindowExW(
-            WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
-            L"LISTBOX", L"",
-            WS_POPUP | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | LBS_OWNERDRAWFIXED | LBS_HASSTRINGS,
-            0, 0, 400, 140,
-            m_hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kAutoCompleteId)), m_hInst, nullptr);
-        if (m_autoList) {
-            BOOL dark = TRUE;
-            DwmSetWindowAttribute(m_autoList, 20, &dark, sizeof(dark));
-            DWORD corner = 2 /*DWMWCP_ROUND*/;
-            DwmSetWindowAttribute(m_autoList, 33, &corner, sizeof(corner));
-            SendMessageW(m_autoList, WM_SETFONT, reinterpret_cast<WPARAM>(m_editFont), TRUE);
-        }
+
     }
 
     void RecreateEditFonts() {
@@ -1210,7 +1194,6 @@ private:
                                  CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
         if (m_urlEdit) SendMessageW(m_urlEdit, WM_SETFONT, reinterpret_cast<WPARAM>(m_editFont), TRUE);
         if (m_findEdit) SendMessageW(m_findEdit, WM_SETFONT, reinterpret_cast<WPARAM>(m_editFont), TRUE);
-        if (m_autoList) SendMessageW(m_autoList, WM_SETFONT, reinterpret_cast<WPARAM>(m_editFont), TRUE);
     }
 
     void CreateTooltipControl() {
@@ -1278,48 +1261,41 @@ private:
     }
 
     void HideAutocomplete() {
-        if (m_autoList && IsWindowVisible(m_autoList)) {
-            ShowWindow(m_autoList, SW_HIDE);
-        }
+        m_autoPopup.Hide();
         m_autoItems.clear();
     }
 
     void RenderAutocompleteList() {
-        if (!m_urlEdit || !m_autoList) return;
-        SendMessageW(m_autoList, LB_RESETCONTENT, 0, 0);
+        if (!m_urlEdit) return;
         if (m_autoItems.empty()) {
             HideAutocomplete();
             return;
         }
 
+        std::vector<AutocompletePopupRow> rows;
+        rows.reserve(m_autoItems.size());
         for (const auto& item : m_autoItems) {
-            std::wstring row;
-            if (item.is_bookmark) {
-                row = L"[*] " + Utf8ToWide(item.title.empty() ? item.url : (item.title + "  -  " + item.url));
-            } else if (item.url.starts_with("http://") || item.url.starts_with("https://")) {
-                row = L"    " + Utf8ToWide(item.title.empty() ? item.url : (item.title + "  -  " + item.url));
-            } else {
-                row = L"    " + Utf8ToWide(item.title);
-            }
-            SendMessageW(m_autoList, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(row.c_str()));
+            AutocompletePopupRow r;
+            r.kind = ClassifyAutocompleteKind(item.is_bookmark, item.url);
+            r.title = Utf8ToWide(item.title.empty() ? item.url : item.title);
+            r.url = Utf8ToWide(item.url);
+            rows.push_back(std::move(r));
         }
 
         RECT edit_rc{};
         GetWindowRect(m_urlEdit, &edit_rc);
         const float s = m_renderer.Metrics().scale;
-        const int row_h = static_cast<int>(std::lround(38.0f * s));
-        SendMessageW(m_autoList, LB_SETITEMHEIGHT, 0, row_h);
-        const int list_h = static_cast<int>(m_autoItems.size()) * row_h + 6;
-        SetWindowPos(m_autoList, HWND_TOPMOST,
-                     edit_rc.left - static_cast<int>(20.0f * s),
-                     edit_rc.bottom + static_cast<int>(6.0f * s),
-                     (edit_rc.right - edit_rc.left) + static_cast<int>(30.0f * s),
-                     list_h,
-                     SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        const int left_x = edit_rc.left - static_cast<int>(20.0f * s);
+        const int top_y = edit_rc.bottom + static_cast<int>(6.0f * s);
+        const int width = (edit_rc.right - edit_rc.left) + static_cast<int>(30.0f * s);
+        const uint32_t acc_rgb = GetAccentPalette(m_config.accent_color).rgb;
+
+        m_autoPopup.Show(m_hInst, m_hwnd, left_x, top_y, width, s, acc_rgb, std::move(rows),
+                         [this](int idx) { AcceptAutocompleteAt(idx); });
     }
 
     void UpdateAutocomplete() {
-        if (!m_urlEdit || !m_autoList || GetFocus() != m_urlEdit || m_suppressAutoChange) {
+        if (!m_urlEdit || GetFocus() != m_urlEdit || m_suppressAutoChange) {
             return;
         }
         wchar_t buf[512]{};
@@ -1348,7 +1324,6 @@ private:
 
         m_autoItems = FilterAutocompleteSuggestions(query, pool, 4);
 
-        // Append instant 0ms popular site suggestions (e.g. typing "facebook" -> https://www.facebook.com/)
         std::unordered_set<std::string> seen_urls;
         for (const auto& it : m_autoItems) {
             seen_urls.insert(ToLowerAscii(it.url));
@@ -1363,7 +1338,6 @@ private:
 
         RenderAutocompleteList();
 
-        // Schedule debounced live web search suggestions (140ms) for search queries
         const std::string ql = ToLowerAscii(query);
         const bool is_explicit_url = ql.starts_with("http://") || ql.starts_with("https://") ||
                                      ql.starts_with("browsebai://") || ql.starts_with("file://");
@@ -1376,15 +1350,19 @@ private:
         }
     }
 
-    bool AcceptAutocompleteSelection() {
-        if (!m_autoList || !IsWindowVisible(m_autoList)) return false;
-        const int sel = static_cast<int>(SendMessageW(m_autoList, LB_GETCURSEL, 0, 0));
+    bool AcceptAutocompleteAt(int sel) {
         if (sel < 0 || static_cast<size_t>(sel) >= m_autoItems.size()) return false;
         const std::wstring url = Utf8ToWide(m_autoItems[static_cast<size_t>(sel)].url);
         HideAutocomplete();
+        m_sounds.Play(UiSoundKind::Click);
         if (m_tabs) m_tabs->NavigateActive(url);
         SetFocus(m_hwnd);
         return true;
+    }
+
+    bool AcceptAutocompleteSelection() {
+        if (!m_autoPopup.IsVisible()) return false;
+        return AcceptAutocompleteAt(m_autoPopup.SelectedIndex());
     }
 
     UiPageSnapshot BuildSnapshot() const {
@@ -1402,6 +1380,7 @@ private:
         s.external_downloader_handoff = m_config.external_downloader_handoff;
         s.auto_detect_extensions = m_config.auto_detect_extensions;
         s.show_bookmarks_bar = m_config.show_bookmarks_bar;
+        s.ui_sounds_enabled = m_config.ui_sounds_enabled;
         s.auto_install_updates = m_config.auto_install_updates;
         s.ad_shield_enabled = m_config.ad_shield_enabled;
         s.open_tabs = m_tabs ? m_tabs->Tabs().size() : 0;
@@ -1910,6 +1889,18 @@ private:
             return;
         }
         if (action == "check_update") { StartUpdateCheckAsync(true); return; }
+        if (action == "toggle_ui_sounds") {
+            m_config.ui_sounds_enabled = (value == "1" || value == "true");
+            m_sounds.SetEnabled(m_config.ui_sounds_enabled);
+            if (m_config.ui_sounds_enabled) m_sounds.Play(UiSoundKind::Notify);
+            ScheduleConfigSave();
+            m_tabs->PushSnapshotToInternalTabs();
+            return;
+        }
+        if (action == "test_ui_sound") {
+            m_sounds.PlayForce(UiSoundKind::Notify);
+            return;
+        }
         if (action == "toggle_bmbar") {
             m_config.show_bookmarks_bar = (value == "1");
             ScheduleConfigSave();
@@ -2407,6 +2398,10 @@ private:
                 m_renderer.SetDpi(m_dpi);
                 RecreateEditFonts();
                 m_appMenu.Hide();
+                m_autoPopup.Hide();
+                m_tabHoverCard.Hide();
+                m_tabHoverCard.Hide();
+                HideAutocomplete();
                 if (m_tabs) m_tabs->DestroyPooledFlyout();
                 if (m_qlAddWnd) {
                     DestroyWindow(m_qlAddWnd);
@@ -2538,6 +2533,7 @@ private:
             }
 
             case WM_LBUTTONDOWN: {
+                m_tabHoverCard.Hide();
                 if (m_isFullscreen) return 0;
                 HideAutocomplete();
                 const float px = static_cast<float>(GET_X_LPARAM(lp));
@@ -2574,6 +2570,7 @@ private:
                         m_isDraggingTab = true;
                     }
                     if (m_isDraggingTab) {
+                    m_tabHoverCard.Hide();
                         const auto over = m_renderer.HitTestPoint(px, static_cast<float>(m_renderer.Metrics().tab_bar_h) * 0.5f);
                         if ((over.kind == HitKind::Tab || over.kind == HitKind::TabClose || over.kind == HitKind::TabMute) &&
                             over.index >= 0 && over.index != m_dragTabIndex) {
@@ -2595,21 +2592,35 @@ private:
                 const auto hit = m_renderer.HitTestPoint(px, py);
                 if (hit.kind != m_hover.kind || hit.index != m_hover.index) {
                     m_hover = hit;
-                    if (hit.kind == HitKind::Tab && m_tabs && hit.index >= 0 && hit.index < static_cast<int>(m_tabs->Tabs().size())) {
+                    if (hit.kind == HitKind::Tab && !m_isDraggingTab && m_tabs && hit.index >= 0 && hit.index < static_cast<int>(m_tabs->Tabs().size())) {
+                        UpdateTooltipText(L"");
                         const auto& t = m_tabs->Tabs()[static_cast<size_t>(hit.index)];
+                        const uint32_t acc_rgb = GetAccentPalette(m_config.accent_color).rgb;
+                        const auto st_info = DescribeTabHoverStatus(
+                            hit.index == m_tabs->ActiveIndex(), t->is_discarded, t->is_suspended,
+                            t->is_pinned, t->is_private, t->is_playing_audio, t->is_muted, acc_rgb);
+                        TabHoverCardData card;
+                        card.title = t->title.empty() ? L"New Tab" : t->title;
                         const std::string host = ExtractHost(WideToUtf8(t->url));
-                        std::wstring tip = t->title;
-                        if (!host.empty()) tip += L" \u2014 " + Utf8ToWide(host);
-                        UpdateTooltipText(tip.c_str());
-                    } else if (hit.kind == HitKind::BookmarkBarItem && hit.index >= 0 && hit.index < static_cast<int>(m_config.bookmarks.size())) {
+                        card.host = host.empty() ? t->url : Utf8ToWide(host);
+                        card.status_label = Utf8ToWide(st_info.label);
+                        card.status_rgb = st_info.color_rgb;
+                        card.is_private = t->is_private;
+                        POINT pt{static_cast<LONG>(hit.rect.left), static_cast<LONG>(m_renderer.Metrics().tab_bar_h + 4)};
+                        ClientToScreen(m_hwnd, &pt);
+                        m_tabHoverCard.Show(m_hInst, m_hwnd, pt.x, pt.y, m_renderer.Metrics().scale, acc_rgb, card);
+                    } else {
+                        m_tabHoverCard.Hide();
+                        if (hit.kind == HitKind::BookmarkBarItem && hit.index >= 0 && hit.index < static_cast<int>(m_config.bookmarks.size())) {
                         const auto& bm = m_config.bookmarks[static_cast<size_t>(hit.index)];
                         std::wstring tip = bm.title + L" (" + bm.url + L")";
                         UpdateTooltipText(tip.c_str());
                     } else if (hit.kind == HitKind::PinnedExtension && hit.index >= 0 && hit.index < static_cast<int>(m_pinnedBadges.size())) {
                         std::wstring tip = m_pinnedBadges[static_cast<size_t>(hit.index)].name + L" (Click to open, Right-click for options)";
                         UpdateTooltipText(tip.c_str());
-                    } else {
-                        UpdateTooltipText(m_renderer.TooltipForHit(hit.kind));
+                        } else {
+                            UpdateTooltipText(m_renderer.TooltipForHit(hit.kind));
+                        }
                     }
                     StartTabAnimTimer();
                     InvalidateAllChrome();
@@ -2626,6 +2637,7 @@ private:
             case WM_MOUSELEAVE:
                 m_trackingMouse = false;
                 UpdateTooltipText(L"");
+                m_tabHoverCard.Hide();
                 if (m_hover.kind != HitKind::None) {
                     m_hover = {};
                     InvalidateAllChrome();
@@ -2843,6 +2855,7 @@ private:
                 } else if (hit.kind == HitKind::Settings && m_tabs) {
                     m_tabs->OpenOrFocusInternalTab(kSettingsUrlW);
                 } else if (hit.kind == HitKind::AppMenu) {
+                    m_sounds.Play(UiSoundKind::Click);
                     ShowAppMenuAt(hit.rect);
                 } else if (hit.kind == HitKind::StartSearch && m_urlEdit) {
                     SetFocus(m_urlEdit);
@@ -2926,8 +2939,6 @@ private:
                     if (code == EN_CHANGE) UpdateAutocomplete();
                     else if (code == EN_SETFOCUS) InvalidateAllChrome();
                     else if (code == EN_KILLFOCUS) { HideAutocomplete(); InvalidateAllChrome(); }
-                } else if (cid == kAutoCompleteId && (code == LBN_SELCHANGE || code == LBN_DBLCLK)) {
-                    AcceptAutocompleteSelection();
                 }
                 return 0;
             }
@@ -2953,49 +2964,6 @@ private:
                 const int cmd = GET_APPCOMMAND_LPARAM(lp);
                 if (cmd == APPCOMMAND_BROWSER_BACKWARD) { m_tabs->GoBack(); return TRUE; }
                 if (cmd == APPCOMMAND_BROWSER_FORWARD) { m_tabs->GoForward(); return TRUE; }
-                break;
-            }
-
-            case WM_MEASUREITEM: {
-                auto* mis = reinterpret_cast<MEASUREITEMSTRUCT*>(lp);
-                if (mis && mis->CtlID == kAutoCompleteId) {
-                    mis->itemHeight = static_cast<UINT>(std::lround(38.0f * m_renderer.Metrics().scale));
-                    return TRUE;
-                }
-                break;
-            }
-
-            case WM_DRAWITEM: {
-                auto* dis = reinterpret_cast<DRAWITEMSTRUCT*>(lp);
-                if (dis && dis->CtlID == kAutoCompleteId && dis->itemID != static_cast<UINT>(-1) &&
-                    dis->itemID < m_autoItems.size()) {
-                    const auto& item = m_autoItems[dis->itemID];
-                    const bool selected = (dis->itemState & ODS_SELECTED) != 0;
-                    HDC dc = dis->hDC;
-                    RECT r = dis->rcItem;
-                    FillRect(dc, &r, selected ? m_acSelBgBrush : m_hoverBgBrush);
-                    if (selected) {
-                        RECT bar{r.left, r.top + 4, r.left + 3, r.bottom - 4};
-                        FillRect(dc, &bar, m_acAccentBrush);
-                    }
-                    SetBkMode(dc, TRANSPARENT);
-                    HGDIOBJ old_f = SelectObject(dc, m_editFont);
-                    const int pad_x = static_cast<int>(12.0f * m_renderer.Metrics().scale);
-                    const int mid_y = (r.top + r.bottom) / 2;
-                    std::wstring title = Utf8ToWide(item.title.empty() ? item.url : item.title);
-                    title = (item.is_bookmark ? L"\u2605  " : L"\u25F7  ") + title;
-                    std::wstring url = Utf8ToWide(item.url);
-
-                    RECT tr{r.left + pad_x, r.top + 2, r.right - pad_x, mid_y + 1};
-                    SetTextColor(dc, item.is_bookmark ? RGB(125, 211, 252) : RGB(226, 232, 240));
-                    DrawTextW(dc, title.c_str(), -1, &tr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
-
-                    RECT ur{r.left + pad_x, mid_y - 1, r.right - pad_x, r.bottom - 2};
-                    SetTextColor(dc, RGB(148, 163, 184));
-                    DrawTextW(dc, url.c_str(), -1, &ur, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
-                    SelectObject(dc, old_f);
-                    return TRUE;
-                }
                 break;
             }
 
@@ -3283,7 +3251,6 @@ private:
                 if (m_loadTimerActive) KillTimer(m_hwnd, kLoadAnimTimerId);
                 if (m_tabAnimActive) KillTimer(m_hwnd, kTabAnimTimerId);
                 if (m_hoverPreview) DestroyWindow(m_hoverPreview);
-                if (m_autoList) DestroyWindow(m_autoList);
                 if (m_qlAddWnd) DestroyWindow(m_qlAddWnd);
                 m_appMenu.Hide();
                 m_tabs.reset();
@@ -3292,8 +3259,6 @@ private:
                 FlushConfigSave();
                 if (m_editBgBrush) DeleteObject(m_editBgBrush);
                 if (m_hoverBgBrush) DeleteObject(m_hoverBgBrush);
-                if (m_acSelBgBrush) DeleteObject(m_acSelBgBrush);
-                if (m_acAccentBrush) DeleteObject(m_acAccentBrush);
                 if (m_editFont) DeleteObject(m_editFont);
                 PostQuitMessage(0);
                 return 0;
@@ -3505,15 +3470,13 @@ private:
             }
         }
         if (msg == WM_KEYDOWN) {
-            if (self->m_autoList && IsWindowVisible(self->m_autoList)) {
-                const int count = static_cast<int>(SendMessageW(self->m_autoList, LB_GETCOUNT, 0, 0));
-                int cur = static_cast<int>(SendMessageW(self->m_autoList, LB_GETCURSEL, 0, 0));
-                if (wp == VK_DOWN && count > 0) {
-                    SendMessageW(self->m_autoList, LB_SETCURSEL, (cur + 1) % count, 0);
+            if (self->m_autoPopup.IsVisible() && self->m_autoPopup.Count() > 0) {
+                if (wp == VK_DOWN) {
+                    self->m_autoPopup.MoveSelection(+1);
                     return 0;
                 }
-                if (wp == VK_UP && count > 0) {
-                    SendMessageW(self->m_autoList, LB_SETCURSEL, (cur <= 0 ? count - 1 : cur - 1), 0);
+                if (wp == VK_UP) {
+                    self->m_autoPopup.MoveSelection(-1);
                     return 0;
                 }
             }
@@ -3583,7 +3546,6 @@ private:
     HWND m_hwnd = nullptr;
     HWND m_urlEdit = nullptr;
     HWND m_findEdit = nullptr;
-    HWND m_autoList = nullptr;
     HWND m_tooltip = nullptr;
     HWND m_hoverPreview = nullptr;
     HWND m_qlAddWnd = nullptr;
@@ -3594,8 +3556,6 @@ private:
     WNDPROC m_origFindProc = nullptr;
     HBRUSH m_editBgBrush = nullptr;
     HBRUSH m_hoverBgBrush = nullptr;
-    HBRUSH m_acSelBgBrush = nullptr;
-    HBRUSH m_acAccentBrush = nullptr;
     HFONT m_editFont = nullptr;
     UINT m_dpi = 96;
 
@@ -3642,6 +3602,9 @@ private:
 
     ChromeRenderer m_renderer;
     AppMenuPopup m_appMenu;
+    AutocompletePopup m_autoPopup;
+    TabHoverCardPopup m_tabHoverCard;
+    UiSoundEngine m_sounds;
     AppConfig m_config;
     std::unique_ptr<TabManager> m_tabs;
     HitRegion m_hover{};

@@ -61,7 +61,7 @@ struct UiDownloadEntry {
 };
 
 struct UiPageSnapshot {
-    std::string app_version = "1.9.0";
+    std::string app_version = "1.9.1";
     std::string search_engine = "google";
     std::string accent_color = "cyan";
     std::string memory_mode = "balanced";
@@ -74,6 +74,7 @@ struct UiPageSnapshot {
     bool external_downloader_handoff = false;
     bool auto_detect_extensions = true;
     bool show_bookmarks_bar = false;
+    bool ui_sounds_enabled = true;
     bool auto_install_updates = true;
     bool ad_shield_enabled = true;
     bool cosmetic_hiding_enabled = true;
