@@ -422,6 +422,66 @@ std::string ExtractManifestName(std::string_view manifest_json) {
     return {};
 }
 
+std::string ExtractManifestDefaultLocale(std::string_view manifest_json) {
+    size_t next = 0;
+    if (auto loc = FindJsonStringField(manifest_json, "default_locale", 0, next)) {
+        return *loc;
+    }
+    return {};
+}
+
+std::string ExtractManifestMessageKey(std::string_view manifest_json) {
+    auto extract_key = [](std::string_view val) -> std::string {
+        if (val.size() > 8 && val.starts_with("__MSG_") && val.ends_with("__")) {
+            return std::string(val.substr(6, val.size() - 8));
+        }
+        return {};
+    };
+    size_t next = 0;
+    if (auto name = FindJsonStringField(manifest_json, "name", 0, next)) {
+        auto k = extract_key(*name);
+        if (!k.empty()) return k;
+    }
+    size_t snext = 0;
+    if (auto sname = FindJsonStringField(manifest_json, "short_name", 0, snext)) {
+        auto k = extract_key(*sname);
+        if (!k.empty()) return k;
+    }
+    return {};
+}
+
+std::string LookupLocaleMessage(std::string_view messages_json, std::string_view key) {
+    if (key.empty() || messages_json.empty()) return {};
+    const std::string lower_json = ToLowerAscii(messages_json);
+    const std::string needle = "\"" + ToLowerAscii(key) + "\"";
+    size_t pos = 0;
+    while (true) {
+        const size_t k = lower_json.find(needle, pos);
+        if (k == std::string::npos) return {};
+        size_t i = k + needle.size();
+        while (i < messages_json.size() && std::isspace(static_cast<unsigned char>(messages_json[i]))) ++i;
+        if (i >= messages_json.size() || messages_json[i] != ':') {
+            pos = k + needle.size();
+            continue;
+        }
+        ++i;
+        while (i < messages_json.size() && std::isspace(static_cast<unsigned char>(messages_json[i]))) ++i;
+        if (i >= messages_json.size() || messages_json[i] != '{') {
+            pos = i;
+            continue;
+        }
+        const size_t obj_end = messages_json.find('}', i);
+        const std::string_view obj = (obj_end == std::string_view::npos)
+                                         ? messages_json.substr(i)
+                                         : messages_json.substr(i, obj_end - i + 1);
+        size_t next = 0;
+        if (auto msg = FindJsonStringField(obj, "message", 0, next)) {
+            if (!msg->empty()) return *msg;
+        }
+        pos = i + 1;
+    }
+}
+
 bool ShouldSuspendTab(const TabSuspendState& state, uint64_t now_ms, uint64_t idle_threshold_ms) {
     if (idle_threshold_ms == 0 || state.is_active || state.is_pinned || state.is_audible || state.is_suspended) {
         return false;

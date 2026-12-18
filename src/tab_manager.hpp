@@ -65,6 +65,8 @@ struct BrowserTab {
     bool can_go_back = false;
     bool can_go_forward = false;
     bool is_suspended = false;
+    bool is_internal_page = false;
+    bool is_pinned = false;
     bool contains_fullscreen = false;
     bool is_playing_audio = false;
     bool is_muted = false;
@@ -103,6 +105,10 @@ public:
 
     // Audio & Mute
     void ToggleTabMute(int index);
+    void ToggleTabPin(int index);
+    void DuplicateTab(int index);
+    void CloseOtherTabs(int index);
+    void CloseTabsToRight(int index);
 
     // Zoom
     void AdjustZoom(double delta);

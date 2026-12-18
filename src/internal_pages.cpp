@@ -98,18 +98,19 @@ std::string BuildNewTabPage(const UiPageSnapshot& snap) {
       << kSharedCss
       << ".hero{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:28px 24px}"
       << ".hero-brand{font-size:40px;font-weight:800;letter-spacing:.4px;margin-bottom:4px}.hero-brand span{color:var(--accent)}"
-      << ".search-box{width:100%;max-width:620px;display:flex;background:var(--panel);border:1px solid var(--border);border-radius:16px;padding:6px 10px;margin:20px 0 26px;box-shadow:0 8px 24px rgba(0,0,0,.22)}"
+      << ".search-box{width:100%;max-width:660px;display:flex;background:var(--panel);border:1px solid var(--border);border-radius:16px;padding:6px 10px;margin:20px 0 24px;box-shadow:0 8px 24px rgba(0,0,0,.22)}"
       << ".search-box:focus-within{border-color:var(--accent)}"
       << ".search-box input{background:transparent;border:none;font-size:15px;padding:8px 10px;min-width:0}"
-      << ".section-lbl{width:100%;max-width:620px;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.8px;color:var(--muted);margin:6px 0 10px}"
-      << ".nav-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(94px,1fr));gap:10px;width:100%;max-width:620px;margin-bottom:22px}"
-      << ".nav-tile{background:var(--panel);border:1px solid var(--border);border-radius:13px;padding:14px 8px;display:flex;flex-direction:column;align-items:center;gap:8px;color:var(--text);font-size:12.5px;font-weight:500;cursor:pointer;transition:.15s}"
+      << ".section-lbl{width:100%;max-width:660px;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.8px;color:var(--muted);margin:8px 0 10px}"
+      << ".nav-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;width:100%;max-width:660px;margin-bottom:20px}"
+      << ".nav-tile{background:var(--panel);border:1px solid var(--border);border-radius:13px;padding:14px 10px;display:flex;flex-direction:column;align-items:center;gap:7px;color:var(--text);font-size:12.5px;font-weight:600;cursor:pointer;transition:.15s}"
       << ".nav-tile:hover{border-color:var(--accent);background:var(--card);transform:translateY(-1px)}"
-      << ".nav-tile svg{width:22px;height:22px;stroke:var(--accent);fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}"
-      << ".dials{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:10px;width:100%;max-width:620px}"
+      << ".nav-tile svg{width:24px;height:24px;stroke:var(--accent);fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}"
+      << ".nav-tile small{font-size:10.5px;font-weight:400;color:var(--muted)}"
+      << ".dials{display:grid;grid-template-columns:repeat(auto-fit,minmax(116px,1fr));gap:10px;width:100%;max-width:660px}"
       << ".dial{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:12px 10px;text-align:center;color:var(--text);font-size:13px;font-weight:500;cursor:pointer;transition:.15s}"
       << ".dial:hover{border-color:var(--accent);background:var(--card)}"
-      << ".detect-bar{width:100%;max-width:620px;background:#122536;border:1px solid #1e4b6e;border-radius:12px;padding:12px 16px;margin-bottom:18px;display:none;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}"
+      << ".detect-bar{width:100%;max-width:660px;background:#122536;border:1px solid #1e4b6e;border-radius:12px;padding:12px 16px;margin-bottom:18px;display:none;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}"
       << ".detect-bar.show{display:flex}"
       << "</style></head><body><div class='hero'>"
       << "<div class='hero-brand'>Browse<span>Bai</span></div>"
@@ -118,14 +119,18 @@ std::string BuildNewTabPage(const UiPageSnapshot& snap) {
       << HtmlEscape(eng_name) << " or enter URL...' autofocus><button class='btn primary' type='submit'>Search</button></form>"
       << "<div id='detect-bar' class='detect-bar'><div id='detect-text' style='font-size:13px'></div>"
       << "<div class='actions'><button class='btn primary' onclick=\"send('nav','browsebai://extensions')\">Review Extensions</button></div></div>"
-      << "<div class='section-lbl'>Browser Navigation</div>"
+      << "<div class='section-lbl'>Quick Navigation</div>"
       << "<div class='nav-grid'>"
-      << "<button class='nav-tile' onclick=\"send('nav','browsebai://bookmarks')\"><svg viewBox='0 0 24 24'><path d='M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z'/></svg><span>Bookmarks</span></button>"
-      << "<button class='nav-tile' onclick=\"send('nav','browsebai://history')\"><svg viewBox='0 0 24 24'><circle cx='12' cy='12' r='9'/><polyline points='12 7 12 12 15 15'/></svg><span>History</span></button>"
-      << "<button class='nav-tile' onclick=\"send('nav','browsebai://downloads')\"><svg viewBox='0 0 24 24'><path d='M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4'/><polyline points='7 10 12 15 17 10'/><line x1='12' y1='15' x2='12' y2='3'/></svg><span>Downloads</span></button>"
-      << "<button class='nav-tile' onclick=\"send('nav','browsebai://extensions')\"><svg viewBox='0 0 24 24'><rect x='3' y='3' width='7' height='7' rx='1'/><rect x='14' y='3' width='7' height='7' rx='1'/><rect x='3' y='14' width='7' height='7' rx='1'/><rect x='14' y='14' width='7' height='7' rx='1'/></svg><span>Extensions</span></button>"
-      << "<button class='nav-tile' onclick=\"send('nav','browsebai://settings')\"><svg viewBox='0 0 24 24'><circle cx='12' cy='12' r='3'/><path d='M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z'/></svg><span>Settings</span></button>"
-      << "<button class='nav-tile' onclick=\"send('reopen_tab')\"><svg viewBox='0 0 24 24'><polyline points='1 4 1 10 7 10'/><path d='M3.51 15a9 9 0 1 0 2.13-9.36L1 10'/></svg><span>Reopen Tab</span></button>"
+      << "<button class='nav-tile' onclick=\"send('nav','browsebai://bookmarks')\"><svg viewBox='0 0 24 24'><path d='M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z'/></svg><span>Bookmarks</span><small>Ctrl+B</small></button>"
+      << "<button class='nav-tile' onclick=\"send('nav','browsebai://history')\"><svg viewBox='0 0 24 24'><circle cx='12' cy='12' r='9'/><polyline points='12 7 12 12 15 15'/></svg><span>History</span><small>Ctrl+H</small></button>"
+      << "<button class='nav-tile' onclick=\"send('nav','browsebai://downloads')\"><svg viewBox='0 0 24 24'><path d='M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4'/><polyline points='7 10 12 15 17 10'/><line x1='12' y1='15' x2='12' y2='3'/></svg><span>Downloads</span><small>Ctrl+J</small></button>"
+      << "<button class='nav-tile' onclick=\"send('nav','browsebai://extensions')\"><svg viewBox='0 0 24 24'><path d='M19.4 13a2 2 0 0 0 0-2l-.6-.3a1.5 1.5 0 0 1-.8-1.4V7a2 2 0 0 0-2-2h-2.3a1.5 1.5 0 0 1-1.4-.8L12 3.6a2 2 0 0 0-2 0l-.3.6a1.5 1.5 0 0 1-1.4.8H6a2 2 0 0 0-2 2v2.3a1.5 1.5 0 0 1-.8 1.4l-.6.3a2 2 0 0 0 0 2l.6.3a1.5 1.5 0 0 1 .8 1.4V17a2 2 0 0 0 2 2h2.3a1.5 1.5 0 0 1 1.4.8l.3.6a2 2 0 0 0 2 0l.3-.6a1.5 1.5 0 0 1 1.4-.8H16a2 2 0 0 0 2-2v-2.3a1.5 1.5 0 0 1 .8-1.4z'/></svg><span>Extensions</span><small>Store &amp; ZIP</small></button>"
+      << "<button class='nav-tile' onclick=\"send('nav','browsebai://settings')\"><svg viewBox='0 0 24 24'><circle cx='12' cy='12' r='3'/><path d='M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z'/></svg><span>Settings</span><small>Ctrl+,</small></button>"
+      << "<button class='nav-tile' onclick=\"send('reopen_tab')\"><svg viewBox='0 0 24 24'><polyline points='1 4 1 10 7 10'/><path d='M3.51 15a9 9 0 1 0 2.13-9.36L1 10'/></svg><span>Reopen Tab</span><small>Ctrl+Shift+T</small></button>"
+      << "<button class='nav-tile' onclick=\"send('open_url','https://chromewebstore.google.com/')\"><svg viewBox='0 0 24 24'><circle cx='12' cy='12' r='9'/><circle cx='12' cy='12' r='3.5'/><line x1='12' y1='8.5' x2='20.5' y2='8.5'/><line x1='8.9' y1='13.8' x2='4.6' y2='6.4'/><line x1='15.1' y1='13.8' x2='10.8' y2='20.8'/></svg><span>Chrome Store</span><small>Add-ons</small></button>"
+      << "<button class='nav-tile' onclick=\"send('open_url','https://microsoftedge.microsoft.com/addons/Microsoft-Edge-Extensions-Home')\"><svg viewBox='0 0 24 24'><path d='M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z'/><line x1='3' y1='6' x2='21' y2='6'/><path d='M16 10a4 4 0 0 1-8 0'/></svg><span>Edge Store</span><small>Add-ons</small></button>"
+      << "<button class='nav-tile' onclick=\"send('nav','browsebai://settings');send('check_update')\"><svg viewBox='0 0 24 24'><polyline points='23 4 23 10 17 10'/><polyline points='1 20 1 14 7 14'/><path d='M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15'/></svg><span>Updates</span><small>v" << HtmlEscape(snap.app_version) << "</small></button>"
+      << "<button class='nav-tile' onclick=\"send('new_tab')\"><svg viewBox='0 0 24 24'><line x1='12' y1='5' x2='12' y2='19'/><line x1='5' y1='12' x2='19' y2='12'/></svg><span>New Tab</span><small>Ctrl+T</small></button>"
       << "</div>"
       << "<div class='section-lbl'>Quick Links</div>"
       << "<div class='dials'>"
@@ -253,7 +258,10 @@ render();
 std::string BuildExtensionsPage(const UiPageSnapshot& snap) {
     std::ostringstream h;
     h << "<!doctype html><html lang='en'><head><meta charset='utf-8'><title>Extensions - BrowseBai</title><style>"
-      << kSharedCss << "</style></head><body>"
+      << kSharedCss
+      << ".ext-grid{display:grid;grid-template-columns:1fr;gap:10px}"
+      << ".store-bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}"
+      << "</style></head><body>"
       << TopNavHtml("extensions")
       << "<main class='container'>"
       << "<div class='page-head'><div><h1>Extensions</h1><div class='sub'>Download directly from Chrome Web Store or Microsoft Edge Add-ons, or load local .zip / unpacked folders</div></div>"
@@ -264,26 +272,34 @@ std::string BuildExtensionsPage(const UiPageSnapshot& snap) {
       << "</div></div>"
       << "<div id='banner' class='banner'></div>"
       << "<section class='card'><h2>Download from Chrome Web Store or Edge Add-ons</h2>"
-      << "<div class='row' style='flex-direction:column;align-items:stretch;gap:10px'>"
-      << "<div class='row-desc'>Paste any Chrome Web Store URL, Edge Add-ons URL, or 32-character extension ID (e.g. uBlock Origin Lite, Mister Download Manager, Dark Reader).</div>"
-      << "<div class='input-row'>"
+      << "<div class='row-desc'>Paste any Chrome Web Store URL, Edge Add-ons URL, or 32-character extension ID (e.g. uBlock Origin Lite, Mister Download Manager, Dark Reader) and press Enter or Download &amp; Install.</div>"
+      << "<form class='store-bar' onsubmit='installStore();return false;'>"
       << "<select id='store-sel'><option value='chrome'>Chrome Web Store</option><option value='edge'>Microsoft Edge Add-ons</option></select>"
       << "<input id='store-input' type='text' placeholder='https://chromewebstore.google.com/detail/... or 32-char ID'>"
-      << "<button class='btn primary' onclick=\"installStore()\">Download &amp; Install</button>"
-      << "</div>"
-      << "<div class='actions' style='margin-top:4px'>"
+      << "<button class='btn primary' type='submit'>Download &amp; Install</button>"
+      << "</form>"
+      << "<div class='actions' style='margin-top:12px'>"
       << "<button class='btn' onclick=\"send('open_url','https://chromewebstore.google.com/')\">Browse Chrome Web Store</button>"
       << "<button class='btn' onclick=\"send('open_url','https://microsoftedge.microsoft.com/addons/Microsoft-Edge-Extensions-Home')\">Browse Edge Add-ons</button>"
-      << "</div></div></section>"
-      << "<section id='detected-sec' class='card' style='display:none'><h2>Auto-Detected Extensions on This PC</h2><div id='detected-list'></div></section>"
-      << "<section class='card'><h2>Installed Extensions</h2><div id='installed-list'></div></section>"
+      << "</div></section>"
+      << "<section id='detected-sec' class='card' style='display:none'>"
+      << "<h2><span>Auto-Detected Extensions on This PC</span>"
+      << "<span class='actions'><button class='btn ok' onclick=\"send('enable_all_detected')\">Enable All</button>"
+      << "<button class='btn' onclick=\"send('disable_all_detected')\">Dismiss All</button></span></h2>"
+      << "<div id='detected-list' class='ext-grid'></div></section>"
+      << "<section class='card'><h2>Installed Extensions</h2><div id='installed-list' class='ext-grid'></div></section>"
       << "</main>"
       << SharedBridgeScript(snap)
       << R"JS(<script>
 function installStore(){
   const store=document.getElementById('store-sel').value;
   const val=document.getElementById('store-input').value.trim();
-  if(!val)return;
+  if(!val){
+    const b=document.getElementById('banner');
+    b.textContent='Paste a Chrome Web Store URL, Edge Add-ons URL, or 32-character extension ID first.';
+    b.classList.add('show');
+    return;
+  }
   send('install_store',store+'::'+val);
 }
 function render(){
@@ -294,7 +310,7 @@ function render(){
   if(det.length){
     dsec.style.display='block';
     document.getElementById('detected-list').innerHTML=det.map((d,i)=>`
-      <div class="list-item"><div class="list-main">
+      <div class="list-item" style="margin-bottom:0"><div class="list-main">
         <div class="list-title">${esc(d.name)} <span class="badge">${esc(d.source)}</span></div>
         <div class="list-url">${esc(d.folder_path)}</div>
       </div><div class="actions">
@@ -311,7 +327,7 @@ function render(){
     return;
   }
   el.innerHTML=exts.map(e=>`
-    <div class="list-item"><div class="list-main">
+    <div class="list-item" style="margin-bottom:0"><div class="list-main">
       <div class="list-title">${esc(e.name||e.id)} <span class="badge ${e.enabled?'ok':'muted'}">${e.enabled?'Enabled':'Disabled'}</span></div>
       <div class="list-url">ID: ${esc(e.id)}</div>
     </div><div class="actions">

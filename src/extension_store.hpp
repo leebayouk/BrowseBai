@@ -10,9 +10,9 @@
 namespace browsebai {
 
 struct DetectedExtension {
-    std::string key;       // unique normalized path key
-    std::string name;      // human-readable name from manifest.json or folder
-    std::string source;    // "BrowseBai", "Edge", "Chrome", or "Brave"
+    std::string key;
+    std::string name;
+    std::string source;
     std::filesystem::path folder_path;
 };
 
@@ -23,13 +23,13 @@ struct StoreDownloadResult {
     std::wstring message;
 };
 
-// Downloads a CRX3/CRX2 extension from Chrome Web Store or Microsoft Edge Add-ons,
-// strips the CRX header, and extracts it into %LOCALAPPDATA%\BrowseBai\Extensions\<id>.
+// Copies an unpacked extension into %LOCALAPPDATA%\BrowseBai\Extensions\staged_<name>
+// while stripping Chromium's reserved "_metadata" folder so WebView2 AddBrowserExtension succeeds.
+std::filesystem::path PrepareCleanExtensionFolder(const std::filesystem::path& source_manifest_dir);
+
 StoreDownloadResult DownloadExtensionFromStore(const std::string& url_or_id,
                                                ExtensionStoreKind default_store);
 
-// Scans BrowseBai\Extensions and local Edge/Chrome/Brave extension directories for
-// manifest.json packages not already dismissed or installed.
 std::vector<DetectedExtension> ScanLocalExtensions(
     const std::vector<std::wstring>& installed_names_or_ids,
     const std::unordered_set<std::string>& dismissed_keys);

@@ -1,5 +1,6 @@
 #include "tab_manager.hpp"
 #include "core_logic.hpp"
+#include "extension_store.hpp"
 
 #include <WebView2EnvironmentOptions.h>
 #include <shellapi.h>
@@ -191,6 +192,7 @@ int TabManager::CreateTab(const std::wstring& initial_url, bool activate) {
     tab->id = m_nextTabId++;
     tab->url = initial_url.empty() ? m_config.home_url : initial_url;
     if (IsInternalPageUrl(WideToUtf8(tab->url))) {
+        tab->is_internal_page = true;
         tab->title = InternalTitleForUrl(tab->url);
     }
     tab->last_active_ms = GetTickCount64();
@@ -310,10 +312,12 @@ void TabManager::NavigateTabToCurrentUrl(BrowserTab* tab) {
     if (!tab || !tab->webview) return;
     const std::string url_utf8 = WideToUtf8(tab->url);
     if (IsInternalPageUrl(url_utf8)) {
+        tab->is_internal_page = true;
         UiPageSnapshot snap = m_snapshotProvider ? m_snapshotProvider() : UiPageSnapshot{};
         tab->title = InternalTitleForUrl(tab->url);
         tab->webview->NavigateToString(Utf8ToWide(BuildInternalPageHtml(url_utf8, snap)).c_str());
     } else {
+        tab->is_internal_page = false;
         tab->webview->Navigate(tab->url.c_str());
     }
 }
@@ -408,7 +412,7 @@ void TabManager::AttachWebViewToTab(int tab_id) {
                         [this, alive, tab_id](ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs* args) -> HRESULT {
                             if (!alive->load(std::memory_order_acquire) || !m_onInternalAction) return S_OK;
                             BrowserTab* t = FindTabById(tab_id);
-                            if (!t || !IsInternalPageUrl(WideToUtf8(t->url))) return S_OK;
+                            if (!t || (!t->is_internal_page && !IsInternalPageUrl(WideToUtf8(t->url)))) return S_OK;
 
                             LPWSTR msg_raw = nullptr;
                             if (FAILED(args->TryGetWebMessageAsString(&msg_raw)) || !msg_raw) return S_OK;
@@ -580,8 +584,10 @@ void TabManager::AttachWebViewToTab(int tab_id) {
                             if (SUCCEEDED(args->get_Uri(&uri_raw)) && uri_raw) {
                                 std::wstring u(uri_raw);
                                 CoTaskMemFree(uri_raw);
-                                if (!(u == L"about:blank" && IsInternalPageUrl(WideToUtf8(t->url)))) {
+                                const bool is_synthetic = (u == L"about:blank" || u.starts_with(L"data:"));
+                                if (!(is_synthetic && t->is_internal_page)) {
                                     t->url = u;
+                                    t->is_internal_page = IsInternalPageUrl(WideToUtf8(u));
                                 }
                             }
                             t->is_loading = true;
@@ -607,8 +613,10 @@ void TabManager::AttachWebViewToTab(int tab_id) {
                             if (SUCCEEDED(sender->get_Source(&uri_raw)) && uri_raw) {
                                 std::wstring src(uri_raw);
                                 CoTaskMemFree(uri_raw);
-                                if (!(src == L"about:blank" && IsInternalPageUrl(WideToUtf8(t->url)))) {
+                                const bool is_synthetic = (src == L"about:blank" || src.starts_with(L"data:"));
+                                if (!(is_synthetic && t->is_internal_page)) {
                                     t->url = src;
+                                    t->is_internal_page = IsInternalPageUrl(WideToUtf8(src));
                                 }
                             }
 
@@ -719,6 +727,7 @@ void TabManager::CheckIdleSuspension() {
         auto& tab = m_tabs[i];
         TabSuspendState st{};
         st.is_active = (i == m_activeIndex);
+        st.is_pinned = tab->is_pinned;
         st.is_audible = tab->is_playing_audio;
         st.is_suspended = tab->is_suspended;
         st.last_active_ms = tab->last_active_ms;
@@ -761,6 +770,36 @@ void TabManager::ToggleTabMute(int index) {
         wv8->put_IsMuted(next ? TRUE : FALSE);
         tab->is_muted = next;
         NotifyChanged(false);
+    }
+}
+
+void TabManager::ToggleTabPin(int index) {
+    if (index < 0 || index >= static_cast<int>(m_tabs.size())) return;
+    m_tabs[index]->is_pinned = !m_tabs[index]->is_pinned;
+    NotifyChanged(false);
+}
+
+void TabManager::DuplicateTab(int index) {
+    if (index < 0 || index >= static_cast<int>(m_tabs.size())) return;
+    CreateTab(m_tabs[index]->url, true);
+}
+
+void TabManager::CloseOtherTabs(int index) {
+    if (index < 0 || index >= static_cast<int>(m_tabs.size())) return;
+    const int keep_id = m_tabs[index]->id;
+    for (int i = static_cast<int>(m_tabs.size()) - 1; i >= 0; --i) {
+        if (m_tabs[i]->id != keep_id && !m_tabs[i]->is_pinned) {
+            CloseTab(i);
+        }
+    }
+}
+
+void TabManager::CloseTabsToRight(int index) {
+    if (index < 0 || index >= static_cast<int>(m_tabs.size())) return;
+    for (int i = static_cast<int>(m_tabs.size()) - 1; i > index; --i) {
+        if (!m_tabs[i]->is_pinned) {
+            CloseTab(i);
+        }
     }
 }
 
@@ -944,9 +983,10 @@ void TabManager::InstallExtensionFromFolder(
         return;
     }
 
+    const auto clean_dir = PrepareCleanExtensionFolder(manifest_dir);
     auto alive = m_alive;
     profile7->AddBrowserExtension(
-        manifest_dir.c_str(),
+        clean_dir.c_str(),
         Callback<ICoreWebView2ProfileAddBrowserExtensionCompletedHandler>(
             [alive, on_done](HRESULT err, ICoreWebView2BrowserExtension* ext) -> HRESULT {
                 if (!alive->load(std::memory_order_acquire)) return S_OK;

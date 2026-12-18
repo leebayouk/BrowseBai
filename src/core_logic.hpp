@@ -81,6 +81,9 @@ bool IsValidExtensionId(std::string_view id);
 ParsedStoreRequest ParseExtensionStoreInput(std::string_view input, ExtensionStoreKind default_store);
 std::optional<size_t> FindCrxZipPayloadOffset(const uint8_t* data, size_t size);
 std::string ExtractManifestName(std::string_view manifest_json);
+std::string ExtractManifestDefaultLocale(std::string_view manifest_json);
+std::string ExtractManifestMessageKey(std::string_view manifest_json);
+std::string LookupLocaleMessage(std::string_view messages_json, std::string_view key);
 
 bool ShouldSuspendTab(const TabSuspendState& state, uint64_t now_ms, uint64_t idle_threshold_ms);
 std::string FormatBytes(int64_t bytes);

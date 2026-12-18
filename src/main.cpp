@@ -43,6 +43,12 @@ constexpr int kFindEditId = 2002;
 constexpr UINT WM_APP_UPDATE_RESULT = WM_APP + 10;
 constexpr UINT WM_APP_STORE_RESULT = WM_APP + 12;
 constexpr UINT WM_APP_DETECT_RESULT = WM_APP + 13;
+constexpr UINT WM_APP_INTERNAL_ACTION = WM_APP + 14;
+
+struct PendingInternalAction {
+    std::string action;
+    std::string value;
+};
 
 enum class HitKind {
     None,
@@ -215,7 +221,10 @@ public:
                 return HandleAccelerator(vk, ctrl, shift);
             },
             [this](const std::string& action, const std::string& value) {
-                HandleInternalUiAction(action, value);
+                auto* payload = new PendingInternalAction{action, value};
+                if (!PostMessageW(m_hwnd, WM_APP_INTERNAL_ACTION, 0, reinterpret_cast<LPARAM>(payload))) {
+                    delete payload;
+                }
             },
             [this]() -> UiPageSnapshot {
                 return BuildSnapshot();
@@ -389,6 +398,35 @@ private:
         }
         if (action == "reopen_tab") {
             m_tabs->ReopenClosedTab();
+            return;
+        }
+        if (action == "new_tab") {
+            m_tabs->CreateTab(m_config.home_url, true);
+            return;
+        }
+        if (action == "enable_all_detected") {
+            auto all = std::move(m_detectedExtensions);
+            m_detectedExtensions.clear();
+            LayoutControls();
+            InvalidateAllChrome();
+            for (const auto& ext : all) {
+                m_tabs->InstallExtensionFromFolder(ext.folder_path, [this](bool, const std::wstring& msg) {
+                    m_bannerNotice = msg;
+                    RefreshExtensionsAndMaybeDetect(false);
+                });
+            }
+            return;
+        }
+        if (action == "disable_all_detected") {
+            for (const auto& ext : m_detectedExtensions) {
+                m_config.dismissed_extensions.insert(ext.key);
+            }
+            m_detectedExtensions.clear();
+            SaveConfig(m_config);
+            m_bannerNotice = L"Dismissed all detected extensions.";
+            LayoutControls();
+            InvalidateAllChrome();
+            m_tabs->PushSnapshotToInternalTabs();
             return;
         }
         if (action == "set_search") {
@@ -565,6 +603,14 @@ private:
             SetFullscreenMode(!m_isFullscreen);
             return true;
         }
+        if (vk == VK_F5 && m_tabs) {
+            m_tabs->ReloadOrStop();
+            return true;
+        }
+        if (!ctrl && (GetKeyState(VK_MENU) & 0x8000) && m_tabs) {
+            if (vk == VK_LEFT) { m_tabs->GoBack(); return true; }
+            if (vk == VK_RIGHT) { m_tabs->GoForward(); return true; }
+        }
         if (vk == VK_ESCAPE && m_findVisible) {
             SetFindBarVisible(false);
             return true;
@@ -592,6 +638,14 @@ private:
         if (vk == 'B' && !m_isFullscreen) { m_tabs->OpenOrFocusInternalTab(kBookmarksUrlW); return true; }
         if (vk == VK_OEM_COMMA && !m_isFullscreen) { m_tabs->OpenOrFocusInternalTab(kSettingsUrlW); return true; }
         if (vk == 'R') { m_tabs->ReloadOrStop(); return true; }
+        if (vk == 'D' && !shift) { m_tabs->ToggleActiveTabBookmark(); return true; }
+        if (vk >= '1' && vk <= '9' && !shift) {
+            const int idx = static_cast<int>(vk - '1');
+            if (idx < static_cast<int>(m_tabs->Tabs().size())) {
+                m_tabs->ActivateTab(idx);
+                return true;
+            }
+        }
         if (vk == VK_OEM_PLUS || vk == VK_ADD) { m_tabs->AdjustZoom(0.10); LayoutControls(); return true; }
         if (vk == VK_OEM_MINUS || vk == VK_SUBTRACT) { m_tabs->AdjustZoom(-0.10); LayoutControls(); return true; }
         if (vk == '0' || vk == VK_NUMPAD0) { m_tabs->ResetZoom(); LayoutControls(); return true; }
@@ -942,22 +996,45 @@ private:
             m_dcTarget->DrawLine({cx - 3.5f, cy - 3.5f}, {cx + 3.5f, cy + 3.5f}, brush, 1.4f);
             m_dcTarget->DrawLine({cx + 3.5f, cy - 3.5f}, {cx - 3.5f, cy + 3.5f}, brush, 1.4f);
         } else if (kind == HitKind::TabMute) {
-            // Revised crisp sound badge: rounded pill + clean speaker body + dual sound waves (or red X when muted)
-            m_dcTarget->FillRoundedRectangle(D2D1::RoundedRect(r, 5.0f, 5.0f),
-                                             state_flag ? m_brDanger.Get() : m_brPromptBg.Get());
-            ID2D1Brush* fg = state_flag ? m_brText.Get() : m_brAccent.Get();
-            m_dcTarget->FillRectangle(D2D1::RectF(cx - 6.5f, cy - 2.2f, cx - 3.2f, cy + 2.2f), fg);
-            m_dcTarget->DrawLine({cx - 3.2f, cy - 2.2f}, {cx + 0.2f, cy - 5.2f}, fg, 1.6f);
-            m_dcTarget->DrawLine({cx + 0.2f, cy - 5.2f}, {cx + 0.2f, cy + 5.2f}, fg, 1.6f);
-            m_dcTarget->DrawLine({cx + 0.2f, cy + 5.2f}, {cx - 3.2f, cy + 2.2f}, fg, 1.6f);
-            if (state_flag) {
-                m_dcTarget->DrawLine({cx + 2.5f, cy - 3.0f}, {cx + 7.0f, cy + 3.0f}, fg, 1.5f);
-                m_dcTarget->DrawLine({cx + 7.0f, cy - 3.0f}, {cx + 2.5f, cy + 3.0f}, fg, 1.5f);
-            } else {
-                m_dcTarget->DrawLine({cx + 3.0f, cy - 2.6f}, {cx + 4.3f, cy}, fg, 1.4f);
-                m_dcTarget->DrawLine({cx + 4.3f, cy}, {cx + 3.0f, cy + 2.6f}, fg, 1.4f);
-                m_dcTarget->DrawLine({cx + 5.4f, cy - 4.4f}, {cx + 7.2f, cy}, fg, 1.4f);
-                m_dcTarget->DrawLine({cx + 7.2f, cy}, {cx + 5.4f, cy + 4.4f}, fg, 1.4f);
+            // Crisp modern speaker silhouette with curved acoustic arcs (bright cyan when playing, red slash when muted)
+            ID2D1Brush* fg = state_flag ? m_brMuted.Get() : m_brAccent.Get();
+            if (m_d2dFactory) {
+                ComPtr<ID2D1PathGeometry> cone;
+                if (SUCCEEDED(m_d2dFactory->CreatePathGeometry(&cone)) && cone) {
+                    ComPtr<ID2D1GeometrySink> sink;
+                    if (SUCCEEDED(cone->Open(&sink)) && sink) {
+                        sink->BeginFigure({cx - 6.5f, cy - 2.2f}, D2D1_FIGURE_BEGIN_FILLED);
+                        sink->AddLine({cx - 3.6f, cy - 2.2f});
+                        sink->AddLine({cx + 0.2f, cy - 5.4f});
+                        sink->AddLine({cx + 0.2f, cy + 5.4f});
+                        sink->AddLine({cx - 3.6f, cy + 2.2f});
+                        sink->AddLine({cx - 6.5f, cy + 2.2f});
+                        sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+                        sink->Close();
+                        m_dcTarget->FillGeometry(cone.Get(), fg);
+                    }
+                }
+                if (!state_flag) {
+                    auto draw_arc = [&](float rx, float ry, float top_x, float top_y, float bot_y) {
+                        ComPtr<ID2D1PathGeometry> arc;
+                        if (SUCCEEDED(m_d2dFactory->CreatePathGeometry(&arc)) && arc) {
+                            ComPtr<ID2D1GeometrySink> sink;
+                            if (SUCCEEDED(arc->Open(&sink)) && sink) {
+                                sink->BeginFigure({top_x, top_y}, D2D1_FIGURE_BEGIN_HOLLOW);
+                                sink->AddArc(D2D1::ArcSegment(
+                                    {top_x, bot_y}, D2D1::SizeF(rx, ry), 0.0f,
+                                    D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL));
+                                sink->EndFigure(D2D1_FIGURE_END_OPEN);
+                                sink->Close();
+                                m_dcTarget->DrawGeometry(arc.Get(), fg, 1.5f);
+                            }
+                        }
+                    };
+                    draw_arc(3.0f, 3.2f, cx + 2.4f, cy - 2.7f, cy + 2.7f);
+                    draw_arc(5.2f, 5.4f, cx + 4.4f, cy - 4.7f, cy + 4.7f);
+                } else {
+                    m_dcTarget->DrawLine({cx - 6.5f, cy - 5.5f}, {cx + 6.5f, cy + 5.5f}, m_brDanger.Get(), 1.8f);
+                }
             }
         } else if (kind == HitKind::Minimize) {
             m_dcTarget->DrawLine({cx - 5.0f, cy}, {cx + 5.0f, cy}, brush, 1.4f);
@@ -1112,7 +1189,7 @@ private:
                     }
                     const float right_pad = (tab->is_playing_audio || tab->is_muted) ? 52.0f : 26.0f;
                     D2D1_RECT_F text_rc = D2D1::RectF(hreg.rect.left + 10.0f, hreg.rect.top, hreg.rect.right - right_pad, hreg.rect.bottom);
-                    std::wstring label = tab->is_suspended ? (L"[zZ] " + tab->title) : tab->title;
+                    std::wstring label = (tab->is_pinned ? L"[P] " : L"") + (tab->is_suspended ? (L"[zZ] " + tab->title) : tab->title);
                     if (m_textFormat) {
                         m_dcTarget->DrawTextW(label.c_str(), static_cast<UINT32>(label.size()), m_textFormat.Get(),
                                               text_rc, active ? m_brText.Get() : m_brMuted.Get());
@@ -1172,6 +1249,7 @@ private:
                     DrawGlyph(HitKind::TabClose, hreg.rect, hovered ? m_brText.Get() : m_brMuted.Get());
                 } else if (hreg.kind == HitKind::TabMute && m_tabs && hreg.index >= 0 && hreg.index < static_cast<int>(m_tabs->Tabs().size())) {
                     const auto& tab = m_tabs->Tabs()[hreg.index];
+                    if (hovered) m_dcTarget->FillRoundedRectangle(D2D1::RoundedRect(hreg.rect, 5.0f, 5.0f), m_brTabHover.Get());
                     DrawGlyph(HitKind::TabMute, hreg.rect, m_brAccent.Get(), tab->is_muted);
                 }
             }
@@ -1326,6 +1404,41 @@ private:
                     InvalidateAllChrome();
                 }
                 return 0;
+
+            case WM_RBUTTONUP: {
+                if (m_isFullscreen || !m_tabs) return 0;
+                const auto hit = HitTestPoint(static_cast<float>(GET_X_LPARAM(lp)),
+                                              static_cast<float>(GET_Y_LPARAM(lp)));
+                if ((hit.kind == HitKind::Tab || hit.kind == HitKind::TabClose || hit.kind == HitKind::TabMute) &&
+                    hit.index >= 0 && hit.index < static_cast<int>(m_tabs->Tabs().size())) {
+                    const auto& tab = m_tabs->Tabs()[hit.index];
+                    HMENU menu = CreatePopupMenu();
+                    AppendMenuW(menu, MF_STRING, 1, tab->is_pinned ? L"Unpin Tab" : L"Pin Tab");
+                    AppendMenuW(menu, MF_STRING, 2, tab->is_muted ? L"Unmute Tab" : L"Mute Tab");
+                    AppendMenuW(menu, MF_STRING, 3, L"Duplicate Tab");
+                    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+                    AppendMenuW(menu, MF_STRING, 4, L"Close Other Tabs");
+                    AppendMenuW(menu, MF_STRING, 5, L"Close Tabs to the Right");
+                    POINT pt{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+                    ClientToScreen(m_hwnd, &pt);
+                    const int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_LEFTALIGN, pt.x, pt.y, 0, m_hwnd, nullptr);
+                    DestroyMenu(menu);
+                    if (cmd == 1) m_tabs->ToggleTabPin(hit.index);
+                    else if (cmd == 2) m_tabs->ToggleTabMute(hit.index);
+                    else if (cmd == 3) m_tabs->DuplicateTab(hit.index);
+                    else if (cmd == 4) m_tabs->CloseOtherTabs(hit.index);
+                    else if (cmd == 5) m_tabs->CloseTabsToRight(hit.index);
+                }
+                return 0;
+            }
+
+            case WM_APP_INTERNAL_ACTION: {
+                std::unique_ptr<PendingInternalAction> act(reinterpret_cast<PendingInternalAction*>(lp));
+                if (act) {
+                    HandleInternalUiAction(act->action, act->value);
+                }
+                return 0;
+            }
 
             case WM_MBUTTONUP: {
                 if (m_isFullscreen || !m_tabs) return 0;

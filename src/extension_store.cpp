@@ -152,7 +152,86 @@ std::string ToLowerStr(std::string s) {
     return s;
 }
 
+std::string ResolveLocalizedExtensionName(const std::filesystem::path& manifest_dir,
+                                          const std::string& manifest_json) {
+    std::string direct = ExtractManifestName(manifest_json);
+    if (!direct.empty()) return direct;
+
+    const std::string msg_key = ExtractManifestMessageKey(manifest_json);
+    if (msg_key.empty()) return {};
+
+    const auto locales_dir = manifest_dir / L"_locales";
+    std::error_code ec;
+    if (!std::filesystem::exists(locales_dir, ec)) return {};
+
+    std::vector<std::wstring> candidates;
+    const std::string def_loc = ExtractManifestDefaultLocale(manifest_json);
+    if (!def_loc.empty()) candidates.push_back(Utf8ToWide(def_loc));
+    candidates.push_back(L"en");
+    candidates.push_back(L"en_US");
+    candidates.push_back(L"en_GB");
+
+    for (const auto& loc : candidates) {
+        const auto msg_file = locales_dir / loc / L"messages.json";
+        if (std::filesystem::exists(msg_file, ec)) {
+            std::string resolved = LookupLocaleMessage(ReadSmallFile(msg_file), msg_key);
+            if (!resolved.empty()) return resolved;
+        }
+    }
+
+    // Fallback: first available locale folder
+    for (const auto& entry : std::filesystem::directory_iterator(locales_dir, ec)) {
+        if (!entry.is_directory()) continue;
+        const auto msg_file = entry.path() / L"messages.json";
+        if (std::filesystem::exists(msg_file, ec)) {
+            std::string resolved = LookupLocaleMessage(ReadSmallFile(msg_file), msg_key);
+            if (!resolved.empty()) return resolved;
+        }
+    }
+    return {};
+}
+
+void CopyExtensionCleanRecursive(const std::filesystem::path& src, const std::filesystem::path& dst, bool is_root) {
+    std::error_code ec;
+    std::filesystem::create_directories(dst, ec);
+    for (const auto& entry : std::filesystem::directory_iterator(src, ec)) {
+        const auto name = entry.path().filename().wstring();
+        // Strip Chromium's reserved _metadata folder (causes AddBrowserExtension to fail)
+        if (is_root && (name == L"_metadata" || name == L"_platform_specific")) {
+            continue;
+        }
+        const auto target = dst / name;
+        if (entry.is_directory()) {
+            CopyExtensionCleanRecursive(entry.path(), target, false);
+        } else if (entry.is_regular_file()) {
+            std::filesystem::copy_file(entry.path(), target, std::filesystem::copy_options::overwrite_existing, ec);
+        }
+    }
+}
+
 } // namespace
+
+std::filesystem::path PrepareCleanExtensionFolder(const std::filesystem::path& source_manifest_dir) {
+    std::error_code ec;
+    const auto bb_ext_root = GetAppDataDir() / L"Extensions";
+    std::filesystem::create_directories(bb_ext_root, ec);
+
+    // If already inside BrowseBai\Extensions, just remove _metadata in place
+    const std::string src_lower = ToLowerStr(WideToUtf8(source_manifest_dir.wstring()));
+    const std::string root_lower = ToLowerStr(WideToUtf8(bb_ext_root.wstring()));
+    if (src_lower.starts_with(root_lower)) {
+        std::filesystem::remove_all(source_manifest_dir / L"_metadata", ec);
+        return source_manifest_dir;
+    }
+
+    // Otherwise copy cleanly into BrowseBai\Extensions\ext_<hash> without _metadata
+    const size_t h = std::hash<std::string>{}(src_lower);
+    std::wstring folder_name = L"ext_" + std::to_wstring(h);
+    const auto staged = bb_ext_root / folder_name;
+    std::filesystem::remove_all(staged, ec);
+    CopyExtensionCleanRecursive(source_manifest_dir, staged, true);
+    return staged;
+}
 
 StoreDownloadResult DownloadExtensionFromStore(const std::string& url_or_id,
                                                ExtensionStoreKind default_store) {
@@ -203,6 +282,7 @@ StoreDownloadResult DownloadExtensionFromStore(const std::string& url_or_id,
 
     const bool extracted = ExtractZipArchive(tmp_zip, target_dir);
     std::filesystem::remove(tmp_zip, ec);
+    std::filesystem::remove_all(target_dir / L"_metadata", ec);
 
     if (!extracted || !std::filesystem::exists(target_dir / L"manifest.json", ec)) {
         res.message = L"Failed to unpack extension archive or manifest.json is missing.";
@@ -233,7 +313,7 @@ std::vector<DetectedExtension> ScanLocalExtensions(
         const std::string key = ToLowerStr(WideToUtf8(manifest_dir.wstring()));
         if (dismissed_keys.contains(key)) return;
 
-        std::string name = ExtractManifestName(ReadSmallFile(manifest_path));
+        std::string name = ResolveLocalizedExtensionName(manifest_dir, ReadSmallFile(manifest_path));
         if (name.empty()) name = fallback_id;
         const std::string name_lower = ToLowerStr(name);
         const std::string id_lower = ToLowerStr(fallback_id);
@@ -247,7 +327,6 @@ std::vector<DetectedExtension> ScanLocalExtensions(
 
     std::error_code ec;
 
-    // 1. Scan BrowseBai's own Extensions folder (one or two levels deep)
     const auto bb_ext = GetAppDataDir() / L"Extensions";
     if (std::filesystem::exists(bb_ext, ec)) {
         for (const auto& entry : std::filesystem::directory_iterator(bb_ext, ec)) {
@@ -265,7 +344,6 @@ std::vector<DetectedExtension> ScanLocalExtensions(
         }
     }
 
-    // 2. Scan local Chromium browsers (Edge, Chrome, Brave) Default\Extensions\<id>\<version>
     PWSTR local_app = nullptr;
     if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &local_app)) && local_app) {
         const std::filesystem::path base(local_app);
@@ -287,7 +365,6 @@ std::vector<DetectedExtension> ScanLocalExtensions(
                 if (!id_dir.is_directory()) continue;
                 const std::string ext_id = WideToUtf8(id_dir.path().filename().wstring());
                 if (!IsValidExtensionId(ext_id)) continue;
-                // Pick the lexicographically latest version folder inside <id>
                 std::filesystem::path best_ver;
                 for (const auto& ver_dir : std::filesystem::directory_iterator(id_dir.path(), ec)) {
                     if (ver_dir.is_directory() && std::filesystem::exists(ver_dir.path() / L"manifest.json", ec)) {

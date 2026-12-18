@@ -92,6 +92,10 @@ int main() {
     // 7. manifest.json name extraction
     assert(ExtractManifestName(R"({"manifest_version":3,"name":"Mister Download Manager"})") == "Mister Download Manager");
     assert(ExtractManifestName(R"({"name":"__MSG_extName__","short_name":"uBO Lite"})") == "uBO Lite");
+    assert(ExtractManifestDefaultLocale(R"({"default_locale":"en","name":"__MSG_extName__"})") == "en");
+    assert(ExtractManifestMessageKey(R"({"name":"__MSG_extName__"})") == "extName");
+    assert(LookupLocaleMessage(R"({"extName":{"message":"AdGuard AdBlocker"}})", "extName") == "AdGuard AdBlocker");
+    assert(LookupLocaleMessage(R"({"EXTNAME":{"message":"Tampermonkey"}})", "extname") == "Tampermonkey");
 
     // 8. Idle tab suspension, formatting, zoom, escaping
     TabSuspendState bg_idle{false, false, false, false, 1000};
@@ -118,6 +122,6 @@ int main() {
     assert(ex.find("Chrome Web Store") != std::string::npos && ex.find("Microsoft Edge Add-ons") != std::string::npos);
     assert(ex.find("uBlock Origin Lite") != std::string::npos && ex.find("Mister Download Manager") != std::string::npos);
 
-    std::cout << "All BrowseBai v1.2.0 pure-logic tests passed (9 suites).\n";
+    std::cout << "All BrowseBai v1.2.1 pure-logic tests passed (9 suites, localized manifest names included).\n";
     return 0;
 }
