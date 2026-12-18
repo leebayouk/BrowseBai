@@ -447,8 +447,17 @@ private:
         return !m_isFullscreen && m_tabs && (m_tabs->ActivePermissionPrompt() != nullptr);
     }
 
+    static double QueryNowSec() {
+        static LARGE_INTEGER s_freq{};
+        if (s_freq.QuadPart == 0) QueryPerformanceFrequency(&s_freq);
+        LARGE_INTEGER now{};
+        QueryPerformanceCounter(&now);
+        return (s_freq.QuadPart > 0) ? (static_cast<double>(now.QuadPart) / static_cast<double>(s_freq.QuadPart)) : 0.0;
+    }
+
     void StartTabAnimTimer() {
         if (!m_tabAnimActive && !m_isMinimized && m_hwnd) {
+            m_lastTabAnimSec = QueryNowSec();
             SetTimer(m_hwnd, kTabAnimTimerId, 16, nullptr);
             m_tabAnimActive = true;
         }
@@ -521,10 +530,61 @@ private:
         }).detach();
     }
 
+    void DeduplicateInstalledExtensions(const std::string& preferred_id = "") {
+        if (!m_tabs || m_cachedExtensions.empty()) return;
+
+        // 1. Prune stale/missing IDs from pinned_extensions so uninstalled copies never linger
+        std::unordered_set<std::string> valid_ids;
+        std::vector<ExtensionIdentity> identities;
+        identities.reserve(m_cachedExtensions.size());
+        for (const auto& e : m_cachedExtensions) {
+            const std::string eid = WideToUtf8(e.id);
+            valid_ids.insert(eid);
+            identities.push_back({eid, WideToUtf8(e.name)});
+        }
+
+        const auto dup_ids = FindDuplicateExtensionIds(identities, preferred_id);
+        std::unordered_set<std::string> dup_set(dup_ids.begin(), dup_ids.end());
+
+        bool pins_changed = false;
+        std::vector<std::string> clean_pins;
+        std::unordered_set<std::string> seen_pin_ids;
+        for (const auto& pid : m_config.pinned_extensions) {
+            if (!valid_ids.contains(pid) || dup_set.contains(pid) || seen_pin_ids.contains(pid)) {
+                pins_changed = true;
+                continue;
+            }
+            seen_pin_ids.insert(pid);
+            clean_pins.push_back(pid);
+        }
+        if (pins_changed) {
+            m_config.pinned_extensions = std::move(clean_pins);
+            ScheduleConfigSave();
+        }
+
+        // 2. Automatically remove duplicate same-name copies from WebView2 (e.g. old unpacked MDM + official Store MDM)
+        if (!dup_ids.empty()) {
+            for (const auto& dup_id : dup_ids) {
+                const std::wstring dup_w = Utf8ToWide(dup_id);
+                m_renderer.PruneExtensionIcon(dup_w);
+                m_tabs->RemoveExtensionById(dup_w, [this, dup_id](bool ok, const std::wstring&) {
+                    if (ok) {
+                        PurgeStagedExtensionFiles(dup_id, "");
+                        RefreshExtensionsAndMaybeDetect(false);
+                    }
+                });
+            }
+        }
+    }
+
     void RebuildPinnedExtensionBadges() {
         std::vector<std::pair<std::wstring, std::wstring>> to_decode;
         std::vector<PinnedExtBadge> next;
+        std::unordered_set<std::string> seen_ids;
+        std::unordered_set<std::string> seen_names;
         for (const auto& pid : m_config.pinned_extensions) {
+            if (seen_ids.contains(pid)) continue;
+            seen_ids.insert(pid);
             const std::wstring pid_w = Utf8ToWide(pid);
             std::wstring label;
             bool enabled = true;
@@ -539,6 +599,9 @@ private:
             }
             if (!matched && !m_cachedExtensions.empty()) continue;
             if (!matched) label = pid_w;
+            const std::string name_key = ToLowerAsciiStr(WideToUtf8(label));
+            if (!name_key.empty() && seen_names.contains(name_key)) continue;
+            if (!name_key.empty()) seen_names.insert(name_key);
 
             PinnedExtBadge badge{pid_w, label, MakeMonogram(label), enabled};
             bool found_prev = false;
@@ -667,7 +730,10 @@ private:
         st.url_focused = (m_urlEdit && GetFocus() == m_urlEdit);
         st.active_zoom = m_tabs ? m_tabs->ActiveZoomFactor() : 1.0;
         st.tab_scroll_x = m_tabScrollX;
-        st.load_anim_phase = m_loadAnimPhase;
+        st.nav_progress = m_navAnim.progress;
+        st.nav_progress_alpha = m_navAnim.alpha;
+        st.nav_progress_shimmer = m_navAnim.shimmer;
+        st.active_ext_popup_id = m_tabs ? m_tabs->ActiveExtensionPopupId() : L"";
         st.find_current = m_findCurrent;
         st.find_total = m_findTotal;
         if (const auto* tab = m_tabs ? m_tabs->ActiveTab() : nullptr) {
@@ -1065,13 +1131,15 @@ private:
 
     void UpdateLoadingTimer() {
         const bool loading = (!m_isMinimized && m_tabs && m_tabs->ActiveTab() && m_tabs->ActiveTab()->is_loading);
-        if (loading && !m_loadTimerActive) {
-            SetTimer(m_hwnd, kLoadAnimTimerId, 30, nullptr);
+        const bool finishing = (!m_isMinimized && (m_navAnim.progress > 0.0f || m_navAnim.alpha > 0.0f));
+        if ((loading || finishing) && !m_loadTimerActive && m_hwnd) {
+            m_lastLoadAnimSec = QueryNowSec();
+            SetTimer(m_hwnd, kLoadAnimTimerId, 16, nullptr);
             m_loadTimerActive = true;
-        } else if (!loading && m_loadTimerActive) {
+        } else if (!loading && !finishing && m_loadTimerActive && m_hwnd) {
             KillTimer(m_hwnd, kLoadAnimTimerId);
             m_loadTimerActive = false;
-            m_loadAnimPhase = 0.0f;
+            m_navAnim = {};
         }
     }
 
@@ -2299,6 +2367,9 @@ private:
                     AppendMenuW(menu, MF_STRING, 4, L"Open Extension in New Tab");
                     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
                     AppendMenuW(menu, MF_STRING, 2, pe.enabled ? L"Disable Extension" : L"Enable Extension");
+                    if (IsValidExtensionId(WideToUtf8(pe.id))) {
+                        AppendMenuW(menu, MF_STRING, 5, L"Repair / Reinstall from Store");
+                    }
                     AppendMenuW(menu, MF_STRING, 3, L"Unpin from Toolbar");
                     POINT pt{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
                     ClientToScreen(m_hwnd, &pt);
@@ -2315,6 +2386,8 @@ private:
                         else m_tabs->OpenOrFocusInternalTab(kExtensionsUrlW);
                     } else if (cmd == 2) {
                         HandleInternalUiAction("toggle_ext", WideToUtf8(pe.id) + (pe.enabled ? "::0" : "::1"));
+                    } else if (cmd == 5) {
+                        StartStoreExtensionInstall(WideToUtf8(pe.id), ExtensionStoreKind::ChromeWebStore, true);
                     } else if (cmd == 3) {
                         HandleInternalUiAction("pin_ext", WideToUtf8(pe.id) + "::0");
                     }
@@ -2578,13 +2651,22 @@ private:
                 if (wp == kSuspendTimerId && m_tabs) {
                     m_tabs->CheckIdleSuspension();
                 } else if (wp == kLoadAnimTimerId) {
-                    m_loadAnimPhase += 0.045f;
-                    if (m_loadAnimPhase > 1.0f) m_loadAnimPhase = 0.0f;
+                    const double now_s = QueryNowSec();
+                    const float dt = static_cast<float>(std::clamp(now_s - m_lastLoadAnimSec, 0.004, 0.05));
+                    m_lastLoadAnimSec = now_s;
+                    const bool loading = (m_tabs && m_tabs->ActiveTab() && m_tabs->ActiveTab()->is_loading);
+                    if (!StepNavProgress(m_navAnim, loading, dt)) {
+                        KillTimer(m_hwnd, kLoadAnimTimerId);
+                        m_loadTimerActive = false;
+                    }
                     InvalidateAllChrome();
                 } else if (wp == kConfigSaveTimerId) {
                     FlushConfigSave();
                 } else if (wp == kTabAnimTimerId) {
-                    if (!m_renderer.StepTabAnimations(BuildRenderState())) {
+                    const double now_s = QueryNowSec();
+                    const float dt = static_cast<float>(std::clamp(now_s - m_lastTabAnimSec, 0.004, 0.05));
+                    m_lastTabAnimSec = now_s;
+                    if (!m_renderer.StepTabAnimations(BuildRenderState(), dt)) {
                         KillTimer(m_hwnd, kTabAnimTimerId);
                         m_tabAnimActive = false;
                     }
@@ -2740,6 +2822,7 @@ private:
                                         }
                                     }
                                     m_cachedExtensions = std::move(exts);
+                                    DeduplicateInstalledExtensions(installed_id);
                                     if (should_pin && !installed_id.empty() &&
                                         std::find(m_config.pinned_extensions.begin(), m_config.pinned_extensions.end(), installed_id) == m_config.pinned_extensions.end()) {
                                         m_config.pinned_extensions.push_back(installed_id);
@@ -3122,7 +3205,9 @@ private:
     int m_dragTabIndex = -1;
     float m_dragStartX = 0.0f;
     float m_tabScrollX = 0.0f;
-    float m_loadAnimPhase = 0.0f;
+    NavProgressState m_navAnim{};
+    double m_lastLoadAnimSec = 0.0;
+    double m_lastTabAnimSec = 0.0;
     int m_findCurrent = 0;
     int m_findTotal = 0;
 

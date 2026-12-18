@@ -389,6 +389,29 @@ int main() {
     assert(!IsValidPeHeader(pe_ok.data(), pe_ok.size()));
     assert(!IsValidPeHeader(pe_ok.data(), 16));
 
-    std::cout << "All BrowseBai v1.6.8 pure-logic tests passed (28 suites).\n";
+    
+    // 29. v1.6.9: Duplicate extension detection (fixes dual MDM icons)
+    std::vector<ExtensionIdentity> ext_list = {
+        {"oldunpackedrandomid0000000000000", "Mister Download Manager"},
+        {"ejoleppdfgjdndddcjoehopknmiglojp", "mister download manager"},
+        {"bgnkhhnnamicmpeenaelnjfhikgbkllg", "AdGuard AdBlocker"},
+    };
+    auto dups_pref = FindDuplicateExtensionIds(ext_list, "ejoleppdfgjdndddcjoehopknmiglojp");
+    assert(dups_pref.size() == 1 && dups_pref[0] == "oldunpackedrandomid0000000000000");
+    auto dups_default = FindDuplicateExtensionIds(ext_list);
+    assert(dups_default.size() == 1 && dups_default[0] == "oldunpackedrandomid0000000000000");
+
+    // 30. v1.6.9: Smooth 60fps QPC navigation progress & exponential smoothing math
+    NavProgressState np{};
+    assert(StepNavProgress(np, true, 0.016f));
+    assert(np.progress >= 0.08f && np.progress < 0.88f && np.alpha > 0.0f);
+    for (int k = 0; k < 60; ++k) StepNavProgress(np, true, 0.016f);
+    assert(np.progress > 0.70f && np.progress < 0.88f);
+    bool running = true;
+    for (int k = 0; k < 60 && running; ++k) running = StepNavProgress(np, false, 0.016f);
+    assert(!running && np.progress == 0.0f && np.alpha == 0.0f);
+    assert(ComputeExpSmoothAlpha(0.016f, 18.0f) > 0.2f && ComputeExpSmoothAlpha(0.016f, 18.0f) < 0.35f);
+
+    std::cout << "All BrowseBai v1.6.9 pure-logic tests passed (30 suites).\n";
     return 0;
 }

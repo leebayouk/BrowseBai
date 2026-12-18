@@ -195,4 +195,22 @@ std::string Base64EncodeBytes(const uint8_t* data, size_t size);
 std::string ExtractCrxPublicKeyBase64(const uint8_t* crx_data, size_t crx_size, std::string_view expected_ext_id = {});
 std::string InjectManifestKey(std::string_view manifest_json, std::string_view key_b64);
 
+
+struct ExtensionIdentity {
+    std::string id;
+    std::string name;
+};
+
+std::vector<std::string> FindDuplicateExtensionIds(const std::vector<ExtensionIdentity>& extensions,
+                                                   std::string_view preferred_id = {});
+
+struct NavProgressState {
+    float progress = 0.0f; // 0.0 .. 1.0
+    float alpha = 0.0f;    // 0.0 .. 1.0
+    float shimmer = 0.0f;  // 0.0 .. 1.0
+};
+
+bool StepNavProgress(NavProgressState& st, bool is_loading, float dt_sec);
+float ComputeExpSmoothAlpha(float dt_sec, float rate = 18.0f);
+
 } // namespace browsebai

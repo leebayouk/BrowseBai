@@ -336,15 +336,22 @@ int ChromeRenderer::RightToolbarWidth(bool show_zoom_pill, bool show_media_pill,
     return static_cast<int>(std::lround(w));
 }
 
-bool ChromeRenderer::StepTabAnimations(const ChromeRenderState& state) {
+bool ChromeRenderer::StepTabAnimations(const ChromeRenderState& state, float dt_sec) {
     if (!state.tabs || state.is_fullscreen) return false;
     const float s = m_metrics.scale;
     const float win_w = static_cast<float>(m_metrics.win_btn_w);
     const float strip_right_limit = static_cast<float>(state.width) - win_w * 3.0f - 40.0f * s;
     const float strip_avail = std::max<float>(120.0f, strip_right_limit - 8.0f * s);
+    const int active_idx = state.tabs->ActiveIndex();
+    const int split_idx = state.tabs->SplitTabIndex();
 
     int pinned_count = 0, normal_count = 0;
-    for (const auto& t : state.tabs->Tabs()) {
+    const int tab_count = static_cast<int>(state.tabs->Tabs().size());
+    for (int i = 0; i < tab_count; ++i) {
+        const auto& t = state.tabs->Tabs()[i];
+        const bool collapsed = !t->group_name.empty() && state.tabs->IsGroupCollapsed(t->group_name) &&
+                               (i != active_idx) && (i != split_idx);
+        if (collapsed) continue;
         if (t->is_pinned) ++pinned_count;
         else ++normal_count;
     }
@@ -356,16 +363,29 @@ bool ChromeRenderer::StepTabAnimations(const ChromeRenderState& state) {
                                             static_cast<float>(m_metrics.tab_max_w))
                                : static_cast<float>(m_metrics.tab_max_w);
 
+    const float alpha = ComputeExpSmoothAlpha(dt_sec, 18.0f);
     float target_x = 8.0f * s - state.tab_scroll_x;
     bool moving = false;
-    for (const auto& tab : state.tabs->Tabs()) {
+    std::wstring prev_group;
+    for (int i = 0; i < tab_count; ++i) {
+        const auto& tab = state.tabs->Tabs()[i];
+        if (!tab->group_name.empty() && tab->group_name != prev_group) {
+            const float gw = std::clamp(static_cast<float>(tab->group_name.size()) * 7.2f * s + 18.0f * s, 44.0f * s, 92.0f * s);
+            target_x += gw + 4.0f * s;
+        }
+        prev_group = tab->group_name;
+
+        const bool collapsed = !tab->group_name.empty() && state.tabs->IsGroupCollapsed(tab->group_name) &&
+                               (i != active_idx) && (i != split_idx);
+        if (collapsed) continue;
+
         const float tw = tab->is_pinned ? static_cast<float>(m_metrics.pinned_tab_w) : normal_w;
         auto it = m_tabAnimX.find(tab->id);
         if (it == m_tabAnimX.end()) {
             m_tabAnimX[tab->id] = target_x;
         } else {
-            const float next_x = LerpTabX(it->second, target_x, 0.28f);
-            if (std::abs(next_x - target_x) > 0.5f) {
+            const float next_x = LerpTabX(it->second, target_x, alpha);
+            if (std::abs(next_x - target_x) > 0.35f) {
                 moving = true;
             }
             it->second = next_x;
@@ -1022,14 +1042,23 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
         m_dcTarget->FillRectangle(D2D1::RectF(0, tab_h, wf, chrome_h), m_brNav.Get());
         m_dcTarget->DrawLine({0, chrome_h - 0.5f}, {wf, chrome_h - 0.5f}, m_brPillBorder.Get(), 1.0f);
 
-        // 2px animated loading bar along bottom of nav bar
-        if (active_tab && active_tab->is_loading) {
-            const float seg_w = wf * 0.28f;
-            const float seg_x = (state.load_anim_phase * (wf + seg_w)) - seg_w;
-            m_dcTarget->FillRectangle(
-                D2D1::RectF(std::max<float>(0.0f, seg_x), chrome_h - 2.0f * s,
-                            std::min<float>(wf, seg_x + seg_w), chrome_h),
-                active_tab->is_private ? m_brPrivate.Get() : m_brAccent.Get());
+        // Smooth 60fps eased navigation progress bar along bottom of nav bar
+        if (state.nav_progress > 0.005f && state.nav_progress_alpha > 0.005f && m_brDynamic) {
+            const float bar_w = std::clamp(state.nav_progress, 0.0f, 1.0f) * wf;
+            const float bar_y = chrome_h - 2.4f * s;
+            const uint32_t base_rgb = (active_tab && active_tab->is_private) ? 0xA855F7u : m_accentRgb;
+            m_brDynamic->SetColor(D2D1::ColorF(base_rgb, state.nav_progress_alpha));
+            m_dcTarget->FillRectangle(D2D1::RectF(0.0f, bar_y, bar_w, chrome_h), m_brDynamic.Get());
+
+            if (active_tab && active_tab->is_loading && bar_w > 24.0f * s) {
+                const float shim_w = std::min<float>(90.0f * s, bar_w * 0.4f);
+                const float shim_x = (state.nav_progress_shimmer * (bar_w + shim_w)) - shim_w;
+                m_brDynamic->SetColor(D2D1::ColorF(0xFFFFFFu, 0.42f * state.nav_progress_alpha));
+                m_dcTarget->FillRectangle(
+                    D2D1::RectF(std::max<float>(0.0f, shim_x), bar_y,
+                                std::min<float>(bar_w, shim_x + shim_w), chrome_h),
+                    m_brDynamic.Get());
+            }
         }
 
         // URL bar pill + HTTPS lock icon
@@ -1308,10 +1337,11 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
             } else if (hreg.kind == HitKind::PinnedExtension && state.pinned_extensions &&
                        hreg.index >= 0 && hreg.index < static_cast<int>(state.pinned_extensions->size())) {
                 const auto& pe = (*state.pinned_extensions)[static_cast<size_t>(hreg.index)];
-                if (hovered) {
+                const bool is_popup_active = (!state.active_ext_popup_id.empty() && state.active_ext_popup_id == pe.id);
+                if (hovered || is_popup_active) {
                     const D2D1_ROUNDED_RECT bpill = D2D1::RoundedRect(hreg.rect, 7.0f * s, 7.0f * s);
                     m_dcTarget->FillRoundedRectangle(bpill, m_brTabActive.Get());
-                    m_dcTarget->DrawRoundedRectangle(bpill, m_brPillBorder.Get(), 1.0f);
+                    m_dcTarget->DrawRoundedRectangle(bpill, is_popup_active ? m_brAccent.Get() : m_brPillBorder.Get(), is_popup_active ? 1.3f : 1.0f);
                 }
                 if (ID2D1Bitmap* ext_bmp = GetOrUploadExtIcon(pe)) {
                     const float isz = 19.0f * s;

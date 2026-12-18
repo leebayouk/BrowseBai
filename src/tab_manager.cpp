@@ -227,6 +227,8 @@ void TabManager::UnregisterTabTokens(BrowserTab& tab) {
         if (tab.tokens.fullscreen.value) tab.webview->remove_ContainsFullScreenElementChanged(tab.tokens.fullscreen);
         if (tab.tokens.nav_start.value) tab.webview->remove_NavigationStarting(tab.tokens.nav_start);
         if (tab.tokens.nav_done.value) tab.webview->remove_NavigationCompleted(tab.tokens.nav_done);
+        if (tab.tokens.source_changed.value) tab.webview->remove_SourceChanged(tab.tokens.source_changed);
+        if (tab.tokens.history_changed.value) tab.webview->remove_HistoryChanged(tab.tokens.history_changed);
         if (tab.tokens.title.value) tab.webview->remove_DocumentTitleChanged(tab.tokens.title);
         if (tab.tokens.new_win.value) tab.webview->remove_NewWindowRequested(tab.tokens.new_win);
         if (tab.tokens.proc_failed.value) tab.webview->remove_ProcessFailed(tab.tokens.proc_failed);
@@ -320,7 +322,7 @@ void TabManager::EnsureEnvironmentInitialized() {
     options->put_AdditionalBrowserArguments(
         L"--disable-background-networking --disable-sync --disable-breakpad "
         L"--disable-component-update --disable-domain-reliability --metrics-recording-only "
-        L"--no-first-run --disk-cache-size=104857600 "
+        L"--no-first-run --disk-cache-size=104857600 --enable-smooth-scrolling "
         L"--disable-features=msEdgeSidebarV2,msEdgeCollections,msEdgeShoppingAssistant,msEdgeReadAloud,msEdgeDiscover,Translate");
 
     ComPtr<ICoreWebView2EnvironmentOptions6> options6;
@@ -1302,6 +1304,50 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
                         return S_OK;
                     }).Get(), &tab->tokens.nav_done);
 
+            // SPA navigation sync (YouTube, GitHub, Gemini, Reddit history.pushState)
+            tab->webview->add_SourceChanged(
+                Callback<ICoreWebView2SourceChangedEventHandler>(
+                    [this, alive, tab_id](ICoreWebView2* sender, ICoreWebView2SourceChangedEventArgs*) -> HRESULT {
+                        if (!alive->load(std::memory_order_acquire)) return S_OK;
+                        BrowserTab* t = FindTabById(tab_id);
+                        if (!t || t->is_internal_page) return S_OK;
+                        LPWSTR src_raw = nullptr;
+                        if (SUCCEEDED(sender->get_Source(&src_raw)) && src_raw) {
+                            std::wstring next_url(src_raw);
+                            CoTaskMemFree(src_raw);
+                            if (!next_url.empty() && next_url != L"about:blank" && next_url != t->url) {
+                                t->url = std::move(next_url);
+                                BOOL cb = FALSE, cf = FALSE;
+                                sender->get_CanGoBack(&cb);
+                                sender->get_CanGoForward(&cf);
+                                t->can_go_back = (cb == TRUE);
+                                t->can_go_forward = (cf == TRUE);
+                                if (ActiveTab() == t) {
+                                    NotifyChanged(true);
+                                }
+                            }
+                        }
+                        return S_OK;
+                    }).Get(), &tab->tokens.source_changed);
+
+            tab->webview->add_HistoryChanged(
+                Callback<ICoreWebView2HistoryChangedEventHandler>(
+                    [this, alive, tab_id](ICoreWebView2* sender, IUnknown*) -> HRESULT {
+                        if (!alive->load(std::memory_order_acquire)) return S_OK;
+                        BrowserTab* t = FindTabById(tab_id);
+                        if (!t) return S_OK;
+                        BOOL cb = FALSE, cf = FALSE;
+                        sender->get_CanGoBack(&cb);
+                        sender->get_CanGoForward(&cf);
+                        const bool changed = (t->can_go_back != (cb == TRUE)) || (t->can_go_forward != (cf == TRUE));
+                        t->can_go_back = (cb == TRUE);
+                        t->can_go_forward = (cf == TRUE);
+                        if (changed && ActiveTab() == t) {
+                            NotifyChanged(false);
+                        }
+                        return S_OK;
+                    }).Get(), &tab->tokens.history_changed);
+
             tab->webview->add_DocumentTitleChanged(
                 Callback<ICoreWebView2DocumentTitleChangedEventHandler>(
                     [this, alive, tab_id](ICoreWebView2* sender, IUnknown*) -> HRESULT {
@@ -1693,7 +1739,9 @@ void TabManager::CloseExtensionPopup() {
         DestroyWindow(m_extPopupHwnd);
         m_extPopupHwnd = nullptr;
     }
+    const bool had_popup = !m_extPopupId.empty();
     m_extPopupId.clear();
+    if (had_popup) NotifyChanged(false);
 }
 
 void TabManager::ResizeExtPopupToContent() {
@@ -1830,6 +1878,7 @@ void TabManager::OpenExtensionPopup(HINSTANCE hInst, int anchor_right_x, int anc
     DwmSetWindowAttribute(m_extPopupHwnd, 33, &corner, sizeof(corner));
     ShowWindow(m_extPopupHwnd, SW_SHOW);
     SetForegroundWindow(m_extPopupHwnd);
+    NotifyChanged(false);
 
     auto alive = m_alive;
     HWND popup_hwnd = m_extPopupHwnd;

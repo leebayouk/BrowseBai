@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdio>
 #include <sstream>
+#include <unordered_map>
 #include <unordered_set>
 
 namespace browsebai {
@@ -1516,6 +1517,79 @@ uint32_t ParseUpdatedFromPidArg(std::string_view arg) {
 
 bool IsValidPeHeader(const uint8_t* data, size_t size) {
     return data && size >= 64 && data[0] == 'M' && data[1] == 'Z';
+}
+
+
+std::vector<std::string> FindDuplicateExtensionIds(const std::vector<ExtensionIdentity>& extensions,
+                                                   std::string_view preferred_id) {
+    std::unordered_map<std::string, std::vector<std::string>> by_name;
+    for (const auto& ext : extensions) {
+        const std::string key = ToLowerAscii(Trim(ext.name));
+        if (key.empty() || ext.id.empty()) continue;
+        by_name[key].push_back(ext.id);
+    }
+
+    const std::string pref_l = ToLowerAscii(Trim(preferred_id));
+    std::vector<std::string> to_remove;
+    for (const auto& [name_key, ids] : by_name) {
+        if (ids.size() <= 1) continue;
+        std::string keep = ids.back();
+        if (!pref_l.empty()) {
+            for (const auto& id : ids) {
+                if (ToLowerAscii(id) == pref_l) {
+                    keep = id;
+                    break;
+                }
+            }
+        }
+        for (const auto& id : ids) {
+            if (id != keep) {
+                to_remove.push_back(id);
+            }
+        }
+    }
+    return to_remove;
+}
+
+bool StepNavProgress(NavProgressState& st, bool is_loading, float dt_sec) {
+    const float dt = std::clamp(dt_sec, 0.001f, 0.05f);
+    if (is_loading) {
+        if (st.progress < 0.08f) st.progress = 0.08f;
+        // Asymptotic ease-out toward 88% while loading
+        const float ease = 1.0f - std::exp(-dt * 2.6f);
+        st.progress += (0.88f - st.progress) * ease;
+        st.alpha = std::min(1.0f, st.alpha + dt * 9.0f);
+        st.shimmer += dt * 1.15f;
+        if (st.shimmer > 1.0f) st.shimmer -= 1.0f;
+        return true;
+    }
+
+    if (st.progress <= 0.0f && st.alpha <= 0.0f) {
+        st.progress = 0.0f;
+        st.alpha = 0.0f;
+        st.shimmer = 0.0f;
+        return false;
+    }
+
+    if (st.progress < 1.0f) {
+        st.progress = std::min(1.0f, st.progress + dt * 4.8f);
+        st.alpha = 1.0f;
+        return true;
+    }
+
+    st.alpha = std::max(0.0f, st.alpha - dt * 4.2f);
+    if (st.alpha <= 0.005f) {
+        st.progress = 0.0f;
+        st.alpha = 0.0f;
+        st.shimmer = 0.0f;
+        return false;
+    }
+    return true;
+}
+
+float ComputeExpSmoothAlpha(float dt_sec, float rate) {
+    const float dt = std::clamp(dt_sec, 0.001f, 0.05f);
+    return std::clamp(1.0f - std::exp(-dt * rate), 0.05f, 1.0f);
 }
 
 } // namespace browsebai

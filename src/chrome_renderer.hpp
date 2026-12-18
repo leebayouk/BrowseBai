@@ -132,7 +132,10 @@ struct ChromeRenderState {
     bool url_focused = false;
     double active_zoom = 1.0;
     float tab_scroll_x = 0.0f;
-    float load_anim_phase = 0.0f;
+    float nav_progress = 0.0f;
+    float nav_progress_alpha = 0.0f;
+    float nav_progress_shimmer = 0.0f;
+    std::wstring active_ext_popup_id;
     int find_current = 0;
     int find_total = 0;
     UrlSecurityKind url_security = UrlSecurityKind::Internal;
@@ -194,7 +197,7 @@ public:
     void MarkHitsDirty() { m_hitsDirty = true; }
     void PruneTab(int tab_id);
     void PruneExtensionIcon(const std::wstring& ext_id);
-    bool StepTabAnimations(const ChromeRenderState& state);
+    bool StepTabAnimations(const ChromeRenderState& state, float dt_sec = 0.016f);
     void RebuildHitRegions(const ChromeRenderState& state);
     HitRegion HitTestPoint(float px, float py) const;
     const wchar_t* TooltipForHit(HitKind kind) const;

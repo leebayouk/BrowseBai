@@ -64,6 +64,8 @@ struct TabTokens {
     EventRegistrationToken fullscreen{};
     EventRegistrationToken nav_start{};
     EventRegistrationToken nav_done{};
+    EventRegistrationToken source_changed{};
+    EventRegistrationToken history_changed{};
     EventRegistrationToken title{};
     EventRegistrationToken new_win{};
     EventRegistrationToken proc_failed{};
@@ -197,6 +199,7 @@ public:
     void NotifyActiveStorePageInstalled(const std::string& ext_id, const std::wstring& ext_name);
     void CloseExtensionPopup();
     bool IsExtensionPopupOpenFor(const std::wstring& ext_id) const;
+    std::wstring ActiveExtensionPopupId() const { return (m_extPopupHwnd && IsWindowVisible(m_extPopupHwnd)) ? m_extPopupId : L""; }
 
     // Zoom
     void AdjustZoom(double delta);
