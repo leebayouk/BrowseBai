@@ -8,6 +8,9 @@
 
 namespace browsebai {
 
+inline constexpr std::string_view kNewTabUrl = "browsebai://newtab";
+inline constexpr wchar_t kNewTabUrlW[] = L"browsebai://newtab";
+
 struct SemVer {
     int major = 0;
     int minor = 0;
@@ -29,6 +32,13 @@ struct DecodedDataUri {
     std::vector<uint8_t> bytes;
 };
 
+struct StartPageStats {
+    std::string search_engine_id = "duckduckgo";
+    uint64_t total_ads_blocked = 0;
+    size_t active_filter_rules = 0;
+    size_t suspended_tabs = 0;
+};
+
 std::string_view GetSearchEngineTemplate(std::string_view engine_id);
 std::string_view GetSearchEngineHomeUrl(std::string_view engine_id);
 std::string_view GetSearchEngineName(std::string_view engine_id);
@@ -48,5 +58,13 @@ std::optional<std::string> ParseSha256SumsForFile(std::string_view sums_content,
 bool ShouldSuspendTab(const TabSuspendState& state, uint64_t now_ms, uint64_t idle_threshold_ms);
 
 std::optional<DecodedDataUri> DecodeDataUri(std::string_view uri);
+
+std::string FormatBytes(int64_t bytes);
+
+double ClampZoomFactor(double factor);
+
+bool IsRestorableTabUrl(std::string_view url);
+
+std::string BuildStartPageHtml(const StartPageStats& stats);
 
 } // namespace browsebai

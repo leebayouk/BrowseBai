@@ -21,12 +21,18 @@ struct HistoryItem {
 
 struct AppConfig {
     bool adblock_enabled = true;
-    uint64_t idle_suspend_minutes = 10;
+    uint64_t idle_suspend_minutes = 10; // 0 = never suspend
+    bool restore_session = true;
+    bool clear_on_exit = false;
+    bool external_downloader_handoff = false;
+    uint64_t total_ads_blocked = 0;
     std::string search_engine = "duckduckgo";
-    std::wstring home_url = L"https://duckduckgo.com/";
+    std::string custom_filter_url;
+    std::wstring home_url = L"browsebai://newtab";
     std::unordered_set<std::string> whitelisted_hosts;
     std::vector<BookmarkItem> bookmarks;
     std::vector<HistoryItem> history;
+    std::vector<std::wstring> session_tabs;
 };
 
 std::filesystem::path GetAppDataDir();

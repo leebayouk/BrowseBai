@@ -7,6 +7,7 @@
 #include <wrl/client.h>
 
 #include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -29,11 +30,14 @@ namespace {
 constexpr int kTabBarHeight = 38;
 constexpr int kNavBarHeight = 42;
 constexpr int kChromeHeight = kTabBarHeight + kNavBarHeight;
+constexpr int kFindBarHeight = 36;
+constexpr int kDownloadBarHeight = 38;
 constexpr int kWinBtnWidth = 46;
 constexpr int kTabMaxWidth = 220;
 constexpr int kTabMinWidth = 100;
 constexpr UINT_PTR kSuspendTimerId = 1;
 constexpr int kUrlEditId = 2001;
+constexpr int kFindEditId = 2002;
 constexpr UINT WM_APP_UPDATE_RESULT = WM_APP + 10;
 constexpr UINT WM_APP_FILTER_RESULT = WM_APP + 11;
 
@@ -41,6 +45,7 @@ enum class HitKind {
     None,
     Tab,
     TabClose,
+    TabMute,
     NewTab,
     Minimize,
     Maximize,
@@ -48,9 +53,16 @@ enum class HitKind {
     Back,
     Forward,
     Reload,
+    ZoomReset,
     Shield,
     Bookmark,
     Menu,
+    FindPrev,
+    FindNext,
+    FindClose,
+    DlPauseResume,
+    DlOpenFolder,
+    DlDismiss,
 };
 
 struct HitRegion {
@@ -127,16 +139,24 @@ public:
                      SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
 
         InitD2D();
-        CreateUrlBar();
+        CreateEditControls();
 
         m_tabs = std::make_unique<TabManager>(m_hwnd, m_config, *m_adblock);
         m_tabs->Initialize(
             [this](bool sync_url) {
+                const bool dl_now = m_tabs->HasActiveDownloadBar();
+                if (dl_now != m_lastDownloadBarVisible) {
+                    m_lastDownloadBarVisible = dl_now;
+                    LayoutControls();
+                }
                 if (sync_url) SyncUrlBarFromActiveTab();
-                InvalidateChrome();
+                InvalidateAllChrome();
             },
             [this](bool is_fs) {
                 SetFullscreenMode(is_fs);
+            },
+            [this](UINT vk, bool ctrl, bool shift) -> bool {
+                return HandleAccelerator(vk, ctrl, shift);
             });
 
         SetTimer(m_hwnd, kSuspendTimerId, 30000, nullptr);
@@ -150,11 +170,9 @@ public:
         MSG msg{};
         while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
             if (msg.message == WM_KEYDOWN) {
-                if (msg.wParam == VK_F11) {
-                    SetFullscreenMode(!m_isFullscreen);
-                    continue;
-                }
-                if ((GetKeyState(VK_CONTROL) & 0x8000) && HandleShortcut(msg.wParam)) {
+                const bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
+                const bool shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+                if (HandleAccelerator(static_cast<UINT>(msg.wParam), ctrl, shift)) {
                     continue;
                 }
             }
@@ -165,6 +183,103 @@ public:
     }
 
 private:
+    int TopChromeTotalHeight() const {
+        if (m_isFullscreen) return 0;
+        return kChromeHeight + (m_findVisible ? kFindBarHeight : 0);
+    }
+
+    int BottomChromeHeight() const {
+        if (m_isFullscreen) return 0;
+        return (m_tabs && m_tabs->HasActiveDownloadBar()) ? kDownloadBarHeight : 0;
+    }
+
+    bool HandleAccelerator(UINT vk, bool ctrl, bool shift) {
+        if (vk == VK_F11) {
+            SetFullscreenMode(!m_isFullscreen);
+            return true;
+        }
+        if (vk == VK_ESCAPE && m_findVisible) {
+            SetFindBarVisible(false);
+            return true;
+        }
+        if (!ctrl || !m_tabs) return false;
+
+        if (vk == 'T' && shift) {
+            return m_tabs->ReopenClosedTab();
+        }
+        if (vk == 'T' && !shift) {
+            m_tabs->CreateTab(m_config.home_url, true);
+            if (!m_isFullscreen && m_urlEdit) {
+                SetFocus(m_urlEdit);
+                SendMessageW(m_urlEdit, EM_SETSEL, 0, -1);
+            }
+            return true;
+        }
+        if (vk == 'W' && !shift) {
+            m_tabs->CloseTab(m_tabs->ActiveIndex());
+            return true;
+        }
+        if (vk == 'L' && !m_isFullscreen && m_urlEdit) {
+            SetFocus(m_urlEdit);
+            SendMessageW(m_urlEdit, EM_SETSEL, 0, -1);
+            return true;
+        }
+        if (vk == 'F' && !m_isFullscreen) {
+            SetFindBarVisible(true);
+            return true;
+        }
+        if (vk == 'R') {
+            m_tabs->ReloadOrStop();
+            return true;
+        }
+        if (vk == VK_OEM_PLUS || vk == VK_ADD) {
+            m_tabs->AdjustZoom(0.10);
+            return true;
+        }
+        if (vk == VK_OEM_MINUS || vk == VK_SUBTRACT) {
+            m_tabs->AdjustZoom(-0.10);
+            return true;
+        }
+        if (vk == '0' || vk == VK_NUMPAD0) {
+            m_tabs->ResetZoom();
+            return true;
+        }
+        if (vk == VK_TAB && m_tabs->Tabs().size() > 1) {
+            const int count = static_cast<int>(m_tabs->Tabs().size());
+            int next = (m_tabs->ActiveIndex() + (shift ? count - 1 : 1)) % count;
+            m_tabs->ActivateTab(next);
+            return true;
+        }
+        return false;
+    }
+
+    void SetFindBarVisible(bool visible) {
+        if (m_findVisible == visible) {
+            if (visible && m_findEdit) {
+                SetFocus(m_findEdit);
+                SendMessageW(m_findEdit, EM_SETSEL, 0, -1);
+            }
+            return;
+        }
+        m_findVisible = visible;
+        if (m_findEdit) {
+            ShowWindow(m_findEdit, visible ? SW_SHOW : SW_HIDE);
+            if (visible) {
+                SetFocus(m_findEdit);
+                SendMessageW(m_findEdit, EM_SETSEL, 0, -1);
+            }
+        }
+        LayoutControls();
+        InvalidateAllChrome();
+    }
+
+    void TriggerFind(bool backwards) {
+        if (!m_findEdit || !m_tabs) return;
+        wchar_t buf[256]{};
+        GetWindowTextW(m_findEdit, buf, 256);
+        m_tabs->FindInActivePage(buf, backwards);
+    }
+
     void SetFullscreenMode(bool fullscreen) {
         if (m_isFullscreen == fullscreen) return;
         m_isFullscreen = fullscreen;
@@ -175,6 +290,7 @@ private:
             GetWindowPlacement(m_hwnd, &m_savedPlacement);
 
             if (m_urlEdit) ShowWindow(m_urlEdit, SW_HIDE);
+            if (m_findEdit) ShowWindow(m_findEdit, SW_HIDE);
 
             DWORD corner = 1 /*DWMWCP_DONOTROUND*/;
             DwmSetWindowAttribute(m_hwnd, 33, &corner, sizeof(corner));
@@ -199,51 +315,24 @@ private:
             SetWindowPos(m_hwnd, nullptr, 0, 0, 0, 0,
                          SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
             if (m_urlEdit) ShowWindow(m_urlEdit, SW_SHOW);
+            if (m_findEdit && m_findVisible) ShowWindow(m_findEdit, SW_SHOW);
         }
 
         LayoutControls();
-        InvalidateChrome();
+        InvalidateAllChrome();
     }
 
-    void InvalidateChrome() {
+    void InvalidateAllChrome() {
         if (!m_hwnd || m_isFullscreen) return;
         RECT rc{};
         GetClientRect(m_hwnd, &rc);
-        RECT chrome{0, 0, rc.right, kChromeHeight};
-        InvalidateRect(m_hwnd, &chrome, FALSE);
-    }
-
-    bool HandleShortcut(WPARAM vk) {
-        if (!m_tabs) return false;
-        if (vk == 'T') {
-            m_tabs->CreateTab(m_config.home_url, true);
-            if (!m_isFullscreen) {
-                SetFocus(m_urlEdit);
-                SendMessageW(m_urlEdit, EM_SETSEL, 0, -1);
-            }
-            return true;
+        RECT top_rc{0, 0, rc.right, TopChromeTotalHeight()};
+        InvalidateRect(m_hwnd, &top_rc, FALSE);
+        const int bot_h = BottomChromeHeight();
+        if (bot_h > 0) {
+            RECT bot_rc{0, rc.bottom - bot_h, rc.right, rc.bottom};
+            InvalidateRect(m_hwnd, &bot_rc, FALSE);
         }
-        if (vk == 'W') {
-            m_tabs->CloseTab(m_tabs->ActiveIndex());
-            return true;
-        }
-        if (vk == 'L' && !m_isFullscreen) {
-            SetFocus(m_urlEdit);
-            SendMessageW(m_urlEdit, EM_SETSEL, 0, -1);
-            return true;
-        }
-        if (vk == 'R') {
-            m_tabs->ReloadOrStop();
-            return true;
-        }
-        if (vk == VK_TAB && m_tabs->Tabs().size() > 1) {
-            const int count = static_cast<int>(m_tabs->Tabs().size());
-            const bool shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
-            int next = (m_tabs->ActiveIndex() + (shift ? count - 1 : 1)) % count;
-            m_tabs->ActivateTab(next);
-            return true;
-        }
-        return false;
     }
 
     void InitD2D() {
@@ -312,7 +401,7 @@ private:
         return true;
     }
 
-    void CreateUrlBar() {
+    void CreateEditControls() {
         m_editBgBrush = CreateSolidBrush(RGB(28, 34, 46));
         m_editFont = CreateFontW(-15, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
                                  DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
@@ -327,13 +416,27 @@ private:
         SetWindowLongPtrW(m_urlEdit, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
         m_origEditProc = reinterpret_cast<WNDPROC>(
             SetWindowLongPtrW(m_urlEdit, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(UrlEditProc)));
+
+        m_findEdit = CreateWindowExW(
+            0, L"EDIT", L"",
+            WS_CHILD | ES_AUTOHSCROLL,
+            100, kChromeHeight + 8, 220, 20,
+            m_hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kFindEditId)), m_hInst, nullptr);
+        SendMessageW(m_findEdit, WM_SETFONT, reinterpret_cast<WPARAM>(m_editFont), TRUE);
+        SetWindowLongPtrW(m_findEdit, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
+        m_origFindProc = reinterpret_cast<WNDPROC>(
+            SetWindowLongPtrW(m_findEdit, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(FindEditProc)));
     }
 
     void SyncUrlBarFromActiveTab() {
         if (!m_tabs || !m_urlEdit || GetFocus() == m_urlEdit) return;
         if (const auto* tab = m_tabs->ActiveTab()) {
-            SetWindowTextW(m_urlEdit, tab->url.c_str());
+            SetWindowTextW(m_urlEdit, tab->url == kNewTabUrlW ? L"" : tab->url.c_str());
         }
+    }
+
+    bool ShowZoomPill() const {
+        return m_tabs && std::abs(m_tabs->ActiveZoomFactor() - 1.0) > 0.01;
     }
 
     void LayoutControls() {
@@ -351,26 +454,36 @@ private:
         }
 
         const int left_controls = 118;
-        const int right_controls = 172;
+        const int right_controls = ShowZoomPill() ? 226 : 172;
         const int edit_w = std::max<int>(120, w - left_controls - right_controls);
         if (m_urlEdit) {
             MoveWindow(m_urlEdit, left_controls + 14, kTabBarHeight + 11, edit_w - 28, 20, TRUE);
         }
 
+        if (m_findEdit && m_findVisible) {
+            const int fx = std::max<int>(16, w - 340);
+            MoveWindow(m_findEdit, fx + 10, kChromeHeight + 8, 210, 20, TRUE);
+        }
+
+        const int top_h = TopChromeTotalHeight();
+        const int bot_h = BottomChromeHeight();
         if (m_tabs) {
-            RECT vp{0, kChromeHeight, w, h};
+            RECT vp{0, top_h, w, std::max<int>(top_h + 1, h - bot_h)};
             m_tabs->ResizeViewport(vp);
         }
-        RebuildHitRegions(w);
+        RebuildHitRegions(w, h);
     }
 
-    void RebuildHitRegions(int w) {
+    void RebuildHitRegions(int w, int h) {
         m_hits.clear();
+        if (m_isFullscreen) return;
 
+        // Window controls
         m_hits.push_back({HitKind::Close, -1, D2D1::RectF(static_cast<float>(w - kWinBtnWidth), 0, static_cast<float>(w), static_cast<float>(kTabBarHeight))});
         m_hits.push_back({HitKind::Maximize, -1, D2D1::RectF(static_cast<float>(w - kWinBtnWidth * 2), 0, static_cast<float>(w - kWinBtnWidth), static_cast<float>(kTabBarHeight))});
         m_hits.push_back({HitKind::Minimize, -1, D2D1::RectF(static_cast<float>(w - kWinBtnWidth * 3), 0, static_cast<float>(w - kWinBtnWidth * 2), static_cast<float>(kTabBarHeight))});
 
+        // Horizontal tabs
         const int tab_count = m_tabs ? static_cast<int>(m_tabs->Tabs().size()) : 0;
         const int avail_w = std::max<int>(120, w - kWinBtnWidth * 3 - 48);
         const int tab_w = tab_count > 0
@@ -378,23 +491,50 @@ private:
                               : kTabMaxWidth;
         float x = 8.0f;
         for (int i = 0; i < tab_count; ++i) {
+            const auto& tab = m_tabs->Tabs()[i];
             D2D1_RECT_F tr = D2D1::RectF(x, 6.0f, x + static_cast<float>(tab_w) - 4.0f, static_cast<float>(kTabBarHeight));
             D2D1_RECT_F cr = D2D1::RectF(tr.right - 22.0f, 13.0f, tr.right - 6.0f, 29.0f);
             m_hits.push_back({HitKind::TabClose, i, cr});
+            if (tab->is_playing_audio || tab->is_muted) {
+                D2D1_RECT_F mr = D2D1::RectF(tr.right - 42.0f, 13.0f, tr.right - 24.0f, 29.0f);
+                m_hits.push_back({HitKind::TabMute, i, mr});
+            }
             m_hits.push_back({HitKind::Tab, i, tr});
             x += static_cast<float>(tab_w);
         }
         m_hits.push_back({HitKind::NewTab, -1, D2D1::RectF(x + 4.0f, 8.0f, x + 32.0f, 34.0f)});
 
+        // Nav controls
         const float ny1 = static_cast<float>(kTabBarHeight + 6);
         const float ny2 = static_cast<float>(kChromeHeight - 6);
         m_hits.push_back({HitKind::Back, -1, D2D1::RectF(10, ny1, 42, ny2)});
         m_hits.push_back({HitKind::Forward, -1, D2D1::RectF(44, ny1, 76, ny2)});
         m_hits.push_back({HitKind::Reload, -1, D2D1::RectF(78, ny1, 110, ny2)});
 
+        if (ShowZoomPill()) {
+            m_hits.push_back({HitKind::ZoomReset, -1, D2D1::RectF(static_cast<float>(w - 218), ny1, static_cast<float>(w - 168), ny2)});
+        }
         m_hits.push_back({HitKind::Shield, -1, D2D1::RectF(static_cast<float>(w - 162), ny1, static_cast<float>(w - 86), ny2)});
         m_hits.push_back({HitKind::Bookmark, -1, D2D1::RectF(static_cast<float>(w - 80), ny1, static_cast<float>(w - 48), ny2)});
         m_hits.push_back({HitKind::Menu, -1, D2D1::RectF(static_cast<float>(w - 42), ny1, static_cast<float>(w - 10), ny2)});
+
+        // Find bar buttons
+        if (m_findVisible) {
+            const float fy1 = static_cast<float>(kChromeHeight + 5);
+            const float fy2 = static_cast<float>(kChromeHeight + kFindBarHeight - 5);
+            m_hits.push_back({HitKind::FindPrev, -1, D2D1::RectF(static_cast<float>(w - 110), fy1, static_cast<float>(w - 80), fy2)});
+            m_hits.push_back({HitKind::FindNext, -1, D2D1::RectF(static_cast<float>(w - 76), fy1, static_cast<float>(w - 46), fy2)});
+            m_hits.push_back({HitKind::FindClose, -1, D2D1::RectF(static_cast<float>(w - 40), fy1, static_cast<float>(w - 12), fy2)});
+        }
+
+        // Bottom download bar buttons
+        if (m_tabs && m_tabs->HasActiveDownloadBar()) {
+            const float dy1 = static_cast<float>(h - kDownloadBarHeight + 6);
+            const float dy2 = static_cast<float>(h - 6);
+            m_hits.push_back({HitKind::DlPauseResume, -1, D2D1::RectF(static_cast<float>(w - 210), dy1, static_cast<float>(w - 134), dy2)});
+            m_hits.push_back({HitKind::DlOpenFolder, -1, D2D1::RectF(static_cast<float>(w - 128), dy1, static_cast<float>(w - 48), dy2)});
+            m_hits.push_back({HitKind::DlDismiss, -1, D2D1::RectF(static_cast<float>(w - 42), dy1, static_cast<float>(w - 12), dy2)});
+        }
     }
 
     HitRegion HitTestPoint(float px, float py) const {
@@ -409,10 +549,10 @@ private:
     void DrawGlyph(HitKind kind, const D2D1_RECT_F& r, ID2D1Brush* brush) {
         const float cx = (r.left + r.right) * 0.5f;
         const float cy = (r.top + r.bottom) * 0.5f;
-        if (kind == HitKind::Back) {
+        if (kind == HitKind::Back || kind == HitKind::FindPrev) {
             m_dcTarget->DrawLine({cx + 3.0f, cy - 5.0f}, {cx - 3.0f, cy}, brush, 1.6f);
             m_dcTarget->DrawLine({cx - 3.0f, cy}, {cx + 3.0f, cy + 5.0f}, brush, 1.6f);
-        } else if (kind == HitKind::Forward) {
+        } else if (kind == HitKind::Forward || kind == HitKind::FindNext) {
             m_dcTarget->DrawLine({cx - 3.0f, cy - 5.0f}, {cx + 3.0f, cy}, brush, 1.6f);
             m_dcTarget->DrawLine({cx + 3.0f, cy}, {cx - 3.0f, cy + 5.0f}, brush, 1.6f);
         } else if (kind == HitKind::Reload) {
@@ -427,7 +567,7 @@ private:
         } else if (kind == HitKind::NewTab) {
             m_dcTarget->DrawLine({cx - 5.0f, cy}, {cx + 5.0f, cy}, brush, 1.6f);
             m_dcTarget->DrawLine({cx, cy - 5.0f}, {cx, cy + 5.0f}, brush, 1.6f);
-        } else if (kind == HitKind::TabClose) {
+        } else if (kind == HitKind::TabClose || kind == HitKind::FindClose || kind == HitKind::DlDismiss) {
             m_dcTarget->DrawLine({cx - 3.5f, cy - 3.5f}, {cx + 3.5f, cy + 3.5f}, brush, 1.4f);
             m_dcTarget->DrawLine({cx + 3.5f, cy - 3.5f}, {cx - 3.5f, cy + 3.5f}, brush, 1.4f);
         } else if (kind == HitKind::Minimize) {
@@ -448,19 +588,13 @@ private:
         }
     }
 
-    void PaintChrome(HDC paint_dc) {
-        if (m_isFullscreen || !EnsureDCRenderTarget()) return;
-
-        RECT rc{};
-        GetClientRect(m_hwnd, &rc);
-        const int w = std::max<int>(320, rc.right - rc.left);
-        RebuildHitRegions(w);
-
+    void PaintStrip(HDC paint_dc, int dest_y, int w, int strip_h, std::function<void()> draw_fn) {
+        if (strip_h <= 0 || !EnsureDCRenderTarget()) return;
         HDC mem_dc = CreateCompatibleDC(paint_dc);
         BITMAPINFO bmi{};
         bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
         bmi.bmiHeader.biWidth = w;
-        bmi.bmiHeader.biHeight = -kChromeHeight;
+        bmi.bmiHeader.biHeight = -strip_h;
         bmi.bmiHeader.biPlanes = 1;
         bmi.bmiHeader.biBitCount = 32;
         bmi.bmiHeader.biCompression = BI_RGB;
@@ -472,12 +606,35 @@ private:
         }
         HGDIOBJ old_bmp = SelectObject(mem_dc, dib);
 
-        RECT bind_rc{0, 0, w, kChromeHeight};
+        RECT bind_rc{0, 0, w, strip_h};
         if (SUCCEEDED(m_dcTarget->BindDC(mem_dc, &bind_rc))) {
             m_dcTarget->BeginDraw();
-            m_dcTarget->Clear(D2D1::ColorF(0x0E121A));
+            draw_fn();
+            const HRESULT hr = m_dcTarget->EndDraw();
+            if (hr == D2DERR_RECREATE_TARGET) {
+                ReleaseD2DResources();
+            }
+        }
+        BitBlt(paint_dc, 0, dest_y, w, strip_h, mem_dc, 0, 0, SRCCOPY);
+        SelectObject(mem_dc, old_bmp);
+        DeleteObject(dib);
+        DeleteDC(mem_dc);
+    }
 
+    void PaintAll(HDC paint_dc) {
+        if (m_isFullscreen) return;
+
+        RECT rc{};
+        GetClientRect(m_hwnd, &rc);
+        const int w = std::max<int>(320, rc.right - rc.left);
+        const int h = std::max<int>(200, rc.bottom - rc.top);
+        RebuildHitRegions(w, h);
+
+        const int top_h = TopChromeTotalHeight();
+        PaintStrip(paint_dc, 0, w, top_h, [&]() {
+            m_dcTarget->Clear(D2D1::ColorF(0x0E121A));
             const float wf = static_cast<float>(w);
+
             m_dcTarget->FillRectangle(
                 D2D1::RectF(0, static_cast<float>(kTabBarHeight), wf, static_cast<float>(kChromeHeight)),
                 m_brNav.Get());
@@ -486,95 +643,207 @@ private:
                 {wf, static_cast<float>(kChromeHeight) - 0.5f},
                 m_brPillBorder.Get(), 1.0f);
 
+            const float pill_right = ShowZoomPill() ? (wf - 226.0f) : (wf - 172.0f);
             const D2D1_ROUNDED_RECT pill = D2D1::RoundedRect(
-                D2D1::RectF(118.0f, static_cast<float>(kTabBarHeight + 6), wf - 172.0f, static_cast<float>(kChromeHeight - 6)),
+                D2D1::RectF(118.0f, static_cast<float>(kTabBarHeight + 6), pill_right, static_cast<float>(kChromeHeight - 6)),
                 14.0f, 14.0f);
             m_dcTarget->FillRoundedRectangle(pill, m_brPill.Get());
             m_dcTarget->DrawRoundedRectangle(pill, m_brPillBorder.Get(), 1.0f);
 
+            if (m_findVisible) {
+                m_dcTarget->FillRectangle(
+                    D2D1::RectF(0, static_cast<float>(kChromeHeight), wf, static_cast<float>(top_h)),
+                    m_brNav.Get());
+                m_dcTarget->DrawLine(
+                    {0, static_cast<float>(top_h) - 0.5f},
+                    {wf, static_cast<float>(top_h) - 0.5f},
+                    m_brPillBorder.Get(), 1.0f);
+                const float fx = static_cast<float>(std::max<int>(16, w - 340));
+                const D2D1_ROUNDED_RECT fpill = D2D1::RoundedRect(
+                    D2D1::RectF(fx, static_cast<float>(kChromeHeight + 5), static_cast<float>(w - 116), static_cast<float>(top_h - 5)),
+                    8.0f, 8.0f);
+                m_dcTarget->FillRoundedRectangle(fpill, m_brPill.Get());
+                m_dcTarget->DrawRoundedRectangle(fpill, m_brAccent.Get(), 1.0f);
+                if (m_textFormat) {
+                    D2D1_RECT_F lbl{14.0f, static_cast<float>(kChromeHeight), fx - 12.0f, static_cast<float>(top_h)};
+                    m_dcTarget->DrawTextW(L"Find in page (Enter: next, Shift+Enter: prev, Esc: close)", 55,
+                                          m_textFormat.Get(), lbl, m_brMuted.Get());
+                }
+            }
+
             const int active_idx = m_tabs ? m_tabs->ActiveIndex() : -1;
             const auto* active_tab = m_tabs ? m_tabs->ActiveTab() : nullptr;
 
-            for (const auto& h : m_hits) {
-                if (h.kind == HitKind::TabClose) continue;
-                const bool hovered = (h.kind == m_hover.kind && h.index == m_hover.index);
+            // Pass 1: tabs + toolbar + find bar
+            for (const auto& hreg : m_hits) {
+                if (hreg.kind == HitKind::TabClose || hreg.kind == HitKind::TabMute ||
+                    hreg.kind == HitKind::DlPauseResume || hreg.kind == HitKind::DlOpenFolder ||
+                    hreg.kind == HitKind::DlDismiss) continue;
 
-                if (h.kind == HitKind::Tab && m_tabs && h.index >= 0 && h.index < static_cast<int>(m_tabs->Tabs().size())) {
-                    const auto& tab = m_tabs->Tabs()[h.index];
-                    const bool active = (h.index == active_idx);
-                    const bool tab_hovered = hovered || (m_hover.kind == HitKind::TabClose && m_hover.index == h.index);
+                const bool hovered = (hreg.kind == m_hover.kind && hreg.index == m_hover.index);
+
+                if (hreg.kind == HitKind::Tab && m_tabs && hreg.index >= 0 && hreg.index < static_cast<int>(m_tabs->Tabs().size())) {
+                    const auto& tab = m_tabs->Tabs()[hreg.index];
+                    const bool active = (hreg.index == active_idx);
+                    const bool tab_hovered = hovered ||
+                        ((m_hover.kind == HitKind::TabClose || m_hover.kind == HitKind::TabMute) && m_hover.index == hreg.index);
                     if (active || tab_hovered) {
-                        m_dcTarget->FillRoundedRectangle(D2D1::RoundedRect(h.rect, 8.0f, 8.0f),
+                        m_dcTarget->FillRoundedRectangle(D2D1::RoundedRect(hreg.rect, 8.0f, 8.0f),
                                                          active ? m_brTabActive.Get() : m_brTabHover.Get());
                     }
                     if (active) {
                         m_dcTarget->FillRectangle(
-                            D2D1::RectF(h.rect.left + 12.0f, h.rect.top, h.rect.right - 12.0f, h.rect.top + 2.0f),
+                            D2D1::RectF(hreg.rect.left + 12.0f, hreg.rect.top, hreg.rect.right - 12.0f, hreg.rect.top + 2.0f),
                             m_brAccent.Get());
                     }
-                    D2D1_RECT_F text_rc = D2D1::RectF(h.rect.left + 10.0f, h.rect.top, h.rect.right - 26.0f, h.rect.bottom);
+                    const float right_pad = (tab->is_playing_audio || tab->is_muted) ? 46.0f : 26.0f;
+                    D2D1_RECT_F text_rc = D2D1::RectF(hreg.rect.left + 10.0f, hreg.rect.top, hreg.rect.right - right_pad, hreg.rect.bottom);
                     std::wstring label = tab->is_suspended ? (L"[zZ] " + tab->title) : tab->title;
                     if (m_textFormat) {
                         m_dcTarget->DrawTextW(label.c_str(), static_cast<UINT32>(label.size()), m_textFormat.Get(),
                                               text_rc, active ? m_brText.Get() : m_brMuted.Get());
                     }
-                } else if (h.kind == HitKind::NewTab) {
-                    if (hovered) m_dcTarget->FillRoundedRectangle(D2D1::RoundedRect(h.rect, 6.0f, 6.0f), m_brTabHover.Get());
-                    DrawGlyph(h.kind, h.rect, hovered ? m_brText.Get() : m_brMuted.Get());
-                } else if (h.kind == HitKind::Minimize || h.kind == HitKind::Maximize || h.kind == HitKind::Close) {
+                } else if (hreg.kind == HitKind::NewTab) {
+                    if (hovered) m_dcTarget->FillRoundedRectangle(D2D1::RoundedRect(hreg.rect, 6.0f, 6.0f), m_brTabHover.Get());
+                    DrawGlyph(hreg.kind, hreg.rect, hovered ? m_brText.Get() : m_brMuted.Get());
+                } else if (hreg.kind == HitKind::Minimize || hreg.kind == HitKind::Maximize || hreg.kind == HitKind::Close) {
                     if (hovered) {
-                        m_dcTarget->FillRectangle(h.rect, h.kind == HitKind::Close ? m_brDanger.Get() : m_brTabHover.Get());
+                        m_dcTarget->FillRectangle(hreg.rect, hreg.kind == HitKind::Close ? m_brDanger.Get() : m_brTabHover.Get());
                     }
-                    DrawGlyph(h.kind, h.rect, m_brText.Get());
-                } else if (h.kind == HitKind::Back || h.kind == HitKind::Forward || h.kind == HitKind::Reload ||
-                           h.kind == HitKind::Bookmark || h.kind == HitKind::Menu) {
-                    const bool enabled = (h.kind == HitKind::Back) ? (active_tab && active_tab->can_go_back)
-                                       : (h.kind == HitKind::Forward) ? (active_tab && active_tab->can_go_forward)
+                    DrawGlyph(hreg.kind, hreg.rect, m_brText.Get());
+                } else if (hreg.kind == HitKind::Back || hreg.kind == HitKind::Forward || hreg.kind == HitKind::Reload ||
+                           hreg.kind == HitKind::Bookmark || hreg.kind == HitKind::Menu ||
+                           hreg.kind == HitKind::FindPrev || hreg.kind == HitKind::FindNext || hreg.kind == HitKind::FindClose) {
+                    const bool enabled = (hreg.kind == HitKind::Back) ? (active_tab && active_tab->can_go_back)
+                                       : (hreg.kind == HitKind::Forward) ? (active_tab && active_tab->can_go_forward)
                                        : true;
                     if (hovered && enabled) {
-                        m_dcTarget->FillRoundedRectangle(D2D1::RoundedRect(h.rect, 6.0f, 6.0f), m_brTabActive.Get());
+                        m_dcTarget->FillRoundedRectangle(D2D1::RoundedRect(hreg.rect, 6.0f, 6.0f),
+                                                         hreg.kind == HitKind::FindClose ? m_brDanger.Get() : m_brTabActive.Get());
                     }
-                    DrawGlyph(h.kind, h.rect, enabled ? m_brText.Get() : m_brMuted.Get());
-                } else if (h.kind == HitKind::Shield) {
-                    const bool on = m_tabs ? m_tabs->IsCurrentSiteShielded() : true;
-                    m_dcTarget->FillRoundedRectangle(D2D1::RoundedRect(h.rect, 8.0f, 8.0f),
+                    DrawGlyph(hreg.kind, hreg.rect, enabled ? m_brText.Get() : m_brMuted.Get());
+                } else if (hreg.kind == HitKind::ZoomReset) {
+                    m_dcTarget->FillRoundedRectangle(D2D1::RoundedRect(hreg.rect, 8.0f, 8.0f),
                                                      hovered ? m_brTabActive.Get() : m_brPill.Get());
-                    m_dcTarget->DrawRoundedRectangle(D2D1::RoundedRect(h.rect, 8.0f, 8.0f),
+                    m_dcTarget->DrawRoundedRectangle(D2D1::RoundedRect(hreg.rect, 8.0f, 8.0f), m_brPillBorder.Get(), 1.0f);
+                    const int pct = static_cast<int>(std::lround(m_tabs->ActiveZoomFactor() * 100.0));
+                    std::wstring zlbl = std::to_wstring(pct) + L"%";
+                    if (m_badgeFormat) {
+                        m_dcTarget->DrawTextW(zlbl.c_str(), static_cast<UINT32>(zlbl.size()), m_badgeFormat.Get(),
+                                              hreg.rect, m_brAccent.Get());
+                    }
+                } else if (hreg.kind == HitKind::Shield) {
+                    const bool on = m_tabs ? m_tabs->IsCurrentSiteShielded() : true;
+                    m_dcTarget->FillRoundedRectangle(D2D1::RoundedRect(hreg.rect, 8.0f, 8.0f),
+                                                     hovered ? m_brTabActive.Get() : m_brPill.Get());
+                    m_dcTarget->DrawRoundedRectangle(D2D1::RoundedRect(hreg.rect, 8.0f, 8.0f),
                                                      on ? m_brAccent.Get() : m_brPillBorder.Get(), 1.0f);
                     uint32_t blocked = active_tab ? active_tab->blocked_count.load(std::memory_order_relaxed) : 0;
                     std::wstring label = on ? (L"SHD " + std::to_wstring(blocked)) : L"OFF";
                     if (m_badgeFormat) {
                         m_dcTarget->DrawTextW(label.c_str(), static_cast<UINT32>(label.size()), m_badgeFormat.Get(),
-                                              h.rect, on ? m_brOk.Get() : m_brMuted.Get());
+                                              hreg.rect, on ? m_brOk.Get() : m_brMuted.Get());
                     }
                 }
             }
 
-            for (const auto& h : m_hits) {
-                if (h.kind != HitKind::TabClose) continue;
-                const bool hovered = (h.kind == m_hover.kind && h.index == m_hover.index);
-                if (hovered) {
-                    m_dcTarget->FillRoundedRectangle(D2D1::RoundedRect(h.rect, 4.0f, 4.0f), m_brDanger.Get());
+            // Pass 2: Tab close and Tab mute overlays
+            for (const auto& hreg : m_hits) {
+                const bool hovered = (hreg.kind == m_hover.kind && hreg.index == m_hover.index);
+                if (hreg.kind == HitKind::TabClose) {
+                    if (hovered) m_dcTarget->FillRoundedRectangle(D2D1::RoundedRect(hreg.rect, 4.0f, 4.0f), m_brDanger.Get());
+                    DrawGlyph(HitKind::TabClose, hreg.rect, hovered ? m_brText.Get() : m_brMuted.Get());
+                } else if (hreg.kind == HitKind::TabMute && m_tabs && hreg.index >= 0 && hreg.index < static_cast<int>(m_tabs->Tabs().size())) {
+                    const auto& tab = m_tabs->Tabs()[hreg.index];
+                    if (hovered) m_dcTarget->FillRoundedRectangle(D2D1::RoundedRect(hreg.rect, 4.0f, 4.0f), m_brTabHover.Get());
+                    const wchar_t* lbl = tab->is_muted ? L"M" : L"A";
+                    if (m_badgeFormat) {
+                        m_dcTarget->DrawTextW(lbl, 1, m_badgeFormat.Get(), hreg.rect,
+                                              tab->is_muted ? m_brDanger.Get() : m_brAccent.Get());
+                    }
                 }
-                DrawGlyph(HitKind::TabClose, h.rect, hovered ? m_brText.Get() : m_brMuted.Get());
             }
+        });
 
-            const HRESULT hr = m_dcTarget->EndDraw();
-            if (hr == D2DERR_RECREATE_TARGET) {
-                ReleaseD2DResources();
-            }
+        // Bottom Download Bar strip
+        const int bot_h = BottomChromeHeight();
+        if (bot_h > 0 && m_tabs && m_tabs->LatestDownload()) {
+            const auto* dl = m_tabs->LatestDownload();
+            const int bot_y = h - bot_h;
+            PaintStrip(paint_dc, bot_y, w, bot_h, [&]() {
+                m_dcTarget->Clear(D2D1::ColorF(0x141A24));
+                const float wf = static_cast<float>(w);
+                m_dcTarget->DrawLine({0, 0.5f}, {wf, 0.5f}, m_brPillBorder.Get(), 1.0f);
+
+                // Progress bar background & fill
+                const float prog_w = std::max<float>(120.0f, wf - 230.0f);
+                const D2D1_ROUNDED_RECT track = D2D1::RoundedRect(
+                    D2D1::RectF(12.0f, 6.0f, 12.0f + prog_w, static_cast<float>(bot_h - 6)), 6.0f, 6.0f);
+                m_dcTarget->FillRoundedRectangle(track, m_brPill.Get());
+
+                float frac = 0.0f;
+                if (dl->status == DownloadStatus::Completed || dl->status == DownloadStatus::HandedOff) {
+                    frac = 1.0f;
+                } else if (dl->total_bytes > 0) {
+                    frac = std::clamp(static_cast<float>(dl->bytes_received) / static_cast<float>(dl->total_bytes), 0.0f, 1.0f);
+                }
+                if (frac > 0.0f) {
+                    const D2D1_ROUNDED_RECT fill = D2D1::RoundedRect(
+                        D2D1::RectF(12.0f, 6.0f, 12.0f + prog_w * frac, static_cast<float>(bot_h - 6)), 6.0f, 6.0f);
+                    m_dcTarget->FillRoundedRectangle(
+                        fill, dl->status == DownloadStatus::Completed ? m_brOk.Get() : m_brTabActive.Get());
+                }
+
+                std::wstring status_txt = dl->filename + L"  -  ";
+                if (dl->status == DownloadStatus::Completed) {
+                    status_txt += L"Done (" + Utf8ToWide(FormatBytes(dl->bytes_received)) + L")";
+                } else if (dl->status == DownloadStatus::HandedOff) {
+                    status_txt += L"Sent to External Download Manager";
+                } else if (dl->status == DownloadStatus::Paused) {
+                    status_txt += L"Paused (" + Utf8ToWide(FormatBytes(dl->bytes_received)) + L")";
+                } else if (dl->status == DownloadStatus::Interrupted) {
+                    status_txt += L"Interrupted";
+                } else {
+                    status_txt += Utf8ToWide(FormatBytes(dl->bytes_received));
+                    if (dl->total_bytes > 0) {
+                        status_txt += L" / " + Utf8ToWide(FormatBytes(dl->total_bytes));
+                    }
+                }
+                if (m_textFormat) {
+                    D2D1_RECT_F tr{22.0f, 6.0f, 12.0f + prog_w - 10.0f, static_cast<float>(bot_h - 6)};
+                    m_dcTarget->DrawTextW(status_txt.c_str(), static_cast<UINT32>(status_txt.size()),
+                                          m_textFormat.Get(), tr, m_brText.Get());
+                }
+
+                for (const auto& hreg : m_hits) {
+                    if (hreg.kind != HitKind::DlPauseResume && hreg.kind != HitKind::DlOpenFolder &&
+                        hreg.kind != HitKind::DlDismiss) continue;
+                    D2D1_RECT_F local = hreg.rect;
+                    local.top -= static_cast<float>(bot_y);
+                    local.bottom -= static_cast<float>(bot_y);
+                    const bool hovered = (hreg.kind == m_hover.kind);
+                    m_dcTarget->FillRoundedRectangle(
+                        D2D1::RoundedRect(local, 6.0f, 6.0f),
+                        hovered ? (hreg.kind == HitKind::DlDismiss ? m_brDanger.Get() : m_brTabActive.Get()) : m_brPill.Get());
+                    if (hreg.kind == HitKind::DlDismiss) {
+                        DrawGlyph(HitKind::DlDismiss, local, m_brText.Get());
+                    } else if (m_badgeFormat) {
+                        const wchar_t* lbl = (hreg.kind == HitKind::DlOpenFolder)
+                            ? L"Folder"
+                            : (dl->status == DownloadStatus::Paused ? L"Resume" : L"Pause");
+                        m_dcTarget->DrawTextW(lbl, static_cast<UINT32>(wcslen(lbl)), m_badgeFormat.Get(), local, m_brText.Get());
+                    }
+                }
+            });
         }
-
-        BitBlt(paint_dc, 0, 0, w, kChromeHeight, mem_dc, 0, 0, SRCCOPY);
-        SelectObject(mem_dc, old_bmp);
-        DeleteObject(dib);
-        DeleteDC(mem_dc);
     }
 
     void ApplySearchEngine(const std::string& engine_id) {
         m_config.search_engine = engine_id;
-        m_config.home_url = Utf8ToWide(std::string(GetSearchEngineHomeUrl(engine_id)));
         SaveConfig(m_config);
+        if (auto* tab = m_tabs ? m_tabs->ActiveTab() : nullptr; tab && tab->url == kNewTabUrlW) {
+            m_tabs->ReloadOrStop();
+        }
         std::wstring msg = L"Default search engine set to " +
                            Utf8ToWide(std::string(GetSearchEngineName(engine_id))) + L".";
         MessageBoxW(m_hwnd, msg.c_str(), L"BrowseBai", MB_OK | MB_ICONINFORMATION);
@@ -603,6 +872,23 @@ private:
         AppendMenuW(ext_sub, MF_STRING, 403, L"Manage / Remove Installed Extensions...");
         AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(ext_sub), L"Extensions");
 
+        // Settings & Privacy submenu
+        HMENU set_sub = CreatePopupMenu();
+        AppendMenuW(set_sub, MF_STRING | (m_config.idle_suspend_minutes == 5 ? MF_CHECKED : MF_UNCHECKED), 601, L"RAM Guard: Sleep Tabs After 5 min");
+        AppendMenuW(set_sub, MF_STRING | (m_config.idle_suspend_minutes == 10 ? MF_CHECKED : MF_UNCHECKED), 602, L"RAM Guard: Sleep Tabs After 10 min");
+        AppendMenuW(set_sub, MF_STRING | (m_config.idle_suspend_minutes == 30 ? MF_CHECKED : MF_UNCHECKED), 603, L"RAM Guard: Sleep Tabs After 30 min");
+        AppendMenuW(set_sub, MF_STRING | (m_config.idle_suspend_minutes == 0 ? MF_CHECKED : MF_UNCHECKED), 604, L"RAM Guard: Off");
+        AppendMenuW(set_sub, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(set_sub, MF_STRING | (m_config.restore_session ? MF_CHECKED : MF_UNCHECKED), 605, L"Restore Open Tabs on Startup");
+        AppendMenuW(set_sub, MF_STRING | (m_config.clear_on_exit ? MF_CHECKED : MF_UNCHECKED), 606, L"Clear Cache & Cookies on Exit");
+        AppendMenuW(set_sub, MF_STRING | (m_config.external_downloader_handoff ? MF_CHECKED : MF_UNCHECKED), 607, L"Auto-Handoff Downloads to IDM");
+        AppendMenuW(set_sub, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(set_sub, MF_STRING, 608, L"Clear Browsing Data Now");
+        AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(set_sub), L"Settings & Privacy");
+
+        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(menu, MF_STRING, 610, L"Find in Page (Ctrl+F)");
+        AppendMenuW(menu, MF_STRING, 611, L"Reopen Closed Tab (Ctrl+Shift+T)");
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(menu, MF_STRING, 1, L"Update Adblock Filter Lists (EasyList + uBO)");
         AppendMenuW(menu, MF_STRING, 2, L"Check for BrowseBai Update (GitHub SHA-256)");
@@ -621,7 +907,23 @@ private:
         else if (cmd == 303) ApplySearchEngine("brave");
         else if (cmd == 304) ApplySearchEngine("bing");
         else if (cmd == 305) ApplySearchEngine("startpage");
-        else if (cmd == 401 && m_tabs) {
+        else if (cmd == 601) { m_config.idle_suspend_minutes = 5; SaveConfig(m_config); }
+        else if (cmd == 602) { m_config.idle_suspend_minutes = 10; SaveConfig(m_config); }
+        else if (cmd == 603) { m_config.idle_suspend_minutes = 30; SaveConfig(m_config); }
+        else if (cmd == 604) { m_config.idle_suspend_minutes = 0; SaveConfig(m_config); }
+        else if (cmd == 605) { m_config.restore_session = !m_config.restore_session; SaveConfig(m_config); }
+        else if (cmd == 606) { m_config.clear_on_exit = !m_config.clear_on_exit; SaveConfig(m_config); }
+        else if (cmd == 607) { m_config.external_downloader_handoff = !m_config.external_downloader_handoff; SaveConfig(m_config); }
+        else if (cmd == 608 && m_tabs) {
+            m_tabs->ClearBrowsingDataNow([hwnd = m_hwnd](bool ok) {
+                MessageBoxW(hwnd, ok ? L"Cookies, cache, and site storage cleared." : L"Could not clear browsing data.",
+                            L"BrowseBai Privacy", MB_OK | MB_ICONINFORMATION);
+            });
+        } else if (cmd == 610) {
+            SetFindBarVisible(true);
+        } else if (cmd == 611 && m_tabs) {
+            m_tabs->ReopenClosedTab();
+        } else if (cmd == 401 && m_tabs) {
             const auto zip_path = BrowseForPath(m_hwnd, false);
             if (!zip_path.empty()) {
                 m_tabs->InstallExtensionFromZip(zip_path, [hwnd = m_hwnd](bool ok, const std::wstring& msg) {
@@ -661,9 +963,9 @@ private:
                 }
             });
         } else if (cmd == 1) {
-            std::thread([hwnd = m_hwnd, adblock = m_adblock]() {
+            std::thread([hwnd = m_hwnd, adblock = m_adblock, custom_url = m_config.custom_filter_url]() {
                 auto* msg = new std::wstring();
-                adblock->SyncOnlineLists(*msg);
+                adblock->SyncOnlineLists(*msg, custom_url);
                 if (!PostMessageW(hwnd, WM_APP_FILTER_RESULT, 0, reinterpret_cast<LPARAM>(msg))) {
                     delete msg;
                 }
@@ -711,7 +1013,8 @@ private:
                                 L"\nUltra-light Win32 + Direct2D + WebView2 browser" +
                                 L"\nSearch Engine: " + Utf8ToWide(std::string(GetSearchEngineName(m_config.search_engine))) +
                                 L"\nAdblock Core: Brave adblock-rust (" +
-                                std::to_wstring(m_adblock->LoadedRuleLines()) + L" rules loaded)" +
+                                std::to_wstring(m_adblock->LoadedRuleLines()) + L" rules, " +
+                                std::to_wstring(m_config.total_ads_blocked) + L" ads blocked)" +
                                 L"\nGitHub: https://github.com/leebayouk/BrowseBai";
             MessageBoxW(m_hwnd, info.c_str(), L"About BrowseBai", MB_OK | MB_ICONINFORMATION);
         }
@@ -768,7 +1071,7 @@ private:
 
             case WM_SIZE:
                 LayoutControls();
-                InvalidateChrome();
+                InvalidateAllChrome();
                 return 0;
 
             case WM_MOUSEMOVE: {
@@ -782,7 +1085,7 @@ private:
                                               static_cast<float>(GET_Y_LPARAM(lp)));
                 if (hit.kind != m_hover.kind || hit.index != m_hover.index) {
                     m_hover = hit;
-                    InvalidateChrome();
+                    InvalidateAllChrome();
                 }
                 return 0;
             }
@@ -791,7 +1094,7 @@ private:
                 m_trackingMouse = false;
                 if (m_hover.kind != HitKind::None) {
                     m_hover = {};
-                    InvalidateChrome();
+                    InvalidateAllChrome();
                 }
                 return 0;
 
@@ -804,12 +1107,24 @@ private:
                 else if (hit.kind == HitKind::Close) PostMessageW(m_hwnd, WM_CLOSE, 0, 0);
                 else if (hit.kind == HitKind::NewTab && m_tabs) m_tabs->CreateTab(m_config.home_url, true);
                 else if (hit.kind == HitKind::TabClose && m_tabs) m_tabs->CloseTab(hit.index);
+                else if (hit.kind == HitKind::TabMute && m_tabs) m_tabs->ToggleTabMute(hit.index);
                 else if (hit.kind == HitKind::Tab && m_tabs) m_tabs->ActivateTab(hit.index);
                 else if (hit.kind == HitKind::Back && m_tabs) m_tabs->GoBack();
                 else if (hit.kind == HitKind::Forward && m_tabs) m_tabs->GoForward();
                 else if (hit.kind == HitKind::Reload && m_tabs) m_tabs->ReloadOrStop();
+                else if (hit.kind == HitKind::ZoomReset && m_tabs) { m_tabs->ResetZoom(); LayoutControls(); }
                 else if (hit.kind == HitKind::Shield && m_tabs) m_tabs->ToggleSiteShield();
-                else if (hit.kind == HitKind::Bookmark && m_tabs) {
+                else if (hit.kind == HitKind::FindPrev) TriggerFind(true);
+                else if (hit.kind == HitKind::FindNext) TriggerFind(false);
+                else if (hit.kind == HitKind::FindClose) SetFindBarVisible(false);
+                else if (hit.kind == HitKind::DlPauseResume && m_tabs) m_tabs->ToggleLatestDownloadPause();
+                else if (hit.kind == HitKind::DlOpenFolder && m_tabs) m_tabs->OpenLatestDownloadFolder();
+                else if (hit.kind == HitKind::DlDismiss && m_tabs) {
+                    m_tabs->CancelOrDismissLatestDownload();
+                    m_lastDownloadBarVisible = m_tabs->HasActiveDownloadBar();
+                    LayoutControls();
+                    InvalidateAllChrome();
+                } else if (hit.kind == HitKind::Bookmark && m_tabs) {
                     if (const auto* tab = m_tabs->ActiveTab()) {
                         m_config.bookmarks.push_back({tab->title, tab->url});
                         SaveConfig(m_config);
@@ -870,10 +1185,24 @@ private:
             case WM_PAINT: {
                 PAINTSTRUCT ps{};
                 HDC dc = BeginPaint(m_hwnd, &ps);
-                PaintChrome(dc);
+                PaintAll(dc);
                 EndPaint(m_hwnd, &ps);
                 return 0;
             }
+
+            case WM_CLOSE:
+                if (m_tabs) {
+                    m_tabs->SaveSessionTabs();
+                    if (m_config.clear_on_exit && !m_clearingBeforeExit) {
+                        m_clearingBeforeExit = true;
+                        m_tabs->ClearBrowsingDataNow([hwnd = m_hwnd](bool) {
+                            DestroyWindow(hwnd);
+                        });
+                        return 0;
+                    }
+                }
+                DestroyWindow(m_hwnd);
+                return 0;
 
             case WM_DESTROY:
                 KillTimer(m_hwnd, kSuspendTimerId);
@@ -907,6 +1236,27 @@ private:
         return CallWindowProcW(self->m_origEditProc, hwnd, msg, wp, lp);
     }
 
+    static LRESULT CALLBACK FindEditProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+        auto* self = reinterpret_cast<BrowserWindow*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+        if (!self) return DefWindowProcW(hwnd, msg, wp, lp);
+        if (msg == WM_KEYDOWN) {
+            if (wp == VK_RETURN) {
+                const bool shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+                self->TriggerFind(shift);
+                return 0;
+            }
+            if (wp == VK_ESCAPE) {
+                self->SetFindBarVisible(false);
+                return 0;
+            }
+            if (wp == 'A' && (GetKeyState(VK_CONTROL) & 0x8000)) {
+                SendMessageW(hwnd, EM_SETSEL, 0, -1);
+                return 0;
+            }
+        }
+        return CallWindowProcW(self->m_origFindProc, hwnd, msg, wp, lp);
+    }
+
     static LRESULT CALLBACK StaticWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         BrowserWindow* self = nullptr;
         if (msg == WM_NCCREATE) {
@@ -923,11 +1273,16 @@ private:
     HINSTANCE m_hInst = nullptr;
     HWND m_hwnd = nullptr;
     HWND m_urlEdit = nullptr;
+    HWND m_findEdit = nullptr;
     WNDPROC m_origEditProc = nullptr;
+    WNDPROC m_origFindProc = nullptr;
     HBRUSH m_editBgBrush = nullptr;
     HFONT m_editFont = nullptr;
     bool m_trackingMouse = false;
     bool m_isFullscreen = false;
+    bool m_findVisible = false;
+    bool m_lastDownloadBarVisible = false;
+    bool m_clearingBeforeExit = false;
     LONG m_savedStyle = 0;
     WINDOWPLACEMENT m_savedPlacement{sizeof(WINDOWPLACEMENT)};
 

@@ -2,9 +2,11 @@
 #include "core_logic.hpp"
 
 #include <WebView2EnvironmentOptions.h>
+#include <shellapi.h>
 #include <shlwapi.h>
 
 #include <algorithm>
+#include <cmath>
 
 using Microsoft::WRL::Callback;
 using Microsoft::WRL::ComPtr;
@@ -29,10 +31,9 @@ const char* MapResourceContext(COREWEBVIEW2_WEB_RESOURCE_CONTEXT ctx) {
     }
 }
 
-std::wstring JsEscape(const std::string& s) {
+std::wstring JsEscapeW(const std::wstring& w) {
     std::wstring out;
-    out.reserve(s.size() + 16);
-    const std::wstring w = Utf8ToWide(s);
+    out.reserve(w.size() + 16);
     for (wchar_t ch : w) {
         if (ch == L'\\') out += L"\\\\";
         else if (ch == L'\'') out += L"\\'";
@@ -64,6 +65,22 @@ std::filesystem::path FindManifestFolder(const std::filesystem::path& root) {
         }
     }
     return {};
+}
+
+bool TryHandoffToExternalDownloader(const std::wstring& url) {
+    static constexpr const wchar_t* kIdmPaths[] = {
+        L"C:\\Program Files (x86)\\Internet Download Manager\\IDMan.exe",
+        L"C:\\Program Files\\Internet Download Manager\\IDMan.exe",
+    };
+    std::error_code ec;
+    for (const wchar_t* exe : kIdmPaths) {
+        if (std::filesystem::exists(exe, ec)) {
+            std::wstring args = L"/d \"" + url + L"\"";
+            HINSTANCE res = ShellExecuteW(nullptr, L"open", exe, args.c_str(), nullptr, SW_SHOWNORMAL);
+            return reinterpret_cast<INT_PTR>(res) > 32;
+        }
+    }
+    return false;
 }
 
 ComPtr<ICoreWebView2WebResourceResponse> BuildBlockedResponse(
@@ -102,6 +119,7 @@ TabManager::~TabManager() {
     if (m_alive) {
         m_alive->store(false, std::memory_order_release);
     }
+    m_downloads.clear();
     for (auto& tab : m_tabs) {
         if (tab && tab->controller) {
             tab->controller->Close();
@@ -111,15 +129,17 @@ TabManager::~TabManager() {
 }
 
 void TabManager::Initialize(std::function<void(bool sync_url_bar)> on_state_changed,
-                            std::function<void(bool is_fullscreen)> on_fullscreen_changed) {
+                            std::function<void(bool is_fullscreen)> on_fullscreen_changed,
+                            std::function<bool(UINT vk, bool ctrl, bool shift)> on_accelerator) {
     m_onStateChanged = std::move(on_state_changed);
     m_onFullscreenChanged = std::move(on_fullscreen_changed);
+    m_onAccelerator = std::move(on_accelerator);
 
     auto options = Microsoft::WRL::Make<CoreWebView2EnvironmentOptions>();
     options->put_AdditionalBrowserArguments(
-        L"--disable-background-networking --disable-sync --disable-features=msEdgeSidebarV2");
+        L"--disable-background-networking --disable-sync --disable-breakpad "
+        L"--disable-component-update --disable-features=msEdgeSidebarV2");
 
-    // Enable native WebView2 Chromium browser extensions (MDM, IDM, etc.)
     ComPtr<ICoreWebView2EnvironmentOptions6> options6;
     if (SUCCEEDED(options.As(&options6)) && options6) {
         options6->put_AreBrowserExtensionsEnabled(TRUE);
@@ -142,8 +162,15 @@ void TabManager::Initialize(std::function<void(bool sync_url_bar)> on_state_chan
                 }
                 m_env = env;
                 m_envReady = true;
+
                 if (m_tabs.empty()) {
-                    CreateTab(m_config.home_url, true);
+                    if (m_config.restore_session && !m_config.session_tabs.empty()) {
+                        for (size_t i = 0; i < m_config.session_tabs.size(); ++i) {
+                            CreateTab(m_config.session_tabs[i], i + 1 == m_config.session_tabs.size());
+                        }
+                    } else {
+                        CreateTab(m_config.home_url, true);
+                    }
                 } else {
                     for (auto& tab : m_tabs) {
                         if (!tab->controller && !tab->is_suspended) {
@@ -177,6 +204,12 @@ int TabManager::CreateTab(const std::wstring& initial_url, bool activate) {
 void TabManager::CloseTab(int index) {
     if (index < 0 || index >= static_cast<int>(m_tabs.size())) return;
     const bool was_fs = m_tabs[index]->contains_fullscreen;
+    if (IsRestorableTabUrl(WideToUtf8(m_tabs[index]->url))) {
+        m_closedTabs.push_back(m_tabs[index]->url);
+        if (m_closedTabs.size() > 30) {
+            m_closedTabs.erase(m_closedTabs.begin());
+        }
+    }
     if (m_tabs[index]->controller) {
         m_tabs[index]->controller->Close();
     }
@@ -193,6 +226,14 @@ void TabManager::CloseTab(int index) {
         m_activeIndex = static_cast<int>(m_tabs.size()) - 1;
     }
     ActivateTab(m_activeIndex);
+}
+
+bool TabManager::ReopenClosedTab() {
+    if (m_closedTabs.empty()) return false;
+    std::wstring url = std::move(m_closedTabs.back());
+    m_closedTabs.pop_back();
+    CreateTab(url, true);
+    return true;
 }
 
 void TabManager::ActivateTab(int index) {
@@ -226,6 +267,21 @@ void TabManager::ActivateTab(int index) {
     NotifyChanged(true);
 }
 
+void TabManager::NavigateTabToCurrentUrl(BrowserTab* tab) {
+    if (!tab || !tab->webview) return;
+    if (tab->url == kNewTabUrlW) {
+        StartPageStats stats;
+        stats.search_engine_id = m_config.search_engine;
+        stats.total_ads_blocked = m_config.total_ads_blocked;
+        stats.active_filter_rules = m_adblock.LoadedRuleLines();
+        stats.suspended_tabs = SuspendedTabCount();
+        tab->title = L"New Tab";
+        tab->webview->NavigateToString(Utf8ToWide(BuildStartPageHtml(stats)).c_str());
+    } else {
+        tab->webview->Navigate(tab->url.c_str());
+    }
+}
+
 void TabManager::AttachWebViewToTab(int tab_id) {
     if (!m_env) return;
     auto alive = m_alive;
@@ -251,6 +307,44 @@ void TabManager::AttachWebViewToTab(int tab_id) {
                 const bool is_active = (ActiveTab() == tab);
                 controller->put_Bounds(m_viewport);
                 controller->put_IsVisible(is_active ? TRUE : FALSE);
+                controller->put_ZoomFactor(tab->zoom_factor);
+
+                EventRegistrationToken tok{};
+
+                // Forward keyboard shortcuts from inside WebView2 to BrowserWindow
+                controller->add_AcceleratorKeyPressed(
+                    Callback<ICoreWebView2AcceleratorKeyPressedEventHandler>(
+                        [this, alive](ICoreWebView2Controller*, ICoreWebView2AcceleratorKeyPressedEventArgs* args) -> HRESULT {
+                            if (!alive->load(std::memory_order_acquire) || !m_onAccelerator) return S_OK;
+                            COREWEBVIEW2_KEY_EVENT_KIND kind{};
+                            args->get_KeyEventKind(&kind);
+                            if (kind == COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN ||
+                                kind == COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN) {
+                                UINT vk = 0;
+                                args->get_VirtualKey(&vk);
+                                const bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
+                                const bool shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+                                if (m_onAccelerator(vk, ctrl, shift)) {
+                                    args->put_Handled(TRUE);
+                                }
+                            }
+                            return S_OK;
+                        }).Get(), &tok);
+
+                // Track zoom changes triggered by Ctrl+MouseWheel inside WebView2
+                controller->add_ZoomFactorChanged(
+                    Callback<ICoreWebView2ZoomFactorChangedEventHandler>(
+                        [this, alive, tab_id](ICoreWebView2Controller* sender, IUnknown*) -> HRESULT {
+                            if (!alive->load(std::memory_order_acquire)) return S_OK;
+                            if (BrowserTab* t = FindTabById(tab_id)) {
+                                double z = 1.0;
+                                if (SUCCEEDED(sender->get_ZoomFactor(&z))) {
+                                    t->zoom_factor = z;
+                                    NotifyChanged(false);
+                                }
+                            }
+                            return S_OK;
+                        }).Get(), &tok);
 
                 ComPtr<ICoreWebView2Settings> settings;
                 if (SUCCEEDED(tab->webview->get_Settings(&settings)) && settings) {
@@ -269,7 +363,137 @@ void TabManager::AttachWebViewToTab(int tab_id) {
                     tab->webview->AddWebResourceRequestedFilter(L"*", COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL);
                 }
 
-                EventRegistrationToken tok{};
+                // Audio & Mute events (ICoreWebView2_8)
+                ComPtr<ICoreWebView2_8> wv8;
+                if (SUCCEEDED(tab->webview.As(&wv8)) && wv8) {
+                    wv8->add_IsDocumentPlayingAudioChanged(
+                        Callback<ICoreWebView2IsDocumentPlayingAudioChangedEventHandler>(
+                            [this, alive, tab_id](ICoreWebView2* sender, IUnknown*) -> HRESULT {
+                                if (!alive->load(std::memory_order_acquire)) return S_OK;
+                                BrowserTab* t = FindTabById(tab_id);
+                                if (!t) return S_OK;
+                                ComPtr<ICoreWebView2_8> s8;
+                                if (SUCCEEDED(sender->QueryInterface(IID_PPV_ARGS(&s8))) && s8) {
+                                    BOOL playing = FALSE;
+                                    s8->get_IsDocumentPlayingAudio(&playing);
+                                    t->is_playing_audio = (playing == TRUE);
+                                    NotifyChanged(false);
+                                }
+                                return S_OK;
+                            }).Get(), &tok);
+
+                    wv8->add_IsMutedChanged(
+                        Callback<ICoreWebView2IsMutedChangedEventHandler>(
+                            [this, alive, tab_id](ICoreWebView2* sender, IUnknown*) -> HRESULT {
+                                if (!alive->load(std::memory_order_acquire)) return S_OK;
+                                BrowserTab* t = FindTabById(tab_id);
+                                if (!t) return S_OK;
+                                ComPtr<ICoreWebView2_8> s8;
+                                if (SUCCEEDED(sender->QueryInterface(IID_PPV_ARGS(&s8))) && s8) {
+                                    BOOL muted = FALSE;
+                                    s8->get_IsMuted(&muted);
+                                    t->is_muted = (muted == TRUE);
+                                    NotifyChanged(false);
+                                }
+                                return S_OK;
+                            }).Get(), &tok);
+                }
+
+                // Custom Download Bar + Optional External Downloader Handoff (ICoreWebView2_4)
+                ComPtr<ICoreWebView2_4> wv4;
+                if (SUCCEEDED(tab->webview.As(&wv4)) && wv4) {
+                    wv4->add_DownloadStarting(
+                        Callback<ICoreWebView2DownloadStartingEventHandler>(
+                            [this, alive](ICoreWebView2*, ICoreWebView2DownloadStartingEventArgs* args) -> HRESULT {
+                                if (!alive->load(std::memory_order_acquire)) return S_OK;
+                                ComPtr<ICoreWebView2DownloadOperation> op;
+                                if (FAILED(args->get_DownloadOperation(&op)) || !op) return S_OK;
+
+                                LPWSTR uri_raw = nullptr;
+                                LPWSTR path_raw = nullptr;
+                                op->get_Uri(&uri_raw);
+                                args->get_ResultFilePath(&path_raw);
+                                std::wstring url = uri_raw ? uri_raw : L"";
+                                std::wstring save_path = path_raw ? path_raw : L"";
+                                if (uri_raw) CoTaskMemFree(uri_raw);
+                                if (path_raw) CoTaskMemFree(path_raw);
+
+                                std::wstring fname = std::filesystem::path(save_path).filename().wstring();
+                                if (fname.empty()) fname = L"download";
+
+                                // Hide default Edge popup
+                                args->put_Handled(TRUE);
+
+                                if (m_config.external_downloader_handoff && !url.empty() &&
+                                    TryHandoffToExternalDownloader(url)) {
+                                    args->put_Cancel(TRUE);
+                                    auto item = std::make_unique<DownloadItem>();
+                                    item->id = m_nextDownloadId++;
+                                    item->filename = fname;
+                                    item->url = url;
+                                    item->status = DownloadStatus::HandedOff;
+                                    m_downloads.push_back(std::move(item));
+                                    NotifyChanged(false);
+                                    return S_OK;
+                                }
+
+                                auto item = std::make_unique<DownloadItem>();
+                                const int dl_id = m_nextDownloadId++;
+                                item->id = dl_id;
+                                item->filename = fname;
+                                item->url = url;
+                                item->save_path = save_path;
+                                item->op = op;
+                                INT64 total = 0;
+                                op->get_TotalBytesToReceive(&total);
+                                item->total_bytes = total;
+                                m_downloads.push_back(std::move(item));
+
+                                EventRegistrationToken dtok{};
+                                op->add_BytesReceivedChanged(
+                                    Callback<ICoreWebView2BytesReceivedChangedEventHandler>(
+                                        [this, alive, dl_id](ICoreWebView2DownloadOperation* dop, IUnknown*) -> HRESULT {
+                                            if (!alive->load(std::memory_order_acquire)) return S_OK;
+                                            if (auto* d = FindDownloadById(dl_id)) {
+                                                INT64 rec = 0, tot = 0;
+                                                dop->get_BytesReceived(&rec);
+                                                dop->get_TotalBytesToReceive(&tot);
+                                                d->bytes_received = rec;
+                                                if (tot > 0) d->total_bytes = tot;
+                                                NotifyChanged(false);
+                                            }
+                                            return S_OK;
+                                        }).Get(), &dtok);
+
+                                op->add_StateChanged(
+                                    Callback<ICoreWebView2StateChangedEventHandler>(
+                                        [this, alive, dl_id](ICoreWebView2DownloadOperation* dop, IUnknown*) -> HRESULT {
+                                            if (!alive->load(std::memory_order_acquire)) return S_OK;
+                                            if (auto* d = FindDownloadById(dl_id)) {
+                                                COREWEBVIEW2_DOWNLOAD_STATE st{};
+                                                dop->get_State(&st);
+                                                if (st == COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED) {
+                                                    d->status = DownloadStatus::Completed;
+                                                    INT64 rec = 0;
+                                                    dop->get_BytesReceived(&rec);
+                                                    d->bytes_received = rec;
+                                                    if (d->total_bytes <= 0) d->total_bytes = rec;
+                                                } else if (st == COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED) {
+                                                    BOOL can_resume = FALSE;
+                                                    dop->get_CanResume(&can_resume);
+                                                    d->status = can_resume ? DownloadStatus::Paused : DownloadStatus::Interrupted;
+                                                } else {
+                                                    d->status = DownloadStatus::InProgress;
+                                                }
+                                                NotifyChanged(false);
+                                            }
+                                            return S_OK;
+                                        }).Get(), &dtok);
+
+                                NotifyChanged(false);
+                                return S_OK;
+                            }).Get(), &tok);
+                }
 
                 // True HTML5 Fullscreen video handler
                 tab->webview->add_ContainsFullScreenElementChanged(
@@ -287,6 +511,7 @@ void TabManager::AttachWebViewToTab(int tab_id) {
                             return S_OK;
                         }).Get(), &tok);
 
+                // Network Adblock filter
                 tab->webview->add_WebResourceRequested(
                     Callback<ICoreWebView2WebResourceRequestedEventHandler>(
                         [this, alive, tab_id](ICoreWebView2*, ICoreWebView2WebResourceRequestedEventArgs* args) -> HRESULT {
@@ -321,6 +546,7 @@ void TabManager::AttachWebViewToTab(int tab_id) {
                                 if (resp) {
                                     args->put_Response(resp.Get());
                                     t->blocked_count.fetch_add(1, std::memory_order_relaxed);
+                                    ++m_config.total_ads_blocked;
                                     if (ActiveTab() == t) {
                                         NotifyChanged(false);
                                     }
@@ -337,8 +563,12 @@ void TabManager::AttachWebViewToTab(int tab_id) {
                             if (!t) return S_OK;
                             LPWSTR uri_raw = nullptr;
                             if (SUCCEEDED(args->get_Uri(&uri_raw)) && uri_raw) {
-                                t->url = uri_raw;
+                                std::wstring u(uri_raw);
                                 CoTaskMemFree(uri_raw);
+                                // Keep browsebai://newtab virtual URL when NavigateToString loads about:blank
+                                if (!(u == L"about:blank" && t->url == kNewTabUrlW)) {
+                                    t->url = u;
+                                }
                             }
                             t->is_loading = true;
                             t->blocked_count.store(0, std::memory_order_relaxed);
@@ -362,19 +592,23 @@ void TabManager::AttachWebViewToTab(int tab_id) {
 
                             LPWSTR uri_raw = nullptr;
                             if (SUCCEEDED(sender->get_Source(&uri_raw)) && uri_raw) {
-                                t->url = uri_raw;
+                                std::wstring src(uri_raw);
                                 CoTaskMemFree(uri_raw);
+                                if (!(src == L"about:blank" && t->url == kNewTabUrlW)) {
+                                    t->url = src;
+                                }
                             }
 
                             const std::string page_utf8 = WideToUtf8(t->url);
                             const std::string host = ExtractHost(page_utf8);
-                            if (m_config.adblock_enabled && !m_config.whitelisted_hosts.contains(host)) {
+                            if (m_config.adblock_enabled && !host.empty() &&
+                                t->url != kNewTabUrlW && !m_config.whitelisted_hosts.contains(host)) {
                                 const auto cosm = m_adblock.GetCosmetics(page_utf8);
                                 if (!cosm.hide_css.empty()) {
                                     std::wstring js = L"(() => { let s = document.getElementById('bb-cosm'); "
                                                       L"if (!s) { s = document.createElement('style'); s.id='bb-cosm'; "
                                                       L"(document.head||document.documentElement).appendChild(s); } "
-                                                      L"s.textContent = '" + JsEscape(cosm.hide_css) + L"'; })();";
+                                                      L"s.textContent = '" + JsEscapeW(Utf8ToWide(cosm.hide_css)) + L"'; })();";
                                     sender->ExecuteScript(js.c_str(), nullptr);
                                 }
                                 if (!cosm.injected_script.empty()) {
@@ -382,7 +616,7 @@ void TabManager::AttachWebViewToTab(int tab_id) {
                                 }
                             }
 
-                            if (!t->url.empty() && t->url != L"about:blank") {
+                            if (IsRestorableTabUrl(page_utf8)) {
                                 if (m_config.history.empty() || m_config.history.back().url != t->url) {
                                     m_config.history.push_back({t->title, t->url});
                                     SaveConfig(m_config);
@@ -425,7 +659,7 @@ void TabManager::AttachWebViewToTab(int tab_id) {
                             return S_OK;
                         }).Get(), &tok);
 
-                tab->webview->Navigate(tab->url.c_str());
+                NavigateTabToCurrentUrl(tab);
                 return S_OK;
             }).Get());
 }
@@ -436,9 +670,7 @@ void TabManager::NavigateActive(const std::wstring& raw_input) {
     const auto search_tpl = GetSearchEngineTemplate(m_config.search_engine);
     const std::string normalized = NormalizeAddressInput(WideToUtf8(raw_input), search_tpl);
     tab->url = Utf8ToWide(normalized);
-    if (tab->webview) {
-        tab->webview->Navigate(tab->url.c_str());
-    }
+    NavigateTabToCurrentUrl(tab);
     NotifyChanged(true);
 }
 
@@ -456,8 +688,13 @@ void TabManager::GoForward() {
 
 void TabManager::ReloadOrStop() {
     if (auto* tab = ActiveTab(); tab && tab->webview) {
-        if (tab->is_loading) tab->webview->Stop();
-        else tab->webview->Reload();
+        if (tab->url == kNewTabUrlW) {
+            NavigateTabToCurrentUrl(tab);
+        } else if (tab->is_loading) {
+            tab->webview->Stop();
+        } else {
+            tab->webview->Reload();
+        }
     }
 }
 
@@ -469,6 +706,7 @@ void TabManager::ResizeViewport(const RECT& bounds) {
 }
 
 void TabManager::CheckIdleSuspension() {
+    if (m_config.idle_suspend_minutes == 0) return;
     const uint64_t now = GetTickCount64();
     const uint64_t threshold_ms = m_config.idle_suspend_minutes * 60ULL * 1000ULL;
     bool changed = false;
@@ -477,6 +715,7 @@ void TabManager::CheckIdleSuspension() {
         auto& tab = m_tabs[i];
         TabSuspendState st{};
         st.is_active = (i == m_activeIndex);
+        st.is_audible = tab->is_playing_audio;
         st.is_suspended = tab->is_suspended;
         st.last_active_ms = tab->last_active_ms;
 
@@ -493,9 +732,51 @@ void TabManager::CheckIdleSuspension() {
     }
 }
 
+void TabManager::ToggleTabMute(int index) {
+    if (index < 0 || index >= static_cast<int>(m_tabs.size())) return;
+    auto& tab = m_tabs[index];
+    if (!tab->webview) return;
+    ComPtr<ICoreWebView2_8> wv8;
+    if (SUCCEEDED(tab->webview.As(&wv8)) && wv8) {
+        const bool next = !tab->is_muted;
+        wv8->put_IsMuted(next ? TRUE : FALSE);
+        tab->is_muted = next;
+        NotifyChanged(false);
+    }
+}
+
+void TabManager::AdjustZoom(double delta) {
+    auto* tab = ActiveTab();
+    if (!tab || !tab->controller) return;
+    tab->zoom_factor = ClampZoomFactor(std::round((tab->zoom_factor + delta) * 100.0) / 100.0);
+    tab->controller->put_ZoomFactor(tab->zoom_factor);
+    NotifyChanged(false);
+}
+
+void TabManager::ResetZoom() {
+    auto* tab = ActiveTab();
+    if (!tab || !tab->controller) return;
+    tab->zoom_factor = 1.0;
+    tab->controller->put_ZoomFactor(1.0);
+    NotifyChanged(false);
+}
+
+double TabManager::ActiveZoomFactor() const {
+    const auto* tab = ActiveTab();
+    return tab ? tab->zoom_factor : 1.0;
+}
+
+void TabManager::FindInActivePage(const std::wstring& query, bool backwards) {
+    auto* tab = ActiveTab();
+    if (!tab || !tab->webview || query.empty()) return;
+    std::wstring script = L"window.find('" + JsEscapeW(query) + L"', false, " +
+                          (backwards ? L"true" : L"false") + L", true, false, false, false);";
+    tab->webview->ExecuteScript(script.c_str(), nullptr);
+}
+
 bool TabManager::ToggleSiteShield() {
     auto* tab = ActiveTab();
-    if (!tab) return false;
+    if (!tab || tab->url == kNewTabUrlW) return false;
     const std::string host = ExtractHost(WideToUtf8(tab->url));
     if (host.empty()) return false;
 
@@ -515,9 +796,81 @@ bool TabManager::ToggleSiteShield() {
 bool TabManager::IsCurrentSiteShielded() const {
     if (!m_config.adblock_enabled) return false;
     const auto* tab = ActiveTab();
-    if (!tab) return true;
+    if (!tab || tab->url == kNewTabUrlW) return true;
     const std::string host = ExtractHost(WideToUtf8(tab->url));
     return host.empty() || !m_config.whitelisted_hosts.contains(host);
+}
+
+const DownloadItem* TabManager::LatestDownload() const {
+    return m_downloads.empty() ? nullptr : m_downloads.back().get();
+}
+
+void TabManager::ToggleLatestDownloadPause() {
+    if (m_downloads.empty()) return;
+    auto& d = m_downloads.back();
+    if (!d->op) return;
+    if (d->status == DownloadStatus::InProgress) {
+        if (SUCCEEDED(d->op->Pause())) {
+            d->status = DownloadStatus::Paused;
+            NotifyChanged(false);
+        }
+    } else if (d->status == DownloadStatus::Paused) {
+        if (SUCCEEDED(d->op->Resume())) {
+            d->status = DownloadStatus::InProgress;
+            NotifyChanged(false);
+        }
+    }
+}
+
+void TabManager::CancelOrDismissLatestDownload() {
+    if (m_downloads.empty()) return;
+    auto& d = m_downloads.back();
+    if (d->op && (d->status == DownloadStatus::InProgress || d->status == DownloadStatus::Paused)) {
+        d->op->Cancel();
+    }
+    m_downloads.pop_back();
+    NotifyChanged(false);
+}
+
+void TabManager::OpenLatestDownloadFolder() {
+    if (m_downloads.empty()) return;
+    const auto& d = m_downloads.back();
+    if (!d->save_path.empty()) {
+        std::wstring arg = L"/select,\"" + d->save_path + L"\"";
+        ShellExecuteW(nullptr, L"open", L"explorer.exe", arg.c_str(), nullptr, SW_SHOWNORMAL);
+    }
+}
+
+void TabManager::SaveSessionTabs() {
+    m_config.session_tabs.clear();
+    if (!m_config.restore_session) return;
+    for (const auto& tab : m_tabs) {
+        if (IsRestorableTabUrl(WideToUtf8(tab->url))) {
+            m_config.session_tabs.push_back(tab->url);
+        }
+    }
+}
+
+void TabManager::ClearBrowsingDataNow(std::function<void(bool ok)> on_done) {
+    auto profile2 = GetActiveProfile2();
+    if (!profile2) {
+        if (on_done) on_done(false);
+        return;
+    }
+    const auto kinds = static_cast<COREWEBVIEW2_BROWSING_DATA_KINDS>(
+        COREWEBVIEW2_BROWSING_DATA_KINDS_COOKIES |
+        COREWEBVIEW2_BROWSING_DATA_KINDS_DISK_CACHE |
+        COREWEBVIEW2_BROWSING_DATA_KINDS_ALL_DOM_STORAGE |
+        COREWEBVIEW2_BROWSING_DATA_KINDS_DOWNLOAD_HISTORY);
+    auto alive = m_alive;
+    profile2->ClearBrowsingData(
+        kinds,
+        Callback<ICoreWebView2ClearBrowsingDataCompletedHandler>(
+            [alive, on_done](HRESULT err) -> HRESULT {
+                if (!alive->load(std::memory_order_acquire)) return S_OK;
+                if (on_done) on_done(SUCCEEDED(err));
+                return S_OK;
+            }).Get());
 }
 
 ComPtr<ICoreWebView2Profile7> TabManager::GetActiveProfile7() const {
@@ -530,6 +883,18 @@ ComPtr<ICoreWebView2Profile7> TabManager::GetActiveProfile7() const {
     ComPtr<ICoreWebView2Profile7> profile7;
     if (FAILED(profile.As(&profile7))) return nullptr;
     return profile7;
+}
+
+ComPtr<ICoreWebView2Profile2> TabManager::GetActiveProfile2() const {
+    const auto* tab = ActiveTab();
+    if (!tab || !tab->webview) return nullptr;
+    ComPtr<ICoreWebView2_13> wv13;
+    if (FAILED(tab->webview.As(&wv13)) || !wv13) return nullptr;
+    ComPtr<ICoreWebView2Profile> profile;
+    if (FAILED(wv13->get_Profile(&profile)) || !profile) return nullptr;
+    ComPtr<ICoreWebView2Profile2> profile2;
+    if (FAILED(profile.As(&profile2))) return nullptr;
+    return profile2;
 }
 
 void TabManager::InstallExtensionFromFolder(
@@ -693,6 +1058,13 @@ BrowserTab* TabManager::FindTabById(int tab_id) {
     return nullptr;
 }
 
+DownloadItem* TabManager::FindDownloadById(int dl_id) {
+    for (auto& d : m_downloads) {
+        if (d->id == dl_id) return d.get();
+    }
+    return nullptr;
+}
+
 BrowserTab* TabManager::ActiveTab() {
     if (m_activeIndex < 0 || m_activeIndex >= static_cast<int>(m_tabs.size())) return nullptr;
     return m_tabs[m_activeIndex].get();
@@ -701,6 +1073,14 @@ BrowserTab* TabManager::ActiveTab() {
 const BrowserTab* TabManager::ActiveTab() const {
     if (m_activeIndex < 0 || m_activeIndex >= static_cast<int>(m_tabs.size())) return nullptr;
     return m_tabs[m_activeIndex].get();
+}
+
+size_t TabManager::SuspendedTabCount() const {
+    size_t count = 0;
+    for (const auto& t : m_tabs) {
+        if (t->is_suspended) ++count;
+    }
+    return count;
 }
 
 void TabManager::NotifyChanged(bool sync_url_bar) {

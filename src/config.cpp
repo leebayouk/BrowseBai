@@ -60,17 +60,29 @@ AppConfig LoadConfig() {
         if (line.starts_with("adblock=")) {
             cfg.adblock_enabled = (line.substr(8) != "0");
         } else if (line.starts_with("suspend_min=")) {
-            try {
-                cfg.idle_suspend_minutes = std::max<uint64_t>(1, std::stoull(line.substr(12)));
-            } catch (...) {}
+            try { cfg.idle_suspend_minutes = std::stoull(line.substr(12)); } catch (...) {}
+        } else if (line.starts_with("restore_session=")) {
+            cfg.restore_session = (line.substr(16) != "0");
+        } else if (line.starts_with("clear_on_exit=")) {
+            cfg.clear_on_exit = (line.substr(14) == "1");
+        } else if (line.starts_with("ext_dl_handoff=")) {
+            cfg.external_downloader_handoff = (line.substr(15) == "1");
+        } else if (line.starts_with("total_blocked=")) {
+            try { cfg.total_ads_blocked = std::stoull(line.substr(14)); } catch (...) {}
         } else if (line.starts_with("search_engine=")) {
             const std::string eng = line.substr(14);
             if (!eng.empty()) cfg.search_engine = eng;
+        } else if (line.starts_with("custom_filter_url=")) {
+            cfg.custom_filter_url = line.substr(18);
         } else if (line.starts_with("home=")) {
-            cfg.home_url = Utf8ToWide(line.substr(5));
+            const auto h = line.substr(5);
+            if (!h.empty()) cfg.home_url = Utf8ToWide(h);
         } else if (line.starts_with("allow=")) {
             const std::string host = line.substr(6);
             if (!host.empty()) cfg.whitelisted_hosts.insert(host);
+        } else if (line.starts_with("session=")) {
+            const auto u = line.substr(8);
+            if (!u.empty()) cfg.session_tabs.push_back(Utf8ToWide(u));
         } else if (line.starts_with("bm=")) {
             const auto body = line.substr(3);
             const auto tab = body.find('\t');
@@ -95,10 +107,20 @@ void SaveConfig(const AppConfig& cfg) {
 
     out << "adblock=" << (cfg.adblock_enabled ? "1" : "0") << "\n";
     out << "suspend_min=" << cfg.idle_suspend_minutes << "\n";
+    out << "restore_session=" << (cfg.restore_session ? "1" : "0") << "\n";
+    out << "clear_on_exit=" << (cfg.clear_on_exit ? "1" : "0") << "\n";
+    out << "ext_dl_handoff=" << (cfg.external_downloader_handoff ? "1" : "0") << "\n";
+    out << "total_blocked=" << cfg.total_ads_blocked << "\n";
     out << "search_engine=" << cfg.search_engine << "\n";
+    if (!cfg.custom_filter_url.empty()) {
+        out << "custom_filter_url=" << cfg.custom_filter_url << "\n";
+    }
     out << "home=" << WideToUtf8(cfg.home_url) << "\n";
     for (const auto& host : cfg.whitelisted_hosts) {
         out << "allow=" << host << "\n";
+    }
+    for (const auto& st : cfg.session_tabs) {
+        out << "session=" << WideToUtf8(st) << "\n";
     }
     for (const auto& bm : cfg.bookmarks) {
         std::string t = WideToUtf8(bm.title);

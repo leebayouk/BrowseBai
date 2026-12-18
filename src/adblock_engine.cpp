@@ -13,13 +13,14 @@ namespace browsebai {
 
 namespace {
 
-bool DownloadTextHttps(const std::wstring& host, const std::wstring& path, std::string& out_body) {
+bool DownloadTextHttps(const std::wstring& host, const std::wstring& path,
+                       INTERNET_PORT port, std::string& out_body) {
     out_body.clear();
-    HINTERNET hSession = WinHttpOpen(L"BrowseBai/1.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+    HINTERNET hSession = WinHttpOpen(L"BrowseBai/1.1", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
                                      WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     if (!hSession) return false;
 
-    HINTERNET hConnect = WinHttpConnect(hSession, host.c_str(), INTERNET_DEFAULT_HTTPS_PORT, 0);
+    HINTERNET hConnect = WinHttpConnect(hSession, host.c_str(), port, 0);
     if (!hConnect) {
         WinHttpCloseHandle(hSession);
         return false;
@@ -65,6 +66,21 @@ bool DownloadTextHttps(const std::wstring& host, const std::wstring& path, std::
     return ok;
 }
 
+bool DownloadFullHttpsUrl(const std::wstring& full_url, std::string& out_body) {
+    URL_COMPONENTS uc{};
+    uc.dwStructSize = sizeof(uc);
+    wchar_t host_buf[256]{};
+    wchar_t path_buf[2048]{};
+    uc.lpszHostName = host_buf;
+    uc.dwHostNameLength = 256;
+    uc.lpszUrlPath = path_buf;
+    uc.dwUrlPathLength = 2048;
+    if (!WinHttpCrackUrl(full_url.c_str(), 0, 0, &uc)) return false;
+    std::wstring host(uc.lpszHostName, uc.dwHostNameLength);
+    std::wstring path(uc.lpszUrlPath, uc.dwUrlPathLength);
+    return DownloadTextHttps(host, path, uc.nPort, out_body);
+}
+
 std::string ReadFileUtf8(const std::filesystem::path& p) {
     std::ifstream in(p, std::ios::binary);
     if (!in.is_open()) return {};
@@ -93,7 +109,7 @@ bool AdblockEngine::RebuildFromText(const std::string& combined_rules) {
         browsebai_adblock_destroy(m_handle);
     }
     m_handle = next;
-    m_ruleLines = lines;
+    m_ruleLines.store(lines, std::memory_order_relaxed);
     return true;
 }
 
@@ -116,7 +132,7 @@ bool AdblockEngine::LoadFromDisk() {
     return RebuildFromText(combined);
 }
 
-bool AdblockEngine::SyncOnlineLists(std::wstring& status_out) {
+bool AdblockEngine::SyncOnlineLists(std::wstring& status_out, const std::string& custom_url) {
     struct ListSource {
         const wchar_t* filename;
         const wchar_t* host;
@@ -135,11 +151,24 @@ bool AdblockEngine::SyncOnlineLists(std::wstring& status_out) {
     std::error_code ec;
     std::filesystem::create_directories(dir, ec);
 
+    int total = 5;
     int downloaded = 0;
     for (const auto& src : kSources) {
         std::string body;
-        if (DownloadTextHttps(src.host, src.path, body)) {
+        if (DownloadTextHttps(src.host, src.path, INTERNET_DEFAULT_HTTPS_PORT, body)) {
             std::ofstream out(dir / src.filename, std::ios::binary | std::ios::trunc);
+            if (out.is_open()) {
+                out.write(body.data(), static_cast<std::streamsize>(body.size()));
+                ++downloaded;
+            }
+        }
+    }
+
+    if (!custom_url.empty()) {
+        ++total;
+        std::string body;
+        if (DownloadFullHttpsUrl(Utf8ToWide(custom_url), body)) {
+            std::ofstream out(dir / L"custom_list.txt", std::ios::binary | std::ios::trunc);
             if (out.is_open()) {
                 out.write(body.data(), static_cast<std::streamsize>(body.size()));
                 ++downloaded;
@@ -153,8 +182,8 @@ bool AdblockEngine::SyncOnlineLists(std::wstring& status_out) {
     }
 
     LoadFromDisk();
-    status_out = L"Updated " + std::to_wstring(downloaded) + L"/5 filter lists (" +
-                 std::to_wstring(m_ruleLines) + L" rules active).";
+    status_out = L"Updated " + std::to_wstring(downloaded) + L"/" + std::to_wstring(total) +
+                 L" filter lists (" + std::to_wstring(LoadedRuleLines()) + L" rules active).";
     return true;
 }
 

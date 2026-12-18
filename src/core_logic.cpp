@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cctype>
 #include <charconv>
+#include <cmath>
+#include <cstdio>
 #include <sstream>
 
 namespace browsebai {
@@ -152,10 +154,10 @@ std::string_view GetSearchEngineName(std::string_view engine_id) {
 std::string NormalizeAddressInput(std::string_view raw_input, std::string_view search_template) {
     const std::string trimmed = Trim(raw_input);
     if (trimmed.empty()) {
-        return "https://duckduckgo.com/";
+        return std::string(kNewTabUrl);
     }
     const std::string lower = ToLowerAscii(trimmed);
-    if (lower.starts_with("about:") || lower.starts_with("edge:") || HasScheme(trimmed)) {
+    if (lower == kNewTabUrl || lower.starts_with("about:") || lower.starts_with("edge:") || HasScheme(trimmed)) {
         return trimmed;
     }
     if (LooksLikeHostOrIp(trimmed)) {
@@ -271,7 +273,7 @@ std::optional<std::string> ParseSha256SumsForFile(std::string_view sums_content,
 }
 
 bool ShouldSuspendTab(const TabSuspendState& state, uint64_t now_ms, uint64_t idle_threshold_ms) {
-    if (state.is_active || state.is_pinned || state.is_audible || state.is_suspended) {
+    if (idle_threshold_ms == 0 || state.is_active || state.is_pinned || state.is_audible || state.is_suspended) {
         return false;
     }
     if (now_ms < state.last_active_ms) {
@@ -327,6 +329,93 @@ std::optional<DecodedDataUri> DecodeDataUri(std::string_view uri) {
         }
     }
     return out;
+}
+
+std::string FormatBytes(int64_t bytes) {
+    if (bytes <= 0) return "0 B";
+    static constexpr const char* kUnits[] = {"B", "KB", "MB", "GB", "TB"};
+    double val = static_cast<double>(bytes);
+    int unit = 0;
+    while (val >= 1024.0 && unit < 4) {
+        val /= 1024.0;
+        ++unit;
+    }
+    char buf[32]{};
+    if (unit == 0) {
+        std::snprintf(buf, sizeof(buf), "%lld B", static_cast<long long>(bytes));
+    } else {
+        std::snprintf(buf, sizeof(buf), "%.1f %s", val, kUnits[unit]);
+    }
+    return buf;
+}
+
+double ClampZoomFactor(double factor) {
+    if (!std::isfinite(factor)) return 1.0;
+    return std::clamp(factor, 0.25, 3.0);
+}
+
+bool IsRestorableTabUrl(std::string_view url) {
+    const std::string t = Trim(url);
+    if (t.empty()) return false;
+    const std::string lower = ToLowerAscii(t);
+    if (lower == "about:blank" || lower == kNewTabUrl) return false;
+    return lower.starts_with("http://") || lower.starts_with("https://");
+}
+
+std::string BuildStartPageHtml(const StartPageStats& stats) {
+    const std::string eng_name(GetSearchEngineName(stats.search_engine_id));
+    const std::string eng_tpl(GetSearchEngineTemplate(stats.search_engine_id));
+
+    std::ostringstream html;
+    html << "<!doctype html><html lang='en'><head><meta charset='utf-8'>"
+         << "<title>New Tab - BrowseBai</title>"
+         << "<style>"
+         << "*{box-sizing:border-box;margin:0;padding:0;font-family:'Segoe UI',system-ui,sans-serif}"
+         << "body{background:#0e121a;color:#e2e8f0;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:32px}"
+         << ".brand{font-size:34px;font-weight:700;letter-spacing:.5px;margin-bottom:6px;color:#f8fafc}"
+         << ".brand span{color:#38bdf8}"
+         << ".sub{color:#94a3b8;font-size:13px;margin-bottom:28px}"
+         << ".search-wrap{width:100%;max-width:580px;display:flex;background:#182030;border:1px solid #2b3548;border-radius:16px;padding:6px 10px;margin-bottom:28px}"
+         << ".search-wrap:focus-within{border-color:#38bdf8}"
+         << "input{flex:1;background:transparent;border:none;outline:none;color:#f8fafc;font-size:15px;padding:8px 10px}"
+         << "button{background:#38bdf8;color:#0e121a;border:none;border-radius:10px;padding:8px 18px;font-weight:600;cursor:pointer}"
+         << "button:hover{background:#7dd3fc}"
+         << ".stats{display:flex;gap:16px;flex-wrap:wrap;justify-content:center;margin-bottom:32px}"
+         << ".card{background:#141a24;border:1px solid #232d3f;border-radius:12px;padding:12px 20px;min-width:140px;text-align:center}"
+         << ".num{font-size:20px;font-weight:700;color:#38bdf8}"
+         << ".lbl{font-size:11px;color:#94a3b8;margin-top:4px;text-transform:uppercase;letter-spacing:.6px}"
+         << ".dials{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:12px;width:100%;max-width:580px}"
+         << ".dial{background:#141a24;border:1px solid #232d3f;border-radius:12px;padding:14px 10px;text-align:center;color:#e2e8f0;text-decoration:none;font-size:13px;font-weight:500;transition:border-color .15s,background .15s}"
+         << ".dial:hover{border-color:#38bdf8;background:#1c2433}"
+         << "</style></head><body>"
+         << "<div class='brand'>Browse<span>Bai</span></div>"
+         << "<div class='sub'>Ultra-light &bull; Shield Active &bull; " << eng_name << "</div>"
+         << "<form class='search-wrap' id='sf'>"
+         << "<input id='q' type='text' placeholder='Search with " << eng_name << " or enter URL...' autofocus>"
+         << "<button type='submit'>Go</button>"
+         << "</form>"
+         << "<div class='stats'>"
+         << "<div class='card'><div class='num'>" << stats.total_ads_blocked << "</div><div class='lbl'>Ads Blocked</div></div>"
+         << "<div class='card'><div class='num'>" << stats.active_filter_rules << "</div><div class='lbl'>Shield Rules</div></div>"
+         << "<div class='card'><div class='num'>" << stats.suspended_tabs << "</div><div class='lbl'>Sleeping Tabs</div></div>"
+         << "</div>"
+         << "<div class='dials'>"
+         << "<a class='dial' href='https://www.youtube.com/'>YouTube</a>"
+         << "<a class='dial' href='https://github.com/leebayouk'>GitHub</a>"
+         << "<a class='dial' href='https://www.reddit.com/'>Reddit</a>"
+         << "<a class='dial' href='https://www.twitch.tv/'>Twitch</a>"
+         << "<a class='dial' href='https://en.wikipedia.org/'>Wikipedia</a>"
+         << "</div>"
+         << "<script>"
+         << "const tpl='" << eng_tpl << "';"
+         << "document.getElementById('sf').addEventListener('submit',e=>{"
+         << "e.preventDefault();const v=document.getElementById('q').value.trim();if(!v)return;"
+         << "if(/^https?:\\/\\//i.test(v))location.href=v;"
+         << "else if(/^[^\\s]+\\.[^\\s]+$/.test(v))location.href='https://'+v;"
+         << "else location.href=tpl+encodeURIComponent(v);"
+         << "});"
+         << "</script></body></html>";
+    return html.str();
 }
 
 } // namespace browsebai

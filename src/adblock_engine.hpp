@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <filesystem>
 #include <mutex>
 #include <string>
@@ -28,7 +29,7 @@ public:
     AdblockEngine& operator=(const AdblockEngine&) = delete;
 
     bool LoadFromDisk();
-    bool SyncOnlineLists(std::wstring& status_out);
+    bool SyncOnlineLists(std::wstring& status_out, const std::string& custom_url = {});
 
     BlockCheckResult CheckRequest(const std::string& url,
                                   const std::string& source_url,
@@ -36,14 +37,14 @@ public:
 
     CosmeticInjection GetCosmetics(const std::string& url) const;
 
-    size_t LoadedRuleLines() const { return m_ruleLines; }
+    size_t LoadedRuleLines() const { return m_ruleLines.load(std::memory_order_relaxed); }
 
 private:
     bool RebuildFromText(const std::string& combined_rules);
 
     mutable std::mutex m_mutex;
     AdblockHandle* m_handle = nullptr;
-    size_t m_ruleLines = 0;
+    std::atomic<size_t> m_ruleLines{0};
 };
 
 } // namespace browsebai
