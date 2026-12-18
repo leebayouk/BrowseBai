@@ -51,6 +51,7 @@ bool LoadExtensionIconPbgra(const std::wstring& ext_id, const std::wstring& ext_
                             uint32_t& out_w, uint32_t& out_h, std::vector<uint8_t>& out_bgra);
 bool LoadQuickLinkFaviconPbgra(const std::string& host,
                                uint32_t& out_w, uint32_t& out_h, std::vector<uint8_t>& out_bgra);
+std::vector<std::string> FetchWebSearchSuggestions(const std::string& query, size_t max_results = 5);
 
 std::vector<DetectedExtension> ScanLocalExtensions(
     const std::vector<std::wstring>& installed_names_or_ids,

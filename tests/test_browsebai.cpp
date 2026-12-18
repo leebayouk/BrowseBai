@@ -492,6 +492,20 @@ int main() {
     assert(st171.find("['neon','Neon','#22d3ee']") != std::string::npos);
     assert(st171.find("\"total_ram_mb\":142") != std::string::npos);
 
-    std::cout << "All BrowseBai v1.7.1 pure-logic tests passed (37 suites).\n";
+    
+    // 38. v1.7.2: Built-in Top Sites instant suggestions
+    const auto fb_hits = MatchTopSites("facebook");
+    assert(!fb_hits.empty() && fb_hits[0].title == "Facebook" && fb_hits[0].url == "https://www.facebook.com/");
+    const auto yt_hits = MatchTopSites("you");
+    assert(!yt_hits.empty() && yt_hits[0].title == "YouTube");
+    assert(MatchTopSites("   ").empty());
+
+    // 39. v1.7.2: Google Suggest JSON parser & URL query encoding
+    assert(UrlEncodeQueryComponent("facebook login") == "facebook+login");
+    const auto sugs = ParseGoogleSuggestJson(R"(["facebook",["facebook login","facebook lite","facebook marketplace"]])", 5);
+    assert(sugs.size() == 3 && sugs[0] == "facebook login" && sugs[2] == "facebook marketplace");
+    assert(ParseGoogleSuggestJson("invalid", 5).empty());
+
+    std::cout << "All BrowseBai v1.7.2 pure-logic tests passed (39 suites).\n";
     return 0;
 }

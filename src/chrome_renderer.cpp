@@ -786,7 +786,7 @@ ID2D1Bitmap* ChromeRenderer::GetOrUploadQuickLinkIcon(const QuickLinkIconBadge& 
 
 ID2D1Bitmap* ChromeRenderer::GetOrLoadBrandLogo() {
     if (m_brandLogoBitmap) return m_brandLogoBitmap.Get();
-    if (m_brandLogoAttempted || !m_dcTarget) return nullptr;
+    if (m_brandLogoAttempted || !m_rt) return nullptr;
     m_brandLogoAttempted = true;
 
     HICON hIcon = static_cast<HICON>(LoadImageW(
@@ -953,11 +953,13 @@ void ChromeRenderer::DrawGlyph(HitKind kind, const D2D1_RECT_F& r, ID2D1Brush* b
             m_rt->DrawLine({cx - 4.2f * s, cy - 4.2f * s}, {cx + 4.2f * s, cy + 4.2f * s}, brush, 1.6f * s, st);
             m_rt->DrawLine({cx + 4.2f * s, cy - 4.2f * s}, {cx - 4.2f * s, cy + 4.2f * s}, brush, 1.6f * s, st);
         } else {
-            m_rt->SetTransform(D2D1::Matrix3x2F::Scale(s, s) * D2D1::Matrix3x2F::Translation(cx, cy));
+            D2D1_MATRIX_3X2_F prev_xf{};
+            m_rt->GetTransform(&prev_xf);
+            m_rt->SetTransform((D2D1::Matrix3x2F::Scale(s, s) * D2D1::Matrix3x2F::Translation(cx, cy)) * prev_xf);
             if (m_reloadArc) m_rt->DrawGeometry(m_reloadArc.Get(), brush, 1.55f, st);
             m_rt->DrawLine({2.0f, -5.0f}, {5.6f, -5.6f}, brush, 1.55f, st);
             m_rt->DrawLine({5.6f, -5.6f}, {5.2f, -2.0f}, brush, 1.55f, st);
-            m_rt->SetTransform(D2D1::Matrix3x2F::Identity());
+            m_rt->SetTransform(prev_xf);
         }
     } else if (kind == HitKind::Home) {
         m_rt->DrawLine({cx, cy - 5.8f * s}, {cx - 6.2f * s, cy - 0.8f * s}, brush, 1.5f * s, st);
@@ -974,7 +976,9 @@ void ChromeRenderer::DrawGlyph(HitKind kind, const D2D1_RECT_F& r, ID2D1Brush* b
         m_rt->DrawLine({cx + 3.4f * s, cy - 3.4f * s}, {cx - 3.4f * s, cy + 3.4f * s}, brush, 1.45f * s, st);
     } else if (kind == HitKind::TabMute || kind == HitKind::MediaMuteAll) {
         ID2D1Brush* fg = state_flag ? m_brMuted.Get() : m_brAccent.Get();
-        m_rt->SetTransform(D2D1::Matrix3x2F::Scale(s, s) * D2D1::Matrix3x2F::Translation(cx, cy));
+        D2D1_MATRIX_3X2_F prev_xf{};
+        m_rt->GetTransform(&prev_xf);
+        m_rt->SetTransform((D2D1::Matrix3x2F::Scale(s, s) * D2D1::Matrix3x2F::Translation(cx, cy)) * prev_xf);
         if (m_speakerCone) m_rt->FillGeometry(m_speakerCone.Get(), fg);
         if (!state_flag) {
             if (m_speakerArc1) m_rt->DrawGeometry(m_speakerArc1.Get(), fg, 1.5f, st);
@@ -982,7 +986,7 @@ void ChromeRenderer::DrawGlyph(HitKind kind, const D2D1_RECT_F& r, ID2D1Brush* b
         } else {
             m_rt->DrawLine({-6.5f, -5.5f}, {6.5f, 5.5f}, m_brDanger.Get(), 1.8f, st);
         }
-        m_rt->SetTransform(D2D1::Matrix3x2F::Identity());
+        m_rt->SetTransform(prev_xf);
     } else if (kind == HitKind::Minimize) {
         m_rt->DrawLine({cx - 5.0f * s, cy}, {cx + 5.0f * s, cy}, brush, 1.4f * s, st);
     } else if (kind == HitKind::Maximize) {
@@ -991,7 +995,9 @@ void ChromeRenderer::DrawGlyph(HitKind kind, const D2D1_RECT_F& r, ID2D1Brush* b
         m_rt->DrawLine({cx - 4.5f * s, cy - 4.5f * s}, {cx + 4.5f * s, cy + 4.5f * s}, brush, 1.5f * s, st);
         m_rt->DrawLine({cx + 4.5f * s, cy - 4.5f * s}, {cx - 4.5f * s, cy + 4.5f * s}, brush, 1.5f * s, st);
     } else if (kind == HitKind::Bookmark) {
-        m_rt->SetTransform(D2D1::Matrix3x2F::Scale(s, s) * D2D1::Matrix3x2F::Translation(cx, cy));
+        D2D1_MATRIX_3X2_F prev_xf{};
+        m_rt->GetTransform(&prev_xf);
+        m_rt->SetTransform((D2D1::Matrix3x2F::Scale(s, s) * D2D1::Matrix3x2F::Translation(cx, cy)) * prev_xf);
         if (m_bookmarkGeom) {
             if (state_flag) {
                 m_rt->FillGeometry(m_bookmarkGeom.Get(), m_brAccent.Get());
@@ -999,7 +1005,7 @@ void ChromeRenderer::DrawGlyph(HitKind kind, const D2D1_RECT_F& r, ID2D1Brush* b
                 m_rt->DrawGeometry(m_bookmarkGeom.Get(), brush, 1.45f, st);
             }
         }
-        m_rt->SetTransform(D2D1::Matrix3x2F::Identity());
+        m_rt->SetTransform(prev_xf);
     } else if (kind == HitKind::HistoryBtn) {
         m_rt->DrawEllipse(D2D1::Ellipse({cx, cy}, 5.8f * s, 5.8f * s), brush, 1.4f * s, st);
         m_rt->DrawLine({cx, cy - 3.5f * s}, {cx, cy}, brush, 1.4f * s, st);

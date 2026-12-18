@@ -767,6 +767,52 @@ bool LoadQuickLinkFaviconPbgra(const std::string& host,
     return false;
 }
 
+std::vector<std::string> FetchWebSearchSuggestions(const std::string& query, size_t max_results) {
+    const std::string trimmed = Trim(query);
+    if (trimmed.size() < 2 || max_results == 0) return {};
+
+    const std::wstring path = L"/complete/search?client=firefox&q=" + Utf8ToWide(UrlEncodeQueryComponent(trimmed));
+    std::string body;
+
+    HINTERNET hSession = WinHttpOpen(L"Mozilla/5.0 (Windows NT 10.0; Win64; x64) BrowseBai/1.7",
+                                     WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+                                     WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    if (!hSession) return {};
+    WinHttpSetTimeouts(hSession, 1500, 1500, 1500, 2000);
+
+    HINTERNET hConnect = WinHttpConnect(hSession, L"suggestqueries.google.com", INTERNET_DEFAULT_HTTPS_PORT, 0);
+    if (hConnect) {
+        HINTERNET hReq = WinHttpOpenRequest(hConnect, L"GET", path.c_str(), nullptr,
+                                            WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
+        if (hReq) {
+            if (WinHttpSendRequest(hReq, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
+                WinHttpReceiveResponse(hReq, nullptr)) {
+                DWORD status = 0, sz = sizeof(status);
+                WinHttpQueryHeaders(hReq, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                                    WINHTTP_HEADER_NAME_BY_INDEX, &status, &sz, WINHTTP_NO_HEADER_INDEX);
+                if (status == 200) {
+                    DWORD avail = 0;
+                    while (WinHttpQueryDataAvailable(hReq, &avail) && avail > 0 && body.size() < 32768) {
+                        const size_t prev = body.size();
+                        body.resize(prev + avail);
+                        DWORD read = 0;
+                        if (!WinHttpReadData(hReq, body.data() + prev, avail, &read)) {
+                            body.resize(prev);
+                            break;
+                        }
+                        body.resize(prev + read);
+                    }
+                }
+            }
+            WinHttpCloseHandle(hReq);
+        }
+        WinHttpCloseHandle(hConnect);
+    }
+    WinHttpCloseHandle(hSession);
+
+    return ParseGoogleSuggestJson(body, max_results);
+}
+
 std::vector<DetectedExtension> ScanLocalExtensions(
     const std::vector<std::wstring>& installed_names_or_ids,
     const std::unordered_set<std::string>& dismissed_keys) {

@@ -1665,4 +1665,152 @@ int ComputeNextMruTabId(const std::vector<int>& mru_ids, int active_id, bool rev
     return mru_ids[next];
 }
 
+
+std::string UrlEncodeQueryComponent(std::string_view text) {
+    static constexpr char kHex[] = "0123456789ABCDEF";
+    std::string out;
+    out.reserve(text.size() * 2);
+    for (unsigned char c : text) {
+        if (std::isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~') {
+            out.push_back(static_cast<char>(c));
+        } else if (c == ' ') {
+            out.push_back('+');
+        } else {
+            out.push_back('%');
+            out.push_back(kHex[(c >> 4) & 0x0Fu]);
+            out.push_back(kHex[c & 0x0Fu]);
+        }
+    }
+    return out;
+}
+
+std::vector<AutocompleteCandidate> MatchTopSites(std::string_view query, size_t max_results) {
+    const std::string q = ToLowerAscii(Trim(query));
+    if (q.empty() || max_results == 0) return {};
+
+    struct TopSite {
+        const char* title;
+        const char* url;
+        const char* domain;
+    };
+    static constexpr TopSite kSites[] = {
+        {"Facebook",       "https://www.facebook.com/",       "facebook.com"},
+        {"YouTube",        "https://www.youtube.com/",        "youtube.com"},
+        {"Google",         "https://www.google.com/",         "google.com"},
+        {"Gmail",          "https://mail.google.com/",        "mail.google.com"},
+        {"Google Drive",   "https://drive.google.com/",       "drive.google.com"},
+        {"Google Maps",    "https://maps.google.com/",        "maps.google.com"},
+        {"Google Gemini",  "https://gemini.google.com/",      "gemini.google.com"},
+        {"GitHub",         "https://github.com/",             "github.com"},
+        {"Reddit",         "https://www.reddit.com/",         "reddit.com"},
+        {"Instagram",      "https://www.instagram.com/",      "instagram.com"},
+        {"TikTok",         "https://www.tiktok.com/",         "tiktok.com"},
+        {"X (Twitter)",    "https://x.com/",                  "x.com"},
+        {"Messenger",      "https://www.messenger.com/",      "messenger.com"},
+        {"Discord",        "https://discord.com/app",         "discord.com"},
+        {"Twitch",         "https://www.twitch.tv/",          "twitch.tv"},
+        {"Netflix",        "https://www.netflix.com/",        "netflix.com"},
+        {"Spotify",        "https://open.spotify.com/",       "spotify.com"},
+        {"Wikipedia",      "https://www.wikipedia.org/",      "wikipedia.org"},
+        {"ChatGPT",        "https://chatgpt.com/",            "chatgpt.com"},
+        {"Shopee",         "https://shopee.ph/",              "shopee.ph"},
+        {"Lazada",         "https://www.lazada.com.ph/",      "lazada.com.ph"},
+        {"Amazon",         "https://www.amazon.com/",         "amazon.com"},
+        {"Steam",          "https://store.steampowered.com/", "steampowered.com"},
+        {"Valorant",       "https://playvalorant.com/",       "playvalorant.com"},
+        {"Stack Overflow", "https://stackoverflow.com/",      "stackoverflow.com"},
+        {"LinkedIn",       "https://www.linkedin.com/",       "linkedin.com"},
+        {"Pinterest",      "https://www.pinterest.com/",      "pinterest.com"},
+        {"Canva",          "https://www.canva.com/",          "canva.com"},
+        {"Notion",         "https://www.notion.so/",          "notion.so"},
+        {"Outlook",        "https://outlook.live.com/",       "outlook.live.com"},
+        {"Chrome Web Store","https://chromewebstore.google.com/", "chromewebstore.google.com"},
+    };
+
+    std::vector<std::pair<int, AutocompleteCandidate>> scored;
+    for (const auto& s : kSites) {
+        const std::string t_l = ToLowerAscii(s.title);
+        const std::string d_l = ToLowerAscii(s.domain);
+        int score = 0;
+        if (d_l.starts_with(q) || t_l.starts_with(q)) {
+            score = 100;
+        } else if (d_l.find(q) != std::string::npos || t_l.find(q) != std::string::npos) {
+            score = 50;
+        }
+        if (score > 0) {
+            scored.push_back({score, {s.title, s.url, false}});
+        }
+    }
+
+    std::stable_sort(scored.begin(), scored.end(),
+                     [](const auto& a, const auto& b) { return a.first > b.first; });
+
+    std::vector<AutocompleteCandidate> out;
+    for (const auto& [sc, cand] : scored) {
+        out.push_back(cand);
+        if (out.size() >= max_results) break;
+    }
+    return out;
+}
+
+std::vector<std::string> ParseGoogleSuggestJson(std::string_view json, size_t max_results) {
+    // Format from suggestqueries.google.com/complete/search?client=firefox&q=...:
+    // ["query",["suggestion 1","suggestion 2",...]]
+    std::vector<std::string> out;
+    if (json.empty() || max_results == 0) return out;
+
+    const size_t outer = json.find('[');
+    if (outer == std::string_view::npos) return out;
+    const size_t inner = json.find('[', outer + 1);
+    if (inner == std::string_view::npos) return out;
+
+    size_t pos = inner + 1;
+    while (pos < json.size() && out.size() < max_results) {
+        while (pos < json.size() && (json[pos] == ' ' || json[pos] == '\t' || json[pos] == '\r' ||
+                                     json[pos] == '\n' || json[pos] == ',')) {
+            ++pos;
+        }
+        if (pos >= json.size() || json[pos] == ']') break;
+        if (json[pos] != '"') break;
+        ++pos;
+
+        std::string item;
+        bool closed = false;
+        while (pos < json.size()) {
+            const char c = json[pos++];
+            if (c == '"') {
+                closed = true;
+                break;
+            }
+            if (c == '\\' && pos < json.size()) {
+                const char esc = json[pos++];
+                if (esc == '"' || esc == '\\' || esc == '/') item.push_back(esc);
+                else if (esc == 'n') item.push_back(' ');
+                else if (esc == 't') item.push_back(' ');
+                else if (esc == 'u' && pos + 4 <= json.size()) {
+                    // Decode simple ASCII \u00XX escapes (e.g. \u0027)
+                    unsigned int cp = 0;
+                    bool ok_hex = true;
+                    for (int k = 0; k < 4; ++k) {
+                        const char hc = json[pos + k];
+                        cp <<= 4;
+                        if (hc >= '0' && hc <= '9') cp |= static_cast<unsigned int>(hc - '0');
+                        else if (hc >= 'a' && hc <= 'f') cp |= static_cast<unsigned int>(hc - 'a' + 10);
+                        else if (hc >= 'A' && hc <= 'F') cp |= static_cast<unsigned int>(hc - 'A' + 10);
+                        else ok_hex = false;
+                    }
+                    pos += 4;
+                    if (ok_hex && cp >= 32 && cp < 127) item.push_back(static_cast<char>(cp));
+                }
+            } else {
+                item.push_back(c);
+            }
+        }
+        if (!closed) break;
+        item = Trim(item);
+        if (!item.empty()) out.push_back(std::move(item));
+    }
+    return out;
+}
+
 } // namespace browsebai

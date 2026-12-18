@@ -224,5 +224,8 @@ struct NavProgressState {
 bool StepNavProgress(NavProgressState& st, bool is_loading, float dt_sec);
 float ComputeExpSmoothAlpha(float dt_sec, float rate = 18.0f);
 int ComputeNextMruTabId(const std::vector<int>& mru_ids, int active_id, bool reverse);
+std::string UrlEncodeQueryComponent(std::string_view text);
+std::vector<AutocompleteCandidate> MatchTopSites(std::string_view query, size_t max_results = 4);
+std::vector<std::string> ParseGoogleSuggestJson(std::string_view json, size_t max_results = 5);
 
 } // namespace browsebai

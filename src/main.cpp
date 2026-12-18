@@ -143,6 +143,7 @@ constexpr UINT_PTR kSuspendTimerId = 1;
 constexpr UINT_PTR kLoadAnimTimerId = 2;
 constexpr UINT_PTR kTabAnimTimerId = 3;
 constexpr UINT_PTR kConfigSaveTimerId = 4;
+constexpr UINT_PTR kSuggestTimerId = 5;
 constexpr int kUrlEditId = 2001;
 constexpr int kFindEditId = 2002;
 constexpr int kAutoCompleteId = 2003;
@@ -158,6 +159,13 @@ constexpr UINT WM_APP_INTERNAL_ACTION = WM_APP + 14;
 constexpr UINT WM_APP_UPDATE_PROGRESS = WM_APP + 15;
 constexpr UINT WM_APP_EXT_ICONS_READY = WM_APP + 16;
 constexpr UINT WM_APP_QL_ICONS_READY = WM_APP + 17;
+constexpr UINT WM_APP_SUGGEST_READY = WM_APP + 18;
+
+struct WebSuggestPayload {
+    uint64_t gen = 0;
+    std::string query;
+    std::vector<std::string> suggestions;
+};
 
 struct DecodedQuickLinkIcon {
     std::string host;
@@ -1344,26 +1352,8 @@ private:
         m_autoItems.clear();
     }
 
-    void UpdateAutocomplete() {
-        if (!m_urlEdit || !m_autoList || GetFocus() != m_urlEdit || m_suppressAutoChange) {
-            return;
-        }
-        wchar_t buf[512]{};
-        GetWindowTextW(m_urlEdit, buf, 512);
-        const std::string query = WideToUtf8(buf);
-
-        std::vector<AutocompleteCandidate> pool;
-        for (const auto& ql : m_config.quick_links) {
-            pool.push_back({WideToUtf8(ql.title), WideToUtf8(ql.url), true});
-        }
-        for (const auto& bm : m_config.bookmarks) {
-            pool.push_back({WideToUtf8(bm.title), WideToUtf8(bm.url), true});
-        }
-        for (auto it = m_config.history.rbegin(); it != m_config.history.rend(); ++it) {
-            pool.push_back({WideToUtf8(it->title), WideToUtf8(it->url), false});
-        }
-
-        m_autoItems = FilterAutocompleteSuggestions(query, pool, 6);
+    void RenderAutocompleteList() {
+        if (!m_urlEdit || !m_autoList) return;
         SendMessageW(m_autoList, LB_RESETCONTENT, 0, 0);
         if (m_autoItems.empty()) {
             HideAutocomplete();
@@ -1371,8 +1361,14 @@ private:
         }
 
         for (const auto& item : m_autoItems) {
-            std::wstring row = (item.is_bookmark ? L"[*] " : L"    ") +
-                               Utf8ToWide(item.title.empty() ? item.url : (item.title + "  -  " + item.url));
+            std::wstring row;
+            if (item.is_bookmark) {
+                row = L"[*] " + Utf8ToWide(item.title.empty() ? item.url : (item.title + "  -  " + item.url));
+            } else if (item.url.starts_with("http://") || item.url.starts_with("https://")) {
+                row = L"    " + Utf8ToWide(item.title.empty() ? item.url : (item.title + "  -  " + item.url));
+            } else {
+                row = L"    " + Utf8ToWide(item.title);
+            }
             SendMessageW(m_autoList, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(row.c_str()));
         }
 
@@ -1388,6 +1384,63 @@ private:
                      (edit_rc.right - edit_rc.left) + static_cast<int>(30.0f * s),
                      list_h,
                      SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    }
+
+    void UpdateAutocomplete() {
+        if (!m_urlEdit || !m_autoList || GetFocus() != m_urlEdit || m_suppressAutoChange) {
+            return;
+        }
+        wchar_t buf[512]{};
+        GetWindowTextW(m_urlEdit, buf, 512);
+        const std::string query = Trim(WideToUtf8(buf));
+
+        if (query.empty()) {
+            ++m_suggestGen;
+            KillTimer(m_hwnd, kSuggestTimerId);
+            m_autoItems.clear();
+            HideAutocomplete();
+            return;
+        }
+
+        std::vector<AutocompleteCandidate> pool;
+        for (const auto& ql : m_config.quick_links) {
+            pool.push_back({WideToUtf8(ql.title), WideToUtf8(ql.url), true});
+        }
+        for (const auto& bm : m_config.bookmarks) {
+            pool.push_back({WideToUtf8(bm.title), WideToUtf8(bm.url), true});
+        }
+        for (auto it = m_config.history.rbegin(); it != m_config.history.rend(); ++it) {
+            pool.push_back({WideToUtf8(it->title), WideToUtf8(it->url), false});
+        }
+
+        m_autoItems = FilterAutocompleteSuggestions(query, pool, 4);
+
+        // Append instant 0ms popular site suggestions (e.g. typing "facebook" -> https://www.facebook.com/)
+        std::unordered_set<std::string> seen_urls;
+        for (const auto& it : m_autoItems) {
+            seen_urls.insert(ToLowerAsciiStr(it.url));
+        }
+        for (const auto& site : MatchTopSites(query, 4)) {
+            const std::string ul = ToLowerAsciiStr(site.url);
+            if (!seen_urls.contains(ul) && m_autoItems.size() < 6) {
+                seen_urls.insert(ul);
+                m_autoItems.push_back(site);
+            }
+        }
+
+        RenderAutocompleteList();
+
+        // Schedule debounced live web search suggestions (140ms) for search queries
+        const std::string ql = ToLowerAsciiStr(query);
+        const bool is_explicit_url = ql.starts_with("http://") || ql.starts_with("https://") ||
+                                     ql.starts_with("browsebai://") || ql.starts_with("file://");
+        ++m_suggestGen;
+        if (!is_explicit_url && query.size() >= 2 && m_hwnd) {
+            m_pendingSuggestQuery = query;
+            SetTimer(m_hwnd, kSuggestTimerId, 140, nullptr);
+        } else if (m_hwnd) {
+            KillTimer(m_hwnd, kSuggestTimerId);
+        }
     }
 
     bool AcceptAutocompleteSelection() {
@@ -2904,6 +2957,18 @@ private:
                     InvalidateAllChrome();
                 } else if (wp == kConfigSaveTimerId) {
                     FlushConfigSave();
+                } else if (wp == kSuggestTimerId) {
+                    KillTimer(m_hwnd, kSuggestTimerId);
+                    const uint64_t gen = m_suggestGen;
+                    const std::string q = m_pendingSuggestQuery;
+                    if (q.size() >= 2 && m_urlEdit && GetFocus() == m_urlEdit) {
+                        std::thread([hwnd = m_hwnd, gen, q]() {
+                            auto* p = new WebSuggestPayload{gen, q, FetchWebSearchSuggestions(q, 5)};
+                            if (!PostMessageW(hwnd, WM_APP_SUGGEST_READY, 0, reinterpret_cast<LPARAM>(p))) {
+                                delete p;
+                            }
+                        }).detach();
+                    }
                 } else if (wp == kTabAnimTimerId) {
                     const double now_s = QueryNowSec();
                     const float dt = static_cast<float>(std::clamp(now_s - m_lastTabAnimSec, 0.004, 0.05));
@@ -3027,6 +3092,27 @@ private:
                 return 0;
             }
 
+            case WM_APP_SUGGEST_READY: {
+                std::unique_ptr<WebSuggestPayload> payload(reinterpret_cast<WebSuggestPayload*>(lp));
+                if (payload && payload->gen == m_suggestGen && m_urlEdit && GetFocus() == m_urlEdit && !payload->suggestions.empty()) {
+                    const auto search_tpl = GetSearchEngineTemplate(m_config.search_engine);
+                    std::unordered_set<std::string> seen;
+                    for (const auto& it : m_autoItems) {
+                        seen.insert(ToLowerAsciiStr(it.title));
+                        seen.insert(ToLowerAsciiStr(it.url));
+                    }
+                    for (const auto& sug : payload->suggestions) {
+                        if (m_autoItems.size() >= 7) break;
+                        const std::string sl = ToLowerAsciiStr(sug);
+                        if (seen.contains(sl)) continue;
+                        seen.insert(sl);
+                        m_autoItems.push_back({"Search: " + sug, NormalizeAddressInput(sug, search_tpl), false});
+                    }
+                    RenderAutocompleteList();
+                }
+                return 0;
+            }
+
             case WM_APP_STORE_RESULT: {
                 std::unique_ptr<StoreDownloadResult> res(reinterpret_cast<StoreDownloadResult*>(lp));
                 if (res && m_tabs) {
@@ -3134,6 +3220,7 @@ private:
 
             case WM_DESTROY:
                 KillTimer(m_hwnd, kSuspendTimerId);
+                KillTimer(m_hwnd, kSuggestTimerId);
                 if (m_loadTimerActive) KillTimer(m_hwnd, kLoadAnimTimerId);
                 if (m_tabAnimActive) KillTimer(m_hwnd, kTabAnimTimerId);
                 if (m_hoverPreview) DestroyWindow(m_hoverPreview);
@@ -3477,6 +3564,8 @@ private:
     std::vector<int> m_tabSwitchIndices;
     uint64_t m_extIconGen = 1;
     uint64_t m_qlIconGen = 1;
+    uint64_t m_suggestGen = 0;
+    std::string m_pendingSuggestQuery;
 };
 
 } // namespace browsebai
