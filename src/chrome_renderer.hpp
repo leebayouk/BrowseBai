@@ -150,13 +150,18 @@ public:
     void ReleaseResources();
 
     const ChromeLayoutMetrics& Metrics() const { return m_metrics; }
-    int TopChromeTotalHeight(bool is_fullscreen, bool has_update, bool has_prompt, bool find_visible) const;
-    int PromptBarTopY(bool has_update) const;
-    int FindBarTopY(bool has_update, bool has_prompt) const;
-    int RightToolbarWidth(bool show_zoom_pill, size_t pinned_ext_count) const;
+    int TopChromeTotalHeight(bool is_fullscreen, bool show_bm, bool has_update, bool has_perm, bool has_prompt, bool find_visible) const;
+    int BookmarksBarTopY() const { return m_metrics.chrome_h; }
+    int UpdateBarTopY(bool show_bm) const;
+    int PermBarTopY(bool show_bm, bool has_update) const;
+    int PromptBarTopY(bool show_bm, bool has_update, bool has_perm) const;
+    int FindBarTopY(bool show_bm, bool has_update, bool has_perm, bool has_prompt) const;
+    int RightToolbarWidth(bool show_zoom_pill, bool show_media_pill, size_t pinned_ext_count) const;
     int BottomChromeHeight(bool is_fullscreen, bool has_download_bar) const;
     float MaxTabScrollX(int client_w, const TabManager* tabs) const;
 
+    void MarkHitsDirty() { m_hitsDirty = true; }
+    bool StepTabAnimations(const ChromeRenderState& state);
     void RebuildHitRegions(const ChromeRenderState& state);
     HitRegion HitTestPoint(float px, float py) const;
     const wchar_t* TooltipForHit(HitKind kind) const;

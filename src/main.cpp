@@ -519,7 +519,7 @@ private:
 
         std::vector<AutocompleteCandidate> pool;
         for (const auto& ql : m_config.quick_links) {
-            s.quick_links.push_back({WideToUtf8(ql.title), WideToUtf8(ql.url)});
+            pool.push_back({WideToUtf8(ql.title), WideToUtf8(ql.url), true});
         }
         for (const auto& bm : m_config.bookmarks) {
             pool.push_back({WideToUtf8(bm.title), WideToUtf8(bm.url), true});
