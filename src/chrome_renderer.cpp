@@ -249,6 +249,7 @@ void ChromeRenderer::ReleaseResources() {
     m_brOk.Reset();
     m_brPromptBg.Reset();
     m_brUpdateBg.Reset();
+    m_brDynamic.Reset();
     m_dcTarget.Reset();
     m_topStrip.Release();
     m_botStrip.Release();
@@ -284,6 +285,7 @@ bool ChromeRenderer::EnsureRenderTarget() {
     m_dcTarget->CreateSolidColorBrush(D2D1::ColorF(0x10B981), m_brOk.GetAddressOf());
     m_dcTarget->CreateSolidColorBrush(D2D1::ColorF(0x122536), m_brPromptBg.GetAddressOf());
     m_dcTarget->CreateSolidColorBrush(D2D1::ColorF(0x0D2B22), m_brUpdateBg.GetAddressOf());
+    m_dcTarget->CreateSolidColorBrush(D2D1::ColorF(0x818CF8), m_brDynamic.GetAddressOf());
     return true;
 }
 
@@ -1154,11 +1156,9 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
                     const float right_pad = (tab->is_playing_audio || tab->is_muted) ? 50.0f * s : 26.0f * s;
                     D2D1_RECT_F text_rc = D2D1::RectF(text_left, hreg.rect.top, hreg.rect.right - right_pad, hreg.rect.bottom);
                     std::wstring label;
-                    if (!tab->group_name.empty() && tab->group_color != 0) {
-                        ComPtr<ID2D1SolidColorBrush> gbr;
-                        if (SUCCEEDED(m_dcTarget->CreateSolidColorBrush(D2D1::ColorF(tab->group_color), gbr.GetAddressOf())) && gbr) {
-                            m_dcTarget->FillRectangle(D2D1::RectF(hreg.rect.left + 6.0f * s, hreg.rect.bottom - 2.0f * s, hreg.rect.right - 6.0f * s, hreg.rect.bottom), gbr.Get());
-                        }
+                    if (!tab->group_name.empty() && tab->group_color != 0 && m_brDynamic) {
+                        m_brDynamic->SetColor(D2D1::ColorF(tab->group_color));
+                        m_dcTarget->FillRectangle(D2D1::RectF(hreg.rect.left + 6.0f * s, hreg.rect.bottom - 2.0f * s, hreg.rect.right - 6.0f * s, hreg.rect.bottom), m_brDynamic.Get());
                     }
                     if (state.tabs->SplitTabIndex() == hreg.index) label += L"[Split] ";
                     if (tab->is_private) label += L"[P] ";
@@ -1239,10 +1239,9 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
             } else if (hreg.kind == HitKind::ShieldToggle) {
                 DrawShieldBadge(hreg.rect, state.shield_enabled, state.blocked_count, hovered);
             } else if (hreg.kind == HitKind::TabGroupPill) {
-                ComPtr<ID2D1SolidColorBrush> gbr;
-                m_dcTarget->CreateSolidColorBrush(D2D1::ColorF(hreg.color_rgb ? hreg.color_rgb : 0x818CF8u), gbr.GetAddressOf());
-                if (gbr) {
-                    m_dcTarget->FillRoundedRectangle(D2D1::RoundedRect(hreg.rect, 6.0f * s, 6.0f * s), gbr.Get());
+                if (m_brDynamic) {
+                    m_brDynamic->SetColor(D2D1::ColorF(hreg.color_rgb ? hreg.color_rgb : 0x818CF8u));
+                    m_dcTarget->FillRoundedRectangle(D2D1::RoundedRect(hreg.rect, 6.0f * s, 6.0f * s), m_brDynamic.Get());
                     if (m_badgeFormat) {
                         m_dcTarget->DrawTextW(hreg.group_name.c_str(), static_cast<UINT32>(hreg.group_name.size()),
                                               m_badgeFormat.Get(), hreg.rect, m_brNav.Get());

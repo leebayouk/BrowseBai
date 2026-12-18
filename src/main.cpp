@@ -37,6 +37,23 @@ namespace {
 constexpr ULONG_PTR kCopyDataUrlMagic = 0x42425552u; // "BBUR"
 HANDLE g_appJob = nullptr;
 
+void DisableJobKillOnCloseForUpdate() {
+    if (!g_appJob) return;
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION info{};
+    info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_BREAKAWAY_OK;
+    SetInformationJobObject(g_appJob, JobObjectExtendedLimitInformation, &info, sizeof(info));
+}
+
+void CleanupOldUpdateFiles() {
+    std::error_code ec;
+    const auto dir = GetExeDir();
+    for (const auto& entry : std::filesystem::directory_iterator(dir, ec)) {
+        if (entry.is_regular_file() && entry.path().extension() == L".old") {
+            std::filesystem::remove(entry.path(), ec);
+        }
+    }
+}
+
 int64_t QueryCombinedJobRamBytes() {
     auto read_proc_ws = [](HANDLE hProc) -> int64_t {
         PROCESS_MEMORY_COUNTERS_EX pmc{};
@@ -237,7 +254,8 @@ bool IsClickableHit(HitKind k) {
 
 class BrowserWindow {
 public:
-    bool Create(HINSTANCE hInst, const std::wstring& startup_url = L"") {
+    bool Create(HINSTANCE hInst, const std::wstring& startup_url = L"", bool skip_auto_update = false) {
+        m_skipAutoUpdate = skip_auto_update;
         m_hInst = hInst;
         m_config = LoadConfig();
 
@@ -362,6 +380,7 @@ public:
             },
             startup_url);
 
+        RebuildPinnedExtensionBadges();
         StartUpdateCheckAsync(false);
 
         SetTimer(m_hwnd, kSuspendTimerId, 30000, nullptr);
@@ -459,28 +478,36 @@ private:
         std::vector<PinnedExtBadge> next;
         for (const auto& pid : m_config.pinned_extensions) {
             const std::wstring pid_w = Utf8ToWide(pid);
+            std::wstring label;
+            bool enabled = true;
+            bool matched = false;
             for (const auto& e : m_cachedExtensions) {
                 if (e.id == pid_w) {
-                    const std::wstring label = e.name.empty() ? e.id : e.name;
-                    PinnedExtBadge badge{e.id, label, MakeMonogram(label), e.enabled};
-                    bool found_prev = false;
-                    for (const auto& old_b : m_pinnedBadges) {
-                        if (old_b.id == e.id && !old_b.icon_bgra.empty()) {
-                            badge.icon_w = old_b.icon_w;
-                            badge.icon_h = old_b.icon_h;
-                            badge.icon_gen = old_b.icon_gen;
-                            badge.icon_bgra = old_b.icon_bgra;
-                            found_prev = true;
-                            break;
-                        }
-                    }
-                    if (!found_prev) {
-                        to_decode.push_back({e.id, label});
-                    }
-                    next.push_back(std::move(badge));
+                    label = e.name.empty() ? e.id : e.name;
+                    enabled = e.enabled;
+                    matched = true;
                     break;
                 }
             }
+            if (!matched && !m_cachedExtensions.empty()) continue;
+            if (!matched) label = pid_w;
+
+            PinnedExtBadge badge{pid_w, label, MakeMonogram(label), enabled};
+            bool found_prev = false;
+            for (const auto& old_b : m_pinnedBadges) {
+                if (old_b.id == pid_w && !old_b.icon_bgra.empty()) {
+                    badge.icon_w = old_b.icon_w;
+                    badge.icon_h = old_b.icon_h;
+                    badge.icon_gen = old_b.icon_gen;
+                    badge.icon_bgra = old_b.icon_bgra;
+                    found_prev = true;
+                    break;
+                }
+            }
+            if (!found_prev) {
+                to_decode.push_back({pid_w, label});
+            }
+            next.push_back(std::move(badge));
         }
         m_pinnedBadges = std::move(next);
         m_renderer.MarkHitsDirty();
@@ -793,6 +820,8 @@ private:
                 m_qlAddWnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kQlTitleEditId)), m_hInst, nullptr);
             SendMessageW(m_qlTitleEdit, WM_SETFONT, reinterpret_cast<WPARAM>(m_editFont), TRUE);
             SendMessageW(m_qlTitleEdit, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(L"Site name (e.g. YouTube)"));
+            SetWindowLongPtrW(m_qlTitleEdit, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
+            m_origQlEditProc = reinterpret_cast<WNDPROC>(SetWindowLongPtrW(m_qlTitleEdit, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(QuickLinkEditProc)));
 
             m_qlUrlEdit = CreateWindowExW(
                 WS_EX_CLIENTEDGE, L"EDIT", L"",
@@ -801,6 +830,8 @@ private:
                 m_qlAddWnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kQlUrlEditId)), m_hInst, nullptr);
             SendMessageW(m_qlUrlEdit, WM_SETFONT, reinterpret_cast<WPARAM>(m_editFont), TRUE);
             SendMessageW(m_qlUrlEdit, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(L"https://example.com"));
+            SetWindowLongPtrW(m_qlUrlEdit, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
+            SetWindowLongPtrW(m_qlUrlEdit, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(QuickLinkEditProc));
 
             HWND save_btn = CreateWindowExW(
                 0, L"BUTTON", L"Save Quick Link",
@@ -2487,7 +2518,8 @@ private:
                     if (m_lastUpdate.update_available) {
                         m_updateBannerDismissed = false;
                         if (!m_updateInProgress) {
-                            if (ShouldAutoInstallUpdate(kAppVersionUtf8, m_lastUpdate.latest_tag,
+                            if (!m_skipAutoUpdate &&
+                                ShouldAutoInstallUpdate(kAppVersionUtf8, m_lastUpdate.latest_tag,
                                                         m_config.last_update_attempt_tag,
                                                         m_config.auto_install_updates)) {
                                 StartUpdateDownloadAsync();
@@ -2498,7 +2530,7 @@ private:
                                                        L" did not finish. Click Update Now to retry.";
                             }
                         }
-                    } else if (!m_config.last_update_attempt_tag.empty()) {
+                    } else if (m_lastUpdate.checked && !m_config.last_update_attempt_tag.empty()) {
                         m_config.last_update_attempt_tag.clear();
                         ScheduleConfigSave();
                     }
@@ -2522,6 +2554,7 @@ private:
                                 m_tabs->FlushDirtyConfig();
                             }
                             FlushConfigSave();
+                            DisableJobKillOnCloseForUpdate();
                             DestroyWindow(m_hwnd);
                             return 0;
                         }
@@ -2631,6 +2664,17 @@ private:
                 return 0;
         }
         return DefWindowProcW(m_hwnd, msg, wp, lp);
+    }
+
+    static LRESULT CALLBACK QuickLinkEditProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+        auto* self = reinterpret_cast<BrowserWindow*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+        if (!self) return DefWindowProcW(hwnd, msg, wp, lp);
+        if (msg == WM_CHAR && (wp == VK_RETURN || wp == VK_ESCAPE)) return 0;
+        if (msg == WM_KEYDOWN) {
+            if (wp == VK_RETURN) { self->SaveQuickLinkFromPopup(); return 0; }
+            if (wp == VK_ESCAPE) { self->HideAddQuickLinkPopup(); return 0; }
+        }
+        return CallWindowProcW(self->m_origQlEditProc, hwnd, msg, wp, lp);
     }
 
     static LRESULT CALLBACK QuickLinkAddWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
@@ -2878,6 +2922,7 @@ private:
     HWND m_qlTitleEdit = nullptr;
     HWND m_qlUrlEdit = nullptr;
     WNDPROC m_origTabSwitchEditProc = nullptr;
+    WNDPROC m_origQlEditProc = nullptr;
     WNDPROC m_origEditProc = nullptr;
     WNDPROC m_origFindProc = nullptr;
     HBRUSH m_editBgBrush = nullptr;
@@ -2894,6 +2939,7 @@ private:
     bool m_lastDownloadBarVisible = false;
     bool m_clearingBeforeExit = false;
     bool m_updateBannerDismissed = false;
+    bool m_skipAutoUpdate = false;
     bool m_updateInProgress = false;
     int m_updatePercent = 0;
     std::wstring m_updateStageText;
@@ -2941,7 +2987,10 @@ private:
 int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmd_line, int) {
     SetCurrentProcessExplicitAppUserModelID(L"leebayouk.BrowseBai");
 
+    browsebai::CleanupOldUpdateFiles();
+
     bool force_new_window = false;
+    bool skip_auto_update = false;
     std::wstring startup_url;
     if (cmd_line && cmd_line[0]) {
         int argc = 0;
@@ -2951,6 +3000,8 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmd_line, int) {
                 std::wstring arg(argv[i]);
                 if (arg == L"--new-window") {
                     force_new_window = true;
+                } else if (arg == L"--skip-auto-update") {
+                    skip_auto_update = true;
                 } else if (startup_url.empty() && !arg.starts_with(L"--")) {
                     startup_url = arg;
                 }
@@ -2998,7 +3049,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmd_line, int) {
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     browsebai::BrowserWindow app;
     int code = 0;
-    if (app.Create(hInst, startup_url)) {
+    if (app.Create(hInst, startup_url, skip_auto_update)) {
         code = app.RunLoop();
     }
     CoUninitialize();

@@ -196,10 +196,14 @@ bool HttpGetRedirectLocation(const std::wstring& full_url,
     }
 
     const DWORD flags = parsed.is_https ? WINHTTP_FLAG_SECURE : 0;
-    HINTERNET hRequest = WinHttpOpenRequest(hConnect, L"HEAD", parsed.path_and_query.c_str(), nullptr,
-                                            WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, flags);
     bool ok = false;
-    if (hRequest) {
+    for (const wchar_t* verb : {L"HEAD", L"GET"}) {
+        HINTERNET hRequest = WinHttpOpenRequest(hConnect, verb, parsed.path_and_query.c_str(), nullptr,
+                                                WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, flags);
+        if (!hRequest) {
+            win_err_out = GetLastError();
+            continue;
+        }
         DWORD no_redirect = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
         WinHttpSetOption(hRequest, WINHTTP_OPTION_REDIRECT_POLICY, &no_redirect, sizeof(no_redirect));
 
@@ -227,8 +231,7 @@ bool HttpGetRedirectLocation(const std::wstring& full_url,
             win_err_out = GetLastError();
         }
         WinHttpCloseHandle(hRequest);
-    } else {
-        win_err_out = GetLastError();
+        if (ok) break;
     }
 
     WinHttpCloseHandle(hConnect);
@@ -459,7 +462,9 @@ bool DownloadAndApplyUpdate(const UpdateCheckResult& info,
     }
 
     const auto exe_dir = GetExeDir();
-    const auto exe_path = exe_dir / L"BrowseBai.exe";
+    wchar_t cur_exe_buf[MAX_PATH]{};
+    GetModuleFileNameW(nullptr, cur_exe_buf, MAX_PATH);
+    const std::filesystem::path exe_path = cur_exe_buf[0] ? std::filesystem::path(cur_exe_buf) : (exe_dir / L"BrowseBai.exe");
     const auto extract_dir = stage_dir / L"extracted";
     const auto log_path = stage_dir / L"update.log";
     const auto ps_path = stage_dir / L"apply_update.ps1";
@@ -473,15 +478,22 @@ bool DownloadAndApplyUpdate(const UpdateCheckResult& info,
            << "$exe = '" << EscapePsSingleQuote(WideToUtf8(exe_path.wstring())) << "'\n"
            << "$log = '" << EscapePsSingleQuote(WideToUtf8(log_path.wstring())) << "'\n"
            << "try { Wait-Process -Id $pidToWait -Timeout 15 -ErrorAction SilentlyContinue } catch {}\n"
-           << "Start-Sleep -Milliseconds 400\n"
+           << "Start-Sleep -Milliseconds 600\n"
            << "if (Test-Path -LiteralPath $ext) { Remove-Item -LiteralPath $ext -Recurse -Force -ErrorAction SilentlyContinue }\n"
            << "Expand-Archive -LiteralPath $zip -DestinationPath $ext -Force\n"
            << "$applied = $false\n"
            << "$lastErr = ''\n"
-           << "for ($i = 0; $i -lt 15; $i++) {\n"
+           << "for ($i = 0; $i -lt 20; $i++) {\n"
            << "  try {\n"
-           << "    Get-ChildItem -LiteralPath $ext -Force | ForEach-Object {\n"
-           << "      Copy-Item -LiteralPath $_.FullName -Destination $dst -Recurse -Force\n"
+           << "    $items = Get-ChildItem -LiteralPath $ext -Force\n"
+           << "    foreach ($it in $items) {\n"
+           << "      $target = Join-Path -Path $dst -ChildPath $it.Name\n"
+           << "      if (-not $it.PSIsContainer -and (Test-Path -LiteralPath $target)) {\n"
+           << "        $bak = $target + '.old'\n"
+           << "        if (Test-Path -LiteralPath $bak) { Remove-Item -LiteralPath $bak -Force -ErrorAction SilentlyContinue }\n"
+           << "        try { Move-Item -LiteralPath $target -Destination $bak -Force -ErrorAction Stop } catch {}\n"
+           << "      }\n"
+           << "      Copy-Item -LiteralPath $it.FullName -Destination $dst -Recurse -Force -ErrorAction Stop\n"
            << "    }\n"
            << "    $applied = $true\n"
            << "    break\n"
@@ -493,7 +505,11 @@ bool DownloadAndApplyUpdate(const UpdateCheckResult& info,
            << "if (-not $applied) { Set-Content -LiteralPath $log -Value $lastErr -ErrorAction SilentlyContinue }\n"
            << "Remove-Item -LiteralPath $ext -Recurse -Force -ErrorAction SilentlyContinue\n"
            << "Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue\n"
-           << "Start-Process -FilePath $exe -WorkingDirectory $dst\n";
+           << "if ($applied) {\n"
+           << "  Start-Process -FilePath $exe -WorkingDirectory $dst\n"
+           << "} else {\n"
+           << "  Start-Process -FilePath $exe -ArgumentList '--skip-auto-update' -WorkingDirectory $dst\n"
+           << "}\n";
     }
 
     std::wstring cmd = L"powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" +

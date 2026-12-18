@@ -545,6 +545,12 @@ void TabManager::ApplyProfilePreferences() {
     for (auto& tab : m_tabs) {
         if (tab && tab->webview) {
             ApplyProfileSettingsToTab(tab->webview.Get());
+    if (ActiveTab() == tab) {
+        ComPtr<ICoreWebView2_19> wv19;
+        if (SUCCEEDED(tab->webview.As(&wv19)) && wv19) {
+            wv19->put_MemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL);
+        }
+    }
         }
     }
 }
@@ -732,6 +738,12 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
     if (!tab->webview) return;
 
             ApplyProfileSettingsToTab(tab->webview.Get());
+    if (ActiveTab() == tab) {
+        ComPtr<ICoreWebView2_19> wv19;
+        if (SUCCEEDED(tab->webview.As(&wv19)) && wv19) {
+            wv19->put_MemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL);
+        }
+    }
 
             // Eliminate white flash while new pages initialize
             ComPtr<ICoreWebView2Controller2> ctrl2;
@@ -2312,13 +2324,27 @@ void TabManager::ClearBrowsingDataNow(std::function<void(bool ok)> on_done) {
 }
 
 ComPtr<ICoreWebView2Profile> TabManager::GetActiveProfile() const {
-    const auto* tab = ActiveTab();
-    if (!tab || !tab->webview) return nullptr;
-    ComPtr<ICoreWebView2_13> wv13;
-    if (FAILED(tab->webview.As(&wv13)) || !wv13) return nullptr;
-    ComPtr<ICoreWebView2Profile> profile;
-    if (FAILED(wv13->get_Profile(&profile))) return nullptr;
-    return profile;
+    auto extract_profile = [](ICoreWebView2* wv) -> ComPtr<ICoreWebView2Profile> {
+        if (!wv) return nullptr;
+        ComPtr<ICoreWebView2_13> wv13;
+        if (FAILED(wv->QueryInterface(IID_PPV_ARGS(&wv13))) || !wv13) return nullptr;
+        ComPtr<ICoreWebView2Profile> profile;
+        if (FAILED(wv13->get_Profile(&profile))) return nullptr;
+        return profile;
+    };
+
+    if (const auto* tab = ActiveTab(); tab && tab->webview) {
+        if (auto p = extract_profile(tab->webview.Get())) return p;
+    }
+    for (const auto& t : m_tabs) {
+        if (t && t->webview) {
+            if (auto p = extract_profile(t->webview.Get())) return p;
+        }
+    }
+    if (m_pooledWebView) {
+        if (auto p = extract_profile(m_pooledWebView.Get())) return p;
+    }
+    return nullptr;
 }
 
 ComPtr<ICoreWebView2Profile7> TabManager::GetActiveProfile7() const {
