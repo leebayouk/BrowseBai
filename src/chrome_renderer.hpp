@@ -24,6 +24,8 @@ enum class HitKind {
     TabMute,
     TabGroupPill,
     NewTab,
+    SidebarCollapse,
+    WorkspacePill,
     Minimize,
     Maximize,
     Close,
@@ -147,6 +149,10 @@ struct ChromeRenderState {
     uint64_t total_ram_mb = 0;
     bool is_dragging_tab = false;
     int drag_tab_index = -1;
+    bool vertical_tabs_enabled = false;
+    bool sidebar_collapsed = false;
+    std::string start_bg_preset = "slate";
+    std::wstring active_workspace = L"Daily";
     std::wstring search_engine_name;
     const std::vector<QuickLinkItem>* quick_links = nullptr;
     const std::vector<QuickLinkIconBadge>* quick_link_icons = nullptr;
@@ -195,6 +201,7 @@ public:
     int RightToolbarWidth(bool show_zoom_pill, bool show_media_pill, size_t pinned_ext_count) const;
     int UrlEditLeftInset(int blocked_count) const;
     int BottomChromeHeight(bool is_fullscreen, bool has_download_bar) const;
+    int LeftChromeWidth(bool is_fullscreen, bool vertical_tabs, bool sidebar_collapsed) const;
     float MaxTabScrollX(int client_w, const TabManager* tabs) const;
 
     void MarkHitsDirty() { m_hitsDirty = true; }
@@ -231,6 +238,7 @@ private:
     OffscreenStrip m_topStrip;
     OffscreenStrip m_botStrip;
     OffscreenStrip m_startStrip;
+    OffscreenStrip m_leftStrip;
 
     Microsoft::WRL::ComPtr<ID2D1Factory> m_d2dFactory;
     HWND m_hwnd = nullptr;
@@ -268,6 +276,7 @@ private:
     Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> m_brUpdateBg;
     Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> m_brDynamic;
     Microsoft::WRL::ComPtr<ID2D1RadialGradientBrush> m_brStartGlow;
+    std::string m_lastStartBgPreset;
 
     std::unordered_map<int, CachedFaviconBitmap> m_faviconCache;
     std::unordered_map<std::wstring, CachedFaviconBitmap> m_extIconCache;

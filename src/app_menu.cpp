@@ -131,6 +131,9 @@ void AppMenuPopup::BuildRows() {
     add_action(AppMenuCommand::ReopenClosedTab, IconKind::ReopenTab, L"Reopen closed tab", L"Ctrl+Shift+T");
     add_action(AppMenuCommand::SplitView, IconKind::SplitPane,
                m_state.split_view_active ? L"Exit split view" : L"Split view", L"Ctrl+Shift+V");
+    add_action(AppMenuCommand::ToggleVerticalTabs, IconKind::TabStack,
+               m_state.vertical_tabs_enabled ? L"Horizontal tabs" : L"Vertical tabs", L"Ctrl+Shift+Y");
+    add_action(AppMenuCommand::CycleWorkspace, IconKind::TabStack, L"Switch workspace", L"Ctrl+Shift+W");
     add_action(AppMenuCommand::SleepBackgroundTabs, IconKind::SleepMoon, L"Sleep background tabs", L"Ctrl+Shift+S");
 
     add_sep();

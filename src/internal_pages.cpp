@@ -277,6 +277,10 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
       << "<label class='switch'><input id='chk-bmbar' type='checkbox' onchange=\"send('toggle_bmbar',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
       << "<div class='row'><div><div class='row-title'>UI Sound Effects</div><div class='row-desc'>Subtle synthesized chimes for opening/closing tabs and toolbar actions</div></div>"
       << "<div class='actions'><button class='btn' onclick=\"send('test_ui_sound')\">Test</button><label class='switch'><input id='chk-sounds' type='checkbox' onchange=\"send('toggle_ui_sounds',this.checked?'1':'0')\"><span class='slider'></span></label></div></div>"
+      << "<div class='row'><div><div class='row-title'>Vertical Tabs Sidebar (Ctrl+Shift+Y)</div><div class='row-desc'>Move tabs into a collapsible frosted left sidebar rail</div></div>"
+      << "<label class='switch'><input id='chk-vtabs' type='checkbox' onchange=\"send('toggle_vertical_tabs',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
+      << "<div class='row'><div><div class='row-title'>Start Page Background</div><div class='row-desc'>Custom frosted backdrop and ambient radial glow for the Native Start Page</div></div><div id='startbg-pills' class='pills'></div></div>"
+      << "<div class='row'><div><div class='row-title'>Tab Workspaces (Ctrl+Shift+W)</div><div class='row-desc'>Instantly swap saved tab groups without heavy multi-profile RAM overhead</div></div><div id='ws-pills' class='pills'></div></div>"
       << "<div class='row'><div><div class='row-title'>Auto-Detect Extensions on Startup</div><div class='row-desc'>Scan BrowseBai and local Chrome/Edge/Brave folders and prompt to enable or disable</div></div>"
       << "<label class='switch'><input id='chk-autodetect' type='checkbox' onchange=\"send('toggle_autodetect',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
       << "</section>"
@@ -284,8 +288,6 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
       << "<div class='row'><div><div class='row-title'>Memory Mode</div><div class='row-desc'>Balanced keeps a short-lived flyout/tab pool for instant opens; Ultra-Light closes standby controllers immediately</div></div><div id='mem-mode-pills' class='pills'></div></div>"
       << "<div class='row'><div><div class='row-title'>Auto-Suspend Idle Background Tabs</div><div class='row-desc'>Stage 1: pauses scripts &amp; drops RAM via TrySuspend while preserving scroll state</div></div><div id='ram-pills' class='pills'></div></div>"
       << "<div class='row'><div><div class='row-title'>Hard Discard Sleeping Tabs</div><div class='row-desc'>Stage 2: fully closes long-sleeping background WebView2 controllers to reclaim 100% renderer RAM (reloads on click)</div></div><div id='discard-pills' class='pills'></div></div>"
-      << "<div class='row'><div><div class='row-title'>Auto Gaming Mode</div><div class='row-desc' id='gaming-desc'>Automatically sleeps background tabs and enables EcoQoS while a fullscreen game is running</div></div>"
-      << "<label class='switch'><input id='chk-gaming' type='checkbox' onchange=\"send('toggle_gaming',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
       << "<div class='row'><div><div class='row-title'>Live Memory &amp; Tab State</div><div class='row-desc' id='ram-live-desc'>Calculating live RAM usage...</div></div><div class='actions'><button class='btn primary' onclick=\"send('sleep_trim_ram')\">Sleep Tabs</button><button class='btn danger' onclick=\"send('discard_all_bg')\">Discard All Background</button></div></div>"
       << "</section>"
       << "<section class='card'><h2>Privacy &amp; Downloads</h2>"
@@ -326,6 +328,8 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
       << R"JS(<script>
 const ENGINES=[['google','Google'],['duckduckgo','DuckDuckGo'],['brave','Brave Search'],['bing','Bing'],['startpage','Startpage']];
 const MEM_MODES=[['balanced','Balanced'],['ultralight','Ultra-Light']];
+const START_BGS=[['slate','Frosted Slate'],['indigo','Midnight Indigo'],['emerald','Aurora Emerald'],['crimson','Crimson Dusk'],['obsidian','Obsidian OLED']];
+const WORKSPACES=['Daily','Dev','Gaming','Study'];
 const RAM_OPTS=[[5,'5 min'],[10,'10 min'],[30,'30 min'],[0,'Off']];
 const DISCARD_OPTS=[[15,'15 min'],[30,'30 min'],[60,'60 min'],[0,'Off']];
 const TRACK_OPTS=[[0,'Off'],[1,'Basic'],[2,'Balanced'],[3,'Strict']];
@@ -342,8 +346,6 @@ function render(){
   if(rEl) rEl.textContent=`Total RAM: ${STATE.total_ram_mb||0} MB  ·  ${activeTabs} active  ·  ${STATE.suspended_tabs||0} sleeping  ·  ${STATE.discarded_tabs||0} hard-discarded`;
   document.getElementById('track-pills').innerHTML=TRACK_OPTS.map(([lvl,lbl])=>`<button class="pill ${STATE.tracking_prevention_level===lvl?'active':''}" onclick="send('set_tracking','${lvl}')">${lbl}</button>`).join('');
   document.getElementById('chk-shield').checked=!!STATE.ad_shield_enabled;
-  const gChk=document.getElementById('chk-gaming'); if(gChk) gChk.checked=!!STATE.auto_gaming_mode;
-  const gDesc=document.getElementById('gaming-desc'); if(gDesc) gDesc.textContent=STATE.gaming_mode_active?'Gaming Mode ACTIVE: background tabs slept and EcoQoS enabled':'Automatically sleeps background tabs and enables EcoQoS while a fullscreen game is running';
   const cbl=STATE.custom_ad_domains||[];
   const cblEl=document.getElementById('custom-block-list');
   if(cblEl) cblEl.innerHTML=cbl.length?cbl.map(d=>`<div class='list-item' style='margin-bottom:6px'><div class='list-main'><div class='list-title'>${esc(d)}</div></div><button class='btn danger' onclick="send('remove_custom_block','${esc(d)}')">Remove</button></div>`).join(''):'<div class="sub">No custom blocked domains yet.</div>';
@@ -355,6 +357,9 @@ function render(){
   document.getElementById('accent-pills').innerHTML=ACCENT_OPTS.map(([id,lbl,hex])=>`<button class="pill ${STATE.accent_color===id?'active':''}" onclick="send('set_accent','${id}')"><span style="display:inline-block;width:9px;height:9px;border-radius:999px;background:${hex};margin-right:6px;vertical-align:middle"></span>${lbl}</button>`).join('');
   document.getElementById('chk-bmbar').checked=!!STATE.show_bookmarks_bar;
   const sndEl=document.getElementById('chk-sounds'); if(sndEl) sndEl.checked=!!STATE.ui_sounds_enabled;
+  const vtEl=document.getElementById('chk-vtabs'); if(vtEl) vtEl.checked=!!STATE.vertical_tabs_enabled;
+  const bgEl=document.getElementById('startbg-pills'); if(bgEl) bgEl.innerHTML=START_BGS.map(([id,lbl])=>`<button class="pill ${(STATE.start_bg_preset||'slate')===id?'active':''}" onclick="send('set_start_bg','${id}')">${lbl}</button>`).join('');
+  const wsEl=document.getElementById('ws-pills'); if(wsEl) wsEl.innerHTML=WORKSPACES.map(w=>`<button class="pill ${(STATE.active_workspace||'Daily')===w?'active':''}" onclick="send('switch_workspace','${w}')">${w}</button>`).join('');
   document.getElementById('chk-autodetect').checked=!!STATE.auto_detect_extensions;
   document.getElementById('chk-autoupd').checked=!!STATE.auto_install_updates;
   document.getElementById('chk-clear-exit').checked=!!STATE.clear_on_exit;
@@ -559,6 +564,8 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
     j.append(",\"search_engine\":"); append_str(snap.search_engine);
     j.append(",\"accent_color\":"); append_str(snap.accent_color);
     j.append(",\"memory_mode\":"); append_str(snap.memory_mode);
+    j.append(",\"start_bg_preset\":"); append_str(snap.start_bg_preset);
+    j.append(",\"active_workspace\":"); append_str(snap.active_workspace);
     j.append(",\"idle_suspend_minutes\":"); append_u64(snap.idle_suspend_minutes);
     j.append(",\"hard_discard_minutes\":"); append_u64(snap.hard_discard_minutes);
     j.append(",\"tracking_prevention_level\":"); j.append(std::to_string(snap.tracking_prevention_level));
@@ -569,11 +576,10 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
     j.append(",\"auto_detect_extensions\":"); append_bool(snap.auto_detect_extensions);
     j.append(",\"show_bookmarks_bar\":"); append_bool(snap.show_bookmarks_bar);
     j.append(",\"ui_sounds_enabled\":"); append_bool(snap.ui_sounds_enabled);
+    j.append(",\"vertical_tabs_enabled\":"); append_bool(snap.vertical_tabs_enabled);
     j.append(",\"auto_install_updates\":"); append_bool(snap.auto_install_updates);
     j.append(",\"ad_shield_enabled\":"); append_bool(snap.ad_shield_enabled);
     j.append(",\"cosmetic_hiding_enabled\":"); append_bool(snap.cosmetic_hiding_enabled);
-    j.append(",\"auto_gaming_mode\":"); append_bool(snap.auto_gaming_mode);
-    j.append(",\"gaming_mode_active\":"); append_bool(snap.gaming_mode_active);
     j.append(",\"open_tabs\":"); append_u64(snap.open_tabs);
     j.append(",\"suspended_tabs\":"); append_u64(snap.suspended_tabs);
     j.append(",\"discarded_tabs\":"); append_u64(snap.discarded_tabs);

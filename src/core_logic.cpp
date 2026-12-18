@@ -1895,11 +1895,6 @@ bool IsCustomBlockedUrl(std::string_view request_url, std::string_view page_host
     return false;
 }
 
-bool ShouldEngageGamingMode(int quns_state, bool auto_gaming_enabled) {
-    if (!auto_gaming_enabled) return false;
-    // QUNS_BUSY (2) or QUNS_RUNNING_D3D_FULL_SCREEN (3)
-    return quns_state == 2 || quns_state == 3;
-}
 
 
 std::string_view GetTimeOfDayGreeting(int hour_24) {
@@ -1977,6 +1972,78 @@ TabHoverStatusInfo DescribeTabHoverStatus(bool is_active, bool is_discarded, boo
     if (is_pinned) return {"Pinned Tab", accent_rgb};
     if (is_active) return {"Active Tab", accent_rgb};
     return {"Background Tab", 0x94A3B8u};
+}
+
+
+std::string NormalizeStartBgPreset(std::string_view raw_id) {
+    const std::string id = ToLowerAscii(Trim(raw_id));
+    if (id == "indigo" || id == "emerald" || id == "crimson" || id == "obsidian") return id;
+    return "slate";
+}
+
+StartBgPreset GetStartBgPreset(std::string_view id) {
+    const std::string norm = NormalizeStartBgPreset(id);
+    if (norm == "indigo") return {"indigo", "Midnight Indigo", 0x0F132Au, 0x6366F1u, 0.22f};
+    if (norm == "emerald") return {"emerald", "Aurora Emerald", 0x0B1B1Au, 0x10B981u, 0.20f};
+    if (norm == "crimson") return {"crimson", "Crimson Dusk", 0x1D1119u, 0xF43F5Eu, 0.19f};
+    if (norm == "obsidian") return {"obsidian", "Obsidian OLED", 0x06080Du, 0x000000u, 0.10f};
+    return {"slate", "Frosted Slate", 0x111826u, 0x000000u, 0.16f};
+}
+
+std::vector<std::string> DefaultWorkspaceNames() {
+    return {"Daily", "Dev", "Gaming", "Study"};
+}
+
+std::string NormalizeWorkspaceName(std::string_view raw_name) {
+    std::string out = Trim(raw_name);
+    out.erase(std::remove_if(out.begin(), out.end(), [](unsigned char c) {
+        return c == '\t' || c == '\r' || c == '\n' || c == '|';
+    }), out.end());
+    if (out.size() > 24) out.resize(24);
+    if (out.empty()) return "Daily";
+    return out;
+}
+
+std::string NextWorkspaceName(std::string_view current, const std::vector<std::string>& names) {
+    if (names.empty()) return "Daily";
+    const std::string cur_l = ToLowerAscii(Trim(current));
+    for (size_t i = 0; i < names.size(); ++i) {
+        if (ToLowerAscii(names[i]) == cur_l) {
+            return names[(i + 1) % names.size()];
+        }
+    }
+    return names.front();
+}
+
+std::string SerializeWorkspaceUrls(const std::vector<std::string>& urls) {
+    std::string out;
+    size_t count = 0;
+    for (const auto& u : urls) {
+        std::string clean = Trim(u);
+        if (clean.empty()) continue;
+        clean.erase(std::remove_if(clean.begin(), clean.end(), [](unsigned char c) {
+            return c == '\t' || c == '\r' || c == '\n' || c == '|';
+        }), clean.end());
+        if (clean.empty()) continue;
+        if (!out.empty()) out.push_back('|');
+        out.append(clean);
+        if (++count >= 24) break;
+    }
+    return out;
+}
+
+std::vector<std::string> ParseWorkspaceUrls(std::string_view raw) {
+    std::vector<std::string> out;
+    size_t pos = 0;
+    while (pos < raw.size() && out.size() < 24) {
+        const size_t sep = raw.find('|', pos);
+        const std::string_view part = (sep == std::string_view::npos) ? raw.substr(pos) : raw.substr(pos, sep - pos);
+        const std::string clean = Trim(part);
+        if (!clean.empty()) out.push_back(clean);
+        if (sep == std::string_view::npos) break;
+        pos = sep + 1;
+    }
+    return out;
 }
 
 } // namespace browsebai

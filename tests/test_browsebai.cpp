@@ -578,25 +578,15 @@ int main() {
     assert(!IsCustomBlockedUrl("https://example.com/", "news.site", custom_blocks));
     assert(!IsCustomBlockedUrl("chrome-extension://abc/popup.html", "news.site", custom_blocks));
 
-    // 48. v1.8.0: ShouldEngageGamingMode (QUNS_BUSY=2, QUNS_RUNNING_D3D_FULL_SCREEN=3)
-    assert(ShouldEngageGamingMode(3, true));
-    assert(ShouldEngageGamingMode(2, true));
-    assert(!ShouldEngageGamingMode(5, true)); // QUNS_ACCEPTS_NOTIFICATIONS
-    assert(!ShouldEngageGamingMode(3, false));
-
-    // 49. v1.8.0: Settings UI includes Auto Gaming Mode, Custom Blocklist, and Shield Whitelist
+    // 48-49. v1.8.0 -> v2.0.0: Settings UI includes Custom Blocklist and Shield Whitelist (Auto Gaming Mode removed)
     UiPageSnapshot s180;
-    s180.auto_gaming_mode = true;
-    s180.gaming_mode_active = true;
     s180.shield_whitelist.push_back("example.org");
     s180.custom_ad_domains.push_back("ads.example.com");
     const std::string j180 = SerializeSnapshotJson(s180);
-    assert(j180.find("\"auto_gaming_mode\":true") != std::string::npos);
-    assert(j180.find("\"gaming_mode_active\":true") != std::string::npos);
     assert(j180.find("\"example.org\"") != std::string::npos);
     assert(j180.find("\"ads.example.com\"") != std::string::npos);
     const std::string st180 = BuildInternalPageHtml(kSettingsUrl, s180);
-    assert(st180.find("Auto Gaming Mode") != std::string::npos);
+    assert(st180.find("Auto Gaming Mode") == std::string::npos);
     assert(st180.find("Ad Shield Rules &amp; Custom Blocklist") != std::string::npos);
 
     
@@ -691,6 +681,43 @@ int main() {
     assert(st191.find("toggle_ui_sounds") != std::string::npos);
     assert(st191.find("test_ui_sound") != std::string::npos);
 
-    std::cout << "All BrowseBai v1.9.1 pure-logic tests passed (60 suites).\n";
+    
+    // 61. v2.0.0: Start Page background preset normalization & lookup
+    assert(NormalizeStartBgPreset("indigo") == "indigo");
+    assert(NormalizeStartBgPreset("OBSIDIAN") == "obsidian");
+    assert(NormalizeStartBgPreset("unknown-bg") == "slate");
+    assert(GetStartBgPreset("emerald").bg_rgb == 0x0B1B1Au);
+    assert(GetStartBgPreset("crimson").glow_rgb == 0xF43F5Eu);
+
+    // 62. v2.0.0: Workspace naming & cycling
+    const auto ws_names = DefaultWorkspaceNames();
+    assert(ws_names.size() == 4);
+    assert(NormalizeWorkspaceName("  Dev\t| ") == "Dev");
+    assert(NormalizeWorkspaceName("") == "Daily");
+    assert(NextWorkspaceName("Daily", ws_names) == "Dev");
+    assert(NextWorkspaceName("Study", ws_names) == "Daily");
+
+    // 63. v2.0.0: Workspace URL serialization & round-trip parsing
+    const std::vector<std::string> wurls = {"https://github.com", "https://youtube.com", "https://reddit.com"};
+    const std::string ser = SerializeWorkspaceUrls(wurls);
+    assert(ser == "https://github.com|https://youtube.com|https://reddit.com");
+    const auto parsed = ParseWorkspaceUrls(ser);
+    assert(parsed == wurls);
+
+    // 64. v2.0.0: Settings snapshot & HTML expose Vertical Tabs, Start Page Background, and Workspaces
+    UiPageSnapshot s200;
+    s200.vertical_tabs_enabled = true;
+    s200.start_bg_preset = "emerald";
+    s200.active_workspace = "Gaming";
+    const std::string j200 = SerializeSnapshotJson(s200);
+    assert(j200.find("\"vertical_tabs_enabled\":true") != std::string::npos);
+    assert(j200.find("\"start_bg_preset\":\"emerald\"") != std::string::npos);
+    assert(j200.find("\"active_workspace\":\"Gaming\"") != std::string::npos);
+    const std::string st200 = BuildInternalPageHtml(kSettingsUrl, s200);
+    assert(st200.find("toggle_vertical_tabs") != std::string::npos);
+    assert(st200.find("set_start_bg") != std::string::npos);
+    assert(st200.find("switch_workspace") != std::string::npos);
+
+    std::cout << "All BrowseBai v2.0.0 pure-logic tests passed (63 suites).\n";
     return 0;
 }

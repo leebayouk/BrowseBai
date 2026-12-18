@@ -1,5 +1,5 @@
 #pragma once
-// bb-internal-rev: 191-leebayouk
+// bb-internal-rev: 200-leebayouk
 
 #include <cstdint>
 #include <filesystem>
@@ -46,11 +46,14 @@ struct AppConfig {
     bool auto_install_updates = true;
     bool ad_shield_enabled = true;
     bool cosmetic_hiding_enabled = true;
-    bool auto_gaming_mode = true;
     bool ui_sounds_enabled = true;
+    bool vertical_tabs_enabled = false;
+    bool sidebar_collapsed = false;
     std::string search_engine = "google";
     std::string accent_color = "cyan";
     std::string memory_mode = "balanced";
+    std::string start_bg_preset = "slate";
+    std::string active_workspace = "Daily";
     std::string last_update_attempt_tag;
     std::wstring home_url = L"browsebai://newtab";
     std::unordered_set<std::string> dismissed_extensions;
@@ -65,6 +68,7 @@ struct AppConfig {
     std::vector<HistoryItem> history;
     std::vector<SavedDownloadItem> saved_downloads;
     std::vector<std::wstring> session_tabs;
+    std::unordered_map<std::string, std::vector<std::wstring>> workspaces;
 };
 
 std::vector<QuickLinkItem> DefaultQuickLinks();

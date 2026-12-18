@@ -61,10 +61,12 @@ struct UiDownloadEntry {
 };
 
 struct UiPageSnapshot {
-    std::string app_version = "1.9.1";
+    std::string app_version = "2.0.0";
     std::string search_engine = "google";
     std::string accent_color = "cyan";
     std::string memory_mode = "balanced";
+    std::string start_bg_preset = "slate";
+    std::string active_workspace = "Daily";
     uint64_t idle_suspend_minutes = 10;
     uint64_t hard_discard_minutes = 30;
     int tracking_prevention_level = 2;
@@ -75,11 +77,10 @@ struct UiPageSnapshot {
     bool auto_detect_extensions = true;
     bool show_bookmarks_bar = false;
     bool ui_sounds_enabled = true;
+    bool vertical_tabs_enabled = false;
     bool auto_install_updates = true;
     bool ad_shield_enabled = true;
     bool cosmetic_hiding_enabled = true;
-    bool auto_gaming_mode = true;
-    bool gaming_mode_active = false;
     size_t open_tabs = 1;
     size_t suspended_tabs = 0;
     size_t discarded_tabs = 0;

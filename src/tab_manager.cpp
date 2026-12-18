@@ -3048,6 +3048,44 @@ void TabManager::SaveSessionTabs() {
     }
 }
 
+std::vector<std::wstring> TabManager::CaptureWorkspaceUrls() const {
+    std::vector<std::wstring> out;
+    out.reserve(m_tabs.size());
+    for (const auto& tab : m_tabs) {
+        if (tab && !tab->is_private && IsRestorableTabUrl(WideToUtf8(tab->url))) {
+            out.push_back(tab->url);
+        }
+    }
+    return out;
+}
+
+void TabManager::RestoreWorkspaceUrls(const std::vector<std::wstring>& urls) {
+    CloseExtensionPopup();
+    m_splitTabId = -1;
+    for (auto& tab : m_tabs) {
+        if (!tab) continue;
+        ApplyAdShieldFilters(*tab, false);
+        UnregisterTabTokens(*tab);
+        if (tab->controller) {
+            tab->controller->Close();
+            tab->controller.Reset();
+        }
+        tab->webview.Reset();
+    }
+    m_tabs.clear();
+    m_activeIndex = -1;
+    EvictStalePooledController(true);
+
+    if (urls.empty()) {
+        CreateTab(m_config.home_url, true, false, false);
+        return;
+    }
+    for (size_t i = 0; i < urls.size(); ++i) {
+        const bool is_first = (i == 0);
+        CreateTab(urls[i], is_first, false, !is_first);
+    }
+}
+
 void TabManager::ClearBrowsingDataNow(std::function<void(bool ok)> on_done) {
     auto profile2 = GetActiveProfile2();
     if (!profile2) {

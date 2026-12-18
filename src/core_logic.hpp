@@ -75,7 +75,6 @@ std::string BuildExtensionLoadingPopupHtml(std::string_view ext_name, std::strin
 std::string NormalizeBlockDomain(std::string_view raw_input);
 bool IsCustomBlockedUrl(std::string_view request_url, std::string_view page_host,
                         const std::unordered_set<std::string>& custom_domains);
-bool ShouldEngageGamingMode(int quns_state, bool auto_gaming_enabled);
 std::string_view GetTimeOfDayGreeting(int hour_24);
 std::string FormatStartDatePill(int day_of_week, int month, int day, int hour_24, int minute);
 std::string NormalizeMemoryMode(std::string_view raw_mode);
@@ -253,5 +252,22 @@ int ComputeNextMruTabId(const std::vector<int>& mru_ids, int active_id, bool rev
 std::string UrlEncodeQueryComponent(std::string_view text);
 std::vector<AutocompleteCandidate> MatchTopSites(std::string_view query, size_t max_results = 4);
 std::vector<std::string> ParseGoogleSuggestJson(std::string_view json, size_t max_results = 5);
+
+struct StartBgPreset {
+    const char* id = "slate";
+    const char* label = "Frosted Slate";
+    uint32_t bg_rgb = 0x111826u;
+    uint32_t glow_rgb = 0x000000u; // 0 = use active accent color
+    float glow_alpha = 0.16f;
+};
+
+std::string NormalizeStartBgPreset(std::string_view raw_id);
+StartBgPreset GetStartBgPreset(std::string_view id);
+
+std::vector<std::string> DefaultWorkspaceNames();
+std::string NormalizeWorkspaceName(std::string_view raw_name);
+std::string NextWorkspaceName(std::string_view current, const std::vector<std::string>& names);
+std::string SerializeWorkspaceUrls(const std::vector<std::string>& urls);
+std::vector<std::string> ParseWorkspaceUrls(std::string_view raw);
 
 } // namespace browsebai

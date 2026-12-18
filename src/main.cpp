@@ -835,6 +835,46 @@ private:
         return st;
     }
 
+    void ToggleVerticalTabs() {
+        m_config.vertical_tabs_enabled = !m_config.vertical_tabs_enabled;
+        m_sounds.Play(UiSoundKind::Click);
+        ScheduleConfigSave();
+        LayoutControls();
+        InvalidateAllChrome();
+        if (m_tabs) m_tabs->PushSnapshotToInternalTabs();
+    }
+
+    void ToggleSidebarCollapsed() {
+        m_config.sidebar_collapsed = !m_config.sidebar_collapsed;
+        m_sounds.Play(UiSoundKind::Click);
+        ScheduleConfigSave();
+        LayoutControls();
+        InvalidateAllChrome();
+    }
+
+    void SwitchWorkspace(const std::string& target_raw) {
+        if (!m_tabs) return;
+        const std::string cur = NormalizeWorkspaceName(m_config.active_workspace);
+        const std::string next = NormalizeWorkspaceName(target_raw);
+        if (cur == next) return;
+        m_config.workspaces[cur] = m_tabs->CaptureWorkspaceUrls();
+        m_config.active_workspace = next;
+        const auto it = m_config.workspaces.find(next);
+        const std::vector<std::wstring> target_urls = (it != m_config.workspaces.end()) ? it->second : std::vector<std::wstring>{};
+        m_tabs->RestoreWorkspaceUrls(target_urls);
+        m_sounds.Play(UiSoundKind::Notify);
+        m_bannerNotice = L"Switched to workspace: " + Utf8ToWide(next);
+        ScheduleConfigSave();
+        LayoutControls();
+        InvalidateAllChrome();
+        m_tabs->PushSnapshotToInternalTabs();
+    }
+
+    void CycleWorkspace() {
+        const std::string next = NextWorkspaceName(m_config.active_workspace, DefaultWorkspaceNames());
+        SwitchWorkspace(next);
+    }
+
     void ApplyAccentColor() {
         const auto pal = GetAccentPalette(m_config.accent_color);
         m_renderer.SetAccentRgb(pal.rgb);
@@ -991,6 +1031,12 @@ private:
             case AppMenuCommand::SavePage:
                 SaveCurrentPageDialog();
                 break;
+            case AppMenuCommand::ToggleVerticalTabs:
+                ToggleVerticalTabs();
+                break;
+            case AppMenuCommand::CycleWorkspace:
+                CycleWorkspace();
+                break;
             case AppMenuCommand::SplitView:
                 m_tabs->ToggleSplitViewWithTab(m_tabs->ActiveIndex());
                 LayoutControls();
@@ -1116,31 +1162,6 @@ private:
         HideAddQuickLinkPopup();
         m_renderer.MarkHitsDirty();
         InvalidateAllChrome();
-    }
-
-    void CheckAutoGamingMode() {
-        if (!m_config.auto_gaming_mode) {
-            if (m_gamingModeActive) {
-                m_gamingModeActive = false;
-                if (!m_isMinimized) SetHostEcoQoS(false);
-                if (m_tabs) m_tabs->PushSnapshotToInternalTabs();
-            }
-            return;
-        }
-        QUERY_USER_NOTIFICATION_STATE quns = QUNS_ACCEPTS_NOTIFICATIONS;
-        if (FAILED(SHQueryUserNotificationState(&quns))) return;
-        const bool want_gaming = ShouldEngageGamingMode(static_cast<int>(quns), m_config.auto_gaming_mode);
-        if (want_gaming && !m_gamingModeActive) {
-            m_gamingModeActive = true;
-            if (m_tabs) m_tabs->SleepAllBackgroundTabs();
-            SetHostEcoQoS(true);
-            TrimHostWorkingSet();
-            if (m_tabs) m_tabs->PushSnapshotToInternalTabs();
-        } else if (!want_gaming && m_gamingModeActive) {
-            m_gamingModeActive = false;
-            if (!m_isMinimized) SetHostEcoQoS(false);
-            if (m_tabs) m_tabs->PushSnapshotToInternalTabs();
-        }
     }
 
     void UpdateLoadingTimer() {
@@ -1371,6 +1392,8 @@ private:
         s.search_engine = m_config.search_engine;
         s.accent_color = m_config.accent_color;
         s.memory_mode = NormalizeMemoryMode(m_config.memory_mode);
+        s.start_bg_preset = NormalizeStartBgPreset(m_config.start_bg_preset);
+        s.active_workspace = NormalizeWorkspaceName(m_config.active_workspace);
         s.idle_suspend_minutes = m_config.idle_suspend_minutes;
         s.hard_discard_minutes = m_config.hard_discard_minutes;
         s.tracking_prevention_level = m_config.tracking_prevention_level;
@@ -1381,6 +1404,7 @@ private:
         s.auto_detect_extensions = m_config.auto_detect_extensions;
         s.show_bookmarks_bar = m_config.show_bookmarks_bar;
         s.ui_sounds_enabled = m_config.ui_sounds_enabled;
+        s.vertical_tabs_enabled = m_config.vertical_tabs_enabled;
         s.auto_install_updates = m_config.auto_install_updates;
         s.ad_shield_enabled = m_config.ad_shield_enabled;
         s.open_tabs = m_tabs ? m_tabs->Tabs().size() : 0;
@@ -1754,13 +1778,6 @@ private:
             m_tabs->PushSnapshotToInternalTabs();
             return;
         }
-        if (action == "toggle_gaming") {
-            m_config.auto_gaming_mode = (value == "1");
-            ScheduleConfigSave();
-            CheckAutoGamingMode();
-            m_tabs->PushSnapshotToInternalTabs();
-            return;
-        }
         if (action == "add_custom_block") {
             const std::string dom = NormalizeBlockDomain(value);
             if (!dom.empty()) {
@@ -1889,6 +1906,27 @@ private:
             return;
         }
         if (action == "check_update") { StartUpdateCheckAsync(true); return; }
+        if (action == "toggle_vertical_tabs") {
+            m_config.vertical_tabs_enabled = (value == "1" || value == "true");
+            m_sounds.Play(UiSoundKind::Click);
+            ScheduleConfigSave();
+            LayoutControls();
+            InvalidateAllChrome();
+            m_tabs->PushSnapshotToInternalTabs();
+            return;
+        }
+        if (action == "set_start_bg") {
+            m_config.start_bg_preset = NormalizeStartBgPreset(value);
+            m_sounds.Play(UiSoundKind::Click);
+            ScheduleConfigSave();
+            InvalidateAllChrome();
+            m_tabs->PushSnapshotToInternalTabs();
+            return;
+        }
+        if (action == "switch_workspace") {
+            SwitchWorkspace(value);
+            return;
+        }
         if (action == "toggle_ui_sounds") {
             m_config.ui_sounds_enabled = (value == "1" || value == "true");
             m_sounds.SetEnabled(m_config.ui_sounds_enabled);
@@ -2163,6 +2201,8 @@ private:
             m_tabs->ToggleSplitViewWithTab(m_tabs->ActiveIndex());
             LayoutControls(); InvalidateAllChrome(); return true;
         }
+        if (vk == 'Y' && shift && !m_isFullscreen) { ToggleVerticalTabs(); return true; }
+        if (vk == 'W' && shift && !m_isFullscreen) { CycleWorkspace(); return true; }
         if (vk == 'S' && shift) {
             m_tabs->SleepAllBackgroundTabs(); TrimHostWorkingSet(); return true;
         }
@@ -2365,8 +2405,9 @@ private:
 
         const int top_h = m_renderer.TopChromeTotalHeight(false, m_config.show_bookmarks_bar, HasUpdateBanner(), HasPermissionBanner(), HasExtensionPromptBar(), m_findVisible);
         const int bot_h = m_renderer.BottomChromeHeight(false, m_tabs && m_tabs->HasActiveDownloadBar());
+        const int left_w = m_renderer.LeftChromeWidth(false, m_config.vertical_tabs_enabled, m_config.sidebar_collapsed);
         if (m_tabs) {
-            RECT vp{0, top_h, w, std::max<int>(top_h + 1, h - bot_h)};
+            RECT vp{left_w, top_h, std::max<int>(left_w + 1, w), std::max<int>(top_h + 1, h - bot_h)};
             m_tabs->ResizeViewport(vp);
         }
         m_renderer.RebuildHitRegions(BuildRenderState());
@@ -2571,7 +2612,9 @@ private:
                     }
                     if (m_isDraggingTab) {
                     m_tabHoverCard.Hide();
-                        const auto over = m_renderer.HitTestPoint(px, static_cast<float>(m_renderer.Metrics().tab_bar_h) * 0.5f);
+                        const auto over = m_config.vertical_tabs_enabled
+                            ? m_renderer.HitTestPoint(static_cast<float>(m_renderer.LeftChromeWidth(false, true, m_config.sidebar_collapsed)) * 0.5f, py)
+                            : m_renderer.HitTestPoint(px, static_cast<float>(m_renderer.Metrics().tab_bar_h) * 0.5f);
                         if ((over.kind == HitKind::Tab || over.kind == HitKind::TabClose || over.kind == HitKind::TabMute) &&
                             over.index >= 0 && over.index != m_dragTabIndex) {
                             m_tabs->MoveTab(m_dragTabIndex, over.index);
@@ -2606,7 +2649,9 @@ private:
                         card.status_label = Utf8ToWide(st_info.label);
                         card.status_rgb = st_info.color_rgb;
                         card.is_private = t->is_private;
-                        POINT pt{static_cast<LONG>(hit.rect.left), static_cast<LONG>(m_renderer.Metrics().tab_bar_h + 4)};
+                        POINT pt = m_config.vertical_tabs_enabled
+                            ? POINT{static_cast<LONG>(hit.rect.right + 8.0f), static_cast<LONG>(hit.rect.top)}
+                            : POINT{static_cast<LONG>(hit.rect.left), static_cast<LONG>(m_renderer.Metrics().tab_bar_h + 4)};
                         ClientToScreen(m_hwnd, &pt);
                         m_tabHoverCard.Show(m_hInst, m_hwnd, pt.x, pt.y, m_renderer.Metrics().scale, acc_rgb, card);
                     } else {
@@ -2970,7 +3015,6 @@ private:
             case WM_TIMER:
                 if (wp == kSuspendTimerId && m_tabs) {
                     m_tabs->CheckIdleSuspension();
-                    CheckAutoGamingMode();
                     m_cachedRamMb = static_cast<uint64_t>(std::max<int64_t>(0, QueryCombinedJobRamBytes() / (1024LL * 1024LL)));
                 } else if (wp == kLoadAnimTimerId) {
                     const double now_s = QueryNowSec();
@@ -3053,7 +3097,8 @@ private:
                         m_updateInProgress = false;
                         if (info->success) {
                             if (m_tabs) {
-                                m_tabs->SaveSessionTabs();
+                                m_config.workspaces[NormalizeWorkspaceName(m_config.active_workspace)] = m_tabs->CaptureWorkspaceUrls();
+                    m_tabs->SaveSessionTabs();
                                 m_tabs->FlushDirtyConfig();
                             }
                             FlushConfigSave();
@@ -3571,7 +3616,6 @@ private:
     bool m_savedExtsRestored = false;
     int m_savedExtsRestoring = 0;
     bool m_extensionsWokenOnStartup = false;
-    bool m_gamingModeActive = false;
     mutable uint64_t m_cachedRamMb = 0;
     bool m_updateInProgress = false;
     int m_updatePercent = 0;

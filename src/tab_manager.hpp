@@ -235,6 +235,8 @@ public:
 
     // Session & Privacy
     void SaveSessionTabs();
+    std::vector<std::wstring> CaptureWorkspaceUrls() const;
+    void RestoreWorkspaceUrls(const std::vector<std::wstring>& urls);
     void ClearBrowsingDataNow(std::function<void(bool ok)> on_done);
 
     // Extensions

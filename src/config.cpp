@@ -117,10 +117,27 @@ AppConfig LoadConfig() {
             cfg.ad_shield_enabled = (line.substr(10) != "0");
         } else if (line.starts_with("cosmetic_hide=")) {
             cfg.cosmetic_hiding_enabled = (line.substr(14) != "0");
-        } else if (line.starts_with("auto_gaming=")) {
-            cfg.auto_gaming_mode = (line.substr(12) != "0");
         } else if (line.starts_with("ui_sounds=")) {
             cfg.ui_sounds_enabled = (line.substr(10) != "0");
+        } else if (line.starts_with("vertical_tabs=")) {
+            cfg.vertical_tabs_enabled = (line.substr(14) != "0");
+        } else if (line.starts_with("sidebar_collapsed=")) {
+            cfg.sidebar_collapsed = (line.substr(18) != "0");
+        } else if (line.starts_with("start_bg=")) {
+            cfg.start_bg_preset = NormalizeStartBgPreset(line.substr(9));
+        } else if (line.starts_with("active_ws=")) {
+            cfg.active_workspace = NormalizeWorkspaceName(line.substr(10));
+        } else if (line.starts_with("ws=")) {
+            const auto body = line.substr(3);
+            const auto tab = body.find('\t');
+            if (tab != std::string::npos) {
+                const std::string ws_name = NormalizeWorkspaceName(body.substr(0, tab));
+                const auto urls_u8 = ParseWorkspaceUrls(body.substr(tab + 1));
+                std::vector<std::wstring> wurls;
+                wurls.reserve(urls_u8.size());
+                for (const auto& u : urls_u8) wurls.push_back(Utf8ToWide(u));
+                cfg.workspaces[ws_name] = std::move(wurls);
+            }
         } else if (line.starts_with("custom_block=")) {
             const auto dom = NormalizeBlockDomain(line.substr(13));
             if (!dom.empty()) cfg.custom_ad_domains.insert(dom);
@@ -238,8 +255,17 @@ void SaveConfig(const AppConfig& cfg) {
         out << "auto_update=" << (cfg.auto_install_updates ? "1" : "0") << "\n";
         out << "ad_shield=" << (cfg.ad_shield_enabled ? "1" : "0") << "\n";
         out << "cosmetic_hide=" << (cfg.cosmetic_hiding_enabled ? "1" : "0") << "\n";
-        out << "auto_gaming=" << (cfg.auto_gaming_mode ? "1" : "0") << "\n";
         out << "ui_sounds=" << (cfg.ui_sounds_enabled ? "1" : "0") << "\n";
+        out << "vertical_tabs=" << (cfg.vertical_tabs_enabled ? "1" : "0") << "\n";
+        out << "sidebar_collapsed=" << (cfg.sidebar_collapsed ? "1" : "0") << "\n";
+        out << "start_bg=" << NormalizeStartBgPreset(cfg.start_bg_preset) << "\n";
+        out << "active_ws=" << NormalizeWorkspaceName(cfg.active_workspace) << "\n";
+        for (const auto& [ws_name, wurls] : cfg.workspaces) {
+            std::vector<std::string> u8;
+            u8.reserve(wurls.size());
+            for (const auto& wu : wurls) u8.push_back(WideToUtf8(wu));
+            out << "ws=" << NormalizeWorkspaceName(ws_name) << "\t" << SerializeWorkspaceUrls(u8) << "\n";
+        }
         for (const auto& h : cfg.shield_whitelist) {
             out << "shield_allow=" << h << "\n";
         }
