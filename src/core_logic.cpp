@@ -32,6 +32,11 @@ std::string ToLowerAscii(std::string_view sv) {
     return out;
 }
 
+bool ShouldDeferExtensionNavigation(std::string_view url, bool extensions_waking) {
+    if (!extensions_waking) return false;
+    return url.starts_with("chrome-extension://") || url.starts_with("extension://");
+}
+
 bool ShouldRetryExtensionPopupLoad(std::string_view url, bool ext_enabled, bool already_retried, bool used_fallback) {
     if (!ext_enabled || already_retried || used_fallback) return false;
     return url.starts_with("chrome-extension://");
@@ -1251,11 +1256,28 @@ std::string BuildExtensionFallbackPopupHtml(std::string_view ext_name,
       << "<div class='btns'>"
       << "<button class='primary' onclick=\"window.chrome.webview.postMessage('ext_popup_toggle:" << id_esc << ":" << (enabled ? "0" : "1") << "')\">"
       << (enabled ? "Disable Extension" : "Enable Extension") << "</button>"
-      << "<button onclick=\"window.chrome.webview.postMessage('ext_popup_mgr:')\">Manage Extensions</button>"
+      << "<button onclick=\"window.chrome.webview.postMessage('ext_popup_reload:" << id_esc << "')\">Reload</button>"
+      << "<button onclick=\"window.chrome.webview.postMessage('ext_popup_mgr:')\">Manage</button>"
       << "</div></body></html>";
     return h.str();
 }
 
+
+std::string BuildExtensionLoadingPopupHtml(std::string_view ext_name, std::string_view accent_hex) {
+    const std::string name_esc = HtmlEscape(ext_name.empty() ? "Extension" : ext_name);
+    const std::string acc = accent_hex.empty() ? "#38bdf8" : std::string(accent_hex);
+    std::ostringstream h;
+    h << "<!doctype html><html lang='en'><head><meta charset='utf-8'>"
+      << "<style>*{box-sizing:border-box;margin:0;padding:0;font-family:'Segoe UI',system-ui,sans-serif}"
+      << "body{background:#121824;color:#e2e8f0;padding:24px 18px;min-width:300px;display:flex;align-items:center;gap:12px}"
+      << ".spin{width:18px;height:18px;border:2.5px solid #243044;border-top-color:" << acc << ";border-radius:50%;animation:sp .7s linear infinite;flex-shrink:0}"
+      << "@keyframes sp{to{transform:rotate(360deg)}}"
+      << ".t{font-size:13.5px;font-weight:600;color:#f1f5f9}"
+      << ".s{font-size:11.5px;color:#94a3b8;margin-top:2px}"
+      << "</style></head><body><div class='spin'></div><div><div class='t'>Starting " << name_esc << "...</div>"
+      << "<div class='s'>Waking extension runtime</div></div></body></html>";
+    return h.str();
+}
 
 std::string FormatUpdateErrorSummary(std::string_view raw_log) {
     std::string s = Trim(raw_log);

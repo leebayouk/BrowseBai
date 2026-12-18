@@ -551,6 +551,17 @@ int main() {
     assert(!ShouldRetryExtensionPopupLoad("", true, false, false));
     assert(!ShouldRetryExtensionPopupLoad("https://example.com/", true, false, false));
 
-    std::cout << "All BrowseBai v1.7.5 pure-logic tests passed (44 suites).\n";
+    
+    // 45. v1.7.6: Serialized extension wake deferral & loading popup HTML
+    assert(ShouldDeferExtensionNavigation("chrome-extension://ejoleppdfgjdndddcjoehopknmiglojp/popup.html", true));
+    assert(!ShouldDeferExtensionNavigation("chrome-extension://ejoleppdfgjdndddcjoehopknmiglojp/popup.html", false));
+    assert(!ShouldDeferExtensionNavigation("https://www.youtube.com/", true));
+    const std::string load_html = BuildExtensionLoadingPopupHtml("Mister Download Manager", "#22d3ee");
+    assert(load_html.find("Starting Mister Download Manager...") != std::string::npos);
+    assert(load_html.find("#22d3ee") != std::string::npos);
+    const std::string fb_html176 = BuildExtensionFallbackPopupHtml("MDM", "ejoleppdfgjdndddcjoehopknmiglojp", true, "#38bdf8");
+    assert(fb_html176.find("ext_popup_reload:ejoleppdfgjdndddcjoehopknmiglojp") != std::string::npos);
+
+    std::cout << "All BrowseBai v1.7.6 pure-logic tests passed (45 suites).\n";
     return 0;
 }

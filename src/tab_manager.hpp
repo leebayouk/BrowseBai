@@ -243,6 +243,8 @@ public:
     void SoftReloadExtensionById(const std::wstring& ext_id,
                                  std::function<void(bool ok)> on_done);
     void WakeEnabledExtensions(std::function<void(int woke_count)> on_done);
+    bool IsExtensionsWaking() const { return m_extensionsWaking; }
+    void WhenExtensionsReady(std::function<void()> cb);
     void RemoveExtensionById(const std::wstring& ext_id,
                              std::function<void(bool ok, const std::wstring& message)> on_done);
 
@@ -324,6 +326,8 @@ private:
     uint64_t m_pooledAtMs = 0;
     UINT32 m_browserPid = 0;
     bool m_profileNotified = false;
+    bool m_extensionsWaking = false;
+    std::vector<std::function<void()>> m_onExtensionsReady;
     bool m_historyDirty = false;
     std::shared_ptr<std::atomic<bool>> m_alive;
     std::function<void(bool)> m_onStateChanged;

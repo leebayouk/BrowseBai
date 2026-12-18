@@ -1586,6 +1586,7 @@ private:
                                 if (ok) *any_ok = true;
                                 if (m_savedExtsRestoring > 0) --m_savedExtsRestoring;
                                 if (m_savedExtsRestoring == 0) {
+                                    if (*any_ok) m_extensionsWokenOnStartup = true;
                                     RefreshExtensionsAndMaybeDetect(run_detector);
                                     if (*any_ok && m_tabs) {
                                         if (const auto* tab = m_tabs->ActiveTab();
