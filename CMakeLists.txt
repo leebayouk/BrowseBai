@@ -41,7 +41,7 @@ if(WIN32)
     target_compile_definitions(BrowseBai PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
 
     target_link_libraries(BrowseBai PRIVATE
-        "${WEBVIEW2_DIR}/build/native/x64/WebView2LoaderStatic.lib"
+        "${WEBVIEW2_DIR}/build/native/x64/WebView2Loader.dll.lib"
         "${ADBLOCK_FFI_LIB}"
         d2d1
         dwrite
@@ -63,5 +63,8 @@ if(WIN32)
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${CMAKE_SOURCE_DIR}/filters/default_filters.txt"
             "$<TARGET_FILE_DIR:BrowseBai>/filters/default_filters.txt"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${WEBVIEW2_DIR}/build/native/x64/WebView2Loader.dll"
+            "$<TARGET_FILE_DIR:BrowseBai>/WebView2Loader.dll"
     )
 endif()
