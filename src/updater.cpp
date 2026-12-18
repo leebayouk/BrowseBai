@@ -69,10 +69,10 @@ bool HttpGetUrl(const std::wstring& full_url,
         return false;
     }
 
-    HINTERNET hSession = WinHttpOpen(L"BrowseBai-Updater/1.4", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+    HINTERNET hSession = WinHttpOpen(L"BrowseBai-Updater/1.6", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
                                      WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     if (!hSession) {
-        hSession = WinHttpOpen(L"BrowseBai-Updater/1.4", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+        hSession = WinHttpOpen(L"BrowseBai-Updater/1.6", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
                                WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     }
     if (!hSession) {
@@ -161,6 +161,81 @@ bool HttpGetUrl(const std::wstring& full_url,
     return ok;
 }
 
+bool HttpGetRedirectLocation(const std::wstring& full_url,
+                             std::wstring& location_out,
+                             DWORD& http_status_out,
+                             DWORD& win_err_out) {
+    location_out.clear();
+    http_status_out = 0;
+    win_err_out = 0;
+
+    const auto parsed = CrackUrl(full_url);
+    if (!parsed.valid) {
+        win_err_out = ERROR_WINHTTP_INVALID_URL;
+        return false;
+    }
+
+    HINTERNET hSession = WinHttpOpen(L"BrowseBai-Updater/1.6", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+                                     WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    if (!hSession) {
+        hSession = WinHttpOpen(L"BrowseBai-Updater/1.6", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+                               WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    }
+    if (!hSession) {
+        win_err_out = GetLastError();
+        return false;
+    }
+
+    WinHttpSetTimeouts(hSession, 8000, 8000, 12000, 15000);
+
+    HINTERNET hConnect = WinHttpConnect(hSession, parsed.host.c_str(), parsed.port, 0);
+    if (!hConnect) {
+        win_err_out = GetLastError();
+        WinHttpCloseHandle(hSession);
+        return false;
+    }
+
+    const DWORD flags = parsed.is_https ? WINHTTP_FLAG_SECURE : 0;
+    HINTERNET hRequest = WinHttpOpenRequest(hConnect, L"HEAD", parsed.path_and_query.c_str(), nullptr,
+                                            WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, flags);
+    bool ok = false;
+    if (hRequest) {
+        DWORD no_redirect = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
+        WinHttpSetOption(hRequest, WINHTTP_OPTION_REDIRECT_POLICY, &no_redirect, sizeof(no_redirect));
+
+        if (WinHttpSendRequest(hRequest, WINHTTP_NO_ADDITIONAL_HEADERS, 0,
+                               WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
+            WinHttpReceiveResponse(hRequest, nullptr)) {
+            DWORD sz = sizeof(http_status_out);
+            WinHttpQueryHeaders(hRequest, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                                WINHTTP_HEADER_NAME_BY_INDEX, &http_status_out, &sz, WINHTTP_NO_HEADER_INDEX);
+            if (http_status_out >= 300 && http_status_out < 400) {
+                DWORD loc_bytes = 0;
+                WinHttpQueryHeaders(hRequest, WINHTTP_QUERY_LOCATION, WINHTTP_HEADER_NAME_BY_INDEX,
+                                    WINHTTP_NO_OUTPUT_BUFFER, &loc_bytes, WINHTTP_NO_HEADER_INDEX);
+                if (GetLastError() == ERROR_INSUFFICIENT_BUFFER && loc_bytes >= sizeof(wchar_t)) {
+                    std::wstring buf(loc_bytes / sizeof(wchar_t), L'\0');
+                    if (WinHttpQueryHeaders(hRequest, WINHTTP_QUERY_LOCATION, WINHTTP_HEADER_NAME_BY_INDEX,
+                                            buf.data(), &loc_bytes, WINHTTP_NO_HEADER_INDEX)) {
+                        while (!buf.empty() && buf.back() == L'\0') buf.pop_back();
+                        location_out = std::move(buf);
+                        ok = !location_out.empty();
+                    }
+                }
+            }
+        } else {
+            win_err_out = GetLastError();
+        }
+        WinHttpCloseHandle(hRequest);
+    } else {
+        win_err_out = GetLastError();
+    }
+
+    WinHttpCloseHandle(hConnect);
+    WinHttpCloseHandle(hSession);
+    return ok;
+}
+
 std::string EscapePsSingleQuote(const std::string& s) {
     std::string out;
     out.reserve(s.size());
@@ -224,6 +299,39 @@ bool ComputeFileSha256Hex(const std::filesystem::path& file_path, std::string& h
 
 UpdateCheckResult CheckForGitHubUpdate() {
     UpdateCheckResult res;
+    const std::string owner_u8 = WideToUtf8(kGitHubOwner);
+    const std::string repo_u8 = WideToUtf8(kGitHubRepo);
+
+    // 1. Primary path: GitHub releases/latest redirect (zero REST API rate limit!)
+    {
+        const std::wstring web_latest =
+            std::wstring(L"https://github.com/") + kGitHubOwner + L"/" + kGitHubRepo + L"/releases/latest";
+        std::wstring location;
+        DWORD r_status = 0, r_err = 0;
+        if (HttpGetRedirectLocation(web_latest, location, r_status, r_err)) {
+            const std::string tag = ExtractReleaseTagFromRedirectUrl(WideToUtf8(location));
+            if (!tag.empty()) {
+                res.checked = true;
+                res.http_status = static_cast<int>(r_status);
+                res.latest_tag = tag;
+                res.zip_asset_name = "BrowseBai-" + tag + "-win64.zip";
+                const std::string dl_base =
+                    "https://github.com/" + owner_u8 + "/" + repo_u8 + "/releases/download/" + tag + "/";
+                res.zip_download_url = dl_base + res.zip_asset_name;
+                res.sums_download_url = dl_base + "SHA256SUMS.txt";
+                res.update_available = IsNewerVersion(kAppVersionUtf8, res.latest_tag);
+                if (res.update_available) {
+                    res.message = L"Update available: " + Utf8ToWide(res.latest_tag) + L" (installed: v" + kAppVersion + L").";
+                } else {
+                    res.message = L"BrowseBai v" + std::wstring(kAppVersion) + L" is up to date (latest: " +
+                                  Utf8ToWide(res.latest_tag) + L").";
+                }
+                return res;
+            }
+        }
+    }
+
+    // 2. Fallback path: GitHub REST API (handles pre-releases or custom asset names)
     const std::wstring base = std::wstring(L"https://api.github.com/repos/") + kGitHubOwner + L"/" + kGitHubRepo;
     std::string json;
     DWORD status = 0;
@@ -236,8 +344,8 @@ UpdateCheckResult CheckForGitHubUpdate() {
 
     res.http_status = static_cast<int>(status);
     if (!fetched) {
-        if (status == 403) {
-            res.message = L"GitHub API rate limit reached (HTTP 403). Try again in a few minutes.";
+        if (status == 403 || status == 429) {
+            res.message = L"GitHub API rate limit reached (HTTP " + std::to_wstring(status) + L"). Try again in a few minutes.";
         } else if (status == 404) {
             res.message = L"No published GitHub releases found yet (HTTP 404).";
         } else if (status != 0) {

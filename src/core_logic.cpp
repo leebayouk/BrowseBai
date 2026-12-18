@@ -308,6 +308,25 @@ ParsedGitHubRelease ParseGitHubReleaseJson(std::string_view json) {
     return out;
 }
 
+std::string ExtractReleaseTagFromRedirectUrl(std::string_view location_url) {
+    std::string s = Trim(location_url);
+    if (s.empty()) return {};
+    const size_t q = s.find_first_of("?#");
+    if (q != std::string::npos) s.resize(q);
+    while (!s.empty() && s.back() == '/') s.pop_back();
+
+    static constexpr std::string_view kMarker = "/releases/tag/";
+    const size_t pos = ToLowerAscii(s).rfind(kMarker);
+    if (pos == std::string::npos) return {};
+    std::string tag = s.substr(pos + kMarker.size());
+    if (tag.empty() || tag.find('/') != std::string::npos) return {};
+    // Require at least one digit so non-version pages are rejected
+    if (std::none_of(tag.begin(), tag.end(), [](unsigned char c) { return std::isdigit(c) != 0; })) {
+        return {};
+    }
+    return tag;
+}
+
 bool IsValidExtensionId(std::string_view id) {
     if (id.size() != 32) return false;
     return std::all_of(id.begin(), id.end(), [](unsigned char c) {

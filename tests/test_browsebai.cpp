@@ -266,6 +266,13 @@ int main() {
     assert(std::abs(ClampSplitRatio(0.9f) - 0.75f) < 1e-4f);
     assert(std::abs(ClampSplitRatio(0.55f) - 0.55f) < 1e-4f);
 
-    std::cout << "All BrowseBai v1.6.0 pure-logic tests passed (19 suites).\n";
+    
+    // 20. v1.6.1: Rate-limit-free GitHub releases/latest redirect tag parsing
+    assert(ExtractReleaseTagFromRedirectUrl("https://github.com/leebayouk/BrowseBai/releases/tag/v1.6.1") == "v1.6.1");
+    assert(ExtractReleaseTagFromRedirectUrl("/leebayouk/BrowseBai/releases/tag/v1.6.1/?ref=test") == "v1.6.1");
+    assert(ExtractReleaseTagFromRedirectUrl("https://github.com/leebayouk/BrowseBai/releases").empty());
+    assert(ExtractReleaseTagFromRedirectUrl("https://github.com/login").empty());
+
+    std::cout << "All BrowseBai v1.6.1 pure-logic tests passed (20 suites).\n";
     return 0;
 }

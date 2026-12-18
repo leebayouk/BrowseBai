@@ -167,4 +167,6 @@ bool IsBlockedAdOrTrackerUrl(std::string_view request_url, std::string_view page
 std::string StripTrackingParams(std::string_view url);
 float ClampSplitRatio(float ratio);
 
+std::string ExtractReleaseTagFromRedirectUrl(std::string_view location_url);
+
 } // namespace browsebai
