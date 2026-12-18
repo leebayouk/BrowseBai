@@ -19,6 +19,9 @@ add_executable(BrowseBaiTests
     src/ui_sounds.cpp
 )
 target_include_directories(BrowseBaiTests PRIVATE src)
+if(WIN32)
+    target_link_libraries(BrowseBaiTests PRIVATE winmm)
+endif()
 add_test(NAME BrowseBaiPureLogicTests COMMAND BrowseBaiTests)
 
 if(WIN32)

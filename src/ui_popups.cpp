@@ -100,7 +100,7 @@ bool AutocompletePopup::EnsureD2D() {
                                    DWRITE_FONT_STRETCH_NORMAL, 13.0f * s, L"en-us", m_titleFmt.GetAddressOf());
         m_dwrite->CreateTextFormat(L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
                                    DWRITE_FONT_STRETCH_NORMAL, 11.2f * s, L"en-us", m_subFmt.GetAddressOf());
-        m_dwrite->CreateTextFormat(L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_SEMIBOLD, DWRITE_FONT_STYLE_NORMAL,
+        m_dwrite->CreateTextFormat(L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_FONT_STYLE_NORMAL,
                                    DWRITE_FONT_STRETCH_NORMAL, 10.5f * s, L"en-us", m_badgeFmt.GetAddressOf());
         if (m_titleFmt) {
             m_titleFmt->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
@@ -430,11 +430,11 @@ bool TabHoverCardPopup::EnsureD2D() {
     }
     if (!m_titleFmt) {
         const float s = m_scale;
-        m_dwrite->CreateTextFormat(L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_SEMIBOLD, DWRITE_FONT_STYLE_NORMAL,
+        m_dwrite->CreateTextFormat(L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_FONT_STYLE_NORMAL,
                                    DWRITE_FONT_STRETCH_NORMAL, 12.8f * s, L"en-us", m_titleFmt.GetAddressOf());
         m_dwrite->CreateTextFormat(L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
                                    DWRITE_FONT_STRETCH_NORMAL, 11.2f * s, L"en-us", m_hostFmt.GetAddressOf());
-        m_dwrite->CreateTextFormat(L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_SEMIBOLD, DWRITE_FONT_STYLE_NORMAL,
+        m_dwrite->CreateTextFormat(L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_FONT_STYLE_NORMAL,
                                    DWRITE_FONT_STRETCH_NORMAL, 10.5f * s, L"en-us", m_pillFmt.GetAddressOf());
         if (m_titleFmt) {
             m_titleFmt->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
