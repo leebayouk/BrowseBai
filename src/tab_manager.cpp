@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <fstream>
 
 using Microsoft::WRL::Callback;
 using Microsoft::WRL::ComPtr;
@@ -59,6 +60,22 @@ bool TryHandoffToExternalDownloader(const std::wstring& url) {
     return false;
 }
 
+
+
+std::string MapWebErrorStatus(COREWEBVIEW2_WEB_ERROR_STATUS st) {
+    switch (st) {
+        case COREWEBVIEW2_WEB_ERROR_STATUS_HOST_NAME_NOT_RESOLVED: return "ERR_NAME_NOT_RESOLVED";
+        case COREWEBVIEW2_WEB_ERROR_STATUS_CANNOT_CONNECT: return "ERR_CONNECTION_REFUSED";
+        case COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_RESET: return "ERR_CONNECTION_RESET";
+        case COREWEBVIEW2_WEB_ERROR_STATUS_DISCONNECTED: return "ERR_INTERNET_DISCONNECTED";
+        case COREWEBVIEW2_WEB_ERROR_STATUS_TIMEOUT: return "ERR_TIMED_OUT";
+        case COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_EXPIRED: return "ERR_CERT_DATE_INVALID";
+        case COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_COMMON_NAME_IS_INCORRECT: return "ERR_CERT_COMMON_NAME_INVALID";
+        case COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_IS_INVALID: return "ERR_CERT_INVALID";
+        case COREWEBVIEW2_WEB_ERROR_STATUS_SERVER_UNREACHABLE: return "ERR_ADDRESS_UNREACHABLE";
+        default: return "ERR_CONNECTION_FAILED";
+    }
+}
 
 std::string MapPermissionKind(COREWEBVIEW2_PERMISSION_KIND kind) {
     switch (kind) {
@@ -202,7 +219,9 @@ void TabManager::Initialize(std::function<void(bool sync_url_bar)> on_state_chan
                             std::function<UiPageSnapshot()> snapshot_provider,
                             std::function<void()> on_profile_ready,
                             std::function<void(const std::wstring& status_url)> on_hover_url,
-                            std::function<void(int current, int total)> on_find_count) {
+                            std::function<void(int current, int total)> on_find_count,
+                            std::function<void(int tab_id)> on_tab_closed,
+                            std::function<void()> on_config_dirty) {
     m_onStateChanged = std::move(on_state_changed);
     m_onFullscreenChanged = std::move(on_fullscreen_changed);
     m_onAccelerator = std::move(on_accelerator);
@@ -211,6 +230,21 @@ void TabManager::Initialize(std::function<void(bool sync_url_bar)> on_state_chan
     m_onProfileReady = std::move(on_profile_ready);
     m_onHoverUrl = std::move(on_hover_url);
     m_onFindCount = std::move(on_find_count);
+    m_onTabClosed = std::move(on_tab_closed);
+    m_onConfigDirty = std::move(on_config_dirty);
+
+    // Restore persistent download history
+    for (const auto& sd : m_config.saved_downloads) {
+        auto item = std::make_unique<DownloadItem>();
+        item->id = m_nextDownloadId++;
+        item->filename = sd.filename;
+        item->url = sd.url;
+        item->save_path = sd.save_path;
+        item->bytes_received = sd.total_bytes;
+        item->total_bytes = sd.total_bytes;
+        item->status = DownloadStatus::Completed;
+        m_downloads.push_back(std::move(item));
+    }
 
     auto options = Microsoft::WRL::Make<CoreWebView2EnvironmentOptions>();
     options->put_AdditionalBrowserArguments(
@@ -304,6 +338,7 @@ int TabManager::OpenOrFocusInternalTab(const std::wstring& internal_url) {
 void TabManager::CloseTab(int index) {
     if (index < 0 || index >= static_cast<int>(m_tabs.size())) return;
     const bool was_fs = m_tabs[index]->contains_fullscreen;
+    const int closed_id = m_tabs[index]->id;
     if (!m_tabs[index]->is_private && IsRestorableTabUrl(WideToUtf8(m_tabs[index]->url))) {
         m_closedTabs.push_back(m_tabs[index]->url);
         if (m_closedTabs.size() > 30) {
@@ -315,6 +350,7 @@ void TabManager::CloseTab(int index) {
         m_tabs[index]->controller->Close();
     }
     m_tabs.erase(m_tabs.begin() + index);
+    if (m_onTabClosed) m_onTabClosed(closed_id);
     if (was_fs && m_onFullscreenChanged) {
         m_onFullscreenChanged(false);
     }
@@ -517,6 +553,12 @@ void TabManager::AttachWebViewToTab(int tab_id) {
 
             ApplyProfileSettingsToTab(tab->webview.Get());
 
+            // Eliminate white flash while new pages initialize
+            ComPtr<ICoreWebView2Controller2> ctrl2;
+            if (SUCCEEDED(controller->QueryInterface(IID_PPV_ARGS(&ctrl2))) && ctrl2) {
+                COREWEBVIEW2_COLOR dark_bg{255, 14, 18, 26};
+                ctrl2->put_DefaultBackgroundColor(dark_bg);
+            }
             const bool is_active = (ActiveTab() == tab);
             controller->put_Bounds(m_viewport);
             controller->put_IsVisible(is_active ? TRUE : FALSE);
@@ -851,11 +893,31 @@ void TabManager::AttachWebViewToTab(int tab_id) {
 
             tab->webview->add_NavigationCompleted(
                 Callback<ICoreWebView2NavigationCompletedEventHandler>(
-                    [this, alive, tab_id](ICoreWebView2* sender, ICoreWebView2NavigationCompletedEventArgs*) -> HRESULT {
+                    [this, alive, tab_id](ICoreWebView2* sender, ICoreWebView2NavigationCompletedEventArgs* args) -> HRESULT {
                         if (!alive->load(std::memory_order_acquire)) return S_OK;
                         BrowserTab* t = FindTabById(tab_id);
                         if (!t) return S_OK;
                         t->is_loading = false;
+
+                        if (args && !t->is_internal_page) {
+                            BOOL ok = TRUE;
+                            args->get_IsSuccess(&ok);
+                            if (!ok) {
+                                COREWEBVIEW2_WEB_ERROR_STATUS err_st{};
+                                args->get_WebErrorStatus(&err_st);
+                                if (err_st != COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED &&
+                                    err_st != COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_ABORTED) {
+                                    const std::string failed_url = WideToUtf8(t->url);
+                                    if (failed_url.starts_with("http://") || failed_url.starts_with("https://")) {
+                                        t->is_internal_page = true;
+                                        sender->NavigateToString(
+                                            Utf8ToWide(BuildErrorPageHtml(failed_url, MapWebErrorStatus(err_st))).c_str());
+                                        NotifyChanged(true);
+                                        return S_OK;
+                                    }
+                                }
+                            }
+                        }
 
                         BOOL back = FALSE, fwd = FALSE;
                         sender->get_CanGoBack(&back);
@@ -884,6 +946,15 @@ void TabManager::AttachWebViewToTab(int tab_id) {
                             }
                         }
 
+                        if (!t->is_internal_page && t->controller) {
+                            const std::string host = ExtractHost(WideToUtf8(t->url));
+                            auto zit = m_config.zoom_by_host.find(host);
+                            const double target_z = (zit != m_config.zoom_by_host.end()) ? zit->second : 1.0;
+                            if (std::abs(t->zoom_factor - target_z) > 0.005) {
+                                t->zoom_factor = target_z;
+                                t->controller->put_ZoomFactor(target_z);
+                            }
+                        }
                         FetchFaviconForTab(tab_id);
                         NotifyChanged(true);
                         return S_OK;
@@ -1181,47 +1252,51 @@ void TabManager::FindInActivePage(const std::wstring& query, bool backwards) {
         return;
     }
 
-    // Highlight all matches and step through them, returning "current/total"
+    // Zero-DOM-mutation Find using CSS Custom Highlight API (CSS.highlights + Range objects)
     std::wstring script =
         L"(() => {"
         L"const q = '" + JsEscapeW(query) + L"';"
         L"const back = " + (backwards ? L"true" : L"false") + L";"
         L"const ql = q.toLowerCase();"
-        L"let st = window.__bbFind || {q:'', idx:-1, marks:[]};"
-        L"function clearMarks(){"
-        L"  for (const m of st.marks) { if (m && m.parentNode) { m.replaceWith(document.createTextNode(m.textContent)); } }"
-        L"  st.marks = [];"
+        L"if (typeof CSS === 'undefined' || !CSS.highlights || typeof Highlight === 'undefined') {"
+        L"  const ok = window.find(q, false, back, true, false, false, false);"
+        L"  return ok ? '1/1' : '0/0';"
         L"}"
+        L"if (!document.getElementById('bb-find-hl-style')) {"
+        L"  const stEl = document.createElement('style'); stEl.id = 'bb-find-hl-style';"
+        L"  stEl.textContent = '::highlight(bb-find-all){background:#facc15;color:#0e121a;} ::highlight(bb-find-active){background:#38bdf8;color:#0e121a;}';"
+        L"  (document.head || document.documentElement).appendChild(stEl);"
+        L"}"
+        L"let st = window.__bbFind || {q:'', idx:-1, ranges:[]};"
         L"if (st.q !== ql) {"
-        L"  clearMarks(); st.q = ql; st.idx = -1;"
+        L"  st.q = ql; st.idx = -1; st.ranges = [];"
         L"  const w = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_TEXT);"
-        L"  const nodes = []; let n;"
+        L"  let n;"
         L"  while ((n = w.nextNode())) {"
         L"    if (!n.parentElement) continue;"
         L"    const tag = n.parentElement.tagName;"
         L"    if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'NOSCRIPT') continue;"
-        L"    if (n.nodeValue && n.nodeValue.toLowerCase().includes(ql)) nodes.push(n);"
-        L"  }"
-        L"  for (const tn of nodes) {"
-        L"    const txt = tn.nodeValue; const low = txt.toLowerCase();"
-        L"    const frag = document.createDocumentFragment(); let pos = 0, hit;"
+        L"    const txt = n.nodeValue; if (!txt) continue;"
+        L"    const low = txt.toLowerCase(); let pos = 0, hit;"
         L"    while ((hit = low.indexOf(ql, pos)) !== -1) {"
-        L"      if (hit > pos) frag.appendChild(document.createTextNode(txt.slice(pos, hit)));"
-        L"      const mk = document.createElement('mark'); mk.className='bb-find-mark';"
-        L"      mk.style.cssText='background:#facc15;color:#0e121a;border-radius:2px;padding:0 1px;';"
-        L"      mk.textContent = txt.slice(hit, hit + q.length);"
-        L"      frag.appendChild(mk); st.marks.push(mk); pos = hit + q.length;"
+        L"      const r = new Range(); r.setStart(n, hit); r.setEnd(n, hit + q.length);"
+        L"      st.ranges.push(r); pos = hit + q.length;"
+        L"      if (st.ranges.length >= 2000) break;"
         L"    }"
-        L"    if (pos < txt.length) frag.appendChild(document.createTextNode(txt.slice(pos)));"
-        L"    tn.parentNode.replaceChild(frag, tn);"
+        L"    if (st.ranges.length >= 2000) break;"
         L"  }"
+        L"  if (st.ranges.length > 0) CSS.highlights.set('bb-find-all', new Highlight(...st.ranges));"
+        L"  else CSS.highlights.delete('bb-find-all');"
         L"}"
-        L"const total = st.marks.length;"
+        L"const total = st.ranges.length;"
         L"if (total > 0) {"
-        L"  if (st.idx >= 0 && st.idx < total) st.marks[st.idx].style.background='#facc15';"
         L"  st.idx = back ? ((st.idx <= 0 ? total : st.idx) - 1) : ((st.idx + 1) % total);"
-        L"  st.marks[st.idx].style.background='#38bdf8';"
-        L"  st.marks[st.idx].scrollIntoView({behavior:'smooth', block:'center'});"
+        L"  const cur = st.ranges[st.idx];"
+        L"  CSS.highlights.set('bb-find-active', new Highlight(cur));"
+        L"  const el = cur.startContainer.parentElement;"
+        L"  if (el && el.scrollIntoView) el.scrollIntoView({behavior:'smooth', block:'center'});"
+        L"} else {"
+        L"  CSS.highlights.delete('bb-find-active');"
         L"}"
         L"window.__bbFind = st;"
         L"return (total > 0 ? (st.idx + 1) : 0) + '/' + total;"
@@ -1253,9 +1328,12 @@ void TabManager::ClearFindInActivePage() {
     auto* tab = ActiveTab();
     if (tab && tab->webview) {
         tab->webview->ExecuteScript(
-            L"(() => { const st = window.__bbFind; if (st && st.marks) {"
-            L"for (const m of st.marks) { if (m && m.parentNode) m.replaceWith(document.createTextNode(m.textContent)); }"
-            L"} window.__bbFind = null; })();",
+            L"(() => {"
+            L"  if (typeof CSS !== 'undefined' && CSS.highlights) {"
+            L"    CSS.highlights.delete('bb-find-all'); CSS.highlights.delete('bb-find-active');"
+            L"  }"
+            L"  window.__bbFind = null;"
+            L"})();",
             nullptr);
     }
     if (m_onFindCount) m_onFindCount(0, 0);
@@ -1308,6 +1386,87 @@ void TabManager::ToggleDownloadPauseById(int dl_id) {
     }
 }
 
+void TabManager::ShowPrintDialog() {
+    auto* tab = ActiveTab();
+    if (!tab || !tab->webview) return;
+    ComPtr<ICoreWebView2_16> wv16;
+    if (SUCCEEDED(tab->webview.As(&wv16)) && wv16) {
+        wv16->ShowPrintUI(COREWEBVIEW2_PRINT_DIALOG_KIND_BROWSER);
+    } else {
+        tab->webview->ExecuteScript(L"window.print();", nullptr);
+    }
+}
+
+void TabManager::OpenDevTools() {
+    if (auto* tab = ActiveTab(); tab && tab->webview) {
+        tab->webview->OpenDevToolsWindow();
+    }
+}
+
+void TabManager::ViewPageSource() {
+    auto* tab = ActiveTab();
+    if (!tab || tab->is_internal_page) return;
+    const std::string u = WideToUtf8(tab->url);
+    if (u.starts_with("http://") || u.starts_with("https://")) {
+        CreateTab(L"view-source:" + tab->url, true, tab->is_private);
+    }
+}
+
+void TabManager::SaveActivePageToFile(const std::filesystem::path& target_path,
+                                      std::function<void(bool ok)> on_done) {
+    auto* tab = ActiveTab();
+    if (!tab || !tab->webview) {
+        if (on_done) on_done(false);
+        return;
+    }
+    auto alive = m_alive;
+    tab->webview->ExecuteScript(
+        L"document.documentElement ? document.documentElement.outerHTML : ''",
+        Callback<ICoreWebView2ExecuteScriptCompletedHandler>(
+            [alive, target_path, on_done](HRESULT err, LPCWSTR result_json) -> HRESULT {
+                if (!alive->load(std::memory_order_acquire)) return S_OK;
+                if (FAILED(err) || !result_json) {
+                    if (on_done) on_done(false);
+                    return S_OK;
+                }
+                // Decode JSON string returned by ExecuteScript
+                const std::string raw = WideToUtf8(result_json);
+                std::string html;
+                if (raw.size() >= 2 && raw.front() == '"' && raw.back() == '"') {
+                    html.reserve(raw.size());
+                    for (size_t i = 1; i + 1 < raw.size(); ++i) {
+                        if (raw[i] == '\\' && i + 2 < raw.size()) {
+                            char e = raw[++i];
+                            if (e == 'n') html.push_back('\n');
+                            else if (e == 'r') html.push_back('\r');
+                            else if (e == 't') html.push_back('\t');
+                            else if (e == '"' || e == '\\' || e == '/') html.push_back(e);
+                            else if (e == 'u' && i + 4 < raw.size() - 1) {
+                                int code = 0;
+                                try { code = std::stoi(raw.substr(i + 1, 4), nullptr, 16); } catch (...) {}
+                                if (code >= 0 && code < 128) html.push_back(static_cast<char>(code));
+                                i += 4;
+                            }
+                        } else {
+                            html.push_back(raw[i]);
+                        }
+                    }
+                }
+                std::ofstream out(target_path, std::ios::binary | std::ios::trunc);
+                const bool ok = out.is_open() && !html.empty();
+                if (ok) out.write(html.data(), static_cast<std::streamsize>(html.size()));
+                if (on_done) on_done(ok);
+                return S_OK;
+            }).Get());
+}
+
+void TabManager::OpenDownloadFileById(int dl_id) {
+    auto* d = FindDownloadById(dl_id);
+    if (d && !d->save_path.empty()) {
+        ShellExecuteW(nullptr, L"open", d->save_path.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    }
+}
+
 void TabManager::OpenDownloadFolderById(int dl_id) {
     auto* d = FindDownloadById(dl_id);
     if (d && !d->save_path.empty()) {
@@ -1325,7 +1484,16 @@ void TabManager::DismissDownloadById(int dl_id) {
     if (d->op && (d->status == DownloadStatus::InProgress || d->status == DownloadStatus::Paused)) {
         d->op->Cancel();
     }
+    const std::wstring rem_path = d->save_path;
     m_downloads.erase(it);
+    if (!rem_path.empty()) {
+        auto sit = std::remove_if(m_config.saved_downloads.begin(), m_config.saved_downloads.end(),
+                                  [&](const SavedDownloadItem& s) { return s.save_path == rem_path; });
+        if (sit != m_config.saved_downloads.end()) {
+            m_config.saved_downloads.erase(sit, m_config.saved_downloads.end());
+            if (m_onConfigDirty) m_onConfigDirty();
+        }
+    }
     NotifyChanged(false);
     PushSnapshotToInternalTabs();
 }

@@ -112,7 +112,9 @@ public:
                     std::function<UiPageSnapshot()> snapshot_provider,
                     std::function<void()> on_profile_ready,
                     std::function<void(const std::wstring& status_url)> on_hover_url,
-                    std::function<void(int current, int total)> on_find_count);
+                    std::function<void(int current, int total)> on_find_count,
+                    std::function<void(int tab_id)> on_tab_closed,
+                    std::function<void()> on_config_dirty);
 
     int CreateTab(const std::wstring& initial_url, bool activate = true, bool is_private = false, bool lazy = false);
     int OpenOrFocusInternalTab(const std::wstring& internal_url);
@@ -136,6 +138,11 @@ public:
     bool AreAllAudibleMuted() const;
     void ToggleMuteAllAudibleTabs();
     void TriggerActivePictureInPicture();
+    void ShowPrintDialog();
+    void OpenDevTools();
+    void ViewPageSource();
+    void SaveActivePageToFile(const std::filesystem::path& target_path,
+                              std::function<void(bool ok)> on_done);
     const PendingPermissionPrompt* ActivePermissionPrompt() const;
     void ResolvePendingPermission(bool allow, bool remember);
     void ToggleTabPin(int index);
@@ -160,6 +167,7 @@ public:
     const std::vector<std::unique_ptr<DownloadItem>>& Downloads() const { return m_downloads; }
     const DownloadItem* LatestDownload() const;
     void ToggleDownloadPauseById(int dl_id);
+    void OpenDownloadFileById(int dl_id);
     void OpenDownloadFolderById(int dl_id);
     void DismissDownloadById(int dl_id);
     void ToggleLatestDownloadPause();
@@ -224,6 +232,8 @@ private:
     std::function<void()> m_onProfileReady;
     std::function<void(const std::wstring&)> m_onHoverUrl;
     std::function<void(int, int)> m_onFindCount;
+    std::function<void(int)> m_onTabClosed;
+    std::function<void()> m_onConfigDirty;
 };
 
 } // namespace browsebai

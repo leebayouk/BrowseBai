@@ -156,6 +156,17 @@ void ChromeRenderer::BuildCachedGeometries() {
     make_arc(m_speakerArc2, 5.2f, 5.4f, 4.4f, -4.7f, 4.7f);
 }
 
+void ChromeRenderer::PruneTab(int tab_id) {
+    m_faviconCache.erase(tab_id);
+    m_tabAnimX.erase(tab_id);
+    m_hitsDirty = true;
+}
+
+void ChromeRenderer::PruneExtensionIcon(const std::wstring& ext_id) {
+    m_extIconCache.erase(ext_id);
+    m_hitsDirty = true;
+}
+
 void ChromeRenderer::ReleaseResources() {
     m_faviconCache.clear();
     m_extIconCache.clear();
@@ -241,7 +252,7 @@ int ChromeRenderer::FindBarTopY(bool show_bm, bool has_update, bool has_perm, bo
 int ChromeRenderer::RightToolbarWidth(bool show_zoom_pill, bool show_media_pill, size_t pinned_ext_count) const {
     const float s = m_metrics.scale;
     const size_t capped = std::min<size_t>(6, pinned_ext_count);
-    float w = 188.0f * s;
+    float w = 154.0f * s;
     if (capped > 0) w += static_cast<float>(capped) * 34.0f * s + 6.0f * s;
     if (show_media_pill) w += 36.0f * s;
     if (show_zoom_pill) w += 54.0f * s;
@@ -395,10 +406,9 @@ void ChromeRenderer::RebuildHitRegions(const ChromeRenderState& state) {
         m_hits.push_back({k, idx, D2D1::RectF(rx - bw, ny1, rx, ny2)});
         rx -= (bw + 4.0f * s);
     };
-    push_right(HitKind::Settings, -1, 32.0f * s);
+    push_right(HitKind::AppMenu, -1, 32.0f * s);
     push_right(HitKind::Extensions, -1, 32.0f * s);
     push_right(HitKind::Downloads, -1, 32.0f * s);
-    push_right(HitKind::HistoryBtn, -1, 32.0f * s);
     push_right(HitKind::Bookmark, -1, 32.0f * s);
 
     if (state.pinned_extensions && !state.pinned_extensions->empty()) {
@@ -501,6 +511,7 @@ const wchar_t* ChromeRenderer::TooltipForHit(HitKind kind) const {
         case HitKind::Downloads: return L"Downloads (Ctrl+J)";
         case HitKind::Extensions: return L"Extensions & Store";
         case HitKind::Settings: return L"Settings & Updates (Ctrl+,)";
+        case HitKind::AppMenu: return L"BrowseBai Menu (Tabs, Zoom, Print, Tools, Settings)";
         case HitKind::Minimize: return L"Minimize";
         case HitKind::Maximize: return L"Maximize / Restore";
         case HitKind::Close: return L"Close BrowseBai";
@@ -642,6 +653,14 @@ void ChromeRenderer::DrawGlyph(HitKind kind, const D2D1_RECT_F& r, ID2D1Brush* b
         m_dcTarget->DrawRectangle(D2D1::RectF(cx + 1.0f * s, cy + 1.0f * s, cx + 5.5f * s, cy + 5.5f * s), brush, 1.3f * s);
         if (state_flag) {
             m_dcTarget->FillEllipse(D2D1::Ellipse({r.right - 6.0f * s, r.top + 6.0f * s}, 3.5f * s, 3.5f * s), m_brAccent.Get());
+        }
+    } else if (kind == HitKind::AppMenu) {
+        // Original BrowseBai staggered 3-bar menu icon (clean, minimal, easy to recognize)
+        m_dcTarget->DrawLine({cx - 6.0f * s, cy - 4.2f * s}, {cx + 6.0f * s, cy - 4.2f * s}, brush, 1.6f * s);
+        m_dcTarget->DrawLine({cx - 3.5f * s, cy}, {cx + 6.0f * s, cy}, m_brAccent.Get(), 1.6f * s);
+        m_dcTarget->DrawLine({cx - 6.0f * s, cy + 4.2f * s}, {cx + 6.0f * s, cy + 4.2f * s}, brush, 1.6f * s);
+        if (state_flag) {
+            m_dcTarget->FillEllipse(D2D1::Ellipse({r.right - 5.5f * s, r.top + 5.5f * s}, 3.4f * s, 3.4f * s), m_brOk.Get());
         }
     } else if (kind == HitKind::Settings) {
         m_dcTarget->DrawEllipse(D2D1::Ellipse({cx, cy}, 3.2f * s, 3.2f * s), brush, 1.4f * s);
@@ -880,6 +899,7 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
                        hreg.kind == HitKind::Home || hreg.kind == HitKind::Bookmark ||
                        hreg.kind == HitKind::HistoryBtn || hreg.kind == HitKind::Downloads ||
                        hreg.kind == HitKind::Extensions || hreg.kind == HitKind::Settings ||
+                       hreg.kind == HitKind::AppMenu ||
                        hreg.kind == HitKind::FindPrev || hreg.kind == HitKind::FindNext || hreg.kind == HitKind::FindClose) {
                 const bool enabled = (hreg.kind == HitKind::Back) ? (active_tab && active_tab->can_go_back)
                                    : (hreg.kind == HitKind::Forward) ? (active_tab && active_tab->can_go_forward)
@@ -892,7 +912,7 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
                 if (hreg.kind == HitKind::Bookmark) flag = state.active_bookmarked;
                 else if (hreg.kind == HitKind::Reload) flag = (active_tab && active_tab->is_loading);
                 else if (hreg.kind == HitKind::Extensions) flag = (state.detected_extensions && !state.detected_extensions->empty());
-                else if (hreg.kind == HitKind::Settings) flag = state.update_available;
+                else if (hreg.kind == HitKind::Settings || hreg.kind == HitKind::AppMenu) flag = state.update_available;
                 DrawGlyph(hreg.kind, hreg.rect, enabled ? m_brText.Get() : m_brMuted.Get(), flag);
             } else if (hreg.kind == HitKind::MediaMuteAll) {
                 m_dcTarget->FillRoundedRectangle(D2D1::RoundedRect(hreg.rect, 7.0f * s, 7.0f * s),

@@ -5,6 +5,7 @@
 #include <shlobj.h>
 
 #include <algorithm>
+#include <cstdio>
 #include <fstream>
 #include <sstream>
 
@@ -101,6 +102,14 @@ AppConfig LoadConfig() {
             if (eq != std::string::npos && eq > 0) {
                 cfg.site_permissions[body.substr(0, eq)] = (body.substr(eq + 1) == "allow");
             }
+        } else if (line.starts_with("zoom=")) {
+            const auto body = line.substr(5);
+            const auto eq = body.rfind('=');
+            if (eq != std::string::npos && eq > 0) {
+                try {
+                    cfg.zoom_by_host[body.substr(0, eq)] = ClampZoomFactor(std::stod(body.substr(eq + 1)));
+                } catch (...) {}
+            }
         } else if (line.starts_with("pin_ext=")) {
             const auto id = line.substr(8);
             if (!id.empty() && std::find(cfg.pinned_extensions.begin(), cfg.pinned_extensions.end(), id) == cfg.pinned_extensions.end()) {
@@ -111,6 +120,19 @@ AppConfig LoadConfig() {
             const auto tab = body.find('\t');
             if (tab != std::string::npos) {
                 cfg.quick_links.push_back({Utf8ToWide(body.substr(0, tab)), Utf8ToWide(body.substr(tab + 1))});
+            }
+        } else if (line.starts_with("dl=")) {
+            const auto body = line.substr(3);
+            const size_t t1 = body.find('\t');
+            const size_t t2 = (t1 == std::string::npos) ? std::string::npos : body.find('\t', t1 + 1);
+            const size_t t3 = (t2 == std::string::npos) ? std::string::npos : body.find('\t', t2 + 1);
+            if (t1 != std::string::npos && t2 != std::string::npos && t3 != std::string::npos) {
+                SavedDownloadItem s;
+                s.filename = Utf8ToWide(body.substr(0, t1));
+                s.url = Utf8ToWide(body.substr(t1 + 1, t2 - t1 - 1));
+                s.save_path = Utf8ToWide(body.substr(t2 + 1, t3 - t2 - 1));
+                try { s.total_bytes = std::stoll(body.substr(t3 + 1)); } catch (...) {}
+                cfg.saved_downloads.push_back(std::move(s));
             }
         } else if (line.starts_with("session=")) {
             const auto u = line.substr(8);
@@ -141,6 +163,13 @@ void SaveConfig(const AppConfig& cfg) {
     const auto tmp = dir / L"config.ini.tmp";
     const auto dst = dir / L"config.ini";
 
+    auto sanitize = [](std::string s) {
+        std::replace(s.begin(), s.end(), '\t', ' ');
+        std::replace(s.begin(), s.end(), '\n', ' ');
+        std::replace(s.begin(), s.end(), '\r', ' ');
+        return s;
+    };
+
     {
         std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
         if (!out.is_open()) return;
@@ -163,31 +192,35 @@ void SaveConfig(const AppConfig& cfg) {
         for (const auto& [pkey, allow] : cfg.site_permissions) {
             out << "perm=" << pkey << "=" << (allow ? "allow" : "block") << "\n";
         }
+        for (const auto& [host, z] : cfg.zoom_by_host) {
+            char buf[32]{};
+            std::snprintf(buf, sizeof(buf), "%.2f", ClampZoomFactor(z));
+            out << "zoom=" << host << "=" << buf << "\n";
+        }
         for (const auto& id : cfg.pinned_extensions) {
             out << "pin_ext=" << id << "\n";
         }
         for (const auto& ql : cfg.quick_links) {
-            std::string t = WideToUtf8(ql.title);
-            std::replace(t.begin(), t.end(), '\t', ' ');
-            std::replace(t.begin(), t.end(), '\n', ' ');
-            out << "ql=" << t << "\t" << WideToUtf8(ql.url) << "\n";
+            out << "ql=" << sanitize(WideToUtf8(ql.title)) << "\t" << WideToUtf8(ql.url) << "\n";
+        }
+        const size_t max_dl = 50;
+        const size_t dl_start = cfg.saved_downloads.size() > max_dl ? cfg.saved_downloads.size() - max_dl : 0;
+        for (size_t i = dl_start; i < cfg.saved_downloads.size(); ++i) {
+            const auto& d = cfg.saved_downloads[i];
+            out << "dl=" << sanitize(WideToUtf8(d.filename)) << "\t"
+                << sanitize(WideToUtf8(d.url)) << "\t"
+                << sanitize(WideToUtf8(d.save_path)) << "\t" << d.total_bytes << "\n";
         }
         for (const auto& st : cfg.session_tabs) {
             out << "session=" << WideToUtf8(st) << "\n";
         }
         for (const auto& bm : cfg.bookmarks) {
-            std::string t = WideToUtf8(bm.title);
-            std::replace(t.begin(), t.end(), '\t', ' ');
-            std::replace(t.begin(), t.end(), '\n', ' ');
-            out << "bm=" << t << "\t" << WideToUtf8(bm.url) << "\n";
+            out << "bm=" << sanitize(WideToUtf8(bm.title)) << "\t" << WideToUtf8(bm.url) << "\n";
         }
         const size_t max_hist = 150;
         const size_t start = cfg.history.size() > max_hist ? cfg.history.size() - max_hist : 0;
         for (size_t i = start; i < cfg.history.size(); ++i) {
-            std::string t = WideToUtf8(cfg.history[i].title);
-            std::replace(t.begin(), t.end(), '\t', ' ');
-            std::replace(t.begin(), t.end(), '\n', ' ');
-            out << "hist=" << t << "\t" << WideToUtf8(cfg.history[i].url) << "\n";
+            out << "hist=" << sanitize(WideToUtf8(cfg.history[i].title)) << "\t" << WideToUtf8(cfg.history[i].url) << "\n";
         }
         out.flush();
         if (!out.good()) return;

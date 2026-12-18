@@ -337,12 +337,16 @@ std::string BuildBookmarksPage(const UiPageSnapshot& snap) {
       << kSharedCss << "</style></head><body>"
       << TopNavHtml("bookmarks")
       << "<main class='container'>"
-      << "<div class='page-head'><div><h1>Bookmarks</h1><div class='sub'>Your saved sites</div></div>"
-      << "<input id='q' type='text' style='max-width:280px' placeholder='Filter bookmarks...' oninput='render()'></div>"
+      << "<div class='page-head'><div><h1>Bookmarks</h1><div class='sub'>Your saved sites (supports Chrome/Edge/Brave HTML import &amp; export)</div></div>"
+      << "<div class='actions'><input id='q' type='text' style='width:220px' placeholder='Filter bookmarks...' oninput='render()'>"
+      << "<button class='btn' onclick=\"send('import_bookmarks')\">Import HTML</button>"
+      << "<button class='btn primary' onclick=\"send('export_bookmarks')\">Export HTML</button></div></div>"
+      << "<div id='banner' class='banner'></div>"
       << "<div id='list'></div></main>"
       << SharedBridgeScript(snap)
       << R"JS(<script>
 function render(){
+  const b=document.getElementById('banner');if(b){if(STATE.banner_notice){b.textContent=STATE.banner_notice;b.classList.add('show');}else{b.classList.remove('show');}}
   const q=(document.getElementById('q').value||'').toLowerCase();
   const items=(STATE.bookmarks||[]).map((b,i)=>({...b,idx:i})).filter(b=>!q||b.title.toLowerCase().includes(q)||b.url.toLowerCase().includes(q));
   const el=document.getElementById('list');
@@ -484,7 +488,7 @@ function render(){
   el.innerHTML=dls.map(d=>{
     const pct=d.status==='completed'||d.status==='handed_off'?100:(d.total_bytes>0?Math.min(100,Math.round(d.bytes_received*100/d.total_bytes)):0);
     const meta=d.status==='completed'?`Completed (${fmt(d.bytes_received)})`:d.status==='handed_off'?'Sent to IDM':d.status==='paused'?`Paused (${fmt(d.bytes_received)})`:`${fmt(d.bytes_received)}${d.total_bytes>0?' / '+fmt(d.total_bytes):''}`;
-    return `<div class="list-item"><div class="list-main"><div class="list-title">${esc(d.filename)}</div><div class="list-url">${meta} &bull; ${esc(d.url)}</div><div class="prog ${d.status==='completed'?'done':''}"><div style="width:${pct}%"></div></div></div><div class="actions">${d.status==='in_progress'||d.status==='paused'?`<button class="btn" onclick="send('dl_pause','${d.id}')">${d.status==='paused'?'Resume':'Pause'}</button>`:''}<button class="btn" onclick="send('dl_folder','${d.id}')">Folder</button><button class="btn danger" onclick="send('dl_dismiss','${d.id}')">Remove</button></div></div>`;
+    return `<div class="list-item"><div class="list-main"><div class="list-title">${esc(d.filename)}</div><div class="list-url">${meta} &bull; ${esc(d.url)}</div><div class="prog ${d.status==='completed'?'done':''}"><div style="width:${pct}%"></div></div></div><div class="actions">${d.status==='completed'?`<button class="btn primary" onclick="send('dl_open','${d.id}')">Open</button>`:''}${d.status==='in_progress'||d.status==='paused'?`<button class="btn" onclick="send('dl_pause','${d.id}')">${d.status==='paused'?'Resume':'Pause'}</button>`:''}<button class="btn" onclick="send('dl_folder','${d.id}')">Folder</button><button class="btn danger" onclick="send('dl_dismiss','${d.id}')">Remove</button></div></div>`;
   }).join('');
 }
 render();

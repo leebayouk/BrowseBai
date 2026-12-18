@@ -9,11 +9,14 @@
 #include <cmath>
 #include <cwctype>
 #include <filesystem>
+#include <fstream>
+#include <sstream>
 #include <memory>
 #include <string>
 #include <thread>
 #include <vector>
 
+#include "app_menu.hpp"
 #include "chrome_renderer.hpp"
 #include "config.hpp"
 #include "core_logic.hpp"
@@ -32,9 +35,12 @@ namespace {
 constexpr UINT_PTR kSuspendTimerId = 1;
 constexpr UINT_PTR kLoadAnimTimerId = 2;
 constexpr UINT_PTR kTabAnimTimerId = 3;
+constexpr UINT_PTR kConfigSaveTimerId = 4;
 constexpr int kUrlEditId = 2001;
 constexpr int kFindEditId = 2002;
 constexpr int kAutoCompleteId = 2003;
+constexpr int kTabSwitchEditId = 2004;
+constexpr int kTabSwitchListId = 2005;
 constexpr UINT WM_APP_UPDATE_RESULT = WM_APP + 10;
 constexpr UINT WM_APP_STORE_RESULT = WM_APP + 12;
 constexpr UINT WM_APP_DETECT_RESULT = WM_APP + 13;
@@ -84,6 +90,54 @@ std::filesystem::path BrowseForPath(HWND owner, bool pick_folder) {
     return result;
 }
 
+
+std::filesystem::path BrowseSaveHtml(HWND owner, const wchar_t* title, const wchar_t* default_name) {
+    ComPtr<IFileSaveDialog> dlg;
+    if (FAILED(CoCreateInstance(CLSID_FileSaveDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg))) || !dlg) {
+        return {};
+    }
+    dlg->SetTitle(title);
+    dlg->SetFileName(default_name);
+    dlg->SetDefaultExtension(L"html");
+    static constexpr COMDLG_FILTERSPEC kFilters[] = {
+        {L"HTML Document (*.html)", L"*.html;*.htm"},
+        {L"All Files (*.*)", L"*.*"},
+    };
+    dlg->SetFileTypes(2, kFilters);
+    if (FAILED(dlg->Show(owner))) return {};
+    ComPtr<IShellItem> item;
+    if (FAILED(dlg->GetResult(&item)) || !item) return {};
+    PWSTR path_raw = nullptr;
+    if (FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &path_raw)) || !path_raw) return {};
+    std::filesystem::path result(path_raw);
+    CoTaskMemFree(path_raw);
+    return result;
+}
+
+std::filesystem::path BrowseOpenHtml(HWND owner) {
+    ComPtr<IFileOpenDialog> dlg;
+    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg))) || !dlg) {
+        return {};
+    }
+    DWORD opts = 0;
+    dlg->GetOptions(&opts);
+    dlg->SetOptions(opts | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST);
+    dlg->SetTitle(L"Import Bookmarks HTML (Chrome / Edge / Brave / BrowseBai)");
+    static constexpr COMDLG_FILTERSPEC kFilters[] = {
+        {L"HTML Bookmarks (*.html;*.htm)", L"*.html;*.htm"},
+        {L"All Files (*.*)", L"*.*"},
+    };
+    dlg->SetFileTypes(2, kFilters);
+    if (FAILED(dlg->Show(owner))) return {};
+    ComPtr<IShellItem> item;
+    if (FAILED(dlg->GetResult(&item)) || !item) return {};
+    PWSTR path_raw = nullptr;
+    if (FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &path_raw)) || !path_raw) return {};
+    std::filesystem::path result(path_raw);
+    CoTaskMemFree(path_raw);
+    return result;
+}
+
 bool IsClickableHit(HitKind k) {
     return k != HitKind::None;
 }
@@ -116,6 +170,14 @@ public:
         hwc.hInstance = hInst;
         hwc.lpszClassName = L"BrowseBaiHoverPreview";
         RegisterClassExW(&hwc);
+
+        WNDCLASSEXW tswc{};
+        tswc.cbSize = sizeof(tswc);
+        tswc.lpfnWndProc = TabSwitchWndProc;
+        tswc.hInstance = hInst;
+        tswc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+        tswc.lpszClassName = L"BrowseBaiTabSwitcher";
+        RegisterClassExW(&tswc);
 
         m_hwnd = CreateWindowExW(
             0, wc.lpszClassName, L"BrowseBai",
@@ -188,6 +250,12 @@ public:
                 m_findCurrent = cur;
                 m_findTotal = tot;
                 InvalidateAllChrome();
+            },
+            [this](int closed_tab_id) {
+                m_renderer.PruneTab(closed_tab_id);
+            },
+            [this]() {
+                ScheduleConfigSave();
             });
 
         StartUpdateCheckAsync(false);
@@ -381,6 +449,251 @@ private:
         return st;
     }
 
+    void ScheduleConfigSave() {
+        m_configDirty = true;
+        if (m_hwnd) {
+            SetTimer(m_hwnd, kConfigSaveTimerId, 500, nullptr);
+        }
+    }
+
+    void FlushConfigSave() {
+        if (m_hwnd) KillTimer(m_hwnd, kConfigSaveTimerId);
+        if (m_configDirty) {
+            m_configDirty = false;
+            SaveConfig(m_config);
+        }
+    }
+
+    void LaunchNewWindow() {
+        wchar_t exe_buf[MAX_PATH]{};
+        if (GetModuleFileNameW(nullptr, exe_buf, MAX_PATH) > 0) {
+            ShellExecuteW(nullptr, L"open", exe_buf, nullptr, nullptr, SW_SHOWNORMAL);
+        }
+    }
+
+    void SaveCurrentPageDialog() {
+        if (!m_tabs) return;
+        const auto* tab = m_tabs->ActiveTab();
+        std::wstring def_name = (tab && !tab->title.empty()) ? (tab->title + L".html") : L"page.html";
+        for (wchar_t& c : def_name) {
+            if (c == L'\\' || c == L'/' || c == L':' || c == L'*' || c == L'?' || c == L'"' || c == L'<' || c == L'>' || c == L'|') {
+                c = L'_';
+            }
+        }
+        const auto path = BrowseSaveHtml(m_hwnd, L"Save Page As HTML", def_name.c_str());
+        if (path.empty()) return;
+        m_tabs->SaveActivePageToFile(path, [this](bool ok) {
+            m_bannerNotice = ok ? L"Page saved successfully." : L"Could not save page HTML.";
+            if (m_tabs) m_tabs->PushSnapshotToInternalTabs();
+        });
+    }
+
+    void ShowAppMenuAt(const D2D1_RECT_F& btn_rect) {
+        if (m_appMenu.IsVisible()) {
+            m_appMenu.Hide();
+            return;
+        }
+        POINT pt{static_cast<LONG>(btn_rect.right), static_cast<LONG>(btn_rect.bottom + 4.0f)};
+        ClientToScreen(m_hwnd, &pt);
+
+        AppMenuState st;
+        st.bookmarks_bar_visible = m_config.show_bookmarks_bar;
+        st.update_available = m_lastUpdate.update_available;
+        st.zoom_percent = static_cast<int>(std::lround((m_tabs ? m_tabs->ActiveZoomFactor() : 1.0) * 100.0));
+        st.dpi_scale = m_renderer.Metrics().scale;
+
+        m_appMenu.Show(m_hInst, m_hwnd, pt.x, pt.y, st, [this](AppMenuCommand cmd) {
+            HandleAppMenuCommand(cmd);
+        });
+    }
+
+    void HandleAppMenuCommand(AppMenuCommand cmd) {
+        if (!m_tabs) return;
+        switch (cmd) {
+            case AppMenuCommand::NewTab:
+                m_tabs->CreateTab(m_config.home_url, true, false);
+                if (!m_isFullscreen && m_urlEdit) {
+                    SetFocus(m_urlEdit);
+                    SendMessageW(m_urlEdit, EM_SETSEL, 0, -1);
+                }
+                break;
+            case AppMenuCommand::NewWindow:
+                LaunchNewWindow();
+                break;
+            case AppMenuCommand::NewPrivateTab:
+                m_tabs->CreateTab(m_config.home_url, true, true);
+                break;
+            case AppMenuCommand::ToggleBookmarksBarOn:
+                m_config.show_bookmarks_bar = true;
+                ScheduleConfigSave();
+                LayoutControls();
+                InvalidateAllChrome();
+                m_tabs->PushSnapshotToInternalTabs();
+                break;
+            case AppMenuCommand::ToggleBookmarksBarOff:
+                m_config.show_bookmarks_bar = false;
+                ScheduleConfigSave();
+                LayoutControls();
+                InvalidateAllChrome();
+                m_tabs->PushSnapshotToInternalTabs();
+                break;
+            case AppMenuCommand::History:
+                m_tabs->OpenOrFocusInternalTab(kHistoryUrlW);
+                break;
+            case AppMenuCommand::Bookmarks:
+                m_tabs->OpenOrFocusInternalTab(kBookmarksUrlW);
+                break;
+            case AppMenuCommand::Downloads:
+                m_tabs->OpenOrFocusInternalTab(kDownloadsUrlW);
+                break;
+            case AppMenuCommand::Extensions:
+                RefreshExtensionsAndMaybeDetect(false);
+                m_tabs->OpenOrFocusInternalTab(kExtensionsUrlW);
+                break;
+            case AppMenuCommand::ClearBrowsingData:
+                m_tabs->ClearBrowsingDataNow([this](bool ok) {
+                    m_bannerNotice = ok ? L"Cleared cookies, cache, DOM storage, and download history."
+                                        : L"Could not clear browsing data.";
+                    if (m_tabs) m_tabs->PushSnapshotToInternalTabs();
+                });
+                break;
+            case AppMenuCommand::ZoomOut:
+                m_tabs->AdjustZoom(-0.10);
+                LayoutControls();
+                break;
+            case AppMenuCommand::ZoomReset:
+                m_tabs->ResetZoom();
+                LayoutControls();
+                break;
+            case AppMenuCommand::ZoomIn:
+                m_tabs->AdjustZoom(0.10);
+                LayoutControls();
+                break;
+            case AppMenuCommand::ToggleFullscreen:
+                SetFullscreenMode(!m_isFullscreen);
+                break;
+            case AppMenuCommand::Print:
+                m_tabs->ShowPrintDialog();
+                break;
+            case AppMenuCommand::FindInPage:
+                SetFindBarVisible(true);
+                break;
+            case AppMenuCommand::SavePage:
+                SaveCurrentPageDialog();
+                break;
+            case AppMenuCommand::TabSwitcher:
+                ShowTabSwitcher();
+                break;
+            case AppMenuCommand::DevTools:
+                m_tabs->OpenDevTools();
+                break;
+            case AppMenuCommand::ViewSource:
+                m_tabs->ViewPageSource();
+                break;
+            case AppMenuCommand::Settings:
+                m_tabs->OpenOrFocusInternalTab(kSettingsUrlW);
+                break;
+            case AppMenuCommand::Exit:
+                PostMessageW(m_hwnd, WM_CLOSE, 0, 0);
+                break;
+            default:
+                break;
+        }
+    }
+
+    void HideTabSwitcher() {
+        if (m_tabSwitchWnd && IsWindowVisible(m_tabSwitchWnd)) {
+            ShowWindow(m_tabSwitchWnd, SW_HIDE);
+        }
+        m_tabSwitchIndices.clear();
+    }
+
+    void RefreshTabSwitcherList() {
+        if (!m_tabSwitchList || !m_tabs) return;
+        wchar_t qbuf[256]{};
+        if (m_tabSwitchEdit) GetWindowTextW(m_tabSwitchEdit, qbuf, 256);
+        std::string q = ToLowerAsciiStr(WideToUtf8(qbuf));
+
+        SendMessageW(m_tabSwitchList, LB_RESETCONTENT, 0, 0);
+        m_tabSwitchIndices.clear();
+        for (int i = 0; i < static_cast<int>(m_tabs->Tabs().size()); ++i) {
+            const auto& t = m_tabs->Tabs()[static_cast<size_t>(i)];
+            const std::string tl = ToLowerAsciiStr(WideToUtf8(t->title));
+            const std::string ul = ToLowerAsciiStr(WideToUtf8(t->url));
+            if (!q.empty() && tl.find(q) == std::string::npos && ul.find(q) == std::string::npos) {
+                continue;
+            }
+            m_tabSwitchIndices.push_back(i);
+            std::wstring row = (t->is_suspended ? L"[zZ] " : L"") + t->title + L"  —  " + t->url;
+            SendMessageW(m_tabSwitchList, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(row.c_str()));
+        }
+        if (!m_tabSwitchIndices.empty()) {
+            SendMessageW(m_tabSwitchList, LB_SETCURSEL, 0, 0);
+        }
+    }
+
+    void ShowTabSwitcher() {
+        if (!m_tabs) return;
+        const float s = m_renderer.Metrics().scale;
+        const int sw = static_cast<int>(std::lround(460.0f * s));
+        const int sh = static_cast<int>(std::lround(310.0f * s));
+
+        if (!m_tabSwitchWnd) {
+            m_tabSwitchWnd = CreateWindowExW(
+                WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
+                L"BrowseBaiTabSwitcher", L"Switch Tab",
+                WS_POPUP | WS_BORDER,
+                0, 0, sw, sh,
+                m_hwnd, nullptr, m_hInst, this);
+            if (!m_tabSwitchWnd) return;
+            BOOL dark = TRUE;
+            DwmSetWindowAttribute(m_tabSwitchWnd, 20, &dark, sizeof(dark));
+            DWORD corner = 2 /*DWMWCP_ROUND*/;
+            DwmSetWindowAttribute(m_tabSwitchWnd, 33, &corner, sizeof(corner));
+
+            m_tabSwitchEdit = CreateWindowExW(
+                0, L"EDIT", L"",
+                WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL,
+                static_cast<int>(12.0f * s), static_cast<int>(10.0f * s),
+                sw - static_cast<int>(24.0f * s), static_cast<int>(24.0f * s),
+                m_tabSwitchWnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kTabSwitchEditId)), m_hInst, nullptr);
+            SendMessageW(m_tabSwitchEdit, WM_SETFONT, reinterpret_cast<WPARAM>(m_editFont), TRUE);
+            SetWindowLongPtrW(m_tabSwitchEdit, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
+            m_origTabSwitchEditProc = reinterpret_cast<WNDPROC>(
+                SetWindowLongPtrW(m_tabSwitchEdit, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(TabSwitchEditProc)));
+
+            m_tabSwitchList = CreateWindowExW(
+                0, L"LISTBOX", L"",
+                WS_CHILD | WS_VISIBLE | WS_VSCROLL | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT,
+                static_cast<int>(8.0f * s), static_cast<int>(42.0f * s),
+                sw - static_cast<int>(16.0f * s), sh - static_cast<int>(50.0f * s),
+                m_tabSwitchWnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kTabSwitchListId)), m_hInst, nullptr);
+            SendMessageW(m_tabSwitchList, WM_SETFONT, reinterpret_cast<WPARAM>(m_editFont), TRUE);
+        }
+
+        RECT rc{};
+        GetWindowRect(m_hwnd, &rc);
+        const int x = rc.left + std::max<int>(12, ((rc.right - rc.left) - sw) / 2);
+        const int y = rc.top + static_cast<int>(std::lround(90.0f * s));
+        SetWindowTextW(m_tabSwitchEdit, L"");
+        RefreshTabSwitcherList();
+        SetWindowPos(m_tabSwitchWnd, HWND_TOPMOST, x, y, sw, sh, SWP_SHOWWINDOW);
+        SetForegroundWindow(m_tabSwitchWnd);
+        SetFocus(m_tabSwitchEdit);
+    }
+
+    void ActivateSelectedSwitcherTab() {
+        if (!m_tabSwitchList || !m_tabs) return;
+        const int sel = static_cast<int>(SendMessageW(m_tabSwitchList, LB_GETCURSEL, 0, 0));
+        if (sel >= 0 && static_cast<size_t>(sel) < m_tabSwitchIndices.size()) {
+            const int target_idx = m_tabSwitchIndices[static_cast<size_t>(sel)];
+            HideTabSwitcher();
+            m_tabs->ActivateTab(target_idx);
+        } else {
+            HideTabSwitcher();
+        }
+    }
+
     void UpdateLoadingTimer() {
         const bool loading = (m_tabs && m_tabs->ActiveTab() && m_tabs->ActiveTab()->is_loading);
         if (loading && !m_loadTimerActive) {
@@ -395,6 +708,7 @@ private:
 
     void CreateChildControls() {
         m_editBgBrush = CreateSolidBrush(RGB(28, 34, 46));
+        m_hoverBgBrush = CreateSolidBrush(RGB(20, 26, 36));
         RecreateEditFonts();
 
         m_urlEdit = CreateWindowExW(
@@ -421,7 +735,7 @@ private:
         m_autoList = CreateWindowExW(
             WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
             L"LISTBOX", L"",
-            WS_POPUP | WS_BORDER | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT,
+            WS_POPUP | WS_BORDER | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | LBS_OWNERDRAWFIXED | LBS_HASSTRINGS,
             0, 0, 400, 140,
             m_hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kAutoCompleteId)), m_hInst, nullptr);
         SendMessageW(m_autoList, WM_SETFONT, reinterpret_cast<WPARAM>(m_editFont), TRUE);
@@ -544,7 +858,8 @@ private:
         RECT edit_rc{};
         GetWindowRect(m_urlEdit, &edit_rc);
         const float s = m_renderer.Metrics().scale;
-        const int row_h = static_cast<int>(std::lround(24.0f * s));
+        const int row_h = static_cast<int>(std::lround(38.0f * s));
+        SendMessageW(m_autoList, LB_SETITEMHEIGHT, 0, row_h);
         const int list_h = static_cast<int>(m_autoItems.size()) * row_h + 6;
         SetWindowPos(m_autoList, HWND_TOPMOST,
                      edit_rc.left - static_cast<int>(20.0f * s),
@@ -987,13 +1302,60 @@ private:
                     auto pit = std::find(m_config.pinned_extensions.begin(), m_config.pinned_extensions.end(), value);
                     if (pit != m_config.pinned_extensions.end()) m_config.pinned_extensions.erase(pit);
                     PurgeStagedExtensionFiles(value, removed_name);
-                    SaveConfig(m_config);
+                    m_renderer.PruneExtensionIcon(target_id_w);
+                    ScheduleConfigSave();
                 }
                 m_bannerNotice = msg;
                 RefreshExtensionsAndMaybeDetect(false);
             });
             return;
         }
+        if (action == "import_bookmarks") {
+            const auto path = BrowseOpenHtml(m_hwnd);
+            if (!path.empty()) {
+                std::ifstream in(path, std::ios::binary);
+                if (in.is_open()) {
+                    std::ostringstream ss;
+                    ss << in.rdbuf();
+                    const auto imported = ImportBookmarksNetscapeHtml(ss.str());
+                    size_t added = 0;
+                    for (const auto& item : imported) {
+                        const std::wstring wurl = Utf8ToWide(item.url);
+                        const bool dup = std::any_of(m_config.bookmarks.begin(), m_config.bookmarks.end(),
+                                                     [&](const BookmarkItem& b) { return b.url == wurl; });
+                        if (!dup) {
+                            m_config.bookmarks.push_back({Utf8ToWide(item.title), wurl});
+                            ++added;
+                        }
+                    }
+                    ScheduleConfigSave();
+                    LayoutControls();
+                    InvalidateAllChrome();
+                    m_bannerNotice = L"Imported " + std::to_wstring(added) + L" new bookmarks.";
+                    m_tabs->PushSnapshotToInternalTabs();
+                }
+            }
+            return;
+        }
+        if (action == "export_bookmarks") {
+            const auto path = BrowseSaveHtml(m_hwnd, L"Export BrowseBai Bookmarks", L"BrowseBai-Bookmarks.html");
+            if (!path.empty()) {
+                std::vector<BookmarkExportItem> items;
+                items.reserve(m_config.bookmarks.size());
+                for (const auto& b : m_config.bookmarks) {
+                    items.push_back({WideToUtf8(b.title), WideToUtf8(b.url)});
+                }
+                const std::string html = ExportBookmarksNetscapeHtml(items);
+                std::ofstream out(path, std::ios::binary | std::ios::trunc);
+                const bool ok = out.is_open();
+                if (ok) out.write(html.data(), static_cast<std::streamsize>(html.size()));
+                m_bannerNotice = ok ? (L"Exported " + std::to_wstring(items.size()) + L" bookmarks to HTML.")
+                                    : L"Failed to export bookmarks file.";
+                m_tabs->PushSnapshotToInternalTabs();
+            }
+            return;
+        }
+        if (action == "dl_open") { try { m_tabs->OpenDownloadFileById(std::stoi(value)); } catch (...) {} return; }
         if (action == "dl_pause") { try { m_tabs->ToggleDownloadPauseById(std::stoi(value)); } catch (...) {} return; }
         if (action == "dl_folder") { try { m_tabs->OpenDownloadFolderById(std::stoi(value)); } catch (...) {} return; }
         if (action == "dl_dismiss") {
@@ -1010,6 +1372,7 @@ private:
     bool HandleAccelerator(UINT vk, bool ctrl, bool shift) {
         if (vk == VK_F11) { SetFullscreenMode(!m_isFullscreen); return true; }
         if (vk == VK_F5 && m_tabs) { m_tabs->ReloadOrStop(); return true; }
+        if (vk == VK_F12 && m_tabs) { m_tabs->OpenDevTools(); return true; }
         if (!ctrl && (GetKeyState(VK_MENU) & 0x8000) && m_tabs) {
             if (vk == VK_LEFT) { m_tabs->GoBack(); return true; }
             if (vk == VK_RIGHT) { m_tabs->GoForward(); return true; }
@@ -1019,6 +1382,19 @@ private:
 
         if (vk == 'N' && shift) {
             m_tabs->CreateTab(m_config.home_url, true, true);
+            return true;
+        }
+        if (vk == 'N' && !shift) { LaunchNewWindow(); return true; }
+        if (vk == 'P' && !shift) { m_tabs->ShowPrintDialog(); return true; }
+        if (vk == 'S' && !shift) { SaveCurrentPageDialog(); return true; }
+        if (vk == 'U' && !shift) { m_tabs->ViewPageSource(); return true; }
+        if (vk == 'I' && shift) { m_tabs->OpenDevTools(); return true; }
+        if (vk == 'A' && shift && !m_isFullscreen) { ShowTabSwitcher(); return true; }
+        if (vk == VK_DELETE && shift) {
+            m_tabs->ClearBrowsingDataNow([this](bool ok) {
+                m_bannerNotice = ok ? L"Cleared cookies, cache, DOM storage, and download history." : L"Could not clear browsing data.";
+                if (m_tabs) m_tabs->PushSnapshotToInternalTabs();
+            });
             return true;
         }
         if (vk == 'T' && shift) return m_tabs->ReopenClosedTab();
@@ -1508,6 +1884,8 @@ private:
                     m_tabs->OpenOrFocusInternalTab(kExtensionsUrlW);
                 } else if (hit.kind == HitKind::Settings && m_tabs) {
                     m_tabs->OpenOrFocusInternalTab(kSettingsUrlW);
+                } else if (hit.kind == HitKind::AppMenu) {
+                    ShowAppMenuAt(hit.rect);
                 } else if (hit.kind == HitKind::PinnedExtension && hit.index >= 0 &&
                            hit.index < static_cast<int>(m_pinnedBadges.size()) && m_tabs) {
                     const auto& pe = m_pinnedBadges[static_cast<size_t>(hit.index)];
@@ -1570,6 +1948,69 @@ private:
                 return reinterpret_cast<LRESULT>(m_editBgBrush);
             }
 
+            case WM_XBUTTONUP: {
+                if (!m_tabs) return 0;
+                const WORD btn = GET_XBUTTON_WPARAM(wp);
+                if (btn == XBUTTON1) { m_tabs->GoBack(); return TRUE; }
+                if (btn == XBUTTON2) { m_tabs->GoForward(); return TRUE; }
+                break;
+            }
+
+            case WM_APPCOMMAND: {
+                if (!m_tabs) break;
+                const int cmd = GET_APPCOMMAND_LPARAM(lp);
+                if (cmd == APPCOMMAND_BROWSER_BACKWARD) { m_tabs->GoBack(); return TRUE; }
+                if (cmd == APPCOMMAND_BROWSER_FORWARD) { m_tabs->GoForward(); return TRUE; }
+                break;
+            }
+
+            case WM_MEASUREITEM: {
+                auto* mis = reinterpret_cast<MEASUREITEMSTRUCT*>(lp);
+                if (mis && mis->CtlID == kAutoCompleteId) {
+                    mis->itemHeight = static_cast<UINT>(std::lround(38.0f * m_renderer.Metrics().scale));
+                    return TRUE;
+                }
+                break;
+            }
+
+            case WM_DRAWITEM: {
+                auto* dis = reinterpret_cast<DRAWITEMSTRUCT*>(lp);
+                if (dis && dis->CtlID == kAutoCompleteId && dis->itemID != static_cast<UINT>(-1) &&
+                    dis->itemID < m_autoItems.size()) {
+                    const auto& item = m_autoItems[dis->itemID];
+                    const bool selected = (dis->itemState & ODS_SELECTED) != 0;
+                    HDC dc = dis->hDC;
+                    RECT r = dis->rcItem;
+                    HBRUSH bg = CreateSolidBrush(selected ? RGB(30, 39, 56) : RGB(20, 26, 36));
+                    FillRect(dc, &r, bg);
+                    DeleteObject(bg);
+                    if (selected) {
+                        RECT bar{r.left, r.top + 4, r.left + 3, r.bottom - 4};
+                        HBRUSH acc = CreateSolidBrush(RGB(56, 189, 248));
+                        FillRect(dc, &bar, acc);
+                        DeleteObject(acc);
+                    }
+                    SetBkMode(dc, TRANSPARENT);
+                    HGDIOBJ old_f = SelectObject(dc, m_editFont);
+                    const int pad_x = static_cast<int>(12.0f * m_renderer.Metrics().scale);
+                    const int mid_y = (r.top + r.bottom) / 2;
+                    std::wstring title = Utf8ToWide(item.title.empty() ? item.url : item.title);
+                    if (item.is_bookmark) title = L"★  " + title;
+                    std::wstring url = Utf8ToWide(item.url);
+
+                    RECT tr{r.left + pad_x, r.top + 2, r.right - pad_x, mid_y + 1};
+                    SetTextColor(dc, item.is_bookmark ? RGB(125, 211, 252) : RGB(226, 232, 240));
+                    DrawTextW(dc, title.c_str(), -1, &tr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+
+                    RECT ur{r.left + pad_x, mid_y - 1, r.right - pad_x, r.bottom - 2};
+                    SetTextColor(dc, RGB(148, 163, 184));
+                    DrawTextW(dc, url.c_str(), -1, &ur, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+                    SelectObject(dc, old_f);
+                    return TRUE;
+                }
+                break;
+            }
+
             case WM_TIMER:
                 if (wp == kSuspendTimerId && m_tabs) {
                     m_tabs->CheckIdleSuspension();
@@ -1577,6 +2018,8 @@ private:
                     m_loadAnimPhase += 0.045f;
                     if (m_loadAnimPhase > 1.0f) m_loadAnimPhase = 0.0f;
                     InvalidateAllChrome();
+                } else if (wp == kConfigSaveTimerId) {
+                    FlushConfigSave();
                 } else if (wp == kTabAnimTimerId) {
                     if (!m_renderer.StepTabAnimations(BuildRenderState())) {
                         KillTimer(m_hwnd, kTabAnimTimerId);
@@ -1692,6 +2135,7 @@ private:
                 if (m_tabs) {
                     m_tabs->SaveSessionTabs();
                     m_tabs->FlushDirtyConfig();
+                    FlushConfigSave();
                     if (m_config.clear_on_exit && !m_clearingBeforeExit) {
                         m_clearingBeforeExit = true;
                         m_tabs->ClearBrowsingDataNow([hwnd = m_hwnd](bool) {
@@ -1709,15 +2153,83 @@ private:
                 if (m_tabAnimActive) KillTimer(m_hwnd, kTabAnimTimerId);
                 if (m_hoverPreview) DestroyWindow(m_hoverPreview);
                 if (m_autoList) DestroyWindow(m_autoList);
+                if (m_tabSwitchWnd) DestroyWindow(m_tabSwitchWnd);
+                m_appMenu.Hide();
                 m_tabs.reset();
                 m_renderer.ReleaseResources();
                 SaveConfig(m_config);
+                FlushConfigSave();
                 if (m_editBgBrush) DeleteObject(m_editBgBrush);
+                if (m_hoverBgBrush) DeleteObject(m_hoverBgBrush);
                 if (m_editFont) DeleteObject(m_editFont);
                 PostQuitMessage(0);
                 return 0;
         }
         return DefWindowProcW(m_hwnd, msg, wp, lp);
+    }
+
+    static LRESULT CALLBACK TabSwitchEditProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+        auto* self = reinterpret_cast<BrowserWindow*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+        if (!self) return DefWindowProcW(hwnd, msg, wp, lp);
+        if (msg == WM_CHAR && (wp == VK_RETURN || wp == VK_ESCAPE)) return 0;
+        if (msg == WM_KEYDOWN) {
+            if (wp == VK_ESCAPE) { self->HideTabSwitcher(); return 0; }
+            if (wp == VK_RETURN) { self->ActivateSelectedSwitcherTab(); return 0; }
+            if (self->m_tabSwitchList) {
+                const int count = static_cast<int>(SendMessageW(self->m_tabSwitchList, LB_GETCOUNT, 0, 0));
+                int cur = static_cast<int>(SendMessageW(self->m_tabSwitchList, LB_GETCURSEL, 0, 0));
+                if (wp == VK_DOWN && count > 0) {
+                    SendMessageW(self->m_tabSwitchList, LB_SETCURSEL, (cur + 1) % count, 0);
+                    return 0;
+                }
+                if (wp == VK_UP && count > 0) {
+                    SendMessageW(self->m_tabSwitchList, LB_SETCURSEL, (cur <= 0 ? count - 1 : cur - 1), 0);
+                    return 0;
+                }
+            }
+        }
+        return CallWindowProcW(self->m_origTabSwitchEditProc, hwnd, msg, wp, lp);
+    }
+
+    static LRESULT CALLBACK TabSwitchWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+        BrowserWindow* self = nullptr;
+        if (msg == WM_NCCREATE) {
+            auto* cs = reinterpret_cast<CREATESTRUCTW*>(lp);
+            self = reinterpret_cast<BrowserWindow*>(cs->lpCreateParams);
+            SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
+        } else {
+            self = reinterpret_cast<BrowserWindow*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+        }
+        if (!self) return DefWindowProcW(hwnd, msg, wp, lp);
+
+        if (msg == WM_ACTIVATE && LOWORD(wp) == WA_INACTIVE) {
+            self->HideTabSwitcher();
+            return 0;
+        }
+        if (msg == WM_ERASEBKGND) {
+            HDC dc = reinterpret_cast<HDC>(wp);
+            RECT rc{};
+            GetClientRect(hwnd, &rc);
+            FillRect(dc, &rc, self->m_hoverBgBrush ? self->m_hoverBgBrush : reinterpret_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+            return 1;
+        }
+        if (msg == WM_CTLCOLOREDIT || msg == WM_CTLCOLORLISTBOX) {
+            HDC dc = reinterpret_cast<HDC>(wp);
+            SetTextColor(dc, RGB(226, 232, 240));
+            SetBkColor(dc, RGB(28, 34, 46));
+            return reinterpret_cast<LRESULT>(self->m_editBgBrush);
+        }
+        if (msg == WM_COMMAND) {
+            const int cid = LOWORD(wp);
+            const int code = HIWORD(wp);
+            if (cid == kTabSwitchEditId && code == EN_CHANGE) {
+                self->RefreshTabSwitcherList();
+            } else if (cid == kTabSwitchListId && (code == LBN_DBLCLK || code == LBN_SELCHANGE)) {
+                if (code == LBN_DBLCLK) self->ActivateSelectedSwitcherTab();
+            }
+            return 0;
+        }
+        return DefWindowProcW(hwnd, msg, wp, lp);
     }
 
     static LRESULT CALLBACK HoverPreviewWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
@@ -1734,9 +2246,7 @@ private:
             HDC dc = BeginPaint(hwnd, &ps);
             RECT rc{};
             GetClientRect(hwnd, &rc);
-            HBRUSH bg = CreateSolidBrush(RGB(20, 26, 36));
-            FillRect(dc, &rc, bg);
-            DeleteObject(bg);
+            FillRect(dc, &rc, self->m_hoverBgBrush ? self->m_hoverBgBrush : reinterpret_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
             HGDIOBJ old_f = SelectObject(dc, self->m_editFont);
             SetTextColor(dc, RGB(148, 163, 184));
             SetBkMode(dc, TRANSPARENT);
@@ -1861,9 +2371,14 @@ private:
     HWND m_autoList = nullptr;
     HWND m_tooltip = nullptr;
     HWND m_hoverPreview = nullptr;
+    HWND m_tabSwitchWnd = nullptr;
+    HWND m_tabSwitchEdit = nullptr;
+    HWND m_tabSwitchList = nullptr;
+    WNDPROC m_origTabSwitchEditProc = nullptr;
     WNDPROC m_origEditProc = nullptr;
     WNDPROC m_origFindProc = nullptr;
     HBRUSH m_editBgBrush = nullptr;
+    HBRUSH m_hoverBgBrush = nullptr;
     HFONT m_editFont = nullptr;
     UINT m_dpi = 96;
 
@@ -1877,6 +2392,7 @@ private:
     int m_updatePercent = 0;
     std::wstring m_updateStageText;
     bool m_tabAnimActive = false;
+    bool m_configDirty = false;
     bool m_lastPermBannerVisible = false;
     bool m_lastAudibleVisible = false;
     size_t m_lastTabCount = 0;
@@ -1895,6 +2411,7 @@ private:
     WINDOWPLACEMENT m_savedPlacement{sizeof(WINDOWPLACEMENT)};
 
     ChromeRenderer m_renderer;
+    AppMenuPopup m_appMenu;
     AppConfig m_config;
     std::unique_ptr<TabManager> m_tabs;
     HitRegion m_hover{};
@@ -1907,6 +2424,7 @@ private:
     std::vector<DetectedExtension> m_detectedExtensions;
     std::vector<AutocompleteCandidate> m_autoItems;
     std::vector<PinnedExtBadge> m_pinnedBadges;
+    std::vector<int> m_tabSwitchIndices;
     uint64_t m_extIconGen = 1;
 };
 

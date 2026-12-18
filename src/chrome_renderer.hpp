@@ -37,6 +37,7 @@ enum class HitKind {
     Downloads,
     Extensions,
     Settings,
+    AppMenu,
     PinnedExtension,
     UpdateInstall,
     UpdateSettings,
@@ -161,6 +162,8 @@ public:
     float MaxTabScrollX(int client_w, const TabManager* tabs) const;
 
     void MarkHitsDirty() { m_hitsDirty = true; }
+    void PruneTab(int tab_id);
+    void PruneExtensionIcon(const std::wstring& ext_id);
     bool StepTabAnimations(const ChromeRenderState& state);
     void RebuildHitRegions(const ChromeRenderState& state);
     HitRegion HitTestPoint(float px, float py) const;

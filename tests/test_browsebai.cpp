@@ -178,6 +178,27 @@ int main() {
     assert(st14.find("Site Permissions") != std::string::npos);
     assert(st14.find("upd-prog-fill") != std::string::npos);
 
-    std::cout << "All BrowseBai v1.4.0 pure-logic tests passed (12 suites).\n";
+    
+    // 13. v1.5.0: Netscape Bookmark HTML export/import round-trip & Dark Error Page
+    std::vector<BookmarkExportItem> bms = {
+        {"GitHub & Code", "https://github.com/leebayouk"},
+        {"YouTube", "https://www.youtube.com/"},
+    };
+    const std::string exported = ExportBookmarksNetscapeHtml(bms);
+    assert(exported.find("NETSCAPE-Bookmark-file-1") != std::string::npos);
+    assert(exported.find("https://github.com/leebayouk") != std::string::npos);
+    const auto imported = ImportBookmarksNetscapeHtml(exported);
+    assert(imported.size() == 2);
+    assert(imported[0].url == "https://github.com/leebayouk");
+    assert(imported[1].title == "YouTube");
+
+    const std::string err_html = BuildErrorPageHtml("https://offline.example/", "ERR_INTERNET_DISCONNECTED");
+    assert(err_html.find("ERR_INTERNET_DISCONNECTED") != std::string::npos);
+    assert(err_html.find("Try Again") != std::string::npos);
+
+    const std::string bm_page = BuildInternalPageHtml(kBookmarksUrl, snap);
+    assert(bm_page.find("Import HTML") != std::string::npos && bm_page.find("Export HTML") != std::string::npos);
+
+    std::cout << "All BrowseBai v1.5.0 pure-logic tests passed (13 suites).\n";
     return 0;
 }

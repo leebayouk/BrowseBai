@@ -755,4 +755,80 @@ float LerpTabX(float current, float target, float alpha) {
     return current + diff * std::clamp(alpha, 0.05f, 1.0f);
 }
 
+
+std::string ExportBookmarksNetscapeHtml(const std::vector<BookmarkExportItem>& bookmarks) {
+    std::ostringstream out;
+    out << "<!DOCTYPE NETSCAPE-Bookmark-file-1>\n"
+        << "<META HTTP-EQUIV=\"Content-Type\" CONTENT=\"text/html; charset=UTF-8\">\n"
+        << "<TITLE>BrowseBai Bookmarks</TITLE>\n"
+        << "<H1>Bookmarks</H1>\n"
+        << "<DL><p>\n";
+    for (const auto& bm : bookmarks) {
+        if (bm.url.empty()) continue;
+        out << "    <DT><A HREF=\"" << HtmlEscape(bm.url) << "\">"
+            << HtmlEscape(bm.title.empty() ? bm.url : bm.title) << "</A>\n";
+    }
+    out << "</DL><p>\n";
+    return out.str();
+}
+
+std::vector<BookmarkExportItem> ImportBookmarksNetscapeHtml(std::string_view html) {
+    std::vector<BookmarkExportItem> out;
+    const std::string lower = ToLowerAscii(html);
+    size_t pos = 0;
+    while (true) {
+        const size_t a_start = lower.find("<a ", pos);
+        if (a_start == std::string::npos) break;
+        const size_t tag_end = lower.find('>', a_start);
+        if (tag_end == std::string::npos) break;
+        const size_t close_a = lower.find("</a>", tag_end);
+        if (close_a == std::string::npos) break;
+
+        const std::string_view attrs_lower = std::string_view(lower).substr(a_start, tag_end - a_start);
+        const std::string_view attrs_orig = html.substr(a_start, tag_end - a_start);
+        const size_t href_pos = attrs_lower.find("href=");
+        if (href_pos != std::string_view::npos) {
+            size_t v_start = href_pos + 5;
+            if (v_start < attrs_orig.size() && (attrs_orig[v_start] == '"' || attrs_orig[v_start] == '\'')) {
+                const char quote = attrs_orig[v_start++];
+                const size_t v_end = attrs_orig.find(quote, v_start);
+                if (v_end != std::string_view::npos) {
+                    std::string url = Trim(attrs_orig.substr(v_start, v_end - v_start));
+                    std::string title = Trim(html.substr(tag_end + 1, close_a - tag_end - 1));
+                    if (url.starts_with("http://") || url.starts_with("https://")) {
+                        out.push_back({title.empty() ? url : title, url});
+                    }
+                }
+            }
+        }
+        pos = close_a + 4;
+    }
+    return out;
+}
+
+std::string BuildErrorPageHtml(std::string_view failed_url, std::string_view error_name) {
+    std::ostringstream h;
+    h << "<!doctype html><html lang='en'><head><meta charset='utf-8'><title>Page Unavailable - BrowseBai</title>"
+      << "<style>*{box-sizing:border-box;margin:0;padding:0;font-family:'Segoe UI',system-ui,sans-serif}"
+      << "body{background:#0e121a;color:#e2e8f0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:28px}"
+      << ".box{max-width:520px;width:100%;background:#141a24;border:1px solid #253044;border-radius:16px;padding:28px}"
+      << ".code{display:inline-block;font-size:12px;font-weight:600;color:#f59e0b;background:rgba(245,158,11,.14);border:1px solid rgba(245,158,11,.35);border-radius:999px;padding:3px 10px;margin-bottom:14px}"
+      << "h1{font-size:21px;font-weight:700;margin-bottom:8px}"
+      << ".url{font-size:13px;color:#94a3b8;word-break:break-all;margin-bottom:20px}"
+      << ".actions{display:flex;gap:10px;flex-wrap:wrap}"
+      << "a,button{background:#182030;color:#e2e8f0;border:1px solid #253044;border-radius:9px;padding:9px 16px;font-size:13px;font-weight:600;text-decoration:none;cursor:pointer}"
+      << "a.primary{background:#38bdf8;color:#0b111a;border-color:#38bdf8}"
+      << "a.primary:hover{background:#7dd3fc}"
+      << "a:hover{border-color:#38bdf8}"
+      << "</style></head><body><div class='box'>"
+      << "<div class='code'>" << HtmlEscape(error_name) << "</div>"
+      << "<h1>This page could not be reached</h1>"
+      << "<div class='url'>" << HtmlEscape(failed_url) << "</div>"
+      << "<div class='actions'>"
+      << "<a class='primary' href='" << HtmlEscape(failed_url) << "'>Try Again</a>"
+      << "<a href='browsebai://newtab'>Back to Start Page</a>"
+      << "</div></div></body></html>";
+    return h.str();
+}
+
 } // namespace browsebai

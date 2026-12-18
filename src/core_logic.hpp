@@ -121,4 +121,14 @@ std::string_view PermissionKindDisplayName(std::string_view kind);
 int ComputeProgressPercent(int64_t received, int64_t total);
 float LerpTabX(float current, float target, float alpha);
 
+
+struct BookmarkExportItem {
+    std::string title;
+    std::string url;
+};
+
+std::string ExportBookmarksNetscapeHtml(const std::vector<BookmarkExportItem>& bookmarks);
+std::vector<BookmarkExportItem> ImportBookmarksNetscapeHtml(std::string_view html);
+std::string BuildErrorPageHtml(std::string_view failed_url, std::string_view error_name);
+
 } // namespace browsebai

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(BrowseBai VERSION 1.4.0 LANGUAGES CXX)
+project(BrowseBai VERSION 1.5.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -24,6 +24,7 @@ if(WIN32)
     add_executable(BrowseBai WIN32
         src/main.cpp
         src/chrome_renderer.cpp
+        src/app_menu.cpp
         src/core_logic.cpp
         src/internal_pages.cpp
         src/config.cpp
