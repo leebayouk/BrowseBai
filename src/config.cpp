@@ -130,6 +130,11 @@ AppConfig LoadConfig() {
             if (!id.empty() && std::find(cfg.pinned_extensions.begin(), cfg.pinned_extensions.end(), id) == cfg.pinned_extensions.end()) {
                 cfg.pinned_extensions.push_back(id);
             }
+        } else if (line.starts_with("saved_ext=")) {
+            const auto folder = Utf8ToWide(line.substr(10));
+            if (!folder.empty() && std::find(cfg.saved_extension_folders.begin(), cfg.saved_extension_folders.end(), folder) == cfg.saved_extension_folders.end()) {
+                cfg.saved_extension_folders.push_back(folder);
+            }
         } else if (line.starts_with("ql=")) {
             const auto body = line.substr(3);
             const auto tab = body.find('\t');

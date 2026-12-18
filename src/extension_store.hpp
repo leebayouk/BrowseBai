@@ -39,6 +39,7 @@ struct ExtensionDiskMeta {
     bool found = false;
 };
 ExtensionDiskMeta ResolveExtensionDiskMetadata(const std::wstring& ext_id, const std::wstring& fallback_name = L"");
+ExtensionDiskMeta ResolveFolderExtensionMeta(const std::filesystem::path& folder_path);
 struct ExtensionLaunchInfo {
     std::wstring url;
     bool is_popup = false;

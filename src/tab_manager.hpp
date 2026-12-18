@@ -306,6 +306,7 @@ private:
     Microsoft::WRL::ComPtr<ICoreWebView2Controller> m_pooledCtrl;
     Microsoft::WRL::ComPtr<ICoreWebView2> m_pooledWebView;
     uint64_t m_pooledAtMs = 0;
+    UINT32 m_browserPid = 0;
     bool m_profileNotified = false;
     bool m_historyDirty = false;
     std::shared_ptr<std::atomic<bool>> m_alive;

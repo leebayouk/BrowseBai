@@ -415,6 +415,20 @@ int main() {
     assert(!running && np.progress == 0.0f && np.alpha == 0.0f);
     assert(ComputeExpSmoothAlpha(0.016f, 18.0f) > 0.2f && ComputeExpSmoothAlpha(0.016f, 18.0f) < 0.35f);
 
-    std::cout << "All BrowseBai v1.6.10 pure-logic tests passed (30 suites).\n";
+    
+    // 31. v1.6.11: Persistent saved extension auto-restore detection
+    std::vector<SavedExtEntry> saved_exts = {
+        {"C:\\Ext\\ejoleppdfgjdndddcjoehopknmiglojp", "ejoleppdfgjdndddcjoehopknmiglojp", "Mister Download Manager"},
+        {"C:\\Ext\\bgnkhhnnamicmpeenaelnjfhikgbkllg", "bgnkhhnnamicmpeenaelnjfhikgbkllg", "AdGuard AdBlocker"},
+    };
+    std::vector<ExtensionIdentity> cur_inst = {
+        {"bgnkhhnnamicmpeenaelnjfhikgbkllg", "AdGuard AdBlocker", true},
+    };
+    auto missing_exts = FindMissingSavedExtensionFolders(saved_exts, cur_inst);
+    assert(missing_exts.size() == 1 && missing_exts[0] == "C:\\Ext\\ejoleppdfgjdndddcjoehopknmiglojp");
+    cur_inst.push_back({"ejoleppdfgjdndddcjoehopknmiglojp", "Mister Download Manager", true});
+    assert(FindMissingSavedExtensionFolders(saved_exts, cur_inst).empty());
+
+    std::cout << "All BrowseBai v1.6.11 pure-logic tests passed (31 suites).\n";
     return 0;
 }

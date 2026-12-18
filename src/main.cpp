@@ -530,6 +530,45 @@ private:
         }).detach();
     }
 
+    void RememberSavedExtensionFolder(const std::filesystem::path& folder_path) {
+        if (folder_path.empty()) return;
+        const auto clean = PrepareCleanExtensionFolder(FindManifestFolder(folder_path));
+        if (clean.empty()) return;
+        const std::wstring w = clean.wstring();
+        const std::string wl = ToLowerAsciiStr(WideToUtf8(w));
+        for (const auto& existing : m_config.saved_extension_folders) {
+            if (ToLowerAsciiStr(WideToUtf8(existing)) == wl) return;
+        }
+        m_config.saved_extension_folders.push_back(w);
+        ScheduleConfigSave();
+    }
+
+    void ForgetSavedExtensionFolder(const std::string& ext_id, const std::string& ext_name) {
+        const std::string id_l = ToLowerAsciiStr(ext_id);
+        const std::string name_l = ToLowerAsciiStr(ext_name);
+        bool changed = false;
+        std::vector<std::wstring> kept;
+        for (const auto& f : m_config.saved_extension_folders) {
+            const std::string fl = ToLowerAsciiStr(WideToUtf8(f));
+            bool match = (!id_l.empty() && fl.find(id_l) != std::string::npos);
+            if (!match && !name_l.empty()) {
+                const auto meta = ResolveFolderExtensionMeta(std::filesystem::path(f));
+                if (meta.found && ToLowerAsciiStr(WideToUtf8(meta.display_name)) == name_l) {
+                    match = true;
+                }
+            }
+            if (match) {
+                changed = true;
+            } else {
+                kept.push_back(f);
+            }
+        }
+        if (changed) {
+            m_config.saved_extension_folders = std::move(kept);
+            ScheduleConfigSave();
+        }
+    }
+
     void DeduplicateInstalledExtensions(const std::string& preferred_id = "") {
         if (!m_tabs || m_cachedExtensions.empty()) return;
 
@@ -1429,6 +1468,38 @@ private:
         m_tabs->GetInstalledExtensions([this, run_detector](std::vector<ExtensionInfo> exts) {
             m_cachedExtensions = std::move(exts);
             SyncNativeMessagingHostsToEdge();
+
+            // Auto-restore any user-enabled extensions that WebView2 dropped between sessions
+            if (!m_savedExtsRestored && !m_config.saved_extension_folders.empty() && m_tabs) {
+                m_savedExtsRestored = true;
+                std::vector<ExtensionIdentity> installed_ids;
+                installed_ids.reserve(m_cachedExtensions.size());
+                for (const auto& e : m_cachedExtensions) {
+                    installed_ids.push_back({WideToUtf8(e.id), WideToUtf8(e.name), false});
+                }
+                std::vector<SavedExtEntry> saved_entries;
+                std::error_code ec;
+                for (const auto& f : m_config.saved_extension_folders) {
+                    const std::filesystem::path p(f);
+                    if (!std::filesystem::exists(p, ec)) continue;
+                    const auto meta = ResolveFolderExtensionMeta(p);
+                    if (!meta.found) continue;
+                    const std::string folder_name = WideToUtf8(p.filename().wstring());
+                    const std::string guess_id = IsValidExtensionId(folder_name) ? folder_name : "";
+                    saved_entries.push_back({WideToUtf8(f), guess_id, WideToUtf8(meta.display_name)});
+                }
+                const auto missing_folders = FindMissingSavedExtensionFolders(saved_entries, installed_ids);
+                if (!missing_folders.empty()) {
+                    for (const auto& mf : missing_folders) {
+                        m_tabs->InstallExtensionFromFolder(std::filesystem::path(Utf8ToWide(mf)),
+                            [this, run_detector](bool ok, const std::wstring&) {
+                                if (ok) RefreshExtensionsAndMaybeDetect(run_detector);
+                            });
+                    }
+                    return;
+                }
+            }
+
             DeduplicateInstalledExtensions();
             RebuildPinnedExtensionBadges();
             LayoutControls();
@@ -1461,8 +1532,12 @@ private:
         LayoutControls();
         InvalidateAllChrome();
 
-        m_tabs->InstallExtensionFromFolder(target.folder_path, [this](bool, const std::wstring& msg) {
+        const auto target_folder = target.folder_path;
+        m_tabs->InstallExtensionFromFolder(target_folder, [this, target_folder](bool ok, const std::wstring& msg) {
             m_bannerNotice = msg;
+            if (ok) {
+                RememberSavedExtensionFolder(target_folder);
+            }
             RefreshExtensionsAndMaybeDetect(false);
         });
     }
@@ -1756,8 +1831,9 @@ private:
         if (action == "install_ext_folder") {
             const auto folder_path = BrowseForPath(m_hwnd, true);
             if (!folder_path.empty()) {
-                m_tabs->InstallExtensionFromFolder(folder_path, [this](bool, const std::wstring& msg) {
+                m_tabs->InstallExtensionFromFolder(folder_path, [this, folder_path](bool ok, const std::wstring& msg) {
                     m_bannerNotice = msg;
+                    if (ok) RememberSavedExtensionFolder(folder_path);
                     RefreshExtensionsAndMaybeDetect(false);
                 });
             }
@@ -2833,11 +2909,13 @@ private:
                 if (res && m_tabs) {
                     if (res->ok) {
                         const std::string ext_id_copy = res->extension_id;
+                        const auto unpacked_copy = res->unpacked_dir;
                         const bool should_pin = m_autoPinNextExt;
                         m_autoPinNextExt = false;
                         ClearDismissedForExtension(ext_id_copy, "");
+                        RememberSavedExtensionFolder(unpacked_copy);
                         ScheduleConfigSave();
-                        m_tabs->InstallExtensionFromFolder(res->unpacked_dir, [this, ext_id_copy, should_pin](bool ok, const std::wstring& msg) {
+                        m_tabs->InstallExtensionFromFolder(unpacked_copy, [this, ext_id_copy, should_pin](bool ok, const std::wstring& msg) {
                             m_bannerNotice = msg;
                             if (ok && m_tabs) {
                                 m_tabs->GetInstalledExtensions([this, ext_id_copy, should_pin](std::vector<ExtensionInfo> exts) {
@@ -3230,6 +3308,7 @@ private:
     bool m_updateBannerDismissed = false;
     bool m_skipAutoUpdate = false;
     bool m_autoPinNextExt = false;
+    bool m_savedExtsRestored = false;
     bool m_updateInProgress = false;
     int m_updatePercent = 0;
     std::wstring m_updateStageText;

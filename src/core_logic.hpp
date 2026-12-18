@@ -203,6 +203,14 @@ struct ExtensionIdentity {
 };
 
 bool ManifestHasPublicKey(std::string_view manifest_json);
+struct SavedExtEntry {
+    std::string folder;
+    std::string id;
+    std::string name;
+};
+std::vector<std::string> FindMissingSavedExtensionFolders(
+    const std::vector<SavedExtEntry>& saved,
+    const std::vector<ExtensionIdentity>& installed);
 
 std::vector<std::string> FindDuplicateExtensionIds(const std::vector<ExtensionIdentity>& extensions,
                                                    std::string_view preferred_id = {});

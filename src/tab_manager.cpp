@@ -206,6 +206,17 @@ TabManager::~TabManager() {
         }
     }
     m_tabs.clear();
+    m_env.Reset();
+
+    // Give WebView2's browser process up to 1.5s to flush Preferences & installed extensions to disk
+    // before wWinMain closes the Job Object handle.
+    if (m_browserPid != 0) {
+        HANDLE hBrowser = OpenProcess(SYNCHRONIZE, FALSE, m_browserPid);
+        if (hBrowser) {
+            WaitForSingleObject(hBrowser, 1500);
+            CloseHandle(hBrowser);
+        }
+    }
 }
 
 void TabManager::UnregisterDownloadTokens(DownloadItem& item) {
@@ -739,6 +750,12 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
     tab->controller = controller;
     controller->get_CoreWebView2(&tab->webview);
     if (!tab->webview) return;
+    if (m_browserPid == 0) {
+        UINT32 bpid = 0;
+        if (SUCCEEDED(tab->webview->get_BrowserProcessId(&bpid)) && bpid != 0) {
+            m_browserPid = bpid;
+        }
+    }
 
             ApplyProfileSettingsToTab(tab->webview.Get());
     if (ActiveTab() == tab) {

@@ -1,5 +1,5 @@
 #pragma once
-// bb-internal-rev: 1610-leebayouk
+// bb-internal-rev: 1611-leebayouk
 
 #include <cstdint>
 #include <filesystem>
@@ -54,6 +54,7 @@ struct AppConfig {
     std::unordered_map<std::string, bool> site_permissions;
     std::unordered_map<std::string, double> zoom_by_host;
     std::vector<std::string> pinned_extensions;
+    std::vector<std::wstring> saved_extension_folders;
     std::vector<QuickLinkItem> quick_links;
     std::vector<BookmarkItem> bookmarks;
     std::vector<HistoryItem> history;

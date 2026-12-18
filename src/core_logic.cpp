@@ -1526,6 +1526,36 @@ bool ManifestHasPublicKey(std::string_view manifest_json) {
     return k.has_value() && !Trim(*k).empty();
 }
 
+std::vector<std::string> FindMissingSavedExtensionFolders(
+    const std::vector<SavedExtEntry>& saved,
+    const std::vector<ExtensionIdentity>& installed) {
+    std::unordered_set<std::string> inst_ids;
+    std::unordered_set<std::string> inst_names;
+    for (const auto& e : installed) {
+        if (!e.id.empty()) inst_ids.insert(ToLowerAscii(Trim(e.id)));
+        if (!e.name.empty()) inst_names.insert(ToLowerAscii(Trim(e.name)));
+    }
+
+    std::vector<std::string> missing;
+    std::unordered_set<std::string> seen_folders;
+    for (const auto& s : saved) {
+        if (s.folder.empty()) continue;
+        const std::string fl = ToLowerAscii(Trim(s.folder));
+        if (seen_folders.contains(fl)) continue;
+        seen_folders.insert(fl);
+
+        const std::string id_l = ToLowerAscii(Trim(s.id));
+        const std::string name_l = ToLowerAscii(Trim(s.name));
+        const bool already_loaded =
+            (!id_l.empty() && inst_ids.contains(id_l)) ||
+            (!name_l.empty() && inst_names.contains(name_l));
+        if (!already_loaded) {
+            missing.push_back(s.folder);
+        }
+    }
+    return missing;
+}
+
 std::vector<std::string> FindDuplicateExtensionIds(const std::vector<ExtensionIdentity>& extensions,
                                                    std::string_view preferred_id) {
     std::unordered_map<std::string, std::vector<ExtensionIdentity>> by_name;
