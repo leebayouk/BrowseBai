@@ -294,6 +294,43 @@ int main() {
     assert(st162.find("Hard Discard Sleeping Tabs") != std::string::npos);
     assert(st162.find("\"hard_discard_minutes\":30") != std::string::npos);
 
-    std::cout << "All BrowseBai v1.6.2 pure-logic tests passed (21 suites).\n";
+    
+    // 22. v1.6.4: Quick Link favicon cache filename sanitization
+    assert(SanitizeCacheFilename("www.YouTube.com") == "www.youtube.com");
+    assert(SanitizeCacheFilename("..gemini.google.com/..") == "gemini.google.com");
+    assert(SanitizeCacheFilename("bad:host/path?x=1") == "badhostpathx1");
+    assert(SanitizeCacheFilename("///").empty());
+
+    
+    // 23. v1.6.5: Chrome Web Store & Edge Add-ons .crx download interception
+    auto dl_crx1 = DetectCrxExtensionDownload(
+        "https://clients2.googleusercontent.com/crx/blobs/abc/ejoleppdfgjdndddcjoehopknmiglojp_10843.crx",
+        "ejoleppdfgjdndddcjoehopknmiglojp_10843.crx",
+        "https://chromewebstore.google.com/detail/mister-download-manager/ejoleppdfgjdndddcjoehopknmiglojp");
+    assert(dl_crx1.is_crx && dl_crx1.extension_id == "ejoleppdfgjdndddcjoehopknmiglojp" &&
+           dl_crx1.store == ExtensionStoreKind::ChromeWebStore);
+
+    auto dl_crx2 = DetectCrxExtensionDownload(
+        "https://edge.microsoft.com/extensionwebstorebase/v1/crx?x=id%3Dabcdefghijklmnopabcdefghijklmnop%26v",
+        "download.crx",
+        "");
+    assert(dl_crx2.is_crx && dl_crx2.extension_id == "abcdefghijklmnopabcdefghijklmnop" &&
+           dl_crx2.store == ExtensionStoreKind::EdgeAddons);
+
+    auto dl_crx3 = DetectCrxExtensionDownload(
+        "https://example.com/setup.zip",
+        "setup.zip",
+        "https://example.com/");
+    assert(!dl_crx3.is_crx);
+
+    // 24. v1.6.5: side_panel UI extraction & fallback Extension Control Card HTML
+    auto ui_sp = ExtractManifestUiTarget(R"({"side_panel":{"default_path":"panel/side.html"}})");
+    assert(ui_sp.is_popup && ui_sp.rel_path == "panel/side.html");
+    const std::string fb_html = BuildExtensionFallbackPopupHtml("SponsorBlock", "mnjggcdmjocbbbhaepdhchncahnbgone", true, "#38bdf8");
+    assert(fb_html.find("SponsorBlock") != std::string::npos);
+    assert(fb_html.find("Disable Extension") != std::string::npos);
+    assert(fb_html.find("ext_popup_toggle:mnjggcdmjocbbbhaepdhchncahnbgone:0") != std::string::npos);
+
+    std::cout << "All BrowseBai v1.6.5 pure-logic tests passed (24 suites).\n";
     return 0;
 }

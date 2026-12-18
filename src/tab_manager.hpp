@@ -126,6 +126,7 @@ public:
                     std::function<void(int current, int total)> on_find_count,
                     std::function<void(int tab_id)> on_tab_closed,
                     std::function<void()> on_config_dirty,
+                    std::function<void(const std::string& ext_id, ExtensionStoreKind store)> on_crx_download,
                     const std::wstring& startup_url = L"");
 
     int CreateTab(const std::wstring& initial_url, bool activate = true, bool is_private = false, bool lazy = false);
@@ -190,7 +191,9 @@ public:
 
     // Floating Extension Popup UI
     void OpenExtensionPopup(HINSTANCE hInst, int anchor_right_x, int anchor_top_y,
-                            const std::wstring& ext_id, const std::wstring& url, float dpi_scale);
+                            const std::wstring& ext_id, const std::wstring& ext_name,
+                            bool ext_enabled, const std::wstring& url, float dpi_scale);
+    void NotifyActiveStorePageInstalled(const std::string& ext_id, const std::wstring& ext_name);
     void CloseExtensionPopup();
     bool IsExtensionPopupOpenFor(const std::wstring& ext_id) const;
 
@@ -276,6 +279,18 @@ private:
     int m_extPopupAnchorX = 0;
     int m_extPopupAnchorY = 0;
     float m_extPopupScale = 1.0f;
+    uint64_t m_extPopupOpenedMs = 0;
+    struct PendingExtPopup {
+        bool active = false;
+        HINSTANCE hInst = nullptr;
+        int anchor_x = 0;
+        int anchor_y = 0;
+        std::wstring ext_id;
+        std::wstring ext_name;
+        bool ext_enabled = true;
+        std::wstring url;
+        float dpi_scale = 1.0f;
+    } m_pendingExtPopup;
     Microsoft::WRL::ComPtr<ICoreWebView2Controller> m_extPopupCtrl;
     Microsoft::WRL::ComPtr<ICoreWebView2> m_extPopupWebView;
     int m_activeIndex = -1;
@@ -300,6 +315,7 @@ private:
     std::function<void(int, int)> m_onFindCount;
     std::function<void(int)> m_onTabClosed;
     std::function<void()> m_onConfigDirty;
+    std::function<void(const std::string&, ExtensionStoreKind)> m_onCrxDownload;
 };
 
 } // namespace browsebai

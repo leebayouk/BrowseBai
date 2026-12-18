@@ -734,7 +734,18 @@ ExtensionUiTarget ExtractManifestUiTarget(std::string_view manifest_json) {
             }
         }
     }
-    // 3. Fallback to options_page or options_ui.page or side_panel.default_path
+    // 3. Check side_panel.default_path (MV3 side panel UI)
+    auto side_panel = FindJsonSubObject(manifest_json, "side_panel");
+    if (!side_panel.empty()) {
+        size_t next = 0;
+        if (auto val = FindJsonStringField(side_panel, "default_path", 0, next)) {
+            std::string rel = CleanRelativeManifestPath(*val);
+            if (!rel.empty() && rel.find(".htm") != std::string::npos) {
+                return {rel, true};
+            }
+        }
+    }
+    // 4. Fallback to options_page or options_ui.page
     for (std::string_view key : {std::string_view("options_page"), std::string_view("default_path")}) {
         size_t next = 0;
         if (auto val = FindJsonStringField(manifest_json, key, 0, next)) {
@@ -1099,6 +1110,129 @@ std::string StripTrackingParams(std::string_view url) {
 float ClampSplitRatio(float ratio) {
     if (!std::isfinite(ratio)) return 0.5f;
     return std::clamp(ratio, 0.25f, 0.75f);
+}
+
+
+std::string SanitizeCacheFilename(std::string_view host) {
+    std::string out;
+    out.reserve(host.size());
+    for (unsigned char c : host) {
+        if (std::isalnum(c) || c == '.' || c == '-' || c == '_') {
+            out.push_back(static_cast<char>(std::tolower(c)));
+        }
+    }
+    while (!out.empty() && out.front() == '.') out.erase(out.begin());
+    while (!out.empty() && out.back() == '.') out.pop_back();
+    if (out.size() > 80) out.resize(80);
+    return out;
+}
+
+
+CrxDownloadMatch DetectCrxExtensionDownload(std::string_view download_url,
+                                            std::string_view filename,
+                                            std::string_view active_tab_url) {
+    CrxDownloadMatch out;
+    const std::string dl_l = ToLowerAscii(Trim(download_url));
+    const std::string fn_l = ToLowerAscii(Trim(filename));
+    const std::string tab_l = ToLowerAscii(Trim(active_tab_url));
+
+    const bool fn_is_crx = fn_l.ends_with(".crx");
+    const bool url_is_crx =
+        dl_l.find(".crx") != std::string::npos ||
+        dl_l.find("clients2.google.com/service/update2/crx") != std::string::npos ||
+        dl_l.find("clients2.googleusercontent.com/crx") != std::string::npos ||
+        dl_l.find("edge.microsoft.com/extensionwebstorebase") != std::string::npos;
+
+    if (!fn_is_crx && !url_is_crx) return out;
+    out.is_crx = true;
+
+    if (dl_l.find("edge.microsoft.com") != std::string::npos ||
+        tab_l.find("microsoftedge.microsoft.com") != std::string::npos ||
+        tab_l.find("edge.microsoft.com") != std::string::npos) {
+        out.store = ExtensionStoreKind::EdgeAddons;
+    } else {
+        out.store = ExtensionStoreKind::ChromeWebStore;
+    }
+
+    // 1. Best source: active tab Chrome Web Store / Edge Add-ons URL
+    if (!active_tab_url.empty()) {
+        const auto parsed = ParseExtensionStoreInput(active_tab_url, out.store);
+        if (parsed.valid && IsValidExtensionId(parsed.extension_id)) {
+            out.extension_id = parsed.extension_id;
+            out.store = parsed.store;
+            return out;
+        }
+    }
+
+    // 2. Scan filename for a 32-char [a-p] extension ID (e.g. ejoleppdfqjdndddcjoehopknmiglojp_10843.crx)
+    auto find_id_in = [](std::string_view s) -> std::string {
+        size_t run_start = 0;
+        for (size_t i = 0; i <= s.size(); ++i) {
+            const bool valid_ch = (i < s.size()) && (s[i] >= 'a' && s[i] <= 'p');
+            if (!valid_ch) {
+                if (i - run_start == 32) {
+                    return std::string(s.substr(run_start, 32));
+                }
+                run_start = i + 1;
+            }
+        }
+        return {};
+    };
+
+    if (auto id = find_id_in(fn_l); !id.empty()) {
+        out.extension_id = std::move(id);
+        return out;
+    }
+
+    // 3. Scan download URL query/path for id=<32chars> or id%3d<32chars>
+    for (std::string_view marker : {std::string_view("id%3d"), std::string_view("id=")}) {
+        const size_t pos = dl_l.find(marker);
+        if (pos != std::string::npos && pos + marker.size() + 32 <= dl_l.size()) {
+            const std::string cand = dl_l.substr(pos + marker.size(), 32);
+            if (IsValidExtensionId(cand)) {
+                out.extension_id = cand;
+                return out;
+            }
+        }
+    }
+    if (auto id = find_id_in(dl_l); !id.empty()) {
+        out.extension_id = std::move(id);
+    }
+    return out;
+}
+
+std::string BuildExtensionFallbackPopupHtml(std::string_view ext_name,
+                                            std::string_view ext_id,
+                                            bool enabled,
+                                            std::string_view accent_hex) {
+    const std::string name_esc = HtmlEscape(ext_name.empty() ? ext_id : ext_name);
+    const std::string id_esc = HtmlEscape(ext_id);
+    const std::string acc = accent_hex.empty() ? "#38bdf8" : std::string(accent_hex);
+    std::ostringstream h;
+    h << "<!doctype html><html lang='en'><head><meta charset='utf-8'>"
+      << "<style>*{box-sizing:border-box;margin:0;padding:0;font-family:'Segoe UI',system-ui,sans-serif}"
+      << "body{background:#121824;color:#e2e8f0;padding:16px;min-width:310px}"
+      << ".head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}"
+      << ".title{font-size:15px;font-weight:700;color:#f1f5f9;word-break:break-word}"
+      << ".badge{font-size:11px;font-weight:600;padding:3px 9px;border-radius:999px;white-space:nowrap;"
+      << (enabled ? "background:rgba(16,185,129,.16);color:#34d399;border:1px solid rgba(16,185,129,.35)}"
+                  : "background:rgba(148,163,184,.14);color:#94a3b8;border:1px solid rgba(148,163,184,.3)}")
+      << ".desc{font-size:12.5px;color:#94a3b8;line-height:1.45;margin-bottom:16px}"
+      << ".btns{display:flex;gap:8px;flex-wrap:wrap}"
+      << "button{flex:1;background:#1a2232;color:#e2e8f0;border:1px solid #2b3548;border-radius:9px;"
+      << "padding:8px 12px;font-size:12.5px;font-weight:600;cursor:pointer}"
+      << "button.primary{background:" << acc << ";color:#0b0f17;border-color:" << acc << "}"
+      << "button:hover{filter:brightness(1.08)}"
+      << "</style></head><body>"
+      << "<div class='head'><div class='title'>" << name_esc << "</div>"
+      << "<div class='badge'>" << (enabled ? "Active" : "Disabled") << "</div></div>"
+      << "<div class='desc'>This extension runs automatically in the background and does not declare a separate popup page.</div>"
+      << "<div class='btns'>"
+      << "<button class='primary' onclick=\"window.chrome.webview.postMessage('ext_popup_toggle:" << id_esc << ":" << (enabled ? "0" : "1") << "')\">"
+      << (enabled ? "Disable Extension" : "Enable Extension") << "</button>"
+      << "<button onclick=\"window.chrome.webview.postMessage('ext_popup_mgr:')\">Manage Extensions</button>"
+      << "</div></body></html>";
+    return h.str();
 }
 
 } // namespace browsebai

@@ -235,6 +235,7 @@ void ChromeRenderer::ReleaseOffscreenStrips() {
 void ChromeRenderer::ReleaseResources() {
     m_faviconCache.clear();
     m_extIconCache.clear();
+    m_qlIconCache.clear();
     m_brNav.Reset();
     m_brTabActive.Reset();
     m_brTabHover.Reset();
@@ -617,7 +618,7 @@ void ChromeRenderer::RebuildHitRegions(const ChromeRenderState& state) {
 
         // Quick Links row + "+ Add" pill
         const float ql_y = nav_y + tile_h * 2.0f + gap + 30.0f * s;
-        const float ql_h = 36.0f * s;
+        const float ql_h = 38.0f * s;
         const int ql_n = state.quick_links ? std::min<int>(6, static_cast<int>(state.quick_links->size())) : 0;
         const int total_pills = ql_n + 1;
         const float pill_w = (max_cw - gap * static_cast<float>(total_pills - 1)) / static_cast<float>(total_pills);
@@ -694,6 +695,24 @@ ID2D1Bitmap* ChromeRenderer::GetOrUploadFavicon(int tab_id, const TabFavicon& fa
 ID2D1Bitmap* ChromeRenderer::GetOrUploadExtIcon(const PinnedExtBadge& badge) {
     if (!m_dcTarget || badge.icon_w == 0 || badge.icon_h == 0 || badge.icon_bgra.empty()) return nullptr;
     auto& entry = m_extIconCache[badge.id];
+    if (entry.bitmap && entry.generation == badge.icon_gen) {
+        return entry.bitmap.Get();
+    }
+    entry.bitmap.Reset();
+    D2D1_BITMAP_PROPERTIES props = D2D1::BitmapProperties(
+        D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96.0f, 96.0f);
+    if (SUCCEEDED(m_dcTarget->CreateBitmap(
+            D2D1::SizeU(badge.icon_w, badge.icon_h),
+            badge.icon_bgra.data(), badge.icon_w * 4, props, entry.bitmap.GetAddressOf()))) {
+        entry.generation = badge.icon_gen;
+        return entry.bitmap.Get();
+    }
+    return nullptr;
+}
+
+ID2D1Bitmap* ChromeRenderer::GetOrUploadQuickLinkIcon(const QuickLinkIconBadge& badge) {
+    if (!m_dcTarget || badge.icon_w == 0 || badge.icon_h == 0 || badge.icon_bgra.empty()) return nullptr;
+    auto& entry = m_qlIconCache[badge.host];
     if (entry.bitmap && entry.generation == badge.icon_gen) {
         return entry.bitmap.Get();
     }
@@ -1413,17 +1432,42 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
                 } else if (hreg.kind == HitKind::StartQuickLink && state.quick_links &&
                            hreg.index >= 0 && hreg.index < static_cast<int>(state.quick_links->size())) {
                     const auto& ql = (*state.quick_links)[static_cast<size_t>(hreg.index)];
-                    const D2D1_ROUNDED_RECT qr = D2D1::RoundedRect(local, 10.0f * s, 10.0f * s);
+                    const float pill_r = (local.bottom - local.top) * 0.5f;
+                    const D2D1_ROUNDED_RECT qr = D2D1::RoundedRect(local, pill_r, pill_r);
                     m_dcTarget->FillRoundedRectangle(qr, hovered ? m_brTabActive.Get() : m_brNav.Get());
                     m_dcTarget->DrawRoundedRectangle(qr, hovered ? m_brAccent.Get() : m_brPillBorder.Get(), 1.0f);
+
+                    const float isz = 18.0f * s;
+                    const float ix = local.left + 12.0f * s;
+                    const float iy = (local.top + local.bottom - isz) * 0.5f;
+                    ID2D1Bitmap* ql_bmp = nullptr;
+                    if (state.quick_link_icons && hreg.index < static_cast<int>(state.quick_link_icons->size())) {
+                        ql_bmp = GetOrUploadQuickLinkIcon((*state.quick_link_icons)[static_cast<size_t>(hreg.index)]);
+                    }
+                    if (ql_bmp) {
+                        m_dcTarget->DrawBitmap(ql_bmp, D2D1::RectF(ix, iy, ix + isz, iy + isz), 1.0f);
+                    } else {
+                        // Crisp fallback monogram circle while icon loads or when offline
+                        const D2D1_ELLIPSE badge_el = D2D1::Ellipse({ix + isz * 0.5f, iy + isz * 0.5f}, isz * 0.5f, isz * 0.5f);
+                        m_dcTarget->FillEllipse(badge_el, m_brPill.Get());
+                        m_dcTarget->DrawEllipse(badge_el, m_brAccent.Get(), 1.1f * s);
+                        const std::wstring& src = ql.title.empty() ? ql.url : ql.title;
+                        std::wstring ch = src.empty() ? L"W" : src.substr(0, 1);
+                        if (m_badgeFormat) {
+                            m_dcTarget->DrawTextW(ch.c_str(), 1, m_badgeFormat.Get(),
+                                                  D2D1::RectF(ix, iy, ix + isz, iy + isz), m_brAccent.Get());
+                        }
+                    }
+
                     const std::wstring& lbl = ql.title.empty() ? ql.url : ql.title;
-                    if (m_badgeFormat) {
-                        m_dcTarget->DrawTextW(lbl.c_str(), static_cast<UINT32>(lbl.size()), m_badgeFormat.Get(),
-                                              D2D1::RectF(local.left + 8.0f * s, local.top, local.right - 8.0f * s, local.bottom),
+                    if (m_textFormat) {
+                        m_dcTarget->DrawTextW(lbl.c_str(), static_cast<UINT32>(lbl.size()), m_textFormat.Get(),
+                                              D2D1::RectF(ix + isz + 8.0f * s, local.top, local.right - 10.0f * s, local.bottom),
                                               m_brText.Get());
                     }
                 } else if (hreg.kind == HitKind::StartAddQuickLink) {
-                    const D2D1_ROUNDED_RECT ar = D2D1::RoundedRect(local, 10.0f * s, 10.0f * s);
+                    const float pill_r = (local.bottom - local.top) * 0.5f;
+                    const D2D1_ROUNDED_RECT ar = D2D1::RoundedRect(local, pill_r, pill_r);
                     m_dcTarget->FillRoundedRectangle(ar, hovered ? m_brTabActive.Get() : m_brPill.Get());
                     m_dcTarget->DrawRoundedRectangle(ar, hovered ? m_brAccent.Get() : m_brPillBorder.Get(), 1.0f);
                     if (m_badgeFormat) {

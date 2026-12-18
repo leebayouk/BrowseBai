@@ -142,6 +142,14 @@ constexpr UINT WM_APP_DETECT_RESULT = WM_APP + 13;
 constexpr UINT WM_APP_INTERNAL_ACTION = WM_APP + 14;
 constexpr UINT WM_APP_UPDATE_PROGRESS = WM_APP + 15;
 constexpr UINT WM_APP_EXT_ICONS_READY = WM_APP + 16;
+constexpr UINT WM_APP_QL_ICONS_READY = WM_APP + 17;
+
+struct DecodedQuickLinkIcon {
+    std::string host;
+    uint32_t w = 0;
+    uint32_t h = 0;
+    std::vector<uint8_t> bgra;
+};
 
 struct DecodedExtIcon {
     std::wstring id;
@@ -378,9 +386,13 @@ public:
             [this]() {
                 ScheduleConfigSave();
             },
+            [this](const std::string& ext_id, ExtensionStoreKind store) {
+                StartStoreExtensionInstall(ext_id, store, true);
+            },
             startup_url);
 
         RebuildPinnedExtensionBadges();
+        RebuildQuickLinkIcons();
         StartUpdateCheckAsync(false);
 
         SetTimer(m_hwnd, kSuspendTimerId, 30000, nullptr);
@@ -473,6 +485,20 @@ private:
         return out;
     }
 
+    void StartStoreExtensionInstall(const std::string& url_or_id, ExtensionStoreKind store, bool auto_pin) {
+        m_autoPinNextExt = auto_pin;
+        m_bannerNotice = L"Installing extension from " +
+            std::wstring(store == ExtensionStoreKind::EdgeAddons ? L"Microsoft Edge Add-ons..." : L"Chrome Web Store...");
+        if (m_tabs) m_tabs->PushSnapshotToInternalTabs();
+
+        std::thread([hwnd = m_hwnd, url_or_id, store]() {
+            auto* res = new StoreDownloadResult(DownloadExtensionFromStore(url_or_id, store));
+            if (!PostMessageW(hwnd, WM_APP_STORE_RESULT, 0, reinterpret_cast<LPARAM>(res))) {
+                delete res;
+            }
+        }).detach();
+    }
+
     void RebuildPinnedExtensionBadges() {
         std::vector<std::pair<std::wstring, std::wstring>> to_decode;
         std::vector<PinnedExtBadge> next;
@@ -531,6 +557,54 @@ private:
         }
     }
 
+    void RebuildQuickLinkIcons() {
+        std::vector<std::string> to_fetch;
+        std::vector<QuickLinkIconBadge> next;
+        next.reserve(m_config.quick_links.size());
+
+        for (const auto& ql : m_config.quick_links) {
+            const std::string host = ExtractHost(WideToUtf8(ql.url));
+            QuickLinkIconBadge badge;
+            badge.host = host;
+            bool found_prev = false;
+            if (!host.empty()) {
+                for (const auto& old_b : m_quickLinkIcons) {
+                    if (old_b.host == host && !old_b.icon_bgra.empty()) {
+                        badge.icon_w = old_b.icon_w;
+                        badge.icon_h = old_b.icon_h;
+                        badge.icon_gen = old_b.icon_gen;
+                        badge.icon_bgra = old_b.icon_bgra;
+                        found_prev = true;
+                        break;
+                    }
+                }
+                if (!found_prev && std::find(to_fetch.begin(), to_fetch.end(), host) == to_fetch.end()) {
+                    to_fetch.push_back(host);
+                }
+            }
+            next.push_back(std::move(badge));
+        }
+        m_quickLinkIcons = std::move(next);
+
+        if (!to_fetch.empty() && m_hwnd) {
+            std::thread([hwnd = m_hwnd, hosts = std::move(to_fetch)]() {
+                CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+                auto* decoded = new std::vector<DecodedQuickLinkIcon>();
+                for (const auto& host : hosts) {
+                    DecodedQuickLinkIcon d;
+                    d.host = host;
+                    if (LoadQuickLinkFaviconPbgra(host, d.w, d.h, d.bgra)) {
+                        decoded->push_back(std::move(d));
+                    }
+                }
+                CoUninitialize();
+                if (!PostMessageW(hwnd, WM_APP_QL_ICONS_READY, 0, reinterpret_cast<LPARAM>(decoded))) {
+                    delete decoded;
+                }
+            }).detach();
+        }
+    }
+
     void ClearDismissedForExtension(const std::string& ext_id, const std::string& ext_name) {
         if (!ext_id.empty()) m_config.dismissed_extensions.erase("id:" + ToLowerAsciiStr(ext_id));
         if (!ext_name.empty()) m_config.dismissed_extensions.erase("name:" + ToLowerAsciiStr(ext_name));
@@ -583,6 +657,7 @@ private:
         st.show_native_start = (m_tabs && m_tabs->IsActiveTabNativeStart() && !st.has_split_view);
         st.search_engine_name = Utf8ToWide(std::string(GetSearchEngineName(m_config.search_engine)));
         st.quick_links = &m_config.quick_links;
+        st.quick_link_icons = &m_quickLinkIcons;
         st.hover_url = m_hoverPreviewUrl;
         st.hover = m_hover;
         st.tabs = m_tabs.get();
@@ -866,6 +941,7 @@ private:
         m_config.quick_links.push_back({title, Utf8ToWide(url)});
         m_config.quick_links_customized = true;
         ScheduleConfigSave();
+        RebuildQuickLinkIcons();
         HideAddQuickLinkPopup();
         m_renderer.MarkHitsDirty();
         InvalidateAllChrome();
@@ -1219,6 +1295,7 @@ private:
         m_tabs->GetInstalledExtensions([this, run_detector](std::vector<ExtensionInfo> exts) {
             m_cachedExtensions = std::move(exts);
             RebuildPinnedExtensionBadges();
+        RebuildQuickLinkIcons();
             LayoutControls();
             InvalidateAllChrome();
             if (m_tabs) m_tabs->PushSnapshotToInternalTabs();
@@ -1523,16 +1600,7 @@ private:
                 ? ExtensionStoreKind::EdgeAddons
                 : ExtensionStoreKind::ChromeWebStore;
 
-            m_bannerNotice = L"Downloading extension from " +
-                std::wstring(store == ExtensionStoreKind::EdgeAddons ? L"Microsoft Edge Add-ons..." : L"Chrome Web Store...");
-            m_tabs->PushSnapshotToInternalTabs();
-
-            std::thread([hwnd = m_hwnd, url_or_id, store]() {
-                auto* res = new StoreDownloadResult(DownloadExtensionFromStore(url_or_id, store));
-                if (!PostMessageW(hwnd, WM_APP_STORE_RESULT, 0, reinterpret_cast<LPARAM>(res))) {
-                    delete res;
-                }
-            }).detach();
+            StartStoreExtensionInstall(url_or_id, store, true);
             return;
         }
         if (action == "install_ext_zip") {
@@ -1585,6 +1653,7 @@ private:
                 }
                 ScheduleConfigSave();
                 RebuildPinnedExtensionBadges();
+        RebuildQuickLinkIcons();
                 LayoutControls();
                 InvalidateAllChrome();
                 m_tabs->PushSnapshotToInternalTabs();
@@ -2173,12 +2242,14 @@ private:
                         m_config.quick_links.erase(m_config.quick_links.begin() + hit.index);
                         m_config.quick_links_customized = true;
                         ScheduleConfigSave();
+                        RebuildQuickLinkIcons();
                         m_renderer.MarkHitsDirty();
                         InvalidateAllChrome();
                     } else if (cmd == 3) {
                         m_config.quick_links = DefaultQuickLinks();
                         m_config.quick_links_customized = false;
                         ScheduleConfigSave();
+                        RebuildQuickLinkIcons();
                         m_renderer.MarkHitsDirty();
                         InvalidateAllChrome();
                     }
@@ -2210,13 +2281,9 @@ private:
                     DestroyMenu(menu);
                     if (cmd == 1) {
                         auto info = FindExtensionLaunchInfo(pe.id, pe.name);
-                        if (!info.url.empty()) {
-                            POINT anc{static_cast<LONG>(hit.rect.right), static_cast<LONG>(hit.rect.bottom + 4.0f)};
-                            ClientToScreen(m_hwnd, &anc);
-                            m_tabs->OpenExtensionPopup(m_hInst, anc.x, anc.y, pe.id, info.url, m_renderer.Metrics().scale);
-                        } else {
-                            m_tabs->OpenOrFocusInternalTab(kExtensionsUrlW);
-                        }
+                        POINT anc{static_cast<LONG>(hit.rect.right), static_cast<LONG>(hit.rect.bottom + 4.0f)};
+                        ClientToScreen(m_hwnd, &anc);
+                        m_tabs->OpenExtensionPopup(m_hInst, anc.x, anc.y, pe.id, pe.name, pe.enabled, info.url, m_renderer.Metrics().scale);
                     } else if (cmd == 4) {
                         auto info = FindExtensionLaunchInfo(pe.id, pe.name);
                         if (!info.url.empty()) m_tabs->CreateTab(info.url, true, false);
@@ -2363,14 +2430,9 @@ private:
                            hit.index < static_cast<int>(m_pinnedBadges.size()) && m_tabs) {
                     const auto& pe = m_pinnedBadges[static_cast<size_t>(hit.index)];
                     auto info = FindExtensionLaunchInfo(pe.id, pe.name);
-                    if (!info.url.empty()) {
-                        POINT anc{static_cast<LONG>(hit.rect.right), static_cast<LONG>(hit.rect.bottom + 4.0f)};
-                        ClientToScreen(m_hwnd, &anc);
-                        m_tabs->OpenExtensionPopup(m_hInst, anc.x, anc.y, pe.id, info.url, m_renderer.Metrics().scale);
-                    } else {
-                        RefreshExtensionsAndMaybeDetect(false);
-                        m_tabs->OpenOrFocusInternalTab(kExtensionsUrlW);
-                    }
+                    POINT anc{static_cast<LONG>(hit.rect.right), static_cast<LONG>(hit.rect.bottom + 4.0f)};
+                    ClientToScreen(m_hwnd, &anc);
+                    m_tabs->OpenExtensionPopup(m_hInst, anc.x, anc.y, pe.id, pe.name, pe.enabled, info.url, m_renderer.Metrics().scale);
                 } else if (hit.kind == HitKind::MediaMuteAll && m_tabs) {
                     m_tabs->ToggleMuteAllAudibleTabs();
                 } else if (hit.kind == HitKind::BookmarkBarItem && hit.index >= 0 &&
@@ -2586,17 +2648,80 @@ private:
                 return 0;
             }
 
+            case WM_APP_QL_ICONS_READY: {
+                std::unique_ptr<std::vector<DecodedQuickLinkIcon>> decoded(reinterpret_cast<std::vector<DecodedQuickLinkIcon>*>(lp));
+                if (decoded && !decoded->empty()) {
+                    for (auto& d : *decoded) {
+                        for (auto& b : m_quickLinkIcons) {
+                            if (b.host == d.host) {
+                                b.icon_w = d.w;
+                                b.icon_h = d.h;
+                                b.icon_bgra = d.bgra;
+                                b.icon_gen = ++m_qlIconGen;
+                            }
+                        }
+                    }
+                    InvalidateAllChrome();
+                }
+                return 0;
+            }
+
             case WM_APP_STORE_RESULT: {
                 std::unique_ptr<StoreDownloadResult> res(reinterpret_cast<StoreDownloadResult*>(lp));
                 if (res && m_tabs) {
                     if (res->ok) {
-                        ClearDismissedForExtension(res->extension_id, "");
+                        const std::string ext_id_copy = res->extension_id;
+                        const bool should_pin = m_autoPinNextExt;
+                        m_autoPinNextExt = false;
+                        ClearDismissedForExtension(ext_id_copy, "");
                         ScheduleConfigSave();
-                        m_tabs->InstallExtensionFromFolder(res->unpacked_dir, [this](bool, const std::wstring& msg) {
+                        m_tabs->InstallExtensionFromFolder(res->unpacked_dir, [this, ext_id_copy, should_pin](bool ok, const std::wstring& msg) {
                             m_bannerNotice = msg;
-                            RefreshExtensionsAndMaybeDetect(false);
+                            if (ok && m_tabs) {
+                                m_tabs->GetInstalledExtensions([this, ext_id_copy, should_pin](std::vector<ExtensionInfo> exts) {
+                                    std::wstring installed_name;
+                                    std::string installed_id = ext_id_copy;
+                                    // Match newly installed extension (by ID or last added) to auto-pin its logo
+                                    if (!exts.empty()) {
+                                        for (const auto& e : exts) {
+                                            if (WideToUtf8(e.id) == ext_id_copy) {
+                                                installed_name = e.name;
+                                                break;
+                                            }
+                                        }
+                                        if (installed_name.empty()) {
+                                            // Find any extension not in m_cachedExtensions
+                                            for (const auto& e : exts) {
+                                                const bool existed = std::any_of(m_cachedExtensions.begin(), m_cachedExtensions.end(),
+                                                    [&](const ExtensionInfo& old_e) { return old_e.id == e.id; });
+                                                if (!existed) {
+                                                    installed_id = WideToUtf8(e.id);
+                                                    installed_name = e.name;
+                                                    break;
+                                                }
+                                            }
+                                        }
+                                    }
+                                    m_cachedExtensions = std::move(exts);
+                                    if (should_pin && !installed_id.empty() &&
+                                        std::find(m_config.pinned_extensions.begin(), m_config.pinned_extensions.end(), installed_id) == m_config.pinned_extensions.end()) {
+                                        m_config.pinned_extensions.push_back(installed_id);
+                                        ScheduleConfigSave();
+                                    }
+                                    RebuildPinnedExtensionBadges();
+                                    LayoutControls();
+                                    InvalidateAllChrome();
+                                    if (m_tabs) {
+                                        m_tabs->NotifyActiveStorePageInstalled(installed_id, installed_name);
+                                        m_tabs->PushSnapshotToInternalTabs();
+                                    }
+                                });
+                            } else {
+                                RefreshExtensionsAndMaybeDetect(false);
+                            }
                         });
                     } else {
+                        m_autoPinNextExt = false;
                         m_bannerNotice = res->message;
                         m_tabs->PushSnapshotToInternalTabs();
                     }
@@ -2940,6 +3065,7 @@ private:
     bool m_clearingBeforeExit = false;
     bool m_updateBannerDismissed = false;
     bool m_skipAutoUpdate = false;
+    bool m_autoPinNextExt = false;
     bool m_updateInProgress = false;
     int m_updatePercent = 0;
     std::wstring m_updateStageText;
@@ -2978,8 +3104,10 @@ private:
     std::vector<DetectedExtension> m_detectedExtensions;
     std::vector<AutocompleteCandidate> m_autoItems;
     std::vector<PinnedExtBadge> m_pinnedBadges;
+    std::vector<QuickLinkIconBadge> m_quickLinkIcons;
     std::vector<int> m_tabSwitchIndices;
     uint64_t m_extIconGen = 1;
+    uint64_t m_qlIconGen = 1;
 };
 
 } // namespace browsebai

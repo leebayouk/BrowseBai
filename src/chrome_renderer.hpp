@@ -104,6 +104,14 @@ struct ChromeLayoutMetrics {
     static ChromeLayoutMetrics ForDpi(UINT dpi);
 };
 
+struct QuickLinkIconBadge {
+    std::string host;
+    uint32_t icon_w = 0;
+    uint32_t icon_h = 0;
+    uint64_t icon_gen = 0;
+    std::vector<uint8_t> icon_bgra;
+};
+
 struct ChromeRenderState {
     int width = 1280;
     int height = 820;
@@ -135,6 +143,7 @@ struct ChromeRenderState {
     bool show_native_start = false;
     std::wstring search_engine_name;
     const std::vector<QuickLinkItem>* quick_links = nullptr;
+    const std::vector<QuickLinkIconBadge>* quick_link_icons = nullptr;
     std::wstring update_tag;
     std::wstring update_stage_text;
     std::wstring perm_prompt_text;
@@ -208,6 +217,7 @@ private:
     void DrawStartTileIcon(int tile_idx, const D2D1_RECT_F& r, ID2D1Brush* brush);
     ID2D1Bitmap* GetOrUploadFavicon(int tab_id, const TabFavicon& fav);
     ID2D1Bitmap* GetOrUploadExtIcon(const PinnedExtBadge& badge);
+    ID2D1Bitmap* GetOrUploadQuickLinkIcon(const QuickLinkIconBadge& badge);
 
     ChromeLayoutMetrics m_metrics{};
     OffscreenStrip m_topStrip;
@@ -249,6 +259,7 @@ private:
 
     std::unordered_map<int, CachedFaviconBitmap> m_faviconCache;
     std::unordered_map<std::wstring, CachedFaviconBitmap> m_extIconCache;
+    std::unordered_map<std::string, CachedFaviconBitmap> m_qlIconCache;
     std::unordered_map<int, float> m_tabAnimX;
     std::vector<HitRegion> m_hits;
     bool m_hitsDirty = true;

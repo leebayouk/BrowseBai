@@ -268,8 +268,10 @@ void TabManager::Initialize(std::function<void(bool sync_url_bar)> on_state_chan
                             std::function<void(int current, int total)> on_find_count,
                             std::function<void(int tab_id)> on_tab_closed,
                             std::function<void()> on_config_dirty,
+                            std::function<void(const std::string& ext_id, ExtensionStoreKind store)> on_crx_download,
                             const std::wstring& startup_url) {
     m_startupUrl = startup_url;
+    m_onCrxDownload = std::move(on_crx_download);
     m_onStateChanged = std::move(on_state_changed);
     m_onFullscreenChanged = std::move(on_fullscreen_changed);
     m_onAccelerator = std::move(on_accelerator);
@@ -349,6 +351,11 @@ void TabManager::EnsureEnvironmentInitialized() {
                     if (tab && !tab->controller && !tab->is_suspended && !tab->is_native_start) {
                         AttachWebViewToTab(tab->id);
                     }
+                }
+                if (m_pendingExtPopup.active) {
+                    auto p = std::move(m_pendingExtPopup);
+                    m_pendingExtPopup = {};
+                    OpenExtensionPopup(p.hInst, p.anchor_x, p.anchor_y, p.ext_id, p.ext_name, p.ext_enabled, p.url, p.dpi_scale);
                 }
                 return S_OK;
             }).Get());
@@ -1091,6 +1098,19 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
 
                             args->put_Handled(TRUE);
 
+                            // Intercept Chrome Web Store / Edge Add-ons .crx downloads so WebView2 never fails with "Download interrupted"
+                            {
+                                const std::string active_url = ActiveTab() ? WideToUtf8(ActiveTab()->url) : "";
+                                const auto crx = DetectCrxExtensionDownload(WideToUtf8(url), WideToUtf8(fname), active_url);
+                                if (crx.is_crx && !crx.extension_id.empty()) {
+                                    args->put_Cancel(TRUE);
+                                    if (m_onCrxDownload) {
+                                        m_onCrxDownload(crx.extension_id, crx.store);
+                                    }
+                                    return S_OK;
+                                }
+                            }
+
                             if (m_config.external_downloader_handoff && !url.empty() &&
                                 TryHandoffToExternalDownloader(url)) {
                                 args->put_Cancel(TRUE);
@@ -1712,16 +1732,45 @@ void TabManager::ResizeExtPopupToContent() {
             }).Get());
 }
 
+void TabManager::NotifyActiveStorePageInstalled(const std::string& ext_id, const std::wstring& ext_name) {
+    auto* tab = ActiveTab();
+    if (!tab || !tab->webview || tab->is_internal_page) return;
+    const std::string cur = WideToUtf8(tab->url);
+    if (cur.find("chromewebstore.google.com") == std::string::npos &&
+        cur.find("microsoftedge.microsoft.com/addons") == std::string::npos) {
+        return;
+    }
+    const std::wstring label = ext_name.empty() ? Utf8ToWide(ext_id) : ext_name;
+    const std::wstring script =
+        L"(() => {"
+        L"  let b = document.getElementById('bb-ext-toast');"
+        L"  if (!b) {"
+        L"    b = document.createElement('div'); b.id = 'bb-ext-toast';"
+        L"    b.style.cssText = 'position:fixed;top:16px;right:16px;z-index:2147483647;background:#0f2922;color:#6ee7b7;border:1px solid #10b981;border-radius:10px;padding:10px 16px;font:600 13px Segoe UI,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.45)';"
+        L"    document.body && document.body.appendChild(b);"
+        L"  }"
+        L"  b.textContent = '\\u2713 Added to BrowseBai: " + JsEscapeW(label) + L"';"
+        L"  setTimeout(() => { if (b && b.parentNode) b.remove(); }, 5000);"
+        L"})();";
+    tab->webview->ExecuteScript(script.c_str(), nullptr);
+}
+
 void TabManager::OpenExtensionPopup(HINSTANCE hInst, int anchor_right_x, int anchor_top_y,
-                                    const std::wstring& ext_id, const std::wstring& url, float dpi_scale) {
-    if (!m_env || url.empty()) return;
+                                    const std::wstring& ext_id, const std::wstring& ext_name,
+                                    bool ext_enabled, const std::wstring& url, float dpi_scale) {
+    if (ext_id.empty()) return;
     if (IsExtensionPopupOpenFor(ext_id)) {
         CloseExtensionPopup();
-    EvictStalePooledController(true);
         return;
     }
     CloseExtensionPopup();
-    EvictStalePooledController(true);
+
+    // If WebView2 hasn't initialized yet (cold launch on Native Start Page), initialize it and queue popup!
+    if (!m_env) {
+        m_pendingExtPopup = {true, hInst, anchor_right_x, anchor_top_y, ext_id, ext_name, ext_enabled, url, dpi_scale};
+        EnsureEnvironmentInitialized();
+        return;
+    }
 
     static bool s_reg = false;
     if (!s_reg) {
@@ -1740,9 +1789,11 @@ void TabManager::OpenExtensionPopup(HINSTANCE hInst, int anchor_right_x, int anc
     m_extPopupAnchorX = anchor_right_x;
     m_extPopupAnchorY = anchor_top_y;
     m_extPopupScale = dpi_scale;
+    m_extPopupOpenedMs = GetTickCount64();
 
-    const int init_w = static_cast<int>(std::lround(370.0f * dpi_scale));
-    const int init_h = static_cast<int>(std::lround(470.0f * dpi_scale));
+    const bool has_real_url = !url.empty();
+    const int init_w = static_cast<int>(std::lround((has_real_url ? 376.0f : 340.0f) * dpi_scale));
+    const int init_h = static_cast<int>(std::lround((has_real_url ? 470.0f : 176.0f) * dpi_scale));
     POINT anchor{anchor_right_x, anchor_top_y};
     HMONITOR mon = MonitorFromPoint(anchor, MONITOR_DEFAULTTONEAREST);
     MONITORINFO mi{sizeof(mi)};
@@ -1772,10 +1823,14 @@ void TabManager::OpenExtensionPopup(HINSTANCE hInst, int anchor_right_x, int anc
 
     auto alive = m_alive;
     HWND popup_hwnd = m_extPopupHwnd;
+    const std::string accent_hex = std::string(GetAccentPalette(m_config.accent_color).hex);
+    const std::string fallback_html = BuildExtensionFallbackPopupHtml(
+        WideToUtf8(ext_name), WideToUtf8(ext_id), ext_enabled, accent_hex);
+
     m_env->CreateCoreWebView2Controller(
         popup_hwnd,
         Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
-            [this, alive, popup_hwnd, url](HRESULT hr, ICoreWebView2Controller* ctrl) -> HRESULT {
+            [this, alive, popup_hwnd, url, fallback_html](HRESULT hr, ICoreWebView2Controller* ctrl) -> HRESULT {
                 if (!alive->load(std::memory_order_acquire) || m_extPopupHwnd != popup_hwnd) {
                     if (ctrl) ctrl->Close();
                     return S_OK;
@@ -1796,6 +1851,32 @@ void TabManager::OpenExtensionPopup(HINSTANCE hInst, int anchor_right_x, int anc
                 RECT inner{1, 1, std::max<LONG>(2, rc.right - 1), std::max<LONG>(2, rc.bottom - 1)};
                 ctrl->put_Bounds(inner);
                 ctrl->put_IsVisible(TRUE);
+                ctrl->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+
+                // Handle actions from the BrowseBai Extension Control Card fallback popup
+                m_extPopupWebView->add_WebMessageReceived(
+                    Callback<ICoreWebView2WebMessageReceivedEventHandler>(
+                        [this, alive](ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs* args) -> HRESULT {
+                            if (!alive->load(std::memory_order_acquire) || !args) return S_OK;
+                            LPWSTR msg_raw = nullptr;
+                            if (SUCCEEDED(args->TryGetWebMessageAsString(&msg_raw)) && msg_raw) {
+                                const std::string msg = WideToUtf8(msg_raw);
+                                CoTaskMemFree(msg_raw);
+                                if (msg.starts_with("ext_popup_toggle:") && m_onInternalAction) {
+                                    const std::string rest = msg.substr(17);
+                                    const size_t colon = rest.rfind(':');
+                                    if (colon != std::string::npos) {
+                                        const std::string val = rest.substr(0, colon) + "::" + rest.substr(colon + 1);
+                                        CloseExtensionPopup();
+                                        m_onInternalAction("toggle_ext", val);
+                                    }
+                                } else if (msg.starts_with("ext_popup_mgr:") && m_onInternalAction) {
+                                    CloseExtensionPopup();
+                                    m_onInternalAction("open_internal", kExtensionsUrl);
+                                }
+                            }
+                            return S_OK;
+                        }).Get(), nullptr);
 
                 // Pressing Escape inside the extension popup closes it cleanly
                 ctrl->add_AcceleratorKeyPressed(
@@ -1822,22 +1903,33 @@ void TabManager::OpenExtensionPopup(HINSTANCE hInst, int anchor_right_x, int anc
                                 CoTaskMemFree(uri_raw);
                                 args->put_Handled(TRUE);
                                 CloseExtensionPopup();
-    EvictStalePooledController(true);
                                 CreateTab(target, true, false);
                             }
                             return S_OK;
                         }).Get(), nullptr);
 
+                auto used_fallback = std::make_shared<bool>(url.empty());
                 m_extPopupWebView->add_NavigationCompleted(
                     Callback<ICoreWebView2NavigationCompletedEventHandler>(
-                        [this, alive](ICoreWebView2*, ICoreWebView2NavigationCompletedEventArgs*) -> HRESULT {
+                        [this, alive, fallback_html, used_fallback](ICoreWebView2* sender, ICoreWebView2NavigationCompletedEventArgs* args) -> HRESULT {
                             if (!alive->load(std::memory_order_acquire)) return S_OK;
+                            BOOL ok = TRUE;
+                            if (args) args->get_IsSuccess(&ok);
+                            if (!ok && !(*used_fallback) && sender) {
+                                *used_fallback = true;
+                                sender->NavigateToString(Utf8ToWide(fallback_html).c_str());
+                                return S_OK;
+                            }
                             ResizeExtPopupToContent();
-                            if (m_extPopupHwnd) SetTimer(m_extPopupHwnd, 91, 220, nullptr);
+                            if (m_extPopupHwnd) SetTimer(m_extPopupHwnd, 91, 240, nullptr);
                             return S_OK;
                         }).Get(), nullptr);
 
-                m_extPopupWebView->Navigate(url.c_str());
+                if (!url.empty()) {
+                    m_extPopupWebView->Navigate(url.c_str());
+                } else {
+                    m_extPopupWebView->NavigateToString(Utf8ToWide(fallback_html).c_str());
+                }
                 return S_OK;
             }).Get());
 }
@@ -1875,6 +1967,15 @@ LRESULT CALLBACK TabManager::ExtPopupWndProc(HWND hwnd, UINT msg, WPARAM wp, LPA
             break;
         case WM_ACTIVATE:
             if (LOWORD(wp) == WA_INACTIVE) {
+                HWND next_hwnd = reinterpret_cast<HWND>(lp);
+                // Never close when focus moves to WebView2's child HWND or during the initial 250ms spawn window
+                if (next_hwnd && (next_hwnd == hwnd || IsChild(hwnd, next_hwnd))) {
+                    return 0;
+                }
+                const uint64_t now = GetTickCount64();
+                if (now >= self->m_extPopupOpenedMs && (now - self->m_extPopupOpenedMs) < 250ULL) {
+                    return 0;
+                }
                 PostMessageW(hwnd, WM_CLOSE, 0, 0);
             }
             return 0;

@@ -169,5 +169,21 @@ std::string StripTrackingParams(std::string_view url);
 float ClampSplitRatio(float ratio);
 
 std::string ExtractReleaseTagFromRedirectUrl(std::string_view location_url);
+std::string SanitizeCacheFilename(std::string_view host);
+
+
+struct CrxDownloadMatch {
+    bool is_crx = false;
+    std::string extension_id;
+    ExtensionStoreKind store = ExtensionStoreKind::ChromeWebStore;
+};
+
+CrxDownloadMatch DetectCrxExtensionDownload(std::string_view download_url,
+                                            std::string_view filename,
+                                            std::string_view active_tab_url);
+std::string BuildExtensionFallbackPopupHtml(std::string_view ext_name,
+                                            std::string_view ext_id,
+                                            bool enabled,
+                                            std::string_view accent_hex = "#38bdf8");
 
 } // namespace browsebai

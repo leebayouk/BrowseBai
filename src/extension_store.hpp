@@ -40,6 +40,8 @@ ExtensionLaunchInfo FindExtensionLaunchInfo(const std::wstring& ext_id, const st
 std::wstring FindExtensionLaunchUrl(const std::wstring& ext_id, const std::wstring& ext_name);
 bool LoadExtensionIconPbgra(const std::wstring& ext_id, const std::wstring& ext_name,
                             uint32_t& out_w, uint32_t& out_h, std::vector<uint8_t>& out_bgra);
+bool LoadQuickLinkFaviconPbgra(const std::string& host,
+                               uint32_t& out_w, uint32_t& out_h, std::vector<uint8_t>& out_bgra);
 
 std::vector<DetectedExtension> ScanLocalExtensions(
     const std::vector<std::wstring>& installed_names_or_ids,

@@ -521,8 +521,30 @@ ExtensionLaunchInfo FindExtensionLaunchInfo(const std::wstring& ext_id, const st
     const auto dir = LocateExtensionManifestDir(ext_id, ext_name);
     if (dir.empty()) return {};
     const auto target = ExtractManifestUiTarget(ReadSmallFile(dir / L"manifest.json"));
-    if (target.rel_path.empty()) return {};
-    return {L"chrome-extension://" + ext_id + L"/" + Utf8ToWide(target.rel_path), target.is_popup};
+    if (!target.rel_path.empty()) {
+        return {L"chrome-extension://" + ext_id + L"/" + Utf8ToWide(target.rel_path), target.is_popup};
+    }
+
+    // Fallback: check common HTML UI filenames inside the extension directory
+    std::error_code ec;
+    static constexpr const wchar_t* kFallbackPages[] = {
+        L"popup.html",
+        L"popup/popup.html",
+        L"popup/index.html",
+        L"pages/popup.html",
+        L"ui/popup.html",
+        L"options.html",
+        L"options/options.html",
+        L"options/index.html",
+        L"dashboard.html",
+        L"index.html",
+    };
+    for (const wchar_t* rel : kFallbackPages) {
+        if (std::filesystem::exists(dir / rel, ec)) {
+            return {L"chrome-extension://" + ext_id + L"/" + rel, true};
+        }
+    }
+    return {};
 }
 
 std::wstring FindExtensionLaunchUrl(const std::wstring& ext_id, const std::wstring& ext_name) {
@@ -543,6 +565,89 @@ bool LoadExtensionIconPbgra(const std::wstring& ext_id, const std::wstring& ext_
     if (!fb.empty()) {
         return DecodeImageFileToPbgra(fb, out_w, out_h, out_bgra);
     }
+    return false;
+}
+
+bool LoadQuickLinkFaviconPbgra(const std::string& host,
+                               uint32_t& out_w, uint32_t& out_h, std::vector<uint8_t>& out_bgra) {
+    out_w = out_h = 0;
+    out_bgra.clear();
+    const std::string safe_host = SanitizeCacheFilename(host);
+    if (safe_host.empty()) return false;
+
+    std::error_code ec;
+    const auto cache_dir = GetAppDataDir() / L"favicon_cache";
+    std::filesystem::create_directories(cache_dir, ec);
+    const auto cache_file = cache_dir / (Utf8ToWide(safe_host) + L".png");
+
+    // 1. Fast path: local disk cache (0 network latency)
+    if (std::filesystem::exists(cache_file, ec) && std::filesystem::file_size(cache_file, ec) > 32) {
+        if (DecodeImageFileToPbgra(cache_file, out_w, out_h, out_bgra)) {
+            return true;
+        }
+        std::filesystem::remove(cache_file, ec);
+    }
+
+    // 2. Network fetch via WinHTTP (Google S2 high-res PNG favicon service, fallback to site /favicon.ico)
+    auto fetch_bytes = [](const std::wstring& host_w, const std::wstring& path_w, std::string& out_bytes) -> bool {
+        out_bytes.clear();
+        HINTERNET hSession = WinHttpOpen(L"BrowseBai-Favicon/1.6", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+                                         WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+        if (!hSession) return false;
+        WinHttpSetTimeouts(hSession, 4000, 4000, 5000, 6000);
+        HINTERNET hConnect = WinHttpConnect(hSession, host_w.c_str(), INTERNET_DEFAULT_HTTPS_PORT, 0);
+        bool ok = false;
+        if (hConnect) {
+            HINTERNET hReq = WinHttpOpenRequest(hConnect, L"GET", path_w.c_str(), nullptr,
+                                                WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
+            if (hReq) {
+                DWORD redir = WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS;
+                WinHttpSetOption(hReq, WINHTTP_OPTION_REDIRECT_POLICY, &redir, sizeof(redir));
+                if (WinHttpSendRequest(hReq, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
+                    WinHttpReceiveResponse(hReq, nullptr)) {
+                    DWORD status = 0, sz = sizeof(status);
+                    WinHttpQueryHeaders(hReq, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                                        WINHTTP_HEADER_NAME_BY_INDEX, &status, &sz, WINHTTP_NO_HEADER_INDEX);
+                    if (status == 200) {
+                        DWORD avail = 0;
+                        while (WinHttpQueryDataAvailable(hReq, &avail) && avail > 0 && out_bytes.size() < 512 * 1024) {
+                            const size_t prev = out_bytes.size();
+                            out_bytes.resize(prev + avail);
+                            DWORD read = 0;
+                            if (!WinHttpReadData(hReq, out_bytes.data() + prev, avail, &read)) {
+                                out_bytes.resize(prev);
+                                break;
+                            }
+                            out_bytes.resize(prev + read);
+                        }
+                        ok = out_bytes.size() > 32;
+                    }
+                }
+                WinHttpCloseHandle(hReq);
+            }
+            WinHttpCloseHandle(hConnect);
+        }
+        WinHttpCloseHandle(hSession);
+        return ok;
+    };
+
+    std::string raw;
+    const std::wstring s2_path = L"/s2/favicons?domain=" + Utf8ToWide(safe_host) + L"&sz=64";
+    bool got = fetch_bytes(L"www.google.com", s2_path, raw);
+    if (!got) {
+        got = fetch_bytes(Utf8ToWide(safe_host), L"/favicon.ico", raw);
+    }
+    if (!got) return false;
+
+    {
+        std::ofstream out(cache_file, std::ios::binary | std::ios::trunc);
+        if (!out.is_open()) return false;
+        out.write(raw.data(), static_cast<std::streamsize>(raw.size()));
+    }
+    if (DecodeImageFileToPbgra(cache_file, out_w, out_h, out_bgra)) {
+        return true;
+    }
+    std::filesystem::remove(cache_file, ec);
     return false;
 }
 
