@@ -1893,7 +1893,7 @@ void TabManager::ToggleActiveSiteDarkMode() {
     } else {
         m_config.dark_mode_sites.insert(host);
     }
-    MarkConfigDirty();
+    if (m_onConfigDirty) m_onConfigDirty();
     ApplySiteDarkMode(*tab);
 }
 
