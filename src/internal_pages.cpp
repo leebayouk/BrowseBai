@@ -98,19 +98,35 @@ std::string BuildNewTabPage(const UiPageSnapshot& snap) {
       << kSharedCss
       << ".hero{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:28px 24px}"
       << ".hero-brand{font-size:40px;font-weight:800;letter-spacing:.4px;margin-bottom:4px}.hero-brand span{color:var(--accent)}"
-      << ".search-box{width:100%;max-width:660px;display:flex;background:var(--panel);border:1px solid var(--border);border-radius:16px;padding:6px 10px;margin:20px 0 24px;box-shadow:0 8px 24px rgba(0,0,0,.22)}"
+      << ".search-box{width:100%;max-width:680px;display:flex;background:var(--panel);border:1px solid var(--border);border-radius:16px;padding:6px 10px;margin:20px 0 22px;box-shadow:0 8px 24px rgba(0,0,0,.22)}"
       << ".search-box:focus-within{border-color:var(--accent)}"
       << ".search-box input{background:transparent;border:none;font-size:15px;padding:8px 10px;min-width:0}"
-      << ".section-lbl{width:100%;max-width:660px;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.8px;color:var(--muted);margin:8px 0 10px}"
-      << ".nav-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;width:100%;max-width:660px;margin-bottom:20px}"
-      << ".nav-tile{background:var(--panel);border:1px solid var(--border);border-radius:13px;padding:14px 10px;display:flex;flex-direction:column;align-items:center;gap:7px;color:var(--text);font-size:12.5px;font-weight:600;cursor:pointer;transition:.15s}"
+      << ".sec-head{width:100%;max-width:680px;display:flex;align-items:center;justify-content:space-between;margin:8px 0 10px}"
+      << ".section-lbl{font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.8px;color:var(--muted)}"
+      << ".mini-btn{background:var(--panel);border:1px solid var(--border);color:var(--muted);border-radius:8px;padding:4px 10px;font-size:11.5px;cursor:pointer;transition:.15s}"
+      << ".mini-btn:hover{border-color:var(--accent);color:var(--text)}"
+      << ".nav-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(122px,1fr));gap:10px;width:100%;max-width:680px;margin-bottom:20px}"
+      << ".nav-tile{background:var(--panel);border:1px solid var(--border);border-radius:13px;padding:14px 10px;display:flex;flex-direction:column;align-items:center;gap:7px;color:var(--text);font-size:12.5px;font-weight:600;cursor:pointer;transition:.15s;user-select:none}"
       << ".nav-tile:hover{border-color:var(--accent);background:var(--card);transform:translateY(-1px)}"
-      << ".nav-tile svg{width:24px;height:24px;stroke:var(--accent);fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}"
+      << ".nav-tile:active{transform:translateY(0)}"
+      << ".nav-tile svg{width:24px;height:24px;stroke:var(--accent);fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}"
+      << ".nav-tile span,.nav-tile small{pointer-events:none}"
       << ".nav-tile small{font-size:10.5px;font-weight:400;color:var(--muted)}"
-      << ".dials{display:grid;grid-template-columns:repeat(auto-fit,minmax(116px,1fr));gap:10px;width:100%;max-width:660px}"
-      << ".dial{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:11px 12px;display:flex;align-items:center;justify-content:center;gap:8px;color:var(--text);font-size:13px;font-weight:500;cursor:pointer;transition:.15s}.dial svg{width:18px;height:18px;flex-shrink:0}"
+      << ".dials{display:grid;grid-template-columns:repeat(auto-fit,minmax(124px,1fr));gap:10px;width:100%;max-width:680px}"
+      << ".dial-wrap{position:relative;display:flex}"
+      << ".dial{flex:1;background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:11px 12px;display:flex;align-items:center;justify-content:center;gap:8px;color:var(--text);font-size:13px;font-weight:500;cursor:pointer;transition:.15s;min-width:0}"
       << ".dial:hover{border-color:var(--accent);background:var(--card)}"
-      << ".detect-bar{width:100%;max-width:660px;background:#122536;border:1px solid #1e4b6e;border-radius:12px;padding:12px 16px;margin-bottom:18px;display:none;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}"
+      << ".dial svg,.dial img{width:18px;height:18px;flex-shrink:0;border-radius:4px}"
+      << ".dial-badge{width:18px;height:18px;border-radius:5px;background:rgba(56,189,248,.16);color:var(--accent);font-size:11px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}"
+      << ".dial span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}"
+      << ".dial-ctrls{position:absolute;top:-7px;right:-6px;display:none;gap:4px}"
+      << ".dial-wrap:hover .dial-ctrls,.editing .dial-ctrls{display:flex}"
+      << ".dial-ctl{width:20px;height:20px;border-radius:999px;border:1px solid var(--border);background:var(--card);color:var(--text);font-size:11px;line-height:1;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}"
+      << ".dial-ctl:hover{border-color:var(--accent);background:#1e293b}"
+      << ".dial-ctl.del:hover{background:var(--danger);border-color:var(--danger)}"
+      << ".ql-editor{width:100%;max-width:680px;background:var(--panel);border:1px solid var(--accent);border-radius:12px;padding:12px 14px;margin-top:12px;display:none;gap:8px;flex-wrap:wrap;align-items:center}"
+      << ".ql-editor.show{display:flex}"
+      << ".detect-bar{width:100%;max-width:680px;background:#122536;border:1px solid #1e4b6e;border-radius:12px;padding:12px 16px;margin-bottom:18px;display:none;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}"
       << ".detect-bar.show{display:flex}"
       << "</style></head><body><div class='hero'>"
       << "<div class='hero-brand'>Browse<span>Bai</span></div>"
@@ -118,41 +134,129 @@ std::string BuildNewTabPage(const UiPageSnapshot& snap) {
       << "<form class='search-box' id='sf'><input id='q' type='text' placeholder='Search with "
       << HtmlEscape(eng_name) << " or enter URL...' autofocus><button class='btn primary' type='submit'>Search</button></form>"
       << "<div id='detect-bar' class='detect-bar'><div id='detect-text' style='font-size:13px'></div>"
-      << "<div class='actions'><button class='btn primary' onclick=\"send('nav','browsebai://extensions')\">Review Extensions</button></div></div>"
-      << "<div class='section-lbl'>Quick Navigation</div>"
-      << "<div class='nav-grid'>"
-      << "<button class='nav-tile' onclick=\"send('nav','browsebai://bookmarks')\"><svg viewBox='0 0 24 24'><path d='M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z'/></svg><span>Bookmarks</span><small>Ctrl+B</small></button>"
-      << "<button class='nav-tile' onclick=\"send('nav','browsebai://history')\"><svg viewBox='0 0 24 24'><circle cx='12' cy='12' r='9'/><polyline points='12 7 12 12 15 15'/></svg><span>History</span><small>Ctrl+H</small></button>"
-      << "<button class='nav-tile' onclick=\"send('nav','browsebai://downloads')\"><svg viewBox='0 0 24 24'><path d='M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4'/><polyline points='7 10 12 15 17 10'/><line x1='12' y1='15' x2='12' y2='3'/></svg><span>Downloads</span><small>Ctrl+J</small></button>"
-      << "<button class='nav-tile' onclick=\"send('nav','browsebai://extensions')\"><svg viewBox='0 0 24 24'><path d='M19.4 13a2 2 0 0 0 0-2l-.6-.3a1.5 1.5 0 0 1-.8-1.4V7a2 2 0 0 0-2-2h-2.3a1.5 1.5 0 0 1-1.4-.8L12 3.6a2 2 0 0 0-2 0l-.3.6a1.5 1.5 0 0 1-1.4.8H6a2 2 0 0 0-2 2v2.3a1.5 1.5 0 0 1-.8 1.4l-.6.3a2 2 0 0 0 0 2l.6.3a1.5 1.5 0 0 1 .8 1.4V17a2 2 0 0 0 2 2h2.3a1.5 1.5 0 0 1 1.4.8l.3.6a2 2 0 0 0 2 0l.3-.6a1.5 1.5 0 0 1 1.4-.8H16a2 2 0 0 0 2-2v-2.3a1.5 1.5 0 0 1 .8-1.4z'/></svg><span>Extensions</span><small>Store &amp; ZIP</small></button>"
-      << "<button class='nav-tile' onclick=\"send('nav','browsebai://settings')\"><svg viewBox='0 0 24 24'><circle cx='12' cy='12' r='3'/><path d='M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z'/></svg><span>Settings</span><small>Ctrl+,</small></button>"
-      << "<button class='nav-tile' onclick=\"send('reopen_tab')\"><svg viewBox='0 0 24 24'><polyline points='1 4 1 10 7 10'/><path d='M3.51 15a9 9 0 1 0 2.13-9.36L1 10'/></svg><span>Reopen Tab</span><small>Ctrl+Shift+T</small></button>"
-      << "<button class='nav-tile' onclick=\"send('open_url','https://chromewebstore.google.com/')\"><svg viewBox='0 0 24 24'><circle cx='12' cy='12' r='9'/><circle cx='12' cy='12' r='3.5'/><line x1='12' y1='8.5' x2='20.5' y2='8.5'/><line x1='8.9' y1='13.8' x2='4.6' y2='6.4'/><line x1='15.1' y1='13.8' x2='10.8' y2='20.8'/></svg><span>Chrome Store</span><small>Add-ons</small></button>"
-      << "<button class='nav-tile' onclick=\"send('open_url','https://microsoftedge.microsoft.com/addons/Microsoft-Edge-Extensions-Home')\"><svg viewBox='0 0 24 24'><path d='M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z'/><line x1='3' y1='6' x2='21' y2='6'/><path d='M16 10a4 4 0 0 1-8 0'/></svg><span>Edge Store</span><small>Add-ons</small></button>"
-      << "<button class='nav-tile' onclick=\"send('nav','browsebai://settings');send('check_update')\"><svg viewBox='0 0 24 24'><polyline points='23 4 23 10 17 10'/><polyline points='1 20 1 14 7 14'/><path d='M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15'/></svg><span>Updates</span><small>v" << HtmlEscape(snap.app_version) << "</small></button>"
-      << "<button class='nav-tile' onclick=\"send('new_private_tab')\"><svg viewBox='0 0 24 24'><path d='M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z'/></svg><span>InPrivate</span><small>Ctrl+Shift+N</small></button>"
+      << "<div class='actions'><button type='button' class='btn primary' data-action='nav' data-value='browsebai://extensions'>Review Extensions</button></div></div>"
+      << "<div class='sec-head'><div class='section-lbl'>Quick Navigation</div></div>"
+      << "<div class='nav-grid' id='nav-grid'>"
+      << "<button type='button' class='nav-tile' data-action='nav' data-value='browsebai://bookmarks'><svg viewBox='0 0 24 24'><path d='M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z'/></svg><span>Bookmarks</span><small>Ctrl+B</small></button>"
+      << "<button type='button' class='nav-tile' data-action='nav' data-value='browsebai://history'><svg viewBox='0 0 24 24'><circle cx='12' cy='12' r='9'/><polyline points='12 7 12 12 15 15'/></svg><span>History</span><small>Ctrl+H</small></button>"
+      << "<button type='button' class='nav-tile' data-action='nav' data-value='browsebai://downloads'><svg viewBox='0 0 24 24'><path d='M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4'/><polyline points='7 10 12 15 17 10'/><line x1='12' y1='15' x2='12' y2='3'/></svg><span>Downloads</span><small>Ctrl+J</small></button>"
+      << "<button type='button' class='nav-tile' data-action='nav' data-value='browsebai://extensions'><svg viewBox='0 0 24 24'><path d='M19.4 13a2 2 0 0 0 0-2l-.6-.3a1.5 1.5 0 0 1-.8-1.4V7a2 2 0 0 0-2-2h-2.3a1.5 1.5 0 0 1-1.4-.8L12 3.6a2 2 0 0 0-2 0l-.3.6a1.5 1.5 0 0 1-1.4.8H6a2 2 0 0 0-2 2v2.3a1.5 1.5 0 0 1-.8 1.4l-.6.3a2 2 0 0 0 0 2l.6.3a1.5 1.5 0 0 1 .8 1.4V17a2 2 0 0 0 2 2h2.3a1.5 1.5 0 0 1 1.4.8l.3.6a2 2 0 0 0 2 0l.3-.6a1.5 1.5 0 0 1 1.4-.8H16a2 2 0 0 0 2-2v-2.3a1.5 1.5 0 0 1 .8-1.4z'/></svg><span>Extensions</span><small>Store &amp; ZIP</small></button>"
+      << "<button type='button' class='nav-tile' data-action='nav' data-value='browsebai://settings'><svg viewBox='0 0 24 24'><circle cx='12' cy='12' r='3'/><path d='M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z'/></svg><span>Settings</span><small>Ctrl+,</small></button>"
+      << "<button type='button' class='nav-tile' data-action='reopen_tab' data-value=''><svg viewBox='0 0 24 24'><polyline points='1 4 1 10 7 10'/><path d='M3.51 15a9 9 0 1 0 2.13-9.36L1 10'/></svg><span>Reopen Tab</span><small>Ctrl+Shift+T</small></button>"
+      << "<button type='button' class='nav-tile' data-action='open_url' data-value='https://chromewebstore.google.com/'><svg viewBox='0 0 24 24'><circle cx='12' cy='12' r='9'/><circle cx='12' cy='12' r='3.5'/><line x1='12' y1='8.5' x2='20.5' y2='8.5'/><line x1='8.9' y1='13.8' x2='4.6' y2='6.4'/><line x1='15.1' y1='13.8' x2='10.8' y2='20.8'/></svg><span>Chrome Store</span><small>Add-ons</small></button>"
+      << "<button type='button' class='nav-tile' data-action='open_url' data-value='https://microsoftedge.microsoft.com/addons/Microsoft-Edge-Extensions-Home'><svg viewBox='0 0 24 24'><path d='M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z'/><line x1='3' y1='6' x2='21' y2='6'/><path d='M16 10a4 4 0 0 1-8 0'/></svg><span>Edge Store</span><small>Add-ons</small></button>"
+      << "<button type='button' class='nav-tile' data-action='open_updates' data-value=''><svg viewBox='0 0 24 24'><polyline points='23 4 23 10 17 10'/><polyline points='1 20 1 14 7 14'/><path d='M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15'/></svg><span>Updates</span><small>v" << HtmlEscape(snap.app_version) << "</small></button>"
+      << "<button type='button' class='nav-tile' data-action='new_private_tab' data-value=''><svg viewBox='0 0 24 24'><path d='M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z'/></svg><span>InPrivate</span><small>Ctrl+Shift+N</small></button>"
       << "</div>"
-      << "<div class='section-lbl'>Quick Links</div>"
-      << "<div class='dials'>"
-      << "<a class='dial' href='https://www.youtube.com/'><svg viewBox='0 0 24 24'><rect x='2' y='5' width='20' height='14' rx='4' fill='#ef4444'/><polygon points='10,9 16,12 10,15' fill='#ffffff'/></svg><span>YouTube</span></a>"
-      << "<a class='dial' href='https://github.com/leebayouk'><svg viewBox='0 0 24 24' fill='#e2e8f0'><path d='M12 2C6.48 2 2 6.58 2 12.26c0 4.54 2.87 8.39 6.84 9.75.5.09.68-.22.68-.49 0-.24-.01-.88-.01-1.73-2.78.62-3.37-1.37-3.37-1.37-.45-1.18-1.11-1.49-1.11-1.49-.91-.64.07-.63.07-.63 1 .07 1.53 1.05 1.53 1.05.9 1.57 2.36 1.12 2.94.86.09-.67.35-1.12.63-1.38-2.22-.26-4.56-1.14-4.56-5.07 0-1.12.39-2.03 1.03-2.75-.1-.26-.45-1.3.1-2.71 0 0 .84-.28 2.75 1.05A9.38 9.38 0 0 1 12 6.84c.85 0 1.71.12 2.51.35 1.91-1.33 2.75-1.05 2.75-1.05.55 1.41.2 2.45.1 2.71.64.72 1.03 1.63 1.03 2.75 0 3.94-2.34 4.81-4.57 5.06.36.32.68.94.68 1.9 0 1.37-.01 2.48-.01 2.82 0 .27.18.59.69.49A10.26 10.26 0 0 0 22 12.26C22 6.58 17.52 2 12 2z'/></svg><span>GitHub</span></a>"
-      << "<a class='dial' href='https://www.reddit.com/'><svg viewBox='0 0 24 24'><circle cx='12' cy='12' r='10' fill='#f97316'/><circle cx='9' cy='11.5' r='1.3' fill='#ffffff'/><circle cx='15' cy='11.5' r='1.3' fill='#ffffff'/><path d='M8.5 15.2c1.1.9 2.2 1.2 3.5 1.2s2.4-.3 3.5-1.2' stroke='#ffffff' stroke-width='1.5' fill='none' stroke-linecap='round'/><circle cx='16.8' cy='7.2' r='1.2' fill='#ffffff'/></svg><span>Reddit</span></a>"
-      << "<a class='dial' href='https://www.twitch.tv/'><svg viewBox='0 0 24 24'><path d='M4 3h17v11l-4 4h-4l-3 3v-3H6V6L4 3z' fill='#9146ff'/><rect x='10' y='7' width='2' height='5' fill='#ffffff'/><rect x='15' y='7' width='2' height='5' fill='#ffffff'/></svg><span>Twitch</span></a>"
-      << "<a class='dial' href='https://en.wikipedia.org/'><svg viewBox='0 0 24 24'><circle cx='12' cy='12' r='9.5' fill='#1e293b' stroke='#94a3b8' stroke-width='1.4'/><path d='M6.8 8.2l2.4 7.6 2.8-6.4 2.8 6.4 2.4-7.6' stroke='#e2e8f0' stroke-width='1.6' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg><span>Wikipedia</span></a>"
+      << "<div class='sec-head'><div class='section-lbl'>Quick Links</div>"
+      << "<div class='actions'>"
+      << "<button type='button' class='mini-btn' id='btn-ql-add'>+ Add Link</button>"
+      << "<button type='button' class='mini-btn' id='btn-ql-edit'>Edit</button>"
+      << "<button type='button' class='mini-btn' id='btn-ql-reset'>Reset</button>"
       << "</div></div>"
+      << "<div class='dials' id='dials'></div>"
+      << "<form class='ql-editor' id='ql-form'>"
+      << "<input id='ql-title' type='text' placeholder='Site name (e.g. YouTube)' style='min-width:160px;flex:1'>"
+      << "<input id='ql-url' type='text' placeholder='https://example.com' style='min-width:220px;flex:2'>"
+      << "<button class='btn primary' type='submit'>Save</button>"
+      << "<button class='btn' type='button' id='btn-ql-cancel'>Cancel</button>"
+      << "</form></div>"
       << SharedBridgeScript(snap)
       << "<script>const tpl='" << JsonEscape(eng_tpl) << "';"
-      << "document.getElementById('sf').addEventListener('submit',e=>{e.preventDefault();const v=document.getElementById('q').value.trim();if(!v)return;"
-      << "if(/^browsebai:\\/\\//i.test(v)){send('nav',v);return;}"
-      << "if(/^https?:\\/\\//i.test(v))location.href=v;"
-      << "else if(/^[^\\s]+\\.[^\\s]+$/.test(v))location.href='https://'+v;"
-      << "else location.href=tpl+encodeURIComponent(v);});"
-      << "function render(){"
-      << "document.getElementById('tab-meta').textContent=`${STATE.open_tabs} tabs (${STATE.suspended_tabs} sleeping)`;"
-      << "const det=STATE.detected_extensions||[];const bar=document.getElementById('detect-bar');"
-      << "if(det.length){document.getElementById('detect-text').textContent=`${det.length} extension${det.length>1?'s':''} detected on this PC — ready to enable or disable.`;bar.classList.add('show');}"
-      << "else{bar.classList.remove('show');}}"
-      << "render();</script></body></html>";
+      << R"JS(
+let editingIdx=-1;
+let editMode=false;
+document.addEventListener('click',e=>{
+  const btn=e.target.closest('[data-action]');
+  if(btn){
+    e.preventDefault();
+    send(btn.getAttribute('data-action'),btn.getAttribute('data-value')||'');
+  }
+});
+document.getElementById('sf').addEventListener('submit',e=>{
+  e.preventDefault();
+  const v=document.getElementById('q').value.trim();
+  if(!v)return;
+  if(/^browsebai:\/\//i.test(v)){send('nav',v);return;}
+  if(/^https?:\/\//i.test(v))location.href=v;
+  else if(/^[^\s]+\.[^\s]+$/.test(v))location.href='https://'+v;
+  else location.href=tpl+encodeURIComponent(v);
+});
+function brandSvg(url){
+  const u=(url||'').toLowerCase();
+  if(u.includes('youtube.com')||u.includes('youtu.be'))return "<svg viewBox='0 0 24 24'><rect x='2' y='5' width='20' height='14' rx='4' fill='#ef4444'/><polygon points='10,9 16,12 10,15' fill='#ffffff'/></svg>";
+  if(u.includes('github.com'))return "<svg viewBox='0 0 24 24' fill='#e2e8f0'><path d='M12 2C6.48 2 2 6.58 2 12.26c0 4.54 2.87 8.39 6.84 9.75.5.09.68-.22.68-.49 0-.24-.01-.88-.01-1.73-2.78.62-3.37-1.37-3.37-1.37-.45-1.18-1.11-1.49-1.11-1.49-.91-.64.07-.63.07-.63 1 .07 1.53 1.05 1.53 1.05.9 1.57 2.36 1.12 2.94.86.09-.67.35-1.12.63-1.38-2.22-.26-4.56-1.14-4.56-5.07 0-1.12.39-2.03 1.03-2.75-.1-.26-.45-1.3.1-2.71 0 0 .84-.28 2.75 1.05A9.38 9.38 0 0 1 12 6.84c.85 0 1.71.12 2.51.35 1.91-1.33 2.75-1.05 2.75-1.05.55 1.41.2 2.45.1 2.71.64.72 1.03 1.63 1.03 2.75 0 3.94-2.34 4.81-4.57 5.06.36.32.68.94.68 1.9 0 1.37-.01 2.48-.01 2.82 0 .27.18.59.69.49A10.26 10.26 0 0 0 22 12.26C22 6.58 17.52 2 12 2z'/></svg>";
+  if(u.includes('reddit.com'))return "<svg viewBox='0 0 24 24'><circle cx='12' cy='12' r='10' fill='#f97316'/><circle cx='9' cy='11.5' r='1.3' fill='#ffffff'/><circle cx='15' cy='11.5' r='1.3' fill='#ffffff'/><path d='M8.5 15.2c1.1.9 2.2 1.2 3.5 1.2s2.4-.3 3.5-1.2' stroke='#ffffff' stroke-width='1.5' fill='none' stroke-linecap='round'/><circle cx='16.8' cy='7.2' r='1.2' fill='#ffffff'/></svg>";
+  if(u.includes('twitch.tv'))return "<svg viewBox='0 0 24 24'><path d='M4 3h17v11l-4 4h-4l-3 3v-3H6V6L4 3z' fill='#9146ff'/><rect x='10' y='7' width='2' height='5' fill='#ffffff'/><rect x='15' y='7' width='2' height='5' fill='#ffffff'/></svg>";
+  if(u.includes('wikipedia.org'))return "<svg viewBox='0 0 24 24'><circle cx='12' cy='12' r='9.5' fill='#1e293b' stroke='#94a3b8' stroke-width='1.4'/><path d='M6.8 8.2l2.4 7.6 2.8-6.4 2.8 6.4 2.4-7.6' stroke='#e2e8f0' stroke-width='1.6' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>";
+  let host='';
+  try{host=new URL(url).hostname;}catch(_){}
+  const letter=esc((host.replace(/^www\./,'')[0]||'W').toUpperCase());
+  if(host){
+    return `<img src="https://www.google.com/s2/favicons?sz=32&domain=${encodeURIComponent(host)}" onerror="this.outerHTML='<span class=dial-badge>${letter}</span>'">`;
+  }
+  return `<span class="dial-badge">${letter}</span>`;
+}
+function openEditor(idx,title,url){
+  editingIdx=idx;
+  document.getElementById('ql-title').value=title||'';
+  document.getElementById('ql-url').value=url||'';
+  document.getElementById('ql-form').classList.add('show');
+  document.getElementById('ql-title').focus();
+}
+function closeEditor(){
+  editingIdx=-1;
+  document.getElementById('ql-form').classList.remove('show');
+}
+document.getElementById('btn-ql-add').addEventListener('click',()=>openEditor(-1,'',''));
+document.getElementById('btn-ql-edit').addEventListener('click',()=>{
+  editMode=!editMode;
+  document.getElementById('dials').classList.toggle('editing',editMode);
+  document.getElementById('btn-ql-edit').textContent=editMode?'Done':'Edit';
+});
+document.getElementById('btn-ql-reset').addEventListener('click',()=>{closeEditor();send('reset_quick_links');});
+document.getElementById('btn-ql-cancel').addEventListener('click',closeEditor);
+document.getElementById('ql-form').addEventListener('submit',e=>{
+  e.preventDefault();
+  const t=document.getElementById('ql-title').value.trim();
+  const u=document.getElementById('ql-url').value.trim();
+  if(!u)return;
+  if(editingIdx>=0) send('edit_quick_link',editingIdx+'\t'+(t||u)+'\t'+u);
+  else send('add_quick_link',(t||u)+'\t'+u);
+  closeEditor();
+});
+function editQuickLink(i){
+  const ql=(STATE.quick_links||[])[i];
+  if(ql) openEditor(i,ql.title,ql.url);
+}
+function deleteQuickLink(i){send('delete_quick_link',String(i));}
+function render(){
+  document.getElementById('tab-meta').textContent=`${STATE.open_tabs} tabs (${STATE.suspended_tabs} sleeping)`;
+  const det=STATE.detected_extensions||[];
+  const bar=document.getElementById('detect-bar');
+  if(det.length){
+    document.getElementById('detect-text').textContent=`${det.length} extension${det.length>1?'s':''} detected on this PC — ready to enable or disable.`;
+    bar.classList.add('show');
+  } else {
+    bar.classList.remove('show');
+  }
+  const qls=STATE.quick_links||[];
+  const el=document.getElementById('dials');
+  if(!qls.length){
+    el.innerHTML='<div class="empty" style="grid-column:1/-1;padding:16px">No Quick Links yet. Click <b>+ Add Link</b> above.</div>';
+    return;
+  }
+  el.innerHTML=qls.map((q,i)=>`
+    <div class="dial-wrap">
+      <a class="dial" href="${esc(q.url)}">${brandSvg(q.url)}<span>${esc(q.title||q.url)}</span></a>
+      <div class="dial-ctrls">
+        <button type="button" class="dial-ctl" title="Edit" onclick="editQuickLink(${i})">&#9998;</button>
+        <button type="button" class="dial-ctl del" title="Remove" onclick="deleteQuickLink(${i})">&times;</button>
+      </div>
+    </div>`).join('');
+}
+render();
+</script></body></html>)JS";
     return h.str();
 }
 
@@ -168,6 +272,8 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
       << "<div class='row'><div><div class='row-title'>Default Search Engine</div><div class='row-desc'>Used for address bar searches and the New Tab search box</div></div><div id='se-pills' class='pills'></div></div>"
       << "<div class='row'><div><div class='row-title'>Restore Open Tabs on Startup</div><div class='row-desc'>Reopen your previous browsing session automatically</div></div>"
       << "<label class='switch'><input id='chk-restore' type='checkbox' onchange=\"send('toggle_restore',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
+      << "<div class='row'><div><div class='row-title'>Show Bookmarks Bar (Ctrl+Shift+B)</div><div class='row-desc'>Compact bookmarks strip below the address bar for one-click access</div></div>"
+      << "<label class='switch'><input id='chk-bmbar' type='checkbox' onchange=\"send('toggle_bmbar',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
       << "<div class='row'><div><div class='row-title'>Auto-Detect Extensions on Startup</div><div class='row-desc'>Scan BrowseBai and local Chrome/Edge/Brave folders and prompt to enable or disable</div></div>"
       << "<label class='switch'><input id='chk-autodetect' type='checkbox' onchange=\"send('toggle_autodetect',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
       << "</section>"
@@ -185,9 +291,14 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
       << "<div class='row'><div><div class='row-title'>Clear Browsing Data Now</div><div class='row-desc'>Immediately clears cookies, cache, DOM storage, and download history</div></div>"
       << "<button class='btn danger' onclick=\"send('clear_data_now')\">Clear Data</button></div>"
       << "</section>"
+      << "<section class='card'><h2>Site Permissions</h2><div id='perm-list'></div></section>"
       << "<section class='card'><h2>Updates &amp; About</h2>"
-      << "<div class='row'><div><div class='row-title' id='ver-title'></div><div class='row-desc' id='upd-status'></div></div>"
+      << "<div class='row'><div><div class='row-title'>Auto-Update on Every Launch</div><div class='row-desc'>Automatically checks GitHub Releases on launch, downloads with a live progress bar, verifies SHA-256, and restarts</div></div>"
+      << "<label class='switch'><input id='chk-autoupd' type='checkbox' onchange=\"send('toggle_autoupdate',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
+      << "<div class='row' style='flex-direction:column;align-items:stretch;gap:8px'><div style='display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap'>"
+      << "<div><div class='row-title' id='ver-title'></div><div class='row-desc' id='upd-status'></div></div>"
       << "<div class='actions'><button class='btn' onclick=\"send('check_update')\">Check for Updates</button><button id='btn-install-upd' class='btn ok' style='display:none' onclick=\"send('apply_update')\">Install Update (SHA-256)</button></div></div>"
+      << "<div id='upd-prog-wrap' class='prog' style='display:none'><div id='upd-prog-fill' style='width:0%'></div></div></div>"
       << "</section></main>"
       << SharedBridgeScript(snap)
       << R"JS(<script>
@@ -202,12 +313,18 @@ function render(){
   document.getElementById('track-pills').innerHTML=TRACK_OPTS.map(([lvl,lbl])=>`<button class="pill ${STATE.tracking_prevention_level===lvl?'active':''}" onclick="send('set_tracking','${lvl}')">${lbl}</button>`).join('');
   document.getElementById('chk-darkweb').checked=!!STATE.prefer_dark_web;
   document.getElementById('chk-restore').checked=!!STATE.restore_session;
+  document.getElementById('chk-bmbar').checked=!!STATE.show_bookmarks_bar;
   document.getElementById('chk-autodetect').checked=!!STATE.auto_detect_extensions;
+  document.getElementById('chk-autoupd').checked=!!STATE.auto_install_updates;
   document.getElementById('chk-clear-exit').checked=!!STATE.clear_on_exit;
   document.getElementById('chk-idm').checked=!!STATE.external_downloader_handoff;
   document.getElementById('ver-title').textContent=`BrowseBai v${STATE.app_version} • GitHub SHA-256 Auto-Updater`;
   document.getElementById('upd-status').textContent=STATE.update_status||'Click Check for Updates to query github.com/leebayouk/BrowseBai';
-  document.getElementById('btn-install-upd').style.display=STATE.update_available?'inline-block':'none';
+  document.getElementById('btn-install-upd').style.display=(STATE.update_available&&!STATE.update_in_progress)?'inline-block':'none';
+  const pw=document.getElementById('upd-prog-wrap');
+  if(STATE.update_in_progress){pw.style.display='block';document.getElementById('upd-prog-fill').style.width=(STATE.update_percent||0)+'%';}else{pw.style.display='none';}
+  const perms=STATE.permissions||[];
+  document.getElementById('perm-list').innerHTML=perms.length?perms.map(p=>`<div class='list-item' style='margin-bottom:8px'><div class='list-main'><div class='list-title'>${esc(p.host)} <span class='badge ${p.allow?'ok':'muted'}'>${esc(p.kind)}: ${p.allow?'Allowed':'Blocked'}</span></div></div><button class='btn danger' onclick="send('revoke_perm','${esc(p.key)}')">Revoke</button></div>`).join(''):'<div class="sub">No saved site permissions yet. Camera, Microphone, Location, and Notification prompts will appear inline.</div>';
 }
 render();
 </script></body></html>)JS";
@@ -389,13 +506,22 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
       << "\"clear_on_exit\":" << (snap.clear_on_exit ? "true" : "false") << ","
       << "\"external_downloader_handoff\":" << (snap.external_downloader_handoff ? "true" : "false") << ","
       << "\"auto_detect_extensions\":" << (snap.auto_detect_extensions ? "true" : "false") << ","
+      << "\"show_bookmarks_bar\":" << (snap.show_bookmarks_bar ? "true" : "false") << ","
+      << "\"auto_install_updates\":" << (snap.auto_install_updates ? "true" : "false") << ","
       << "\"open_tabs\":" << snap.open_tabs << ","
       << "\"suspended_tabs\":" << snap.suspended_tabs << ","
       << "\"update_status\":\"" << JsonEscape(snap.update_status) << "\","
       << "\"update_available\":" << (snap.update_available ? "true" : "false") << ","
+      << "\"update_in_progress\":" << (snap.update_in_progress ? "true" : "false") << ","
+      << "\"update_percent\":" << snap.update_percent << ","
       << "\"latest_tag\":\"" << JsonEscape(snap.latest_tag) << "\","
       << "\"banner_notice\":\"" << JsonEscape(snap.banner_notice) << "\","
-      << "\"bookmarks\":[";
+      << "\"quick_links\":[";
+    for (size_t i = 0; i < snap.quick_links.size(); ++i) {
+        if (i) j << ",";
+        j << "{\"title\":\"" << JsonEscape(snap.quick_links[i].title) << "\",\"url\":\"" << JsonEscape(snap.quick_links[i].url) << "\"}";
+    }
+    j << "],\"bookmarks\":[";
     for (size_t i = 0; i < snap.bookmarks.size(); ++i) {
         if (i) j << ",";
         j << "{\"title\":\"" << JsonEscape(snap.bookmarks[i].title) << "\",\"url\":\"" << JsonEscape(snap.bookmarks[i].url) << "\"}";
@@ -425,6 +551,13 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
         j << "{\"id\":" << d.id << ",\"filename\":\"" << JsonEscape(d.filename) << "\",\"url\":\"" << JsonEscape(d.url)
           << "\",\"bytes_received\":" << d.bytes_received << ",\"total_bytes\":" << d.total_bytes
           << ",\"status\":\"" << JsonEscape(d.status) << "\"}";
+    }
+    j << "],\"permissions\":[";
+    for (size_t i = 0; i < snap.permissions.size(); ++i) {
+        if (i) j << ",";
+        const auto& p = snap.permissions[i];
+        j << "{\"key\":\"" << JsonEscape(p.key) << "\",\"host\":\"" << JsonEscape(p.host)
+          << "\",\"kind\":\"" << JsonEscape(p.kind) << "\",\"allow\":" << (p.allow ? "true" : "false") << "}";
     }
     j << "]}";
     return j.str();

@@ -31,6 +31,7 @@ enum class HitKind {
     Reload,
     Home,
     ZoomReset,
+    MediaMuteAll,
     Bookmark,
     HistoryBtn,
     Downloads,
@@ -40,6 +41,10 @@ enum class HitKind {
     UpdateInstall,
     UpdateSettings,
     UpdateDismiss,
+    PermAllow,
+    PermBlock,
+    PermOnce,
+    BookmarkBarItem,
     PromptEnable,
     PromptDisable,
     PromptReview,
@@ -56,6 +61,10 @@ struct PinnedExtBadge {
     std::wstring name;
     std::wstring monogram;
     bool enabled = true;
+    uint32_t icon_w = 0;
+    uint32_t icon_h = 0;
+    uint64_t icon_gen = 0;
+    std::vector<uint8_t> icon_bgra;
 };
 
 struct HitRegion {
@@ -69,7 +78,9 @@ struct ChromeLayoutMetrics {
     int tab_bar_h = 38;
     int nav_bar_h = 42;
     int chrome_h = 80;
-    int update_bar_h = 38;
+    int bookmarks_bar_h = 28;
+    int update_bar_h = 40;
+    int perm_bar_h = 36;
     int prompt_bar_h = 36;
     int find_bar_h = 36;
     int download_bar_h = 38;
@@ -88,7 +99,13 @@ struct ChromeRenderState {
     int height = 820;
     bool is_fullscreen = false;
     bool find_visible = false;
+    bool show_bookmarks_bar = false;
     bool has_update_banner = false;
+    bool update_in_progress = false;
+    int update_percent = 0;
+    bool has_perm_banner = false;
+    bool has_audible_tab = false;
+    bool all_audible_muted = false;
     bool has_prompt_bar = false;
     bool has_download_bar = false;
     bool update_available = false;
@@ -101,11 +118,14 @@ struct ChromeRenderState {
     int find_total = 0;
     UrlSecurityKind url_security = UrlSecurityKind::Internal;
     std::wstring update_tag;
+    std::wstring update_stage_text;
+    std::wstring perm_prompt_text;
     std::wstring hover_url;
     HitRegion hover{};
     const TabManager* tabs = nullptr;
     const std::vector<DetectedExtension>* detected_extensions = nullptr;
     const std::vector<PinnedExtBadge>* pinned_extensions = nullptr;
+    const std::vector<BookmarkItem>* bookmarks = nullptr;
 };
 
 struct OffscreenStrip {
@@ -157,6 +177,7 @@ private:
     void DrawGlyph(HitKind kind, const D2D1_RECT_F& r, ID2D1Brush* brush, bool state_flag = false);
     void DrawSecurityIcon(UrlSecurityKind sec, const D2D1_RECT_F& r);
     ID2D1Bitmap* GetOrUploadFavicon(int tab_id, const TabFavicon& fav);
+    ID2D1Bitmap* GetOrUploadExtIcon(const PinnedExtBadge& badge);
 
     ChromeLayoutMetrics m_metrics{};
     OffscreenStrip m_topStrip;
@@ -190,7 +211,10 @@ private:
     Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> m_brUpdateBg;
 
     std::unordered_map<int, CachedFaviconBitmap> m_faviconCache;
+    std::unordered_map<std::wstring, CachedFaviconBitmap> m_extIconCache;
+    std::unordered_map<int, float> m_tabAnimX;
     std::vector<HitRegion> m_hits;
+    bool m_hitsDirty = true;
 };
 
 } // namespace browsebai

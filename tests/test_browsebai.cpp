@@ -100,6 +100,9 @@ int main() {
     assert(LookupLocaleMessage(R"({"EXTNAME":{"message":"Tampermonkey"}})", "extname") == "Tampermonkey");
     assert(ExtractManifestPopupOrOptions(R"({"action":{"default_popup":"popup.html"}})") == "popup.html");
     assert(ExtractManifestPopupOrOptions(R"({"options_ui":{"page":"/options.html"}})") == "options.html");
+    assert(ExtractManifestIconPath(R"({"action":{"default_icon":{"16":"i16.png","32":"img/i32.png"}}})") == "img/i32.png");
+    assert(ExtractManifestIconPath(R"({"action":{"default_icon":"/icons/toolbar.png"}})") == "icons/toolbar.png");
+    assert(ExtractManifestIconPath(R"({"icons":{"16":"a.png","48":"b48.png","128":"c.png"}})") == "b48.png");
 
     // 8. Idle tab suspension, formatting, zoom, escaping
     TabSuspendState bg_idle{false, false, false, false, 1000};
@@ -108,6 +111,7 @@ int main() {
     assert(FormatBytes(1048576) == "1.0 MB");
     assert(std::abs(ClampZoomFactor(std::numeric_limits<double>::quiet_NaN()) - 1.0) < 1e-6);
     assert(JsonEscape("a\"b\\c\n") == "a\\\"b\\\\c\\n");
+    assert(JsonEscape("</script>") == "\\u003c/script\\u003e");
     assert(HtmlEscape("<tag>") == "&lt;tag&gt;");
 
     // 9. All 6 internal UI pages render cleanly (no Rust adblock references)
@@ -119,8 +123,11 @@ int main() {
 
     const std::string nt = BuildInternalPageHtml(kNewTabUrl, snap);
     assert(nt.find("Bookmarks") != std::string::npos && nt.find("Extensions") != std::string::npos && nt.find("Reopen Tab") != std::string::npos);
-    assert(nt.find("<svg viewBox='0 0 24 24'><rect x='2' y='5'") != std::string::npos);
-    assert(nt.find("<span>GitHub</span>") != std::string::npos && nt.find("<span>Twitch</span>") != std::string::npos);
+    snap.quick_links.push_back({"YouTube", "https://www.youtube.com/"});
+    snap.quick_links.push_back({"GitHub", "https://github.com/leebayouk"});
+    const std::string nt2 = BuildInternalPageHtml(kNewTabUrl, snap);
+    assert(nt2.find("id='btn-ql-add'") != std::string::npos && nt2.find("https://github.com/leebayouk") != std::string::npos);
+    assert(nt2.find("data-action='nav'") != std::string::npos);
     const std::string st = BuildInternalPageHtml(kSettingsUrl, snap);
     assert(st.find("adblock-rust") == std::string::npos);
     assert(st.find("Auto-Detect Extensions") != std::string::npos);
@@ -149,6 +156,28 @@ int main() {
     assert(ac[0].url == "https://github.com/leebayouk/BrowseBai"); // bookmark boost puts it first
     assert(FilterAutocompleteSuggestions("   ", pool, 5).empty());
 
-    std::cout << "All BrowseBai v1.3.2 pure-logic tests passed (11 suites, Quick Link SVG icons included).\n";
+    
+    // 12. v1.4.0 helpers: permission keys, progress percent, tab animation lerp, and Settings UI
+    assert(MakePermissionKey("YouTube.com", "Camera") == "youtube.com|camera");
+    assert(PermissionKindDisplayName("microphone") == "Microphone");
+    assert(PermissionKindDisplayName("notifications") == "Notifications");
+    assert(ComputeProgressPercent(0, 1000) == 0);
+    assert(ComputeProgressPercent(500, 1000) == 50);
+    assert(ComputeProgressPercent(1500, 1000) == 100);
+    assert(ComputeProgressPercent(500, 0) == 0);
+    assert(std::abs(LerpTabX(0.0f, 100.0f, 0.25f) - 25.0f) < 1e-4f);
+    assert(std::abs(LerpTabX(99.7f, 100.0f, 0.25f) - 100.0f) < 1e-4f);
+
+    snap.app_version = "1.4.0";
+    snap.update_in_progress = true;
+    snap.update_percent = 64;
+    snap.permissions.push_back({"youtube.com|notifications", "youtube.com", "Notifications", false});
+    const std::string st14 = BuildInternalPageHtml(kSettingsUrl, snap);
+    assert(st14.find("Auto-Update on Every Launch") != std::string::npos);
+    assert(st14.find("Show Bookmarks Bar") != std::string::npos);
+    assert(st14.find("Site Permissions") != std::string::npos);
+    assert(st14.find("upd-prog-fill") != std::string::npos);
+
+    std::cout << "All BrowseBai v1.4.0 pure-logic tests passed (12 suites).\n";
     return 0;
 }

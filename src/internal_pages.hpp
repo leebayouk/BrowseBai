@@ -7,6 +7,11 @@
 
 namespace browsebai {
 
+struct UiQuickLinkEntry {
+    std::string title;
+    std::string url;
+};
+
 struct UiBookmarkEntry {
     std::string title;
     std::string url;
@@ -31,6 +36,13 @@ struct UiDetectedExtensionEntry {
     std::string folder_path;
 };
 
+struct UiPermissionEntry {
+    std::string key;
+    std::string host;
+    std::string kind;
+    bool allow = false;
+};
+
 struct UiDownloadEntry {
     int id = 0;
     std::string filename;
@@ -41,7 +53,7 @@ struct UiDownloadEntry {
 };
 
 struct UiPageSnapshot {
-    std::string app_version = "1.3.2";
+    std::string app_version = "1.4.0";
     std::string search_engine = "google";
     uint64_t idle_suspend_minutes = 10;
     int tracking_prevention_level = 2;
@@ -50,15 +62,21 @@ struct UiPageSnapshot {
     bool clear_on_exit = false;
     bool external_downloader_handoff = false;
     bool auto_detect_extensions = true;
+    bool show_bookmarks_bar = false;
+    bool auto_install_updates = true;
     size_t open_tabs = 1;
     size_t suspended_tabs = 0;
+    std::vector<UiQuickLinkEntry> quick_links;
     std::vector<UiBookmarkEntry> bookmarks;
     std::vector<UiHistoryEntry> history;
     std::vector<UiExtensionEntry> extensions;
     std::vector<UiDetectedExtensionEntry> detected_extensions;
     std::vector<UiDownloadEntry> downloads;
+    std::vector<UiPermissionEntry> permissions;
     std::string update_status;
     bool update_available = false;
+    bool update_in_progress = false;
+    int update_percent = 0;
     std::string latest_tag;
     std::string banner_notice;
 };

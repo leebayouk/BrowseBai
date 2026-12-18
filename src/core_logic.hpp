@@ -85,6 +85,7 @@ std::string ExtractManifestDefaultLocale(std::string_view manifest_json);
 std::string ExtractManifestMessageKey(std::string_view manifest_json);
 std::string LookupLocaleMessage(std::string_view messages_json, std::string_view key);
 std::string ExtractManifestPopupOrOptions(std::string_view manifest_json);
+std::string ExtractManifestIconPath(std::string_view manifest_json);
 
 bool ShouldSuspendTab(const TabSuspendState& state, uint64_t now_ms, uint64_t idle_threshold_ms);
 std::string FormatBytes(int64_t bytes);
@@ -113,5 +114,11 @@ std::vector<AutocompleteCandidate> FilterAutocompleteSuggestions(
     const std::vector<AutocompleteCandidate>& pool,
     size_t max_results = 6);
 int NormalizeTrackingLevel(int level); // 0=Off, 1=Basic, 2=Balanced, 3=Strict
+
+
+std::string MakePermissionKey(std::string_view host, std::string_view kind);
+std::string_view PermissionKindDisplayName(std::string_view kind);
+int ComputeProgressPercent(int64_t received, int64_t total);
+float LerpTabX(float current, float target, float alpha);
 
 } // namespace browsebai

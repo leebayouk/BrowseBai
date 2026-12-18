@@ -53,7 +53,12 @@ ParsedUrl CrackUrl(const std::wstring& url) {
     return out;
 }
 
-bool HttpGetUrl(const std::wstring& full_url, bool is_github_api, std::string& body_out, DWORD& http_status_out, DWORD& win_err_out) {
+bool HttpGetUrl(const std::wstring& full_url,
+                bool is_github_api,
+                std::string& body_out,
+                DWORD& http_status_out,
+                DWORD& win_err_out,
+                const std::function<void(int64_t received, int64_t total)>& on_chunk = nullptr) {
     body_out.clear();
     http_status_out = 0;
     win_err_out = 0;
@@ -64,10 +69,10 @@ bool HttpGetUrl(const std::wstring& full_url, bool is_github_api, std::string& b
         return false;
     }
 
-    HINTERNET hSession = WinHttpOpen(L"BrowseBai-Updater/1.1", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+    HINTERNET hSession = WinHttpOpen(L"BrowseBai-Updater/1.4", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
                                      WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     if (!hSession) {
-        hSession = WinHttpOpen(L"BrowseBai-Updater/1.1", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+        hSession = WinHttpOpen(L"BrowseBai-Updater/1.4", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
                                WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     }
     if (!hSession) {
@@ -107,8 +112,21 @@ bool HttpGetUrl(const std::wstring& full_url, bool is_github_api, std::string& b
             DWORD sz = sizeof(http_status_out);
             WinHttpQueryHeaders(hRequest, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
                                 WINHTTP_HEADER_NAME_BY_INDEX, &http_status_out, &sz, WINHTTP_NO_HEADER_INDEX);
+
+            int64_t total_len = 0;
+            wchar_t cl_buf[64]{};
+            DWORD cl_sz = sizeof(cl_buf);
+            if (WinHttpQueryHeaders(hRequest, WINHTTP_QUERY_CONTENT_LENGTH,
+                                    WINHTTP_HEADER_NAME_BY_INDEX, cl_buf, &cl_sz, WINHTTP_NO_HEADER_INDEX)) {
+                try { total_len = std::stoll(cl_buf); } catch (...) {}
+            }
+
             if (http_status_out == 200) {
+                if (total_len > 0 && total_len < 200LL * 1024LL * 1024LL) {
+                    body_out.reserve(static_cast<size_t>(total_len));
+                }
                 DWORD avail = 0;
+                int64_t last_reported = 0;
                 while (WinHttpQueryDataAvailable(hRequest, &avail) && avail > 0) {
                     const size_t prev = body_out.size();
                     body_out.resize(prev + avail);
@@ -119,6 +137,14 @@ bool HttpGetUrl(const std::wstring& full_url, bool is_github_api, std::string& b
                         break;
                     }
                     body_out.resize(prev + read);
+                    const int64_t rec = static_cast<int64_t>(body_out.size());
+                    if (on_chunk && (rec - last_reported >= 32768 || (total_len > 0 && rec >= total_len))) {
+                        last_reported = rec;
+                        on_chunk(rec, total_len);
+                    }
+                }
+                if (on_chunk) {
+                    on_chunk(static_cast<int64_t>(body_out.size()), total_len);
                 }
                 ok = !body_out.empty();
             }
@@ -204,7 +230,6 @@ UpdateCheckResult CheckForGitHubUpdate() {
     DWORD win_err = 0;
 
     bool fetched = HttpGetUrl(base + L"/releases/latest", true, json, status, win_err);
-    // Fallback to /releases?per_page=1 if /releases/latest returns 404 (e.g. only prereleases published)
     if (!fetched && status == 404) {
         fetched = HttpGetUrl(base + L"/releases?per_page=1", true, json, status, win_err);
     }
@@ -245,30 +270,57 @@ UpdateCheckResult CheckForGitHubUpdate() {
     return res;
 }
 
-bool DownloadAndApplyUpdate(const UpdateCheckResult& info, std::wstring& status_out) {
+bool DownloadAndApplyUpdate(const UpdateCheckResult& info,
+                            std::wstring& status_out,
+                            const UpdateProgressCallback& on_progress) {
+    auto report = [&](int pct, int64_t rec, int64_t tot, const std::wstring& stage, bool fin = false, bool ok = false) {
+        if (on_progress) {
+            on_progress({pct, rec, tot, stage, fin, ok});
+        }
+    };
+
     if (info.zip_download_url.empty() || info.sums_download_url.empty()) {
         status_out = L"Release " + Utf8ToWide(info.latest_tag) + L" is missing the win64 .zip or SHA256SUMS.txt asset.";
+        report(0, 0, 0, status_out, true, false);
         return false;
     }
+
+    const std::wstring tag_w = Utf8ToWide(info.latest_tag);
+    report(2, 0, 0, L"Fetching SHA256SUMS.txt for " + tag_w + L"...");
 
     DWORD status = 0, win_err = 0;
     std::string sums_text;
     if (!HttpGetUrl(Utf8ToWide(info.sums_download_url), false, sums_text, status, win_err)) {
         status_out = L"Failed to download SHA256SUMS.txt (HTTP " + std::to_wstring(status) +
                      L", err " + std::to_wstring(win_err) + L").";
+        report(0, 0, 0, status_out, true, false);
         return false;
     }
 
     const auto expected_hash = ParseSha256SumsForFile(sums_text, info.zip_asset_name);
     if (!expected_hash) {
         status_out = L"SHA256SUMS.txt does not contain an entry for " + Utf8ToWide(info.zip_asset_name) + L".";
+        report(0, 0, 0, status_out, true, false);
         return false;
     }
 
+    report(5, 0, 0, L"Downloading BrowseBai " + tag_w + L"...");
+
     std::string zip_bytes;
-    if (!HttpGetUrl(Utf8ToWide(info.zip_download_url), false, zip_bytes, status, win_err)) {
+    auto chunk_cb = [&](int64_t rec, int64_t tot) {
+        const int dl_pct = (tot > 0) ? (5 + (ComputeProgressPercent(rec, tot) * 85) / 100) : 45;
+        std::wstring msg = L"Downloading BrowseBai " + tag_w + L"  (" + Utf8ToWide(FormatBytes(rec));
+        if (tot > 0) {
+            msg += L" / " + Utf8ToWide(FormatBytes(tot)) + L" - " + std::to_wstring(ComputeProgressPercent(rec, tot)) + L"%";
+        }
+        msg += L")";
+        report(dl_pct, rec, tot, msg);
+    };
+
+    if (!HttpGetUrl(Utf8ToWide(info.zip_download_url), false, zip_bytes, status, win_err, chunk_cb)) {
         status_out = L"Failed to download update package (HTTP " + std::to_wstring(status) +
                      L", err " + std::to_wstring(win_err) + L").";
+        report(0, 0, 0, status_out, true, false);
         return false;
     }
 
@@ -281,19 +333,23 @@ bool DownloadAndApplyUpdate(const UpdateCheckResult& info, std::wstring& status_
         std::ofstream out(zip_path, std::ios::binary | std::ios::trunc);
         if (!out.is_open()) {
             status_out = L"Failed to write downloaded update zip to staging folder.";
+            report(0, 0, 0, status_out, true, false);
             return false;
         }
         out.write(zip_bytes.data(), static_cast<std::streamsize>(zip_bytes.size()));
     }
 
+    report(93, static_cast<int64_t>(zip_bytes.size()), static_cast<int64_t>(zip_bytes.size()),
+           L"Verifying SHA-256 checksum for " + tag_w + L"...");
+
     std::string actual_hash;
     if (!ComputeFileSha256Hex(zip_path, actual_hash) || actual_hash != *expected_hash) {
         std::filesystem::remove(zip_path, ec);
         status_out = L"SHA-256 verification failed! Update aborted for safety.";
+        report(0, 0, 0, status_out, true, false);
         return false;
     }
 
-    // Retry-safe PowerShell updater helper (handles WebView2Loader.dll release delay)
     const auto exe_dir = GetExeDir();
     const auto exe_path = exe_dir / L"BrowseBai.exe";
     const auto ps_path = stage_dir / L"apply_update.ps1";
@@ -322,12 +378,15 @@ bool DownloadAndApplyUpdate(const UpdateCheckResult& info, std::wstring& status_
     PROCESS_INFORMATION pi{};
     if (!CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
         status_out = L"Verified SHA-256, but failed to launch updater helper.";
+        report(0, 0, 0, status_out, true, false);
         return false;
     }
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);
 
-    status_out = L"SHA-256 verified. Restarting to install " + Utf8ToWide(info.latest_tag) + L"...";
+    status_out = L"SHA-256 verified. Restarting to install " + tag_w + L"...";
+    report(100, static_cast<int64_t>(zip_bytes.size()), static_cast<int64_t>(zip_bytes.size()),
+           status_out, true, true);
     return true;
 }
 

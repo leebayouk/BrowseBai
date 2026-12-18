@@ -1,9 +1,10 @@
 #pragma once
-// bb-internal-rev: 131-leebayouk
+// bb-internal-rev: 140-leebayouk
 
 #include <cstdint>
 #include <filesystem>
 #include <string>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -19,6 +20,11 @@ struct HistoryItem {
     std::wstring url;
 };
 
+struct QuickLinkItem {
+    std::wstring title;
+    std::wstring url;
+};
+
 struct AppConfig {
     uint64_t idle_suspend_minutes = 10; // 0 = off
     int tracking_prevention_level = 2;  // 0=Off, 1=Basic, 2=Balanced, 3=Strict
@@ -27,15 +33,21 @@ struct AppConfig {
     bool clear_on_exit = false;
     bool external_downloader_handoff = false;
     bool auto_detect_extensions = true;
+    bool quick_links_customized = false;
+    bool show_bookmarks_bar = false;    // Toggle with Ctrl+Shift+B
+    bool auto_install_updates = true;   // Auto-check & download updates every launch
     std::string search_engine = "google";
     std::wstring home_url = L"browsebai://newtab";
-    std::unordered_set<std::string> dismissed_extensions; // paths, IDs, or lowercase names
-    std::vector<std::string> pinned_extensions;           // ordered extension IDs pinned to toolbar
+    std::unordered_set<std::string> dismissed_extensions;
+    std::unordered_map<std::string, bool> site_permissions; // "host|kind" -> true(allow)/false(block)
+    std::vector<std::string> pinned_extensions;
+    std::vector<QuickLinkItem> quick_links;
     std::vector<BookmarkItem> bookmarks;
     std::vector<HistoryItem> history;
     std::vector<std::wstring> session_tabs;
 };
 
+std::vector<QuickLinkItem> DefaultQuickLinks();
 std::filesystem::path GetAppDataDir();
 std::filesystem::path GetExeDir();
 AppConfig LoadConfig();

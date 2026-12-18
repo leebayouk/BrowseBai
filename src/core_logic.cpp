@@ -530,6 +530,9 @@ std::string JsonEscape(std::string_view s) {
             case '\n': out += "\\n"; break;
             case '\r': out += "\\r"; break;
             case '\t': out += "\\t"; break;
+            case '<': out += "\\u003c"; break;
+            case '>': out += "\\u003e"; break;
+            case '&': out += "\\u0026"; break;
             default:
                 if (c < 0x20) {
                     char buf[8]{};
@@ -645,6 +648,111 @@ std::string ExtractManifestPopupOrOptions(std::string_view manifest_json) {
         }
     }
     return {};
+}
+
+
+std::string ExtractManifestIconPath(std::string_view manifest_json) {
+    auto clean_rel = [](std::string s) {
+        s = Trim(s);
+        while (!s.empty() && (s.front() == '/' || s.front() == '\\')) s.erase(0, 1);
+        return s;
+    };
+
+    auto pick_from_object = [&](std::string_view obj) -> std::string {
+        static constexpr std::string_view kSizes[] = {"32", "48", "64", "24", "128", "16", "96", "256"};
+        for (auto sz : kSizes) {
+            size_t next = 0;
+            if (auto val = FindJsonStringField(obj, sz, 0, next)) {
+                auto p = clean_rel(*val);
+                if (!p.empty()) return p;
+            }
+        }
+        return {};
+    };
+
+    auto find_sub_object = [&](std::string_view src, std::string_view key) -> std::string_view {
+        const std::string needle = "\"" + std::string(key) + "\"";
+        size_t pos = 0;
+        while (true) {
+            const size_t k = src.find(needle, pos);
+            if (k == std::string_view::npos) return {};
+            size_t i = k + needle.size();
+            while (i < src.size() && std::isspace(static_cast<unsigned char>(src[i]))) ++i;
+            if (i >= src.size() || src[i] != ':') { pos = k + needle.size(); continue; }
+            ++i;
+            while (i < src.size() && std::isspace(static_cast<unsigned char>(src[i]))) ++i;
+            if (i >= src.size() || src[i] != '{') { pos = i; continue; }
+            int depth = 0;
+            bool in_str = false, esc = false;
+            for (size_t j = i; j < src.size(); ++j) {
+                char c = src[j];
+                if (in_str) {
+                    if (esc) esc = false;
+                    else if (c == '\\') esc = true;
+                    else if (c == '"') in_str = false;
+                } else {
+                    if (c == '"') in_str = true;
+                    else if (c == '{') ++depth;
+                    else if (c == '}') {
+                        --depth;
+                        if (depth == 0) return src.substr(i, j - i + 1);
+                    }
+                }
+            }
+            return {};
+        }
+    };
+
+    // 1. Prefer action.default_icon or browser_action.default_icon (string or size map)
+    for (std::string_view act_key : {std::string_view("action"), std::string_view("browser_action")}) {
+        auto act_obj = find_sub_object(manifest_json, act_key);
+        if (act_obj.empty()) continue;
+        auto di_obj = find_sub_object(act_obj, "default_icon");
+        if (!di_obj.empty()) {
+            auto p = pick_from_object(di_obj);
+            if (!p.empty()) return p;
+        }
+        size_t next = 0;
+        if (auto di_str = FindJsonStringField(act_obj, "default_icon", 0, next)) {
+            auto p = clean_rel(*di_str);
+            if (!p.empty()) return p;
+        }
+    }
+
+    // 2. Fallback to top-level "icons" object
+    auto icons_obj = find_sub_object(manifest_json, "icons");
+    if (!icons_obj.empty()) {
+        auto p = pick_from_object(icons_obj);
+        if (!p.empty()) return p;
+    }
+
+    return {};
+}
+
+
+std::string MakePermissionKey(std::string_view host, std::string_view kind) {
+    return ToLowerAscii(Trim(host)) + "|" + ToLowerAscii(Trim(kind));
+}
+
+std::string_view PermissionKindDisplayName(std::string_view kind) {
+    if (kind == "camera") return "Camera";
+    if (kind == "microphone") return "Microphone";
+    if (kind == "geolocation") return "Location";
+    if (kind == "notifications") return "Notifications";
+    if (kind == "clipboard") return "Clipboard";
+    return "Site Permission";
+}
+
+int ComputeProgressPercent(int64_t received, int64_t total) {
+    if (received <= 0 || total <= 0) return 0;
+    if (received >= total) return 100;
+    return static_cast<int>((received * 100LL) / total);
+}
+
+float LerpTabX(float current, float target, float alpha) {
+    const float diff = target - current;
+    if (std::abs(diff) < 0.5f) return target;
+    return current + diff * std::clamp(alpha, 0.05f, 1.0f);
 }
 
 } // namespace browsebai

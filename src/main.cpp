@@ -31,6 +31,7 @@ namespace {
 
 constexpr UINT_PTR kSuspendTimerId = 1;
 constexpr UINT_PTR kLoadAnimTimerId = 2;
+constexpr UINT_PTR kTabAnimTimerId = 3;
 constexpr int kUrlEditId = 2001;
 constexpr int kFindEditId = 2002;
 constexpr int kAutoCompleteId = 2003;
@@ -38,6 +39,15 @@ constexpr UINT WM_APP_UPDATE_RESULT = WM_APP + 10;
 constexpr UINT WM_APP_STORE_RESULT = WM_APP + 12;
 constexpr UINT WM_APP_DETECT_RESULT = WM_APP + 13;
 constexpr UINT WM_APP_INTERNAL_ACTION = WM_APP + 14;
+constexpr UINT WM_APP_UPDATE_PROGRESS = WM_APP + 15;
+constexpr UINT WM_APP_EXT_ICONS_READY = WM_APP + 16;
+
+struct DecodedExtIcon {
+    std::wstring id;
+    uint32_t w = 0;
+    uint32_t h = 0;
+    std::vector<uint8_t> bgra;
+};
 
 struct PendingInternalAction {
     std::string action;
@@ -135,9 +145,19 @@ public:
         m_tabs->Initialize(
             [this](bool sync_url) {
                 const bool dl_now = m_tabs->HasActiveDownloadBar();
-                if (dl_now != m_lastDownloadBarVisible) {
+                const bool perm_now = (m_tabs->ActivePermissionPrompt() != nullptr);
+                const bool aud_now = m_tabs->HasAnyAudibleTab();
+                const size_t tab_n = m_tabs->Tabs().size();
+                if (dl_now != m_lastDownloadBarVisible || perm_now != m_lastPermBannerVisible ||
+                    aud_now != m_lastAudibleVisible || tab_n != m_lastTabCount) {
                     m_lastDownloadBarVisible = dl_now;
+                    m_lastPermBannerVisible = perm_now;
+                    m_lastAudibleVisible = aud_now;
+                    m_lastTabCount = tab_n;
                     LayoutControls();
+                    StartTabAnimTimer();
+                } else {
+                    m_renderer.MarkHitsDirty();
                 }
                 UpdateLoadingTimer();
                 if (sync_url) SyncUrlBarFromActiveTab();
@@ -197,7 +217,40 @@ public:
 
 private:
     bool HasUpdateBanner() const {
-        return !m_isFullscreen && m_lastUpdate.update_available && !m_updateBannerDismissed;
+        return !m_isFullscreen && (m_updateInProgress || (m_lastUpdate.update_available && !m_updateBannerDismissed));
+    }
+
+    bool HasPermissionBanner() const {
+        return !m_isFullscreen && m_tabs && (m_tabs->ActivePermissionPrompt() != nullptr);
+    }
+
+    void StartTabAnimTimer() {
+        if (!m_tabAnimActive && m_hwnd) {
+            SetTimer(m_hwnd, kTabAnimTimerId, 16, nullptr);
+            m_tabAnimActive = true;
+        }
+    }
+
+    void StartUpdateDownloadAsync() {
+        if (m_updateInProgress || !m_lastUpdate.update_available) return;
+        m_updateInProgress = true;
+        m_updateBannerDismissed = false;
+        m_updatePercent = 1;
+        m_updateStageText = L"Starting BrowseBai " + Utf8ToWide(m_lastUpdate.latest_tag) + L" update...";
+        LayoutControls();
+        InvalidateAllChrome();
+        if (m_tabs) m_tabs->PushSnapshotToInternalTabs();
+
+        auto info = m_lastUpdate;
+        std::thread([hwnd = m_hwnd, info]() {
+            std::wstring status;
+            DownloadAndApplyUpdate(info, status, [hwnd](const UpdateProgressInfo& p) {
+                auto* copy = new UpdateProgressInfo(p);
+                if (!PostMessageW(hwnd, WM_APP_UPDATE_PROGRESS, 0, reinterpret_cast<LPARAM>(copy))) {
+                    delete copy;
+                }
+            });
+        }).detach();
     }
 
     bool HasExtensionPromptBar() const {
@@ -228,16 +281,52 @@ private:
     }
 
     void RebuildPinnedExtensionBadges() {
-        m_pinnedBadges.clear();
+        std::vector<std::pair<std::wstring, std::wstring>> to_decode;
+        std::vector<PinnedExtBadge> next;
         for (const auto& pid : m_config.pinned_extensions) {
             const std::wstring pid_w = Utf8ToWide(pid);
             for (const auto& e : m_cachedExtensions) {
                 if (e.id == pid_w) {
                     const std::wstring label = e.name.empty() ? e.id : e.name;
-                    m_pinnedBadges.push_back({e.id, label, MakeMonogram(label), e.enabled});
+                    PinnedExtBadge badge{e.id, label, MakeMonogram(label), e.enabled};
+                    bool found_prev = false;
+                    for (const auto& old_b : m_pinnedBadges) {
+                        if (old_b.id == e.id && !old_b.icon_bgra.empty()) {
+                            badge.icon_w = old_b.icon_w;
+                            badge.icon_h = old_b.icon_h;
+                            badge.icon_gen = old_b.icon_gen;
+                            badge.icon_bgra = old_b.icon_bgra;
+                            found_prev = true;
+                            break;
+                        }
+                    }
+                    if (!found_prev) {
+                        to_decode.push_back({e.id, label});
+                    }
+                    next.push_back(std::move(badge));
                     break;
                 }
             }
+        }
+        m_pinnedBadges = std::move(next);
+        m_renderer.MarkHitsDirty();
+
+        if (!to_decode.empty()) {
+            std::thread([hwnd = m_hwnd, items = std::move(to_decode)]() {
+                CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+                auto* decoded = new std::vector<DecodedExtIcon>();
+                for (const auto& [id, name] : items) {
+                    DecodedExtIcon d;
+                    d.id = id;
+                    if (LoadExtensionIconPbgra(id, name, d.w, d.h, d.bgra)) {
+                        decoded->push_back(std::move(d));
+                    }
+                }
+                CoUninitialize();
+                if (!PostMessageW(hwnd, WM_APP_EXT_ICONS_READY, 0, reinterpret_cast<LPARAM>(decoded))) {
+                    delete decoded;
+                }
+            }).detach();
         }
     }
 
@@ -258,8 +347,19 @@ private:
         st.height = std::max<int>(200, rc.bottom - rc.top);
         st.is_fullscreen = m_isFullscreen;
         st.find_visible = m_findVisible;
+        st.show_bookmarks_bar = m_config.show_bookmarks_bar;
+        st.bookmarks = &m_config.bookmarks;
         st.has_update_banner = HasUpdateBanner();
+        st.update_in_progress = m_updateInProgress;
+        st.update_percent = m_updatePercent;
         st.update_tag = Utf8ToWide(m_lastUpdate.latest_tag);
+        st.update_stage_text = m_updateStageText;
+        st.has_perm_banner = HasPermissionBanner();
+        if (const auto* perm = m_tabs ? m_tabs->ActivePermissionPrompt() : nullptr) {
+            st.perm_prompt_text = perm->display_label;
+        }
+        st.has_audible_tab = (m_tabs && m_tabs->HasAnyAudibleTab());
+        st.all_audible_muted = (m_tabs && m_tabs->AreAllAudibleMuted());
         st.has_prompt_bar = HasExtensionPromptBar();
         st.pinned_extensions = &m_pinnedBadges;
         st.has_download_bar = (m_tabs && m_tabs->HasActiveDownloadBar());
@@ -418,6 +518,9 @@ private:
         const std::string query = WideToUtf8(buf);
 
         std::vector<AutocompleteCandidate> pool;
+        for (const auto& ql : m_config.quick_links) {
+            s.quick_links.push_back({WideToUtf8(ql.title), WideToUtf8(ql.url)});
+        }
         for (const auto& bm : m_config.bookmarks) {
             pool.push_back({WideToUtf8(bm.title), WideToUtf8(bm.url), true});
         }
@@ -473,9 +576,14 @@ private:
         s.clear_on_exit = m_config.clear_on_exit;
         s.external_downloader_handoff = m_config.external_downloader_handoff;
         s.auto_detect_extensions = m_config.auto_detect_extensions;
+        s.show_bookmarks_bar = m_config.show_bookmarks_bar;
+        s.auto_install_updates = m_config.auto_install_updates;
         s.open_tabs = m_tabs ? m_tabs->Tabs().size() : 0;
         s.suspended_tabs = m_tabs ? m_tabs->SuspendedTabCount() : 0;
 
+        for (const auto& ql : m_config.quick_links) {
+            s.quick_links.push_back({WideToUtf8(ql.title), WideToUtf8(ql.url)});
+        }
         for (const auto& bm : m_config.bookmarks) {
             s.bookmarks.push_back({WideToUtf8(bm.title), WideToUtf8(bm.url)});
         }
@@ -501,8 +609,16 @@ private:
                                        d->bytes_received, d->total_bytes, st});
             }
         }
-        s.update_status = WideToUtf8(m_lastUpdate.message);
+        s.update_status = m_updateInProgress ? WideToUtf8(m_updateStageText) : WideToUtf8(m_lastUpdate.message);
         s.update_available = m_lastUpdate.update_available;
+        s.update_in_progress = m_updateInProgress;
+        s.update_percent = m_updatePercent;
+        for (const auto& [pkey, allow] : m_config.site_permissions) {
+            const size_t bar = pkey.find('|');
+            std::string host = (bar == std::string::npos) ? pkey : pkey.substr(0, bar);
+            std::string kind = (bar == std::string::npos) ? "" : std::string(PermissionKindDisplayName(pkey.substr(bar + 1)));
+            s.permissions.push_back({pkey, host, kind, allow});
+        }
         s.latest_tag = m_lastUpdate.latest_tag;
         s.banner_notice = WideToUtf8(m_bannerNotice);
         return s;
@@ -588,6 +704,62 @@ private:
         if (action == "reopen_tab") { m_tabs->ReopenClosedTab(); return; }
         if (action == "new_tab") { m_tabs->CreateTab(m_config.home_url, true, false); return; }
         if (action == "new_private_tab") { m_tabs->CreateTab(m_config.home_url, true, true); return; }
+        if (action == "open_updates") {
+            m_tabs->NavigateActive(kSettingsUrlW);
+            StartUpdateCheckAsync(true);
+            return;
+        }
+        if (action == "add_quick_link") {
+            const size_t tab = value.find('\t');
+            if (tab != std::string::npos) {
+                std::string title = value.substr(0, tab);
+                std::string raw_url = value.substr(tab + 1);
+                std::string url = NormalizeAddressInput(raw_url, GetSearchEngineTemplate(m_config.search_engine));
+                m_config.quick_links.push_back({Utf8ToWide(title), Utf8ToWide(url)});
+                m_config.quick_links_customized = true;
+                SaveConfig(m_config);
+                m_tabs->PushSnapshotToInternalTabs();
+            }
+            return;
+        }
+        if (action == "edit_quick_link") {
+            const size_t t1 = value.find('\t');
+            const size_t t2 = (t1 == std::string::npos) ? std::string::npos : value.find('\t', t1 + 1);
+            if (t1 != std::string::npos && t2 != std::string::npos) {
+                try {
+                    const size_t idx = std::stoull(value.substr(0, t1));
+                    if (idx < m_config.quick_links.size()) {
+                        std::string title = value.substr(t1 + 1, t2 - t1 - 1);
+                        std::string raw_url = value.substr(t2 + 1);
+                        std::string url = NormalizeAddressInput(raw_url, GetSearchEngineTemplate(m_config.search_engine));
+                        m_config.quick_links[idx] = {Utf8ToWide(title), Utf8ToWide(url)};
+                        m_config.quick_links_customized = true;
+                        SaveConfig(m_config);
+                        m_tabs->PushSnapshotToInternalTabs();
+                    }
+                } catch (...) {}
+            }
+            return;
+        }
+        if (action == "delete_quick_link") {
+            try {
+                const size_t idx = std::stoull(value);
+                if (idx < m_config.quick_links.size()) {
+                    m_config.quick_links.erase(m_config.quick_links.begin() + static_cast<ptrdiff_t>(idx));
+                    m_config.quick_links_customized = true;
+                    SaveConfig(m_config);
+                    m_tabs->PushSnapshotToInternalTabs();
+                }
+            } catch (...) {}
+            return;
+        }
+        if (action == "reset_quick_links") {
+            m_config.quick_links = DefaultQuickLinks();
+            m_config.quick_links_customized = false;
+            SaveConfig(m_config);
+            m_tabs->PushSnapshotToInternalTabs();
+            return;
+        }
 
         if (action == "set_search") {
             m_config.search_engine = value;
@@ -649,13 +821,28 @@ private:
             return;
         }
         if (action == "check_update") { StartUpdateCheckAsync(true); return; }
+        if (action == "toggle_bmbar") {
+            m_config.show_bookmarks_bar = (value == "1");
+            SaveConfig(m_config);
+            LayoutControls();
+            InvalidateAllChrome();
+            m_tabs->PushSnapshotToInternalTabs();
+            return;
+        }
+        if (action == "toggle_autoupdate") {
+            m_config.auto_install_updates = (value == "1");
+            SaveConfig(m_config);
+            m_tabs->PushSnapshotToInternalTabs();
+            return;
+        }
+        if (action == "revoke_perm") {
+            m_config.site_permissions.erase(value);
+            SaveConfig(m_config);
+            m_tabs->PushSnapshotToInternalTabs();
+            return;
+        }
         if (action == "apply_update") {
-            std::wstring status;
-            if (DownloadAndApplyUpdate(m_lastUpdate, status)) PostQuitMessage(0);
-            else {
-                m_bannerNotice = status;
-                m_tabs->PushSnapshotToInternalTabs();
-            }
+            StartUpdateDownloadAsync();
             return;
         }
         if (action == "delete_bookmark") {
@@ -852,7 +1039,17 @@ private:
         if (vk == 'F' && !m_isFullscreen) { SetFindBarVisible(true); return true; }
         if (vk == 'H' && !m_isFullscreen) { m_tabs->OpenOrFocusInternalTab(kHistoryUrlW); return true; }
         if (vk == 'J' && !m_isFullscreen) { m_tabs->OpenOrFocusInternalTab(kDownloadsUrlW); return true; }
-        if (vk == 'B' && !m_isFullscreen) { m_tabs->OpenOrFocusInternalTab(kBookmarksUrlW); return true; }
+        if (vk == 'B' && shift && !m_isFullscreen) {
+            m_config.show_bookmarks_bar = !m_config.show_bookmarks_bar;
+            SaveConfig(m_config);
+            LayoutControls();
+            InvalidateAllChrome();
+            m_tabs->PushSnapshotToInternalTabs();
+            return true;
+        }
+        if (vk == 'M' && shift) { m_tabs->ToggleMuteAllAudibleTabs(); return true; }
+        if (vk == 'P' && shift) { m_tabs->TriggerActivePictureInPicture(); return true; }
+        if (vk == 'B' && !shift && !m_isFullscreen) { m_tabs->OpenOrFocusInternalTab(kBookmarksUrlW); return true; }
         if (vk == 'D' && !shift) { m_tabs->ToggleActiveTabBookmark(); return true; }
         if (vk == VK_OEM_COMMA && !m_isFullscreen) { m_tabs->OpenOrFocusInternalTab(kSettingsUrlW); return true; }
         if (vk == 'R') { m_tabs->ReloadOrStop(); return true; }
@@ -952,7 +1149,7 @@ private:
         if (!m_hwnd || m_isFullscreen) return;
         RECT rc{};
         GetClientRect(m_hwnd, &rc);
-        const int top_h = m_renderer.TopChromeTotalHeight(false, HasUpdateBanner(), HasExtensionPromptBar(), m_findVisible);
+        const int top_h = m_renderer.TopChromeTotalHeight(false, m_config.show_bookmarks_bar, HasUpdateBanner(), HasPermissionBanner(), HasExtensionPromptBar(), m_findVisible);
         RECT top_rc{0, 0, rc.right, top_h};
         InvalidateRect(m_hwnd, &top_rc, FALSE);
         const int bot_h = m_renderer.BottomChromeHeight(false, m_tabs && m_tabs->HasActiveDownloadBar());
@@ -990,7 +1187,7 @@ private:
         const auto& m = m_renderer.Metrics();
         const float s = m.scale;
         const int left_controls = m.url_left;
-        const int right_controls = m_renderer.RightToolbarWidth(ShowZoomPill(), m_pinnedBadges.size());
+        const int right_controls = m_renderer.RightToolbarWidth(ShowZoomPill(), m_tabs && m_tabs->HasAnyAudibleTab(), m_pinnedBadges.size());
         // Leave room on the left of the URL pill for the HTTPS lock icon
         const int edit_left = left_controls + static_cast<int>(std::lround(30.0f * s));
         const int edit_w = std::max<int>(100, w - edit_left - right_controls - static_cast<int>(std::lround(12.0f * s)));
@@ -1001,12 +1198,12 @@ private:
 
         if (m_findEdit && m_findVisible) {
             const int fx = std::max<int>(16, w - static_cast<int>(std::lround(340.0f * s)));
-            const int fy = m_renderer.FindBarTopY(HasUpdateBanner(), HasExtensionPromptBar());
+            const int fy = m_renderer.FindBarTopY(m_config.show_bookmarks_bar, HasUpdateBanner(), HasPermissionBanner(), HasExtensionPromptBar());
             MoveWindow(m_findEdit, fx + static_cast<int>(10.0f * s), fy + (m.find_bar_h - edit_h) / 2,
                        static_cast<int>(std::lround(210.0f * s)), edit_h, TRUE);
         }
 
-        const int top_h = m_renderer.TopChromeTotalHeight(false, HasUpdateBanner(), HasExtensionPromptBar(), m_findVisible);
+        const int top_h = m_renderer.TopChromeTotalHeight(false, m_config.show_bookmarks_bar, HasUpdateBanner(), HasPermissionBanner(), HasExtensionPromptBar(), m_findVisible);
         const int bot_h = m_renderer.BottomChromeHeight(false, m_tabs && m_tabs->HasActiveDownloadBar());
         if (m_tabs) {
             RECT vp{0, top_h, w, std::max<int>(top_h + 1, h - bot_h)};
@@ -1144,7 +1341,8 @@ private:
                             over.index >= 0 && over.index != m_dragTabIndex) {
                             m_tabs->MoveTab(m_dragTabIndex, over.index);
                             m_dragTabIndex = over.index;
-                            m_renderer.RebuildHitRegions(BuildRenderState());
+                            m_renderer.MarkHitsDirty();
+                            StartTabAnimTimer();
                             InvalidateAllChrome();
                         }
                         return 0;
@@ -1159,7 +1357,17 @@ private:
                 const auto hit = m_renderer.HitTestPoint(px, py);
                 if (hit.kind != m_hover.kind || hit.index != m_hover.index) {
                     m_hover = hit;
-                    if (hit.kind == HitKind::PinnedExtension && hit.index >= 0 && hit.index < static_cast<int>(m_pinnedBadges.size())) {
+                    if (hit.kind == HitKind::Tab && m_tabs && hit.index >= 0 && hit.index < static_cast<int>(m_tabs->Tabs().size())) {
+                        const auto& t = m_tabs->Tabs()[static_cast<size_t>(hit.index)];
+                        const std::string host = ExtractHost(WideToUtf8(t->url));
+                        std::wstring tip = t->title;
+                        if (!host.empty()) tip += L" — " + Utf8ToWide(host);
+                        UpdateTooltipText(tip.c_str());
+                    } else if (hit.kind == HitKind::BookmarkBarItem && hit.index >= 0 && hit.index < static_cast<int>(m_config.bookmarks.size())) {
+                        const auto& bm = m_config.bookmarks[static_cast<size_t>(hit.index)];
+                        std::wstring tip = bm.title + L" (" + bm.url + L")";
+                        UpdateTooltipText(tip.c_str());
+                    } else if (hit.kind == HitKind::PinnedExtension && hit.index >= 0 && hit.index < static_cast<int>(m_pinnedBadges.size())) {
                         std::wstring tip = m_pinnedBadges[static_cast<size_t>(hit.index)].name + L" (Click to open, Right-click for options)";
                         UpdateTooltipText(tip.c_str());
                     } else {
@@ -1188,6 +1396,18 @@ private:
                 if (m_isFullscreen || !m_tabs) return 0;
                 const auto hit = m_renderer.HitTestPoint(static_cast<float>(GET_X_LPARAM(lp)),
                                                          static_cast<float>(GET_Y_LPARAM(lp)));
+                if (hit.kind == HitKind::MediaMuteAll) {
+                    HMENU menu = CreatePopupMenu();
+                    AppendMenuW(menu, MF_STRING, 1, m_tabs->AreAllAudibleMuted() ? L"Unmute All Audio Tabs (Ctrl+Shift+M)" : L"Mute All Audio Tabs (Ctrl+Shift+M)");
+                    AppendMenuW(menu, MF_STRING, 2, L"Toggle Picture-in-Picture (Ctrl+Shift+P)");
+                    POINT pt{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+                    ClientToScreen(m_hwnd, &pt);
+                    const int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTALIGN, pt.x, pt.y, 0, m_hwnd, nullptr);
+                    DestroyMenu(menu);
+                    if (cmd == 1) m_tabs->ToggleMuteAllAudibleTabs();
+                    else if (cmd == 2) m_tabs->TriggerActivePictureInPicture();
+                    return 0;
+                }
                 if (hit.kind == HitKind::PinnedExtension && hit.index >= 0 && hit.index < static_cast<int>(m_pinnedBadges.size())) {
                     const auto pe = m_pinnedBadges[static_cast<size_t>(hit.index)];
                     HMENU menu = CreatePopupMenu();
@@ -1288,6 +1508,31 @@ private:
                     m_tabs->OpenOrFocusInternalTab(kExtensionsUrlW);
                 } else if (hit.kind == HitKind::Settings && m_tabs) {
                     m_tabs->OpenOrFocusInternalTab(kSettingsUrlW);
+                } else if (hit.kind == HitKind::PinnedExtension && hit.index >= 0 &&
+                           hit.index < static_cast<int>(m_pinnedBadges.size()) && m_tabs) {
+                    const auto& pe = m_pinnedBadges[static_cast<size_t>(hit.index)];
+                    auto launch = FindExtensionLaunchUrl(pe.id, pe.name);
+                    if (!launch.empty()) m_tabs->CreateTab(launch, true, false);
+                    else { RefreshExtensionsAndMaybeDetect(false); m_tabs->OpenOrFocusInternalTab(kExtensionsUrlW); }
+                } else if (hit.kind == HitKind::MediaMuteAll && m_tabs) {
+                    m_tabs->ToggleMuteAllAudibleTabs();
+                } else if (hit.kind == HitKind::BookmarkBarItem && hit.index >= 0 &&
+                           hit.index < static_cast<int>(m_config.bookmarks.size()) && m_tabs) {
+                    m_tabs->NavigateActive(m_config.bookmarks[static_cast<size_t>(hit.index)].url);
+                } else if (hit.kind == HitKind::UpdateInstall) {
+                    StartUpdateDownloadAsync();
+                } else if (hit.kind == HitKind::UpdateSettings && m_tabs) {
+                    m_tabs->OpenOrFocusInternalTab(kSettingsUrlW);
+                } else if (hit.kind == HitKind::UpdateDismiss) {
+                    m_updateBannerDismissed = true;
+                    LayoutControls();
+                    InvalidateAllChrome();
+                } else if (hit.kind == HitKind::PermAllow && m_tabs) {
+                    m_tabs->ResolvePendingPermission(true, true);
+                } else if (hit.kind == HitKind::PermOnce && m_tabs) {
+                    m_tabs->ResolvePendingPermission(true, false);
+                } else if (hit.kind == HitKind::PermBlock && m_tabs) {
+                    m_tabs->ResolvePendingPermission(false, true);
                 } else if (hit.kind == HitKind::PromptEnable) EnableDetectedAt(0);
                 else if (hit.kind == HitKind::PromptDisable) DisableDetectedAt(0);
                 else if (hit.kind == HitKind::PromptReview && m_tabs) m_tabs->OpenOrFocusInternalTab(kExtensionsUrlW);
@@ -1332,6 +1577,12 @@ private:
                     m_loadAnimPhase += 0.045f;
                     if (m_loadAnimPhase > 1.0f) m_loadAnimPhase = 0.0f;
                     InvalidateAllChrome();
+                } else if (wp == kTabAnimTimerId) {
+                    if (!m_renderer.StepTabAnimations(BuildRenderState())) {
+                        KillTimer(m_hwnd, kTabAnimTimerId);
+                        m_tabAnimActive = false;
+                    }
+                    InvalidateAllChrome();
                 }
                 return 0;
 
@@ -1345,10 +1596,54 @@ private:
                 std::unique_ptr<UpdateCheckResult> res(reinterpret_cast<UpdateCheckResult*>(lp));
                 if (res) {
                     m_lastUpdate = *res;
-                    if (m_lastUpdate.update_available) m_updateBannerDismissed = false;
+                    if (m_lastUpdate.update_available) {
+                        m_updateBannerDismissed = false;
+                        if (m_config.auto_install_updates && !m_updateInProgress) {
+                            StartUpdateDownloadAsync();
+                        }
+                    }
                     LayoutControls();
                     InvalidateAllChrome();
                     if (m_tabs) m_tabs->PushSnapshotToInternalTabs();
+                }
+                return 0;
+            }
+
+            case WM_APP_UPDATE_PROGRESS: {
+                std::unique_ptr<UpdateProgressInfo> info(reinterpret_cast<UpdateProgressInfo*>(lp));
+                if (info) {
+                    m_updatePercent = info->percent;
+                    m_updateStageText = info->stage_text;
+                    if (info->finished) {
+                        m_updateInProgress = false;
+                        if (info->success) {
+                            PostQuitMessage(0);
+                            return 0;
+                        }
+                        m_bannerNotice = info->stage_text;
+                    }
+                    LayoutControls();
+                    InvalidateAllChrome();
+                    if (m_tabs) m_tabs->PushSnapshotToInternalTabs();
+                }
+                return 0;
+            }
+
+            case WM_APP_EXT_ICONS_READY: {
+                std::unique_ptr<std::vector<DecodedExtIcon>> decoded(reinterpret_cast<std::vector<DecodedExtIcon>*>(lp));
+                if (decoded && !decoded->empty()) {
+                    for (auto& d : *decoded) {
+                        for (auto& b : m_pinnedBadges) {
+                            if (b.id == d.id) {
+                                b.icon_w = d.w;
+                                b.icon_h = d.h;
+                                b.icon_bgra = std::move(d.bgra);
+                                b.icon_gen = ++m_extIconGen;
+                                break;
+                            }
+                        }
+                    }
+                    InvalidateAllChrome();
                 }
                 return 0;
             }
@@ -1411,6 +1706,7 @@ private:
             case WM_DESTROY:
                 KillTimer(m_hwnd, kSuspendTimerId);
                 if (m_loadTimerActive) KillTimer(m_hwnd, kLoadAnimTimerId);
+                if (m_tabAnimActive) KillTimer(m_hwnd, kTabAnimTimerId);
                 if (m_hoverPreview) DestroyWindow(m_hoverPreview);
                 if (m_autoList) DestroyWindow(m_autoList);
                 m_tabs.reset();
@@ -1577,6 +1873,13 @@ private:
     bool m_lastDownloadBarVisible = false;
     bool m_clearingBeforeExit = false;
     bool m_updateBannerDismissed = false;
+    bool m_updateInProgress = false;
+    int m_updatePercent = 0;
+    std::wstring m_updateStageText;
+    bool m_tabAnimActive = false;
+    bool m_lastPermBannerVisible = false;
+    bool m_lastAudibleVisible = false;
+    size_t m_lastTabCount = 0;
     bool m_loadTimerActive = false;
     bool m_suppressAutoChange = false;
     bool m_urlSelectAllOnMouseUp = false;
@@ -1604,6 +1907,7 @@ private:
     std::vector<DetectedExtension> m_detectedExtensions;
     std::vector<AutocompleteCandidate> m_autoItems;
     std::vector<PinnedExtBadge> m_pinnedBadges;
+    uint64_t m_extIconGen = 1;
 };
 
 } // namespace browsebai

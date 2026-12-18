@@ -59,6 +59,18 @@ bool TryHandoffToExternalDownloader(const std::wstring& url) {
     return false;
 }
 
+
+std::string MapPermissionKind(COREWEBVIEW2_PERMISSION_KIND kind) {
+    switch (kind) {
+        case COREWEBVIEW2_PERMISSION_KIND_CAMERA: return "camera";
+        case COREWEBVIEW2_PERMISSION_KIND_MICROPHONE: return "microphone";
+        case COREWEBVIEW2_PERMISSION_KIND_GEOLOCATION: return "geolocation";
+        case COREWEBVIEW2_PERMISSION_KIND_NOTIFICATIONS: return "notifications";
+        case COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ: return "clipboard";
+        default: return {};
+    }
+}
+
 std::wstring InternalTitleForUrl(const std::wstring& url) {
     if (url == kSettingsUrlW) return L"Settings";
     if (url == kBookmarksUrlW) return L"Bookmarks";
@@ -121,6 +133,11 @@ TabManager::~TabManager() {
     for (auto& dl : m_downloads) {
         if (dl) UnregisterDownloadTokens(*dl);
     }
+    for (auto& p : m_permQueue) {
+        if (p.args) p.args->put_State(COREWEBVIEW2_PERMISSION_STATE_DEFAULT);
+        if (p.deferral) p.deferral->Complete();
+    }
+    m_permQueue.clear();
     m_downloads.clear();
     for (auto& tab : m_tabs) {
         if (tab) {
@@ -155,6 +172,7 @@ void TabManager::UnregisterTabTokens(BrowserTab& tab) {
         if (tab.tokens.title.value) tab.webview->remove_DocumentTitleChanged(tab.tokens.title);
         if (tab.tokens.new_win.value) tab.webview->remove_NewWindowRequested(tab.tokens.new_win);
         if (tab.tokens.proc_failed.value) tab.webview->remove_ProcessFailed(tab.tokens.proc_failed);
+        if (tab.tokens.permission.value) tab.webview->remove_PermissionRequested(tab.tokens.permission);
 
         ComPtr<ICoreWebView2_8> wv8;
         if (SUCCEEDED(tab.webview.As(&wv8)) && wv8) {
@@ -225,7 +243,8 @@ void TabManager::Initialize(std::function<void(bool sync_url_bar)> on_state_chan
                 if (m_tabs.empty()) {
                     if (m_config.restore_session && !m_config.session_tabs.empty()) {
                         for (size_t i = 0; i < m_config.session_tabs.size(); ++i) {
-                            CreateTab(m_config.session_tabs[i], i + 1 == m_config.session_tabs.size(), false);
+                            const bool is_last = (i + 1 == m_config.session_tabs.size());
+                            CreateTab(m_config.session_tabs[i], is_last, false, !is_last);
                         }
                     } else {
                         CreateTab(m_config.home_url, true, false);
@@ -241,7 +260,7 @@ void TabManager::Initialize(std::function<void(bool sync_url_bar)> on_state_chan
             }).Get());
 }
 
-int TabManager::CreateTab(const std::wstring& initial_url, bool activate, bool is_private) {
+int TabManager::CreateTab(const std::wstring& initial_url, bool activate, bool is_private, bool lazy) {
     auto tab = std::make_unique<BrowserTab>();
     tab->id = m_nextTabId++;
     tab->is_private = is_private;
@@ -251,7 +270,11 @@ int TabManager::CreateTab(const std::wstring& initial_url, bool activate, bool i
         tab->title = is_private ? L"InPrivate" : InternalTitleForUrl(tab->url);
     } else if (is_private) {
         tab->title = L"InPrivate";
+    } else if (lazy) {
+        const std::string host = ExtractHost(WideToUtf8(tab->url));
+        tab->title = host.empty() ? tab->url : Utf8ToWide(host);
     }
+    tab->is_suspended = (lazy && !activate);
     tab->last_active_ms = GetTickCount64();
     const int tab_id = tab->id;
     m_tabs.push_back(std::move(tab));
@@ -260,7 +283,7 @@ int TabManager::CreateTab(const std::wstring& initial_url, bool activate, bool i
     if (activate) {
         ActivateTab(idx);
     }
-    if (m_envReady) {
+    if (m_envReady && !(lazy && !activate)) {
         AttachWebViewToTab(tab_id);
     }
     NotifyChanged(true);
@@ -540,6 +563,45 @@ void TabManager::AttachWebViewToTab(int tab_id) {
                 settings->put_IsWebMessageEnabled(TRUE);
             }
 
+            // Site Permissions Manager (Camera, Microphone, Notifications, Geolocation, Clipboard)
+            tab->webview->add_PermissionRequested(
+                Callback<ICoreWebView2PermissionRequestedEventHandler>(
+                    [this, alive](ICoreWebView2*, ICoreWebView2PermissionRequestedEventArgs* args) -> HRESULT {
+                        if (!alive->load(std::memory_order_acquire) || !args) return S_OK;
+                        COREWEBVIEW2_PERMISSION_KIND kind{};
+                        args->get_PermissionKind(&kind);
+                        const std::string kind_str = MapPermissionKind(kind);
+                        if (kind_str.empty()) return S_OK; // Let WebView2 handle unknown kinds
+
+                        LPWSTR uri_raw = nullptr;
+                        args->get_Uri(&uri_raw);
+                        std::string host = uri_raw ? ExtractHost(WideToUtf8(uri_raw)) : "";
+                        if (uri_raw) CoTaskMemFree(uri_raw);
+                        if (host.empty()) return S_OK;
+
+                        const std::string key = MakePermissionKey(host, kind_str);
+                        auto it = m_config.site_permissions.find(key);
+                        if (it != m_config.site_permissions.end()) {
+                            args->put_State(it->second ? COREWEBVIEW2_PERMISSION_STATE_ALLOW
+                                                       : COREWEBVIEW2_PERMISSION_STATE_DENY);
+                            return S_OK;
+                        }
+
+                        ComPtr<ICoreWebView2Deferral> deferral;
+                        if (SUCCEEDED(args->GetDeferral(&deferral)) && deferral) {
+                            PendingPermissionPrompt prompt;
+                            prompt.host = host;
+                            prompt.kind = kind_str;
+                            prompt.display_label = Utf8ToWide(host + " wants to use " +
+                                                              std::string(PermissionKindDisplayName(kind_str)));
+                            prompt.args = args;
+                            prompt.deferral = deferral;
+                            m_permQueue.push_back(std::move(prompt));
+                            NotifyChanged(false);
+                        }
+                        return S_OK;
+                    }).Get(), &tab->tokens.permission);
+
             // Crash recovery
             tab->webview->add_ProcessFailed(
                 Callback<ICoreWebView2ProcessFailedEventHandler>(
@@ -770,9 +832,16 @@ void TabManager::AttachWebViewToTab(int tab_id) {
                             std::wstring u(uri_raw);
                             CoTaskMemFree(uri_raw);
                             const bool is_synthetic = (u == L"about:blank" || u.starts_with(L"data:"));
+                            if (IsInternalPageUrl(WideToUtf8(u))) {
+                                args->put_Cancel(TRUE);
+                                t->url = u;
+                                NavigateTabToCurrentUrl(t);
+                                NotifyChanged(true);
+                                return S_OK;
+                            }
                             if (!(is_synthetic && t->is_internal_page)) {
                                 t->url = u;
-                                t->is_internal_page = IsInternalPageUrl(WideToUtf8(u));
+                                t->is_internal_page = false;
                             }
                         }
                         t->is_loading = true;
@@ -981,6 +1050,76 @@ void TabManager::ToggleTabMute(int index) {
         tab->is_muted = next;
         NotifyChanged(false);
     }
+}
+
+bool TabManager::HasAnyAudibleTab() const {
+    for (const auto& t : m_tabs) {
+        if (t && (t->is_playing_audio || t->is_muted)) return true;
+    }
+    return false;
+}
+
+bool TabManager::AreAllAudibleMuted() const {
+    bool any = false;
+    for (const auto& t : m_tabs) {
+        if (t && (t->is_playing_audio || t->is_muted)) {
+            any = true;
+            if (!t->is_muted) return false;
+        }
+    }
+    return any;
+}
+
+void TabManager::ToggleMuteAllAudibleTabs() {
+    const bool mute_target = !AreAllAudibleMuted();
+    for (int i = 0; i < static_cast<int>(m_tabs.size()); ++i) {
+        auto& tab = m_tabs[i];
+        if (!tab || !tab->webview) continue;
+        if (tab->is_playing_audio || tab->is_muted) {
+            ComPtr<ICoreWebView2_8> wv8;
+            if (SUCCEEDED(tab->webview.As(&wv8)) && wv8) {
+                wv8->put_IsMuted(mute_target ? TRUE : FALSE);
+                tab->is_muted = mute_target;
+            }
+        }
+    }
+    NotifyChanged(false);
+}
+
+void TabManager::TriggerActivePictureInPicture() {
+    auto* tab = ActiveTab();
+    if (!tab || !tab->webview || tab->is_internal_page) return;
+    tab->webview->ExecuteScript(
+        L"(() => {"
+        L"  if (document.pictureInPictureElement) { document.exitPictureInPicture().catch(()=>{}); return; }"
+        L"  const v = document.querySelector('video');"
+        L"  if (v && v.requestPictureInPicture) { v.requestPictureInPicture().catch(()=>{}); }"
+        L"})();",
+        nullptr);
+}
+
+const PendingPermissionPrompt* TabManager::ActivePermissionPrompt() const {
+    return m_permQueue.empty() ? nullptr : &m_permQueue.front();
+}
+
+void TabManager::ResolvePendingPermission(bool allow, bool remember) {
+    if (m_permQueue.empty()) return;
+    auto prompt = std::move(m_permQueue.front());
+    m_permQueue.erase(m_permQueue.begin());
+
+    if (remember) {
+        m_config.site_permissions[MakePermissionKey(prompt.host, prompt.kind)] = allow;
+        SaveConfig(m_config);
+        PushSnapshotToInternalTabs();
+    }
+    if (prompt.args) {
+        prompt.args->put_State(allow ? COREWEBVIEW2_PERMISSION_STATE_ALLOW
+                                     : COREWEBVIEW2_PERMISSION_STATE_DENY);
+    }
+    if (prompt.deferral) {
+        prompt.deferral->Complete();
+    }
+    NotifyChanged(false);
 }
 
 void TabManager::ToggleTabPin(int index) {

@@ -66,6 +66,15 @@ struct TabTokens {
     EventRegistrationToken proc_failed{};
     EventRegistrationToken favicon{};
     EventRegistrationToken status_bar{};
+    EventRegistrationToken permission{};
+};
+
+struct PendingPermissionPrompt {
+    std::string host;
+    std::string kind;
+    std::wstring display_label;
+    Microsoft::WRL::ComPtr<ICoreWebView2PermissionRequestedEventArgs> args;
+    Microsoft::WRL::ComPtr<ICoreWebView2Deferral> deferral;
 };
 
 struct BrowserTab {
@@ -105,7 +114,7 @@ public:
                     std::function<void(const std::wstring& status_url)> on_hover_url,
                     std::function<void(int current, int total)> on_find_count);
 
-    int CreateTab(const std::wstring& initial_url, bool activate = true, bool is_private = false);
+    int CreateTab(const std::wstring& initial_url, bool activate = true, bool is_private = false, bool lazy = false);
     int OpenOrFocusInternalTab(const std::wstring& internal_url);
     void CloseTab(int index);
     bool ReopenClosedTab();
@@ -123,6 +132,12 @@ public:
 
     // Audio, Pinning & Tab Actions
     void ToggleTabMute(int index);
+    bool HasAnyAudibleTab() const;
+    bool AreAllAudibleMuted() const;
+    void ToggleMuteAllAudibleTabs();
+    void TriggerActivePictureInPicture();
+    const PendingPermissionPrompt* ActivePermissionPrompt() const;
+    void ResolvePendingPermission(bool allow, bool remember);
     void ToggleTabPin(int index);
     void DuplicateTab(int index);
     void CloseOtherTabs(int index);
@@ -192,6 +207,7 @@ private:
     std::vector<std::unique_ptr<BrowserTab>> m_tabs;
     std::vector<std::wstring> m_closedTabs;
     std::vector<std::unique_ptr<DownloadItem>> m_downloads;
+    std::vector<PendingPermissionPrompt> m_permQueue;
     int m_activeIndex = -1;
     int m_nextTabId = 1;
     int m_nextDownloadId = 1;

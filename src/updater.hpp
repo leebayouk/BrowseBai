@@ -1,6 +1,8 @@
 #pragma once
 
+#include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <string>
 
 namespace browsebai {
@@ -16,10 +18,23 @@ struct UpdateCheckResult {
     std::wstring message;
 };
 
+struct UpdateProgressInfo {
+    int percent = 0;         // 0..100
+    int64_t bytes_received = 0;
+    int64_t total_bytes = 0;
+    std::wstring stage_text;
+    bool finished = false;
+    bool success = false;
+};
+
+using UpdateProgressCallback = std::function<void(const UpdateProgressInfo&)>;
+
 UpdateCheckResult CheckForGitHubUpdate();
 
 bool ComputeFileSha256Hex(const std::filesystem::path& file_path, std::string& hex_out);
 
-bool DownloadAndApplyUpdate(const UpdateCheckResult& info, std::wstring& status_out);
+bool DownloadAndApplyUpdate(const UpdateCheckResult& info,
+                            std::wstring& status_out,
+                            const UpdateProgressCallback& on_progress = nullptr);
 
 } // namespace browsebai

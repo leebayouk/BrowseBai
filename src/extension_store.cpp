@@ -4,6 +4,8 @@
 #include <windows.h>
 #include <shlobj.h>
 #include <winhttp.h>
+#include <wincodec.h>
+#include <wrl/client.h>
 
 #include <algorithm>
 #include <fstream>
@@ -384,6 +386,92 @@ std::wstring FindExtensionLaunchUrl(const std::wstring& ext_id, const std::wstri
         }
     }
     return {};
+}
+
+
+namespace {
+
+bool DecodeImageFileToPbgra(const std::filesystem::path& file_path,
+                            uint32_t& out_w, uint32_t& out_h, std::vector<uint8_t>& out_bgra) {
+    out_w = out_h = 0;
+    out_bgra.clear();
+    std::error_code ec;
+    if (!std::filesystem::exists(file_path, ec)) return false;
+
+    Microsoft::WRL::ComPtr<IWICImagingFactory> wic;
+    if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic))) || !wic) {
+        return false;
+    }
+    Microsoft::WRL::ComPtr<IWICBitmapDecoder> decoder;
+    if (FAILED(wic->CreateDecoderFromFilename(file_path.c_str(), nullptr, GENERIC_READ,
+                                              WICDecodeMetadataCacheOnLoad, &decoder)) || !decoder) {
+        return false;
+    }
+    Microsoft::WRL::ComPtr<IWICBitmapFrameDecode> frame;
+    if (FAILED(decoder->GetFrame(0, &frame)) || !frame) return false;
+
+    UINT w = 0, h = 0;
+    if (FAILED(frame->GetSize(&w, &h)) || w == 0 || h == 0 || w > 512 || h > 512) return false;
+
+    Microsoft::WRL::ComPtr<IWICFormatConverter> conv;
+    if (FAILED(wic->CreateFormatConverter(&conv)) || !conv) return false;
+    if (FAILED(conv->Initialize(frame.Get(), GUID_WICPixelFormat32bppPBGRA,
+                                WICBitmapDitherTypeNone, nullptr, 0.0, WICBitmapPaletteTypeCustom))) {
+        return false;
+    }
+
+    const UINT stride = w * 4;
+    out_bgra.resize(static_cast<size_t>(stride) * h);
+    if (FAILED(conv->CopyPixels(nullptr, stride, static_cast<UINT>(out_bgra.size()), out_bgra.data()))) {
+        out_bgra.clear();
+        return false;
+    }
+    out_w = w;
+    out_h = h;
+    return true;
+}
+
+std::filesystem::path LocateExtensionManifestDir(const std::wstring& ext_id, const std::wstring& ext_name) {
+    const std::string name_l = ToLowerStr(WideToUtf8(ext_name));
+    std::error_code ec;
+
+    const auto bb_ext = GetAppDataDir() / L"Extensions";
+    if (std::filesystem::exists(bb_ext, ec)) {
+        if (std::filesystem::exists(bb_ext / ext_id / L"manifest.json", ec)) {
+            return bb_ext / ext_id;
+        }
+        for (const auto& entry : std::filesystem::directory_iterator(bb_ext, ec)) {
+            if (!entry.is_directory()) continue;
+            const auto mf = entry.path() / L"manifest.json";
+            if (!std::filesystem::exists(mf, ec)) continue;
+            const std::string resolved = ToLowerStr(ResolveLocalizedExtensionName(entry.path(), ReadSmallFile(mf)));
+            if (!name_l.empty() && resolved == name_l) {
+                return entry.path();
+            }
+        }
+    }
+
+    const auto prof_ext = GetAppDataDir() / L"Profile" / L"EBWebView" / L"Default" / L"Extensions" / ext_id;
+    if (std::filesystem::exists(prof_ext, ec)) {
+        for (const auto& ver : std::filesystem::directory_iterator(prof_ext, ec)) {
+            if (ver.is_directory() && std::filesystem::exists(ver.path() / L"manifest.json", ec)) {
+                return ver.path();
+            }
+        }
+    }
+    return {};
+}
+
+} // namespace
+
+bool LoadExtensionIconPbgra(const std::wstring& ext_id, const std::wstring& ext_name,
+                            uint32_t& out_w, uint32_t& out_h, std::vector<uint8_t>& out_bgra) {
+    const auto dir = LocateExtensionManifestDir(ext_id, ext_name);
+    if (dir.empty()) return false;
+    const std::string json = ReadSmallFile(dir / L"manifest.json");
+    const std::string rel = ExtractManifestIconPath(json);
+    if (rel.empty()) return false;
+    return DecodeImageFileToPbgra(dir / Utf8ToWide(rel), out_w, out_h, out_bgra);
 }
 
 std::vector<DetectedExtension> ScanLocalExtensions(
