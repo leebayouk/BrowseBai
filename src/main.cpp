@@ -1312,7 +1312,7 @@ private:
             for (const auto& e : m_cachedExtensions) {
                 if (e.id == target_id_w) { removed_name = WideToUtf8(e.name); break; }
             }
-            m_tabs->RemoveExtensionById(target_id_w, [this, value, removed_name](bool ok, const std::wstring& msg) {
+            m_tabs->RemoveExtensionById(target_id_w, [this, value, target_id_w, removed_name](bool ok, const std::wstring& msg) {
                 if (ok) {
                     m_config.dismissed_extensions.insert("id:" + ToLowerAsciiStr(value));
                     if (!removed_name.empty()) {
