@@ -1002,6 +1002,12 @@ private:
             case AppMenuCommand::SavePage:
                 SaveCurrentPageDialog();
                 break;
+            case AppMenuCommand::CaptureScreenshot:
+                TriggerScreenshotCapture();
+                break;
+            case AppMenuCommand::ToggleReaderMode:
+                m_tabs->ToggleActiveReaderMode();
+                break;
             case AppMenuCommand::TabSwitcher:
                 ShowTabSwitcher();
                 break;
@@ -1124,6 +1130,40 @@ private:
         InvalidateAllChrome();
     }
 
+    void TriggerScreenshotCapture() {
+        if (!m_tabs) return;
+        m_tabs->CaptureActiveTabScreenshot([this](bool, const std::wstring& msg) {
+            m_bannerNotice = msg;
+            InvalidateAllChrome();
+            if (m_tabs) m_tabs->PushSnapshotToInternalTabs();
+        });
+    }
+
+    void CheckAutoGamingMode() {
+        if (!m_config.auto_gaming_mode) {
+            if (m_gamingModeActive) {
+                m_gamingModeActive = false;
+                if (!m_isMinimized) SetHostEcoQoS(false);
+                if (m_tabs) m_tabs->PushSnapshotToInternalTabs();
+            }
+            return;
+        }
+        QUERY_USER_NOTIFICATION_STATE quns = QUNS_ACCEPTS_NOTIFICATIONS;
+        if (FAILED(SHQueryUserNotificationState(&quns))) return;
+        const bool want_gaming = ShouldEngageGamingMode(static_cast<int>(quns), m_config.auto_gaming_mode);
+        if (want_gaming && !m_gamingModeActive) {
+            m_gamingModeActive = true;
+            if (m_tabs) m_tabs->SleepAllBackgroundTabs();
+            SetHostEcoQoS(true);
+            TrimHostWorkingSet();
+            if (m_tabs) m_tabs->PushSnapshotToInternalTabs();
+        } else if (!want_gaming && m_gamingModeActive) {
+            m_gamingModeActive = false;
+            if (!m_isMinimized) SetHostEcoQoS(false);
+            if (m_tabs) m_tabs->PushSnapshotToInternalTabs();
+        }
+    }
+
     void HideTabSwitcher() {
         if (m_tabSwitchWnd && IsWindowVisible(m_tabSwitchWnd)) {
             ShowWindow(m_tabSwitchWnd, SW_HIDE);
@@ -1147,9 +1187,32 @@ private:
                 continue;
             }
             m_tabSwitchIndices.push_back(i);
-            std::wstring row = (t->is_suspended ? L"[zZ] " : L"") + t->title + L"  \u2014  " + t->url;
+            std::wstring row = (t->is_suspended ? L"[zZ] " : L"") + t->title + L"  -  " + t->url;
             SendMessageW(m_tabSwitchList, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(row.c_str()));
         }
+
+        struct QuickCmd {
+            int code;
+            const char* key;
+            const wchar_t* label;
+        };
+        static constexpr QuickCmd kCmds[] = {
+            {-1, "screenshot capture png", L"> Capture Screenshot (Ctrl+Shift+X)"},
+            {-2, "reader mode article",    L"> Toggle Reader Mode (Ctrl+Alt+R)"},
+            {-3, "sleep ram memory trim",  L"> Sleep Background Tabs & Trim RAM"},
+            {-4, "shield ad block toggle", L"> Toggle Ad & Tracker Shield"},
+            {-5, "settings preferences",   L"> Open Settings (Ctrl+,)"},
+            {-6, "extensions store",       L"> Open Extensions"},
+        };
+        for (const auto& c : kCmds) {
+            if (!q.empty() && std::string_view(c.key).find(q) == std::string_view::npos &&
+                ToLowerAscii(WideToUtf8(c.label)).find(q) == std::string::npos) {
+                continue;
+            }
+            m_tabSwitchIndices.push_back(c.code);
+            SendMessageW(m_tabSwitchList, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(c.label));
+        }
+
         if (!m_tabSwitchIndices.empty()) {
             SendMessageW(m_tabSwitchList, LB_SETCURSEL, 0, 0);
         }
@@ -1211,7 +1274,24 @@ private:
         if (sel >= 0 && static_cast<size_t>(sel) < m_tabSwitchIndices.size()) {
             const int target_idx = m_tabSwitchIndices[static_cast<size_t>(sel)];
             HideTabSwitcher();
-            m_tabs->ActivateTab(target_idx);
+            if (target_idx >= 0) {
+                m_tabs->ActivateTab(target_idx);
+            } else if (target_idx == -1) {
+                TriggerScreenshotCapture();
+            } else if (target_idx == -2) {
+                m_tabs->ToggleActiveReaderMode();
+            } else if (target_idx == -3) {
+                HandleInternalUiAction("sleep_trim_ram", "");
+            } else if (target_idx == -4) {
+                m_tabs->ToggleActiveSiteShield();
+                LayoutControls();
+                InvalidateAllChrome();
+            } else if (target_idx == -5) {
+                m_tabs->OpenOrFocusInternalTab(kSettingsUrlW);
+            } else if (target_idx == -6) {
+                RefreshExtensionsAndMaybeDetect(false);
+                m_tabs->OpenOrFocusInternalTab(kExtensionsUrlW);
+            }
         } else {
             HideTabSwitcher();
         }
@@ -1529,6 +1609,10 @@ private:
                 }
             }
         }
+        s.shield_whitelist.assign(m_config.shield_whitelist.begin(), m_config.shield_whitelist.end());
+        std::sort(s.shield_whitelist.begin(), s.shield_whitelist.end());
+        s.custom_ad_domains.assign(m_config.custom_ad_domains.begin(), m_config.custom_ad_domains.end());
+        std::sort(s.custom_ad_domains.begin(), s.custom_ad_domains.end());
         return s;
     }
 
@@ -1812,6 +1896,47 @@ private:
             try { m_config.tracking_prevention_level = NormalizeTrackingLevel(std::stoi(value)); } catch (...) {}
             ScheduleConfigSave();
             m_tabs->ApplyProfilePreferences();
+            m_tabs->PushSnapshotToInternalTabs();
+            return;
+        }
+        if (action == "toggle_gaming") {
+            m_config.auto_gaming_mode = (value == "1");
+            ScheduleConfigSave();
+            CheckAutoGamingMode();
+            m_tabs->PushSnapshotToInternalTabs();
+            return;
+        }
+        if (action == "add_custom_block") {
+            const std::string dom = NormalizeBlockDomain(value);
+            if (!dom.empty()) {
+                m_config.custom_ad_domains.insert(dom);
+                ScheduleConfigSave();
+                m_bannerNotice = L"Added custom blocked domain: " + Utf8ToWide(dom);
+            } else {
+                m_bannerNotice = L"Enter a valid domain name (for example: ads.example.com).";
+            }
+            m_tabs->PushSnapshotToInternalTabs();
+            return;
+        }
+        if (action == "remove_custom_block") {
+            const std::string dom = NormalizeBlockDomain(value);
+            if (!dom.empty()) {
+                m_config.custom_ad_domains.erase(dom);
+                ScheduleConfigSave();
+                m_bannerNotice = L"Removed custom blocked domain: " + Utf8ToWide(dom);
+            }
+            m_tabs->PushSnapshotToInternalTabs();
+            return;
+        }
+        if (action == "unwhitelist_site") {
+            const std::string host = ToLowerAscii(Trim(value));
+            if (!host.empty()) {
+                m_config.shield_whitelist.erase(host);
+                ScheduleConfigSave();
+                m_bannerNotice = L"Resumed Ad Shield on: " + Utf8ToWide(host);
+            }
+            LayoutControls();
+            InvalidateAllChrome();
             m_tabs->PushSnapshotToInternalTabs();
             return;
         }
@@ -2167,7 +2292,9 @@ private:
         if (vk == 'S' && !shift) { SaveCurrentPageDialog(); return true; }
         if (vk == 'U' && !shift) { m_tabs->ViewPageSource(); return true; }
         if (vk == 'I' && shift) { m_tabs->OpenDevTools(); return true; }
-        if (vk == 'A' && shift && !m_isFullscreen) { ShowTabSwitcher(); return true; }
+        if ((vk == 'K' && !shift) || (vk == 'A' && shift)) { if (!m_isFullscreen) ShowTabSwitcher(); return true; }
+        if (vk == 'X' && shift) { TriggerScreenshotCapture(); return true; }
+        if (vk == 'R' && !shift && (GetKeyState(VK_MENU) & 0x8000)) { m_tabs->ToggleActiveReaderMode(); return true; }
         if (vk == 'V' && shift && !m_isFullscreen) {
             m_tabs->ToggleSplitViewWithTab(m_tabs->ActiveIndex());
             LayoutControls(); InvalidateAllChrome(); return true;
@@ -2994,6 +3121,7 @@ private:
             case WM_TIMER:
                 if (wp == kSuspendTimerId && m_tabs) {
                     m_tabs->CheckIdleSuspension();
+                    CheckAutoGamingMode();
                 } else if (wp == kLoadAnimTimerId) {
                     const double now_s = QueryNowSec();
                     const float dt = static_cast<float>(std::clamp(now_s - m_lastLoadAnimSec, 0.004, 0.05));
@@ -3570,6 +3698,7 @@ private:
     bool m_savedExtsRestored = false;
     int m_savedExtsRestoring = 0;
     bool m_extensionsWokenOnStartup = false;
+    bool m_gamingModeActive = false;
     bool m_updateInProgress = false;
     int m_updatePercent = 0;
     std::wstring m_updateStageText;

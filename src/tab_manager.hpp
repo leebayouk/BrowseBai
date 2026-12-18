@@ -162,6 +162,8 @@ public:
     bool AreAllAudibleMuted() const;
     void ToggleMuteAllAudibleTabs();
     void TriggerActivePictureInPicture();
+    void ToggleActiveReaderMode();
+    void CaptureActiveTabScreenshot(std::function<void(bool ok, const std::wstring& message)> on_done);
     void ShowPrintDialog();
     void OpenDevTools();
     void ViewPageSource();

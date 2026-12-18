@@ -61,7 +61,7 @@ struct UiDownloadEntry {
 };
 
 struct UiPageSnapshot {
-    std::string app_version = "1.7.6";
+    std::string app_version = "1.8.0";
     std::string search_engine = "google";
     std::string accent_color = "cyan";
     uint64_t idle_suspend_minutes = 10;
@@ -76,6 +76,8 @@ struct UiPageSnapshot {
     bool auto_install_updates = true;
     bool ad_shield_enabled = true;
     bool cosmetic_hiding_enabled = true;
+    bool auto_gaming_mode = true;
+    bool gaming_mode_active = false;
     size_t open_tabs = 1;
     size_t suspended_tabs = 0;
     size_t discarded_tabs = 0;
@@ -88,6 +90,8 @@ struct UiPageSnapshot {
     std::vector<UiDownloadEntry> downloads;
     std::vector<UiPermissionEntry> permissions;
     std::vector<UiMediaTabEntry> media_tabs;
+    std::vector<std::string> shield_whitelist;
+    std::vector<std::string> custom_ad_domains;
     std::string update_status;
     bool update_available = false;
     bool update_in_progress = false;

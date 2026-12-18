@@ -562,6 +562,42 @@ int main() {
     const std::string fb_html176 = BuildExtensionFallbackPopupHtml("MDM", "ejoleppdfgjdndddcjoehopknmiglojp", true, "#38bdf8");
     assert(fb_html176.find("ext_popup_reload:ejoleppdfgjdndddcjoehopknmiglojp") != std::string::npos);
 
-    std::cout << "All BrowseBai v1.7.6 pure-logic tests passed (45 suites).\n";
+    
+    // 46. v1.8.0: NormalizeBlockDomain
+    assert(NormalizeBlockDomain("https://Ads.Example.com/banner.js") == "ads.example.com");
+    assert(NormalizeBlockDomain("*.tracker.net.") == "tracker.net");
+    assert(NormalizeBlockDomain("  sub.ads.io:8080/path ") == "sub.ads.io");
+    assert(NormalizeBlockDomain("localhost").empty());
+    assert(NormalizeBlockDomain("bad domain!.com").empty());
+
+    // 47. v1.8.0: IsCustomBlockedUrl (domain + subdomain match)
+    std::unordered_set<std::string> custom_blocks = {"ads.example.com", "tracker.net"};
+    assert(IsCustomBlockedUrl("https://ads.example.com/p.js", "news.site", custom_blocks));
+    assert(IsCustomBlockedUrl("https://cdn.tracker.net/t.png", "news.site", custom_blocks));
+    assert(!IsCustomBlockedUrl("https://example.com/", "news.site", custom_blocks));
+    assert(!IsCustomBlockedUrl("chrome-extension://abc/popup.html", "news.site", custom_blocks));
+
+    // 48. v1.8.0: ShouldEngageGamingMode (QUNS_BUSY=2, QUNS_RUNNING_D3D_FULL_SCREEN=3)
+    assert(ShouldEngageGamingMode(3, true));
+    assert(ShouldEngageGamingMode(2, true));
+    assert(!ShouldEngageGamingMode(5, true)); // QUNS_ACCEPTS_NOTIFICATIONS
+    assert(!ShouldEngageGamingMode(3, false));
+
+    // 49. v1.8.0: Settings UI includes Auto Gaming Mode, Custom Blocklist, and Shield Whitelist
+    UiPageSnapshot s180;
+    s180.auto_gaming_mode = true;
+    s180.gaming_mode_active = true;
+    s180.shield_whitelist.push_back("example.org");
+    s180.custom_ad_domains.push_back("ads.example.com");
+    const std::string j180 = SerializeSnapshotJson(s180);
+    assert(j180.find("\"auto_gaming_mode\":true") != std::string::npos);
+    assert(j180.find("\"gaming_mode_active\":true") != std::string::npos);
+    assert(j180.find("\"example.org\"") != std::string::npos);
+    assert(j180.find("\"ads.example.com\"") != std::string::npos);
+    const std::string st180 = BuildInternalPageHtml(kSettingsUrl, s180);
+    assert(st180.find("Auto Gaming Mode") != std::string::npos);
+    assert(st180.find("Ad Shield Rules &amp; Custom Blocklist") != std::string::npos);
+
+    std::cout << "All BrowseBai v1.8.0 pure-logic tests passed (49 suites).\n";
     return 0;
 }

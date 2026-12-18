@@ -4,6 +4,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <vector>
 
 namespace browsebai {
@@ -70,6 +71,10 @@ bool ShouldShowCustomErrorPage(int http_status_code, bool non_catastrophic_error
 bool ShouldRetryExtensionPopupLoad(std::string_view url, bool ext_enabled, bool already_retried, bool used_fallback);
 bool ShouldDeferExtensionNavigation(std::string_view url, bool extensions_waking);
 std::string BuildExtensionLoadingPopupHtml(std::string_view ext_name, std::string_view accent_hex = "#38bdf8");
+std::string NormalizeBlockDomain(std::string_view raw_input);
+bool IsCustomBlockedUrl(std::string_view request_url, std::string_view page_host,
+                        const std::unordered_set<std::string>& custom_domains);
+bool ShouldEngageGamingMode(int quns_state, bool auto_gaming_enabled);
 std::string NormalizeAddressInput(std::string_view raw_input,
                                   std::string_view search_template = "https://www.google.com/search?q=");
 

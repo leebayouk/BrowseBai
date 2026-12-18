@@ -1,5 +1,5 @@
 #pragma once
-// bb-internal-rev: 176-leebayouk
+// bb-internal-rev: 180-leebayouk
 
 #include <cstdint>
 #include <filesystem>
@@ -46,12 +46,14 @@ struct AppConfig {
     bool auto_install_updates = true;
     bool ad_shield_enabled = true;
     bool cosmetic_hiding_enabled = true;
+    bool auto_gaming_mode = true;
     std::string search_engine = "google";
     std::string accent_color = "cyan";
     std::string last_update_attempt_tag;
     std::wstring home_url = L"browsebai://newtab";
     std::unordered_set<std::string> dismissed_extensions;
     std::unordered_set<std::string> shield_whitelist;
+    std::unordered_set<std::string> custom_ad_domains;
     std::unordered_map<std::string, bool> site_permissions;
     std::unordered_map<std::string, double> zoom_by_host;
     std::vector<std::string> pinned_extensions;

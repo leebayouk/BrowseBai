@@ -281,7 +281,9 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
       << "<section class='card'><h2>Performance &amp; RAM Guard</h2>"
       << "<div class='row'><div><div class='row-title'>Auto-Suspend Idle Background Tabs</div><div class='row-desc'>Stage 1: pauses scripts &amp; drops RAM via TrySuspend while preserving scroll state</div></div><div id='ram-pills' class='pills'></div></div>"
       << "<div class='row'><div><div class='row-title'>Hard Discard Sleeping Tabs</div><div class='row-desc'>Stage 2: fully closes long-sleeping background WebView2 controllers to reclaim 100% renderer RAM (reloads on click)</div></div><div id='discard-pills' class='pills'></div></div>"
-      << "<div class='row'><div><div class='row-title'>Live Memory &amp; Tab State</div><div class='row-desc' id='ram-live-desc'>Calculating live RAM usage...</div></div><button class='btn pri' onclick=\"send('sleep_trim_ram')\">Sleep Background Tabs &amp; Trim RAM</button></div>"
+      << "<div class='row'><div><div class='row-title'>Auto Gaming Mode</div><div class='row-desc' id='gaming-desc'>Automatically sleeps background tabs and enables EcoQoS while a fullscreen game is running</div></div>"
+      << "<label class='switch'><input id='chk-gaming' type='checkbox' onchange=\"send('toggle_gaming',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
+      << "<div class='row'><div><div class='row-title'>Live Memory &amp; Tab State</div><div class='row-desc' id='ram-live-desc'>Calculating live RAM usage...</div></div><button class='btn primary' onclick=\"send('sleep_trim_ram')\">Sleep Background Tabs &amp; Trim RAM</button></div>"
       << "</section>"
       << "<section class='card'><h2>Privacy &amp; Downloads</h2>"
       << "<div class='row'><div><div class='row-title'>Built-in Ad &amp; Tracker Shield</div><div class='row-desc'>Blocks third-party ad &amp; telemetry networks before requests leave BrowseBai (click the URL Shield to allow specific sites)</div></div>"
@@ -297,6 +299,16 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
       << "<label class='switch'><input id='chk-idm' type='checkbox' onchange=\"send('toggle_idm',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
       << "<div class='row'><div><div class='row-title'>Clear Browsing Data Now</div><div class='row-desc'>Immediately clears cookies, cache, DOM storage, and download history</div></div>"
       << "<button class='btn danger' onclick=\"send('clear_data_now')\">Clear Data</button></div>"
+      << "</section>"
+      << "<section class='card'><h2>Ad Shield Rules &amp; Custom Blocklist</h2>"
+      << "<div class='row' style='flex-direction:column;align-items:stretch;gap:8px'>"
+      << "<div class='row-title'>Add Custom Blocked Domain</div>"
+      << "<div class='input-row'><input id='custom-block-in' type='text' placeholder='e.g. ads.example.com or tracker.net'>"
+      << "<button class='btn primary' onclick=\"const el=document.getElementById('custom-block-in');if(el&&el.value.trim()){send('add_custom_block',el.value.trim());el.value='';}\">Block Domain</button></div>"
+      << "<div id='custom-block-list' style='margin-top:6px'></div></div>"
+      << "<div class='row' style='flex-direction:column;align-items:stretch;gap:8px'>"
+      << "<div class='row-title'>Paused Sites (Shield Whitelist)</div>"
+      << "<div id='whitelist-list'></div></div>"
       << "</section>"
       << "<section class='card'><h2>Site Permissions</h2><div id='perm-list'></div></section>"
       << "<section class='card'><h2>Updates &amp; About</h2>"
@@ -325,6 +337,14 @@ function render(){
   if(rEl) rEl.textContent=`Total RAM: ${STATE.total_ram_mb||0} MB  ·  ${activeTabs} active  ·  ${STATE.suspended_tabs||0} sleeping  ·  ${STATE.discarded_tabs||0} hard-discarded`;
   document.getElementById('track-pills').innerHTML=TRACK_OPTS.map(([lvl,lbl])=>`<button class="pill ${STATE.tracking_prevention_level===lvl?'active':''}" onclick="send('set_tracking','${lvl}')">${lbl}</button>`).join('');
   document.getElementById('chk-shield').checked=!!STATE.ad_shield_enabled;
+  const gChk=document.getElementById('chk-gaming'); if(gChk) gChk.checked=!!STATE.auto_gaming_mode;
+  const gDesc=document.getElementById('gaming-desc'); if(gDesc) gDesc.textContent=STATE.gaming_mode_active?'Gaming Mode ACTIVE: background tabs slept and EcoQoS enabled':'Automatically sleeps background tabs and enables EcoQoS while a fullscreen game is running';
+  const cbl=STATE.custom_ad_domains||[];
+  const cblEl=document.getElementById('custom-block-list');
+  if(cblEl) cblEl.innerHTML=cbl.length?cbl.map(d=>`<div class='list-item' style='margin-bottom:6px'><div class='list-main'><div class='list-title'>${esc(d)}</div></div><button class='btn danger' onclick="send('remove_custom_block','${esc(d)}')">Remove</button></div>`).join(''):'<div class="sub">No custom blocked domains yet.</div>';
+  const wl=STATE.shield_whitelist||[];
+  const wlEl=document.getElementById('whitelist-list');
+  if(wlEl) wlEl.innerHTML=wl.length?wl.map(h=>`<div class='list-item' style='margin-bottom:6px'><div class='list-main'><div class='list-title'>${esc(h)}</div></div><button class='btn' onclick="send('unwhitelist_site','${esc(h)}')">Resume Shield</button></div>`).join(''):'<div class="sub">No paused sites. Shield is active on all websites.</div>';
   document.getElementById('chk-darkweb').checked=!!STATE.prefer_dark_web;
   document.getElementById('chk-restore').checked=!!STATE.restore_session;
   document.getElementById('accent-pills').innerHTML=ACCENT_OPTS.map(([id,lbl,hex])=>`<button class="pill ${STATE.accent_color===id?'active':''}" onclick="send('set_accent','${id}')"><span style="display:inline-block;width:9px;height:9px;border-radius:999px;background:${hex};margin-right:6px;vertical-align:middle"></span>${lbl}</button>`).join('');
@@ -544,6 +564,8 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
     j.append(",\"auto_install_updates\":"); append_bool(snap.auto_install_updates);
     j.append(",\"ad_shield_enabled\":"); append_bool(snap.ad_shield_enabled);
     j.append(",\"cosmetic_hiding_enabled\":"); append_bool(snap.cosmetic_hiding_enabled);
+    j.append(",\"auto_gaming_mode\":"); append_bool(snap.auto_gaming_mode);
+    j.append(",\"gaming_mode_active\":"); append_bool(snap.gaming_mode_active);
     j.append(",\"open_tabs\":"); append_u64(snap.open_tabs);
     j.append(",\"suspended_tabs\":"); append_u64(snap.suspended_tabs);
     j.append(",\"discarded_tabs\":"); append_u64(snap.discarded_tabs);
@@ -635,6 +657,16 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
         j.append(",\"audible\":"); append_bool(m.audible);
         j.append(",\"muted\":"); append_bool(m.muted);
         j.push_back('}');
+    }
+    j.append("],\"shield_whitelist\":[");
+    for (size_t i = 0; i < snap.shield_whitelist.size(); ++i) {
+        if (i) j.push_back(',');
+        append_str(snap.shield_whitelist[i]);
+    }
+    j.append("],\"custom_ad_domains\":[");
+    for (size_t i = 0; i < snap.custom_ad_domains.size(); ++i) {
+        if (i) j.push_back(',');
+        append_str(snap.custom_ad_domains[i]);
     }
     j.append("]}");
     return j;

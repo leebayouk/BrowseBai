@@ -5,6 +5,7 @@
 #include <WebView2EnvironmentOptions.h>
 #include <dwmapi.h>
 #include <shellapi.h>
+#include <shlobj.h>
 #include <shlwapi.h>
 #include <wincodec.h>
 
@@ -885,7 +886,7 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
                         const std::string req_url = WideToUtf8(uri_raw);
                         CoTaskMemFree(uri_raw);
 
-                        if (IsBlockedAdOrTrackerUrl(req_url, page_host)) {
+                        if (IsBlockedAdOrTrackerUrl(req_url, page_host) || IsCustomBlockedUrl(req_url, page_host, m_config.custom_ad_domains)) {
                             ComPtr<ICoreWebView2WebResourceResponse> empty_resp;
                             if (SUCCEEDED(m_env->CreateWebResourceResponse(
                                     nullptr, 204, L"Blocked", L"Content-Type: text/plain", &empty_resp)) && empty_resp) {
@@ -2510,6 +2511,95 @@ void TabManager::ToggleMuteAllAudibleTabs() {
         }
     }
     NotifyChanged(false);
+}
+
+void TabManager::ToggleActiveReaderMode() {
+    auto* tab = ActiveTab();
+    if (!tab || !tab->webview || tab->is_internal_page || tab->is_native_start) return;
+    static constexpr const wchar_t* kReaderJs =
+        L"(() => {"
+        L"  const existing = document.getElementById('bb-reader-overlay');"
+        L"  if (existing) { existing.remove(); document.documentElement.style.overflow = ''; return; }"
+        L"  const root = document.querySelector('article, main, [role=\"main\"]') || document.body;"
+        L"  if (!root) return;"
+        L"  const title = (document.querySelector('h1')?.innerText || document.title || '').trim();"
+        L"  const blocks = [];"
+        L"  root.querySelectorAll('h1,h2,h3,p,li,blockquote,pre').forEach(el => {"
+        L"    if (el.closest('nav,header,footer,aside,[role=\"navigation\"]')) return;"
+        L"    const t = (el.innerText || '').trim();"
+        L"    if (t.length >= 25 || el.tagName.startsWith('H')) {"
+        L"      blocks.push({tag: el.tagName.toLowerCase(), text: t});"
+        L"    }"
+        L"  });"
+        L"  const ov = document.createElement('div');"
+        L"  ov.id = 'bb-reader-overlay';"
+        L"  ov.style.cssText = 'position:fixed;inset:0;z-index:2147483646;background:#0f141e;color:#e2e8f0;overflow-y:auto;padding:32px 20px 80px;font-family:Georgia,Segoe UI,serif;line-height:1.75;font-size:18px';"
+        L"  const bar = document.createElement('div');"
+        L"  bar.style.cssText = 'position:sticky;top:0;max-width:740px;margin:0 auto 24px;display:flex;align-items:center;justify-content:space-between;background:rgba(15,20,30,.94);padding:10px 14px;border:1px solid #243044;border-radius:12px;font-family:Segoe UI,sans-serif;font-size:13px';"
+        L"  bar.innerHTML = '<span style=\"font-weight:700;color:#38bdf8\">BrowseBai Reader</span><div style=\"display:flex;gap:8px\"><button id=\"bb-rf-dec\" style=\"background:#171f2e;color:#e2e8f0;border:1px solid #243044;border-radius:7px;padding:4px 10px;cursor:pointer\">A-</button><button id=\"bb-rf-inc\" style=\"background:#171f2e;color:#e2e8f0;border:1px solid #243044;border-radius:7px;padding:4px 10px;cursor:pointer\">A+</button><button id=\"bb-rf-close\" style=\"background:#38bdf8;color:#0b0f17;border:none;border-radius:7px;padding:4px 12px;font-weight:600;cursor:pointer\">Exit Reader</button></div>';"
+        L"  const art = document.createElement('div');"
+        L"  art.style.cssText = 'max-width:700px;margin:0 auto';"
+        L"  if (title) { const h = document.createElement('h1'); h.textContent = title; h.style.cssText = 'font-size:28px;line-height:1.3;margin-bottom:18px;color:#f8fafc;font-family:Segoe UI,sans-serif'; art.appendChild(h); }"
+        L"  if (!blocks.length) { const p = document.createElement('p'); p.textContent = 'No readable article text found on this page.'; p.style.color = '#94a3b8'; art.appendChild(p); }"
+        L"  else { blocks.slice(0, 260).forEach(b => { const el = document.createElement(b.tag === 'h1' ? 'h2' : b.tag); el.textContent = b.text; el.style.marginBottom = '14px'; if (b.tag === 'pre') el.style.cssText += ';background:#171f2e;padding:12px;border-radius:8px;overflow-x:auto;font-size:14px'; art.appendChild(el); }); }"
+        L"  ov.appendChild(bar); ov.appendChild(art); document.body.appendChild(ov);"
+        L"  document.documentElement.style.overflow = 'hidden';"
+        L"  let fsz = 18;"
+        L"  bar.querySelector('#bb-rf-dec').onclick = () => { fsz = Math.max(14, fsz - 2); ov.style.fontSize = fsz + 'px'; };"
+        L"  bar.querySelector('#bb-rf-inc').onclick = () => { fsz = Math.min(26, fsz + 2); ov.style.fontSize = fsz + 'px'; };"
+        L"  bar.querySelector('#bb-rf-close').onclick = () => { ov.remove(); document.documentElement.style.overflow = ''; };"
+        L"})();";
+    tab->webview->ExecuteScript(kReaderJs, nullptr);
+}
+
+void TabManager::CaptureActiveTabScreenshot(std::function<void(bool ok, const std::wstring& message)> on_done) {
+    auto* tab = ActiveTab();
+    if (!tab || !tab->webview || tab->is_native_start) {
+        if (on_done) on_done(false, L"Open a webpage first to capture a screenshot.");
+        return;
+    }
+
+    std::filesystem::path save_dir;
+    PWSTR dl_path = nullptr;
+    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Downloads, 0, nullptr, &dl_path)) && dl_path) {
+        save_dir = std::filesystem::path(dl_path);
+        CoTaskMemFree(dl_path);
+    } else {
+        save_dir = GetAppDataDir() / L"Screenshots";
+    }
+    std::error_code ec;
+    std::filesystem::create_directories(save_dir, ec);
+
+    SYSTEMTIME st{};
+    GetLocalTime(&st);
+    wchar_t fname[96]{};
+    swprintf_s(fname, L"BrowseBai-Screenshot-%04u%02u%02u-%02u%02u%02u.png",
+               st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
+    const std::filesystem::path out_path = save_dir / fname;
+
+    ComPtr<IStream> stream;
+    if (FAILED(SHCreateStreamOnFileEx(out_path.c_str(), STGM_CREATE | STGM_WRITE | STGM_SHARE_EXCLUSIVE,
+                                      FILE_ATTRIBUTE_NORMAL, TRUE, nullptr, &stream)) || !stream) {
+        if (on_done) on_done(false, L"Could not create screenshot file in Downloads.");
+        return;
+    }
+
+    auto alive = m_alive;
+    const std::wstring filename_only = out_path.filename().wstring();
+    tab->webview->CapturePreview(
+        COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG,
+        stream.Get(),
+        Callback<ICoreWebView2CapturePreviewCompletedHandler>(
+            [alive, stream, filename_only, on_done](HRESULT hr) -> HRESULT {
+                if (!alive->load(std::memory_order_acquire)) return S_OK;
+                if (SUCCEEDED(hr)) {
+                    stream->Commit(STGC_DEFAULT);
+                    if (on_done) on_done(true, L"Saved screenshot to Downloads: " + filename_only);
+                } else {
+                    if (on_done) on_done(false, L"Screenshot capture failed.");
+                }
+                return S_OK;
+            }).Get());
 }
 
 void TabManager::TriggerActivePictureInPicture() {

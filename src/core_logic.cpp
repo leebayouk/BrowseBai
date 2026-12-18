@@ -1848,4 +1848,52 @@ std::vector<std::string> ParseGoogleSuggestJson(std::string_view json, size_t ma
     return out;
 }
 
+
+std::string NormalizeBlockDomain(std::string_view raw_input) {
+    std::string s = ToLowerAscii(Trim(raw_input));
+    if (s.empty()) return {};
+    if (s.find("://") != std::string::npos) {
+        s = ExtractHost(s);
+    } else {
+        const size_t slash = s.find_first_of("/?#");
+        if (slash != std::string::npos) s.resize(slash);
+        const size_t colon = s.find(':');
+        if (colon != std::string::npos) s.resize(colon);
+    }
+    while (!s.empty() && (s.front() == '.' || s.front() == '*')) s.erase(s.begin());
+    while (!s.empty() && s.back() == '.') s.pop_back();
+    if (s.size() < 4 || s.find('.') == std::string::npos) return {};
+    for (unsigned char c : s) {
+        if (!(std::isalnum(c) || c == '.' || c == '-')) return {};
+    }
+    return s;
+}
+
+bool IsCustomBlockedUrl(std::string_view request_url, std::string_view page_host,
+                        const std::unordered_set<std::string>& custom_domains) {
+    if (custom_domains.empty() || request_url.empty()) return false;
+    if (request_url.starts_with("browsebai://") || request_url.starts_with("chrome-extension://") ||
+        request_url.starts_with("data:") || request_url.starts_with("blob:")) {
+        return false;
+    }
+    const std::string req_host = ExtractHost(request_url);
+    if (req_host.empty()) return false;
+
+    std::string_view sv(req_host);
+    while (true) {
+        if (custom_domains.contains(std::string(sv))) return true;
+        const size_t dot = sv.find('.');
+        if (dot == std::string_view::npos) break;
+        sv.remove_prefix(dot + 1);
+    }
+    (void)page_host;
+    return false;
+}
+
+bool ShouldEngageGamingMode(int quns_state, bool auto_gaming_enabled) {
+    if (!auto_gaming_enabled) return false;
+    // QUNS_BUSY (2) or QUNS_RUNNING_D3D_FULL_SCREEN (3)
+    return quns_state == 2 || quns_state == 3;
+}
+
 } // namespace browsebai

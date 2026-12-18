@@ -117,6 +117,11 @@ AppConfig LoadConfig() {
             cfg.ad_shield_enabled = (line.substr(10) != "0");
         } else if (line.starts_with("cosmetic_hide=")) {
             cfg.cosmetic_hiding_enabled = (line.substr(14) != "0");
+        } else if (line.starts_with("auto_gaming=")) {
+            cfg.auto_gaming_mode = (line.substr(12) != "0");
+        } else if (line.starts_with("custom_block=")) {
+            const auto dom = NormalizeBlockDomain(line.substr(13));
+            if (!dom.empty()) cfg.custom_ad_domains.insert(dom);
         } else if (line.starts_with("shield_allow=")) {
             std::string h = line.substr(13);
             while (!h.empty() && std::isspace(static_cast<unsigned char>(h.front()))) h.erase(h.begin());
