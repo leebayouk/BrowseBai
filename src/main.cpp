@@ -1460,6 +1460,12 @@ private:
         }
         s.latest_tag = m_lastUpdate.latest_tag;
         s.banner_notice = WideToUtf8(m_bannerNotice);
+        if (const auto* tab = m_tabs ? m_tabs->ActiveTab() : nullptr) {
+            s.active_bookmarked = m_tabs->IsActiveTabBookmarked();
+            s.active_bookmarkable = (!tab->is_internal_page && !tab->is_native_start && !tab->url.empty());
+            s.active_title = WideToUtf8(tab->title);
+            s.active_url = WideToUtf8(tab->url);
+        }
         return s;
     }
 
@@ -1571,6 +1577,35 @@ private:
         if (!m_tabs) return;
         m_bannerNotice.clear();
 
+        if (action == "open_internal") {
+            const std::wstring target = Utf8ToWide(value);
+            if (target == kExtensionsUrlW) RefreshExtensionsAndMaybeDetect(false);
+            m_tabs->OpenOrFocusInternalTab(target);
+            return;
+        }
+        if (action == "toggle_active_bookmark") {
+            m_tabs->ToggleActiveTabBookmark();
+            LayoutControls();
+            InvalidateAllChrome();
+            m_tabs->PushSnapshotToInternalTabs();
+            return;
+        }
+        if (action == "open_ext_popup") {
+            const std::wstring eid = Utf8ToWide(value);
+            std::wstring ename = eid;
+            bool enabled = true;
+            for (const auto& e : m_cachedExtensions) {
+                if (e.id == eid) { ename = e.name; enabled = e.enabled; break; }
+            }
+            const auto info = FindExtensionLaunchInfo(eid, ename);
+            RECT rc{};
+            GetClientRect(m_hwnd, &rc);
+            POINT anc{rc.right - static_cast<LONG>(std::lround(44.0f * m_renderer.Metrics().scale)),
+                      m_renderer.Metrics().tab_bar_h + m_renderer.Metrics().nav_bar_h + 4};
+            ClientToScreen(m_hwnd, &anc);
+            m_tabs->OpenExtensionPopup(m_hInst, anc.x, anc.y, eid, ename, enabled, info.url, m_renderer.Metrics().scale);
+            return;
+        }
         if (action == "nav") {
             const std::wstring target = Utf8ToWide(value);
             if (target == kExtensionsUrlW) RefreshExtensionsAndMaybeDetect(false);
@@ -2467,6 +2502,11 @@ private:
                     }
                     return 0;
                 }
+                if (hit.kind == HitKind::Bookmark && m_tabs) {
+                    m_tabs->ToggleActiveTabBookmark();
+                    InvalidateAllChrome();
+                    return 0;
+                }
                 if (hit.kind == HitKind::MediaMuteAll) {
                     HMENU menu = CreatePopupMenu();
                     AppendMenuW(menu, MF_STRING, 1, m_tabs->AreAllAudibleMuted() ? L"Unmute All Audio Tabs (Ctrl+Shift+M)" : L"Mute All Audio Tabs (Ctrl+Shift+M)");
@@ -2599,16 +2639,20 @@ private:
                 else if (hit.kind == HitKind::Home && m_tabs) m_tabs->NavigateActive(kNewTabUrlW);
                 else if (hit.kind == HitKind::ZoomReset && m_tabs) { m_tabs->ResetZoom(); LayoutControls(); }
                 else if (hit.kind == HitKind::Bookmark && m_tabs) {
-                    if (!m_tabs->ToggleActiveTabBookmark()) {
-                        m_tabs->OpenOrFocusInternalTab(kBookmarksUrlW);
-                    }
+                    POINT anc{static_cast<LONG>(hit.rect.right), static_cast<LONG>(hit.rect.bottom + 4.0f)};
+                    ClientToScreen(m_hwnd, &anc);
+                    m_tabs->OpenToolbarFlyout(m_hInst, anc.x, anc.y, "bookmarks", m_renderer.Metrics().scale);
                 } else if (hit.kind == HitKind::HistoryBtn && m_tabs) {
                     m_tabs->OpenOrFocusInternalTab(kHistoryUrlW);
                 } else if (hit.kind == HitKind::Downloads && m_tabs) {
-                    m_tabs->OpenOrFocusInternalTab(kDownloadsUrlW);
+                    POINT anc{static_cast<LONG>(hit.rect.right), static_cast<LONG>(hit.rect.bottom + 4.0f)};
+                    ClientToScreen(m_hwnd, &anc);
+                    m_tabs->OpenToolbarFlyout(m_hInst, anc.x, anc.y, "downloads", m_renderer.Metrics().scale);
                 } else if (hit.kind == HitKind::Extensions && m_tabs) {
                     RefreshExtensionsAndMaybeDetect(false);
-                    m_tabs->OpenOrFocusInternalTab(kExtensionsUrlW);
+                    POINT anc{static_cast<LONG>(hit.rect.right), static_cast<LONG>(hit.rect.bottom + 4.0f)};
+                    ClientToScreen(m_hwnd, &anc);
+                    m_tabs->OpenToolbarFlyout(m_hInst, anc.x, anc.y, "extensions", m_renderer.Metrics().scale);
                 } else if (hit.kind == HitKind::Settings && m_tabs) {
                     m_tabs->OpenOrFocusInternalTab(kSettingsUrlW);
                 } else if (hit.kind == HitKind::AppMenu) {

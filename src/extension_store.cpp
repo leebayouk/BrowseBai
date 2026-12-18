@@ -213,6 +213,20 @@ void CopyExtensionCleanRecursive(const std::filesystem::path& src, const std::fi
 
 } // namespace
 
+std::filesystem::path FindManifestFolder(const std::filesystem::path& root) {
+    std::error_code ec;
+    if (std::filesystem::exists(root / L"manifest.json", ec)) {
+        return root;
+    }
+    for (const auto& entry : std::filesystem::recursive_directory_iterator(
+             root, std::filesystem::directory_options::skip_permission_denied, ec)) {
+        if (entry.is_regular_file() && entry.path().filename() == L"manifest.json") {
+            return entry.path().parent_path();
+        }
+    }
+    return {};
+}
+
 std::filesystem::path PrepareCleanExtensionFolder(const std::filesystem::path& source_manifest_dir) {
     std::error_code ec;
     const auto bb_ext_root = GetAppDataDir() / L"Extensions";

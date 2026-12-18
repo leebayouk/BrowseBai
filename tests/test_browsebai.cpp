@@ -429,6 +429,26 @@ int main() {
     cur_inst.push_back({"ejoleppdfgjdndddcjoehopknmiglojp", "Mister Download Manager", true});
     assert(FindMissingSavedExtensionFolders(saved_exts, cur_inst).empty());
 
-    std::cout << "All BrowseBai v1.6.11 pure-logic tests passed (31 suites).\n";
+    
+    // 32. v1.6.11: Compact toolbar flyout HTML generators (Bookmarks, Downloads, Extensions)
+    snap.active_bookmarkable = true;
+    snap.active_bookmarked = false;
+    snap.active_title = "YouTube";
+    snap.active_url = "https://www.youtube.com/";
+    const std::string fly_bm = BuildToolbarFlyoutHtml("bookmarks", snap);
+    assert(fly_bm.find("const KIND='bookmarks';") != std::string::npos);
+    assert(fly_bm.find("toggle_active_bookmark") != std::string::npos);
+    assert(fly_bm.find("All Bookmarks") != std::string::npos);
+
+    const std::string fly_dl = BuildToolbarFlyoutHtml("downloads", snap);
+    assert(fly_dl.find("const KIND='downloads';") != std::string::npos);
+    assert(fly_dl.find("dl_folder") != std::string::npos);
+
+    const std::string fly_ext = BuildToolbarFlyoutHtml("extensions", snap);
+    assert(fly_ext.find("const KIND='extensions';") != std::string::npos);
+    assert(fly_ext.find("open_ext_popup") != std::string::npos);
+    assert(fly_ext.find("Manage Extensions") != std::string::npos);
+
+    std::cout << "All BrowseBai v1.6.11 pure-logic tests passed (32 suites).\n";
     return 0;
 }

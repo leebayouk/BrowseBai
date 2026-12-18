@@ -1271,11 +1271,15 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
                 const bool enabled = (hreg.kind == HitKind::Back) ? (active_tab && active_tab->can_go_back)
                                    : (hreg.kind == HitKind::Forward) ? (active_tab && active_tab->can_go_forward)
                                    : true;
-                if (hovered && enabled) {
+                const bool flyout_open =
+                    (hreg.kind == HitKind::Bookmark && state.active_ext_popup_id == L"__flyout:bookmarks") ||
+                    (hreg.kind == HitKind::Downloads && state.active_ext_popup_id == L"__flyout:downloads") ||
+                    (hreg.kind == HitKind::Extensions && state.active_ext_popup_id == L"__flyout:extensions");
+                if ((hovered && enabled) || flyout_open) {
                     const D2D1_ROUNDED_RECT bpill = D2D1::RoundedRect(hreg.rect, 7.0f * s, 7.0f * s);
                     m_dcTarget->FillRoundedRectangle(bpill, hreg.kind == HitKind::FindClose ? m_brDanger.Get() : m_brTabActive.Get());
                     if (hreg.kind != HitKind::FindClose) {
-                        m_dcTarget->DrawRoundedRectangle(bpill, m_brPillBorder.Get(), 1.0f);
+                        m_dcTarget->DrawRoundedRectangle(bpill, flyout_open ? m_brAccent.Get() : m_brPillBorder.Get(), flyout_open ? 1.25f : 1.0f);
                     }
                 }
                 bool flag = false;

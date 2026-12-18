@@ -82,9 +82,14 @@ struct UiPageSnapshot {
     int update_percent = 0;
     std::string latest_tag;
     std::string banner_notice;
+    bool active_bookmarked = false;
+    bool active_bookmarkable = false;
+    std::string active_title;
+    std::string active_url;
 };
 
 std::string SerializeSnapshotJson(const UiPageSnapshot& snap);
 std::string BuildInternalPageHtml(std::string_view internal_url, const UiPageSnapshot& snap);
+std::string BuildToolbarFlyoutHtml(std::string_view kind, const UiPageSnapshot& snap);
 
 } // namespace browsebai

@@ -196,6 +196,8 @@ public:
     void OpenExtensionPopup(HINSTANCE hInst, int anchor_right_x, int anchor_top_y,
                             const std::wstring& ext_id, const std::wstring& ext_name,
                             bool ext_enabled, const std::wstring& url, float dpi_scale);
+    void OpenToolbarFlyout(HINSTANCE hInst, int anchor_right_x, int anchor_top_y,
+                           const std::string& flyout_kind, float dpi_scale);
     void NotifyActiveStorePageInstalled(const std::string& ext_id, const std::wstring& ext_name);
     void CloseExtensionPopup();
     bool IsExtensionPopupOpenFor(const std::wstring& ext_id) const;
@@ -284,6 +286,7 @@ private:
     int m_extPopupAnchorY = 0;
     float m_extPopupScale = 1.0f;
     uint64_t m_extPopupOpenedMs = 0;
+    bool m_extPopupIsFlyout = false;
     struct PendingExtPopup {
         bool active = false;
         HINSTANCE hInst = nullptr;
@@ -293,6 +296,7 @@ private:
         std::wstring ext_name;
         bool ext_enabled = true;
         std::wstring url;
+        std::string flyout_kind;
         float dpi_scale = 1.0f;
     } m_pendingExtPopup;
     Microsoft::WRL::ComPtr<ICoreWebView2Controller> m_extPopupCtrl;

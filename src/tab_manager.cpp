@@ -52,19 +52,6 @@ std::wstring JsEscapeW(const std::wstring& w) {
     return out;
 }
 
-std::filesystem::path FindManifestFolder(const std::filesystem::path& root) {
-    std::error_code ec;
-    if (std::filesystem::exists(root / L"manifest.json", ec)) {
-        return root;
-    }
-    for (const auto& entry : std::filesystem::recursive_directory_iterator(root, ec)) {
-        if (entry.is_regular_file() && entry.path().filename() == L"manifest.json") {
-            return entry.path().parent_path();
-        }
-    }
-    return {};
-}
-
 bool TryHandoffToExternalDownloader(const std::wstring& url) {
     static constexpr const wchar_t* kIdmPaths[] = {
         L"C:\\Program Files (x86)\\Internet Download Manager\\IDMan.exe",
@@ -368,7 +355,11 @@ void TabManager::EnsureEnvironmentInitialized() {
                 if (m_pendingExtPopup.active) {
                     auto p = std::move(m_pendingExtPopup);
                     m_pendingExtPopup = {};
-                    OpenExtensionPopup(p.hInst, p.anchor_x, p.anchor_y, p.ext_id, p.ext_name, p.ext_enabled, p.url, p.dpi_scale);
+                    if (!p.flyout_kind.empty()) {
+                        OpenToolbarFlyout(p.hInst, p.anchor_x, p.anchor_y, p.flyout_kind, p.dpi_scale);
+                    } else {
+                        OpenExtensionPopup(p.hInst, p.anchor_x, p.anchor_y, p.ext_id, p.ext_name, p.ext_enabled, p.url, p.dpi_scale);
+                    }
                 }
                 return S_OK;
             }).Get());
@@ -598,11 +589,13 @@ void TabManager::FetchFaviconForTab(int tab_id) {
 
 void TabManager::PushSnapshotToInternalTabs() {
     if (!m_snapshotProvider) return;
-    bool has_internal = false;
-    for (const auto& tab : m_tabs) {
-        if (tab && tab->webview && tab->is_internal_page) {
-            has_internal = true;
-            break;
+    bool has_internal = (m_extPopupIsFlyout && m_extPopupWebView != nullptr);
+    if (!has_internal) {
+        for (const auto& tab : m_tabs) {
+            if (tab && tab->webview && tab->is_internal_page) {
+                has_internal = true;
+                break;
+            }
         }
     }
     if (!has_internal) return;
@@ -613,6 +606,9 @@ void TabManager::PushSnapshotToInternalTabs() {
         if (tab && tab->webview && tab->is_internal_page) {
             tab->webview->ExecuteScript(script.c_str(), nullptr);
         }
+    }
+    if (m_extPopupIsFlyout && m_extPopupWebView) {
+        m_extPopupWebView->ExecuteScript(script.c_str(), nullptr);
     }
 }
 
@@ -1758,6 +1754,7 @@ void TabManager::CloseExtensionPopup() {
     }
     const bool had_popup = !m_extPopupId.empty();
     m_extPopupId.clear();
+    m_extPopupIsFlyout = false;
     if (had_popup) NotifyChanged(false);
 }
 
@@ -1830,6 +1827,154 @@ void TabManager::NotifyActiveStorePageInstalled(const std::string& ext_id, const
     tab->webview->ExecuteScript(script.c_str(), nullptr);
 }
 
+void TabManager::OpenToolbarFlyout(HINSTANCE hInst, int anchor_right_x, int anchor_top_y,
+                                   const std::string& flyout_kind, float dpi_scale) {
+    const std::wstring fly_id = L"__flyout:" + Utf8ToWide(flyout_kind);
+    if (IsExtensionPopupOpenFor(fly_id)) {
+        CloseExtensionPopup();
+        return;
+    }
+    CloseExtensionPopup();
+
+    if (!m_env) {
+        m_pendingExtPopup = {true, hInst, anchor_right_x, anchor_top_y, fly_id, L"", true, L"", flyout_kind, dpi_scale};
+        EnsureEnvironmentInitialized();
+        return;
+    }
+
+    static bool s_reg = false;
+    if (!s_reg) {
+        WNDCLASSEXW wc{};
+        wc.cbSize = sizeof(wc);
+        wc.style = CS_HREDRAW | CS_VREDRAW;
+        wc.lpfnWndProc = ExtPopupWndProc;
+        wc.hInstance = hInst;
+        wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+        wc.lpszClassName = L"BrowseBaiExtPopup";
+        RegisterClassExW(&wc);
+        s_reg = true;
+    }
+
+    m_extPopupId = fly_id;
+    m_extPopupIsFlyout = true;
+    m_extPopupAnchorX = anchor_right_x;
+    m_extPopupAnchorY = anchor_top_y;
+    m_extPopupScale = dpi_scale;
+    m_extPopupOpenedMs = GetTickCount64();
+
+    const int init_w = static_cast<int>(std::lround(350.0f * dpi_scale));
+    const int init_h = static_cast<int>(std::lround(360.0f * dpi_scale));
+    POINT anchor{anchor_right_x, anchor_top_y};
+    HMONITOR mon = MonitorFromPoint(anchor, MONITOR_DEFAULTTONEAREST);
+    MONITORINFO mi{sizeof(mi)};
+    int left = anchor_right_x - init_w;
+    int top = anchor_top_y;
+    if (GetMonitorInfoW(mon, &mi)) {
+        if (left < mi.rcWork.left + 8) left = mi.rcWork.left + 8;
+        if (top + init_h > mi.rcWork.bottom - 8) {
+            top = std::max<int>(mi.rcWork.top + 8, mi.rcWork.bottom - init_h - 8);
+        }
+    }
+
+    m_extPopupHwnd = CreateWindowExW(
+        WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
+        L"BrowseBaiExtPopup", L"",
+        WS_POPUP | WS_CLIPCHILDREN,
+        left, top, init_w, init_h,
+        m_hwnd, nullptr, hInst, this);
+    if (!m_extPopupHwnd) return;
+
+    BOOL dark = TRUE;
+    DwmSetWindowAttribute(m_extPopupHwnd, 20, &dark, sizeof(dark));
+    DWORD corner = 2 /*DWMWCP_ROUND*/;
+    DwmSetWindowAttribute(m_extPopupHwnd, 33, &corner, sizeof(corner));
+    ShowWindow(m_extPopupHwnd, SW_SHOW);
+    SetForegroundWindow(m_extPopupHwnd);
+    NotifyChanged(false);
+
+    UiPageSnapshot snap = m_snapshotProvider ? m_snapshotProvider() : UiPageSnapshot{};
+    const std::string html = BuildToolbarFlyoutHtml(flyout_kind, snap);
+
+    auto alive = m_alive;
+    HWND popup_hwnd = m_extPopupHwnd;
+    m_env->CreateCoreWebView2Controller(
+        popup_hwnd,
+        Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
+            [this, alive, popup_hwnd, html](HRESULT hr, ICoreWebView2Controller* ctrl) -> HRESULT {
+                if (!alive->load(std::memory_order_acquire) || m_extPopupHwnd != popup_hwnd) {
+                    if (ctrl) ctrl->Close();
+                    return S_OK;
+                }
+                if (FAILED(hr) || !ctrl) return hr;
+                m_extPopupCtrl = ctrl;
+                ctrl->get_CoreWebView2(&m_extPopupWebView);
+                if (!m_extPopupWebView) return S_OK;
+
+                ComPtr<ICoreWebView2Controller2> ctrl2;
+                if (SUCCEEDED(ctrl->QueryInterface(IID_PPV_ARGS(&ctrl2))) && ctrl2) {
+                    COREWEBVIEW2_COLOR dark_bg{255, 18, 24, 36};
+                    ctrl2->put_DefaultBackgroundColor(dark_bg);
+                }
+
+                RECT rc{};
+                GetClientRect(popup_hwnd, &rc);
+                RECT inner{1, 1, std::max<LONG>(2, rc.right - 1), std::max<LONG>(2, rc.bottom - 1)};
+                ctrl->put_Bounds(inner);
+                ctrl->put_IsVisible(TRUE);
+                ctrl->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+
+                m_extPopupWebView->add_WebMessageReceived(
+                    Callback<ICoreWebView2WebMessageReceivedEventHandler>(
+                        [this, alive](ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs* args) -> HRESULT {
+                            if (!alive->load(std::memory_order_acquire) || !args) return S_OK;
+                            LPWSTR msg_raw = nullptr;
+                            if (SUCCEEDED(args->TryGetWebMessageAsString(&msg_raw)) && msg_raw) {
+                                const std::string msg = WideToUtf8(msg_raw);
+                                CoTaskMemFree(msg_raw);
+                                if (msg.starts_with("flyout:") && m_onInternalAction) {
+                                    const std::string body = msg.substr(7);
+                                    const size_t sep = body.find("::");
+                                    const std::string act = (sep == std::string::npos) ? body : body.substr(0, sep);
+                                    const std::string val = (sep == std::string::npos) ? "" : body.substr(sep + 2);
+                                    const bool should_close =
+                                        (act == "nav" || act == "open_url" || act == "open_internal" ||
+                                         act == "open_ext_popup" || act == "import_bookmarks");
+                                    if (should_close) {
+                                        CloseExtensionPopup();
+                                    }
+                                    m_onInternalAction(act, val);
+                                }
+                            }
+                            return S_OK;
+                        }).Get(), nullptr);
+
+                ctrl->add_AcceleratorKeyPressed(
+                    Callback<ICoreWebView2AcceleratorKeyPressedEventHandler>(
+                        [this, alive](ICoreWebView2Controller*, ICoreWebView2AcceleratorKeyPressedEventArgs* args) -> HRESULT {
+                            if (!alive->load(std::memory_order_acquire)) return S_OK;
+                            UINT vk = 0;
+                            args->get_VirtualKey(&vk);
+                            if (vk == VK_ESCAPE) {
+                                args->put_Handled(TRUE);
+                                PostMessageW(m_extPopupHwnd, WM_CLOSE, 0, 0);
+                            }
+                            return S_OK;
+                        }).Get(), nullptr);
+
+                m_extPopupWebView->add_NavigationCompleted(
+                    Callback<ICoreWebView2NavigationCompletedEventHandler>(
+                        [this, alive](ICoreWebView2*, ICoreWebView2NavigationCompletedEventArgs*) -> HRESULT {
+                            if (!alive->load(std::memory_order_acquire)) return S_OK;
+                            ResizeExtPopupToContent();
+                            if (m_extPopupHwnd) SetTimer(m_extPopupHwnd, 91, 140, nullptr);
+                            return S_OK;
+                        }).Get(), nullptr);
+
+                m_extPopupWebView->NavigateToString(Utf8ToWide(html).c_str());
+                return S_OK;
+            }).Get());
+}
+
 void TabManager::OpenExtensionPopup(HINSTANCE hInst, int anchor_right_x, int anchor_top_y,
                                     const std::wstring& ext_id, const std::wstring& ext_name,
                                     bool ext_enabled, const std::wstring& url, float dpi_scale) {
@@ -1842,7 +1987,7 @@ void TabManager::OpenExtensionPopup(HINSTANCE hInst, int anchor_right_x, int anc
 
     // If WebView2 hasn't initialized yet (cold launch on Native Start Page), initialize it and queue popup!
     if (!m_env) {
-        m_pendingExtPopup = {true, hInst, anchor_right_x, anchor_top_y, ext_id, ext_name, ext_enabled, url, dpi_scale};
+        m_pendingExtPopup = {true, hInst, anchor_right_x, anchor_top_y, ext_id, ext_name, ext_enabled, url, "", dpi_scale};
         EnsureEnvironmentInitialized();
         return;
     }
@@ -1949,6 +2094,18 @@ void TabManager::OpenExtensionPopup(HINSTANCE hInst, int anchor_right_x, int anc
                                 } else if (msg.starts_with("ext_popup_mgr:") && m_onInternalAction) {
                                     CloseExtensionPopup();
                                     m_onInternalAction("open_internal", std::string(kExtensionsUrl));
+                                } else if (msg.starts_with("flyout:") && m_onInternalAction) {
+                                    const std::string body = msg.substr(7);
+                                    const size_t sep = body.find("::");
+                                    const std::string act = (sep == std::string::npos) ? body : body.substr(0, sep);
+                                    const std::string val = (sep == std::string::npos) ? "" : body.substr(sep + 2);
+                                    const bool should_close =
+                                        (act == "nav" || act == "open_url" || act == "open_internal" ||
+                                         act == "open_ext_popup" || act == "import_bookmarks");
+                                    if (should_close) {
+                                        CloseExtensionPopup();
+                                    }
+                                    m_onInternalAction(act, val);
                                 }
                             }
                             return S_OK;
