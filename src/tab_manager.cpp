@@ -1872,7 +1872,7 @@ void TabManager::OpenExtensionPopup(HINSTANCE hInst, int anchor_right_x, int anc
                                     }
                                 } else if (msg.starts_with("ext_popup_mgr:") && m_onInternalAction) {
                                     CloseExtensionPopup();
-                                    m_onInternalAction("open_internal", kExtensionsUrl);
+                                    m_onInternalAction("open_internal", std::string(kExtensionsUrl));
                                 }
                             }
                             return S_OK;

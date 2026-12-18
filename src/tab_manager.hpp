@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "config.hpp"
+#include "core_logic.hpp"
 #include "internal_pages.hpp"
 
 namespace browsebai {
