@@ -43,6 +43,29 @@ std::wstring JsEscape(const std::string& s) {
     return out;
 }
 
+std::wstring EscapePsQuoteW(const std::wstring& s) {
+    std::wstring out;
+    out.reserve(s.size());
+    for (wchar_t c : s) {
+        if (c == L'\'') out += L"''";
+        else out.push_back(c);
+    }
+    return out;
+}
+
+std::filesystem::path FindManifestFolder(const std::filesystem::path& root) {
+    std::error_code ec;
+    if (std::filesystem::exists(root / L"manifest.json", ec)) {
+        return root;
+    }
+    for (const auto& entry : std::filesystem::recursive_directory_iterator(root, ec)) {
+        if (entry.is_regular_file() && entry.path().filename() == L"manifest.json") {
+            return entry.path().parent_path();
+        }
+    }
+    return {};
+}
+
 ComPtr<ICoreWebView2WebResourceResponse> BuildBlockedResponse(
     ICoreWebView2Environment* env,
     const std::string& redirect_data_uri) {
@@ -87,12 +110,20 @@ TabManager::~TabManager() {
     m_tabs.clear();
 }
 
-void TabManager::Initialize(std::function<void(bool sync_url_bar)> on_state_changed) {
+void TabManager::Initialize(std::function<void(bool sync_url_bar)> on_state_changed,
+                            std::function<void(bool is_fullscreen)> on_fullscreen_changed) {
     m_onStateChanged = std::move(on_state_changed);
+    m_onFullscreenChanged = std::move(on_fullscreen_changed);
 
     auto options = Microsoft::WRL::Make<CoreWebView2EnvironmentOptions>();
     options->put_AdditionalBrowserArguments(
         L"--disable-background-networking --disable-sync --disable-features=msEdgeSidebarV2");
+
+    // Enable native WebView2 Chromium browser extensions (MDM, IDM, etc.)
+    ComPtr<ICoreWebView2EnvironmentOptions6> options6;
+    if (SUCCEEDED(options.As(&options6)) && options6) {
+        options6->put_AreBrowserExtensionsEnabled(TRUE);
+    }
 
     const auto profile_dir = GetAppDataDir() / L"Profile";
     auto alive = m_alive;
@@ -145,10 +176,14 @@ int TabManager::CreateTab(const std::wstring& initial_url, bool activate) {
 
 void TabManager::CloseTab(int index) {
     if (index < 0 || index >= static_cast<int>(m_tabs.size())) return;
+    const bool was_fs = m_tabs[index]->contains_fullscreen;
     if (m_tabs[index]->controller) {
         m_tabs[index]->controller->Close();
     }
     m_tabs.erase(m_tabs.begin() + index);
+    if (was_fs && m_onFullscreenChanged) {
+        m_onFullscreenChanged(false);
+    }
     if (m_tabs.empty()) {
         m_activeIndex = -1;
         CreateTab(m_config.home_url, true);
@@ -183,6 +218,10 @@ void TabManager::ActivateTab(int index) {
                 tab->controller->put_Bounds(m_viewport);
             }
         }
+    }
+    if (m_onFullscreenChanged) {
+        const auto* active = ActiveTab();
+        m_onFullscreenChanged(active && active->contains_fullscreen);
     }
     NotifyChanged(true);
 }
@@ -231,6 +270,23 @@ void TabManager::AttachWebViewToTab(int tab_id) {
                 }
 
                 EventRegistrationToken tok{};
+
+                // True HTML5 Fullscreen video handler
+                tab->webview->add_ContainsFullScreenElementChanged(
+                    Callback<ICoreWebView2ContainsFullScreenElementChangedEventHandler>(
+                        [this, alive, tab_id](ICoreWebView2* sender, IUnknown*) -> HRESULT {
+                            if (!alive->load(std::memory_order_acquire)) return S_OK;
+                            BrowserTab* t = FindTabById(tab_id);
+                            if (!t) return S_OK;
+                            BOOL is_fs = FALSE;
+                            sender->get_ContainsFullScreenElement(&is_fs);
+                            t->contains_fullscreen = (is_fs == TRUE);
+                            if (ActiveTab() == t && m_onFullscreenChanged) {
+                                m_onFullscreenChanged(t->contains_fullscreen);
+                            }
+                            return S_OK;
+                        }).Get(), &tok);
+
                 tab->webview->add_WebResourceRequested(
                     Callback<ICoreWebView2WebResourceRequestedEventHandler>(
                         [this, alive, tab_id](ICoreWebView2*, ICoreWebView2WebResourceRequestedEventArgs* args) -> HRESULT {
@@ -377,7 +433,8 @@ void TabManager::AttachWebViewToTab(int tab_id) {
 void TabManager::NavigateActive(const std::wstring& raw_input) {
     BrowserTab* tab = ActiveTab();
     if (!tab) return;
-    const std::string normalized = NormalizeAddressInput(WideToUtf8(raw_input));
+    const auto search_tpl = GetSearchEngineTemplate(m_config.search_engine);
+    const std::string normalized = NormalizeAddressInput(WideToUtf8(raw_input), search_tpl);
     tab->url = Utf8ToWide(normalized);
     if (tab->webview) {
         tab->webview->Navigate(tab->url.c_str());
@@ -461,6 +518,172 @@ bool TabManager::IsCurrentSiteShielded() const {
     if (!tab) return true;
     const std::string host = ExtractHost(WideToUtf8(tab->url));
     return host.empty() || !m_config.whitelisted_hosts.contains(host);
+}
+
+ComPtr<ICoreWebView2Profile7> TabManager::GetActiveProfile7() const {
+    const auto* tab = ActiveTab();
+    if (!tab || !tab->webview) return nullptr;
+    ComPtr<ICoreWebView2_13> wv13;
+    if (FAILED(tab->webview.As(&wv13)) || !wv13) return nullptr;
+    ComPtr<ICoreWebView2Profile> profile;
+    if (FAILED(wv13->get_Profile(&profile)) || !profile) return nullptr;
+    ComPtr<ICoreWebView2Profile7> profile7;
+    if (FAILED(profile.As(&profile7))) return nullptr;
+    return profile7;
+}
+
+void TabManager::InstallExtensionFromFolder(
+    const std::filesystem::path& folder_path,
+    std::function<void(bool ok, const std::wstring& message)> on_done) {
+    auto profile7 = GetActiveProfile7();
+    if (!profile7) {
+        if (on_done) on_done(false, L"WebView2 profile is not ready yet.");
+        return;
+    }
+
+    const auto manifest_dir = FindManifestFolder(folder_path);
+    if (manifest_dir.empty()) {
+        if (on_done) on_done(false, L"No manifest.json found in the selected extension folder.");
+        return;
+    }
+
+    auto alive = m_alive;
+    profile7->AddBrowserExtension(
+        manifest_dir.c_str(),
+        Callback<ICoreWebView2ProfileAddBrowserExtensionCompletedHandler>(
+            [alive, on_done](HRESULT err, ICoreWebView2BrowserExtension* ext) -> HRESULT {
+                if (!alive->load(std::memory_order_acquire)) return S_OK;
+                if (SUCCEEDED(err) && ext) {
+                    LPWSTR name_raw = nullptr;
+                    ext->get_Name(&name_raw);
+                    std::wstring name = (name_raw && name_raw[0]) ? name_raw : L"Extension";
+                    if (name_raw) CoTaskMemFree(name_raw);
+                    if (on_done) {
+                        on_done(true, L"Installed extension: " + name + L"\nReload open tabs for it to take effect.");
+                    }
+                } else {
+                    if (on_done) {
+                        on_done(false, L"Failed to install extension (HRESULT " + std::to_wstring(err) + L").");
+                    }
+                }
+                return S_OK;
+            }).Get());
+}
+
+void TabManager::InstallExtensionFromZip(
+    const std::filesystem::path& zip_path,
+    std::function<void(bool ok, const std::wstring& message)> on_done) {
+    std::error_code ec;
+    const auto ext_root = GetAppDataDir() / L"Extensions" / zip_path.stem();
+    std::filesystem::remove_all(ext_root, ec);
+    std::filesystem::create_directories(ext_root, ec);
+
+    std::wstring cmd = L"powershell.exe -NoProfile -ExecutionPolicy Bypass -Command \"Expand-Archive -LiteralPath '" +
+                       EscapePsQuoteW(zip_path.wstring()) + L"' -DestinationPath '" +
+                       EscapePsQuoteW(ext_root.wstring()) + L"' -Force\"";
+
+    STARTUPINFOW si{};
+    si.cb = sizeof(si);
+    PROCESS_INFORMATION pi{};
+    if (!CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
+        if (on_done) on_done(false, L"Could not launch PowerShell to extract extension ZIP.");
+        return;
+    }
+    WaitForSingleObject(pi.hProcess, 15000);
+    DWORD exit_code = 1;
+    GetExitCodeProcess(pi.hProcess, &exit_code);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+
+    if (exit_code != 0) {
+        if (on_done) on_done(false, L"Failed to extract extension ZIP file.");
+        return;
+    }
+
+    InstallExtensionFromFolder(ext_root, std::move(on_done));
+}
+
+void TabManager::GetInstalledExtensions(std::function<void(std::vector<ExtensionInfo>)> on_done) {
+    auto profile7 = GetActiveProfile7();
+    if (!profile7) {
+        if (on_done) on_done({});
+        return;
+    }
+
+    auto alive = m_alive;
+    profile7->GetBrowserExtensions(
+        Callback<ICoreWebView2ProfileGetBrowserExtensionsCompletedHandler>(
+            [alive, on_done](HRESULT err, ICoreWebView2BrowserExtensionList* list) -> HRESULT {
+                if (!alive->load(std::memory_order_acquire)) return S_OK;
+                std::vector<ExtensionInfo> out;
+                if (SUCCEEDED(err) && list) {
+                    UINT count = 0;
+                    list->get_Count(&count);
+                    for (UINT i = 0; i < count; ++i) {
+                        ComPtr<ICoreWebView2BrowserExtension> ext;
+                        if (SUCCEEDED(list->GetValueAtIndex(i, &ext)) && ext) {
+                            ExtensionInfo info;
+                            LPWSTR id_raw = nullptr, name_raw = nullptr;
+                            BOOL enabled = TRUE;
+                            ext->get_Id(&id_raw);
+                            ext->get_Name(&name_raw);
+                            ext->get_IsEnabled(&enabled);
+                            if (id_raw) { info.id = id_raw; CoTaskMemFree(id_raw); }
+                            if (name_raw) { info.name = name_raw; CoTaskMemFree(name_raw); }
+                            info.enabled = (enabled == TRUE);
+                            out.push_back(std::move(info));
+                        }
+                    }
+                }
+                if (on_done) on_done(std::move(out));
+                return S_OK;
+            }).Get());
+}
+
+void TabManager::RemoveExtensionById(
+    const std::wstring& ext_id,
+    std::function<void(bool ok, const std::wstring& message)> on_done) {
+    auto profile7 = GetActiveProfile7();
+    if (!profile7) {
+        if (on_done) on_done(false, L"WebView2 profile is not ready.");
+        return;
+    }
+
+    auto alive = m_alive;
+    profile7->GetBrowserExtensions(
+        Callback<ICoreWebView2ProfileGetBrowserExtensionsCompletedHandler>(
+            [alive, ext_id, on_done](HRESULT err, ICoreWebView2BrowserExtensionList* list) -> HRESULT {
+                if (!alive->load(std::memory_order_acquire)) return S_OK;
+                if (FAILED(err) || !list) {
+                    if (on_done) on_done(false, L"Could not query installed extensions.");
+                    return S_OK;
+                }
+                UINT count = 0;
+                list->get_Count(&count);
+                for (UINT i = 0; i < count; ++i) {
+                    ComPtr<ICoreWebView2BrowserExtension> ext;
+                    if (SUCCEEDED(list->GetValueAtIndex(i, &ext)) && ext) {
+                        LPWSTR id_raw = nullptr;
+                        ext->get_Id(&id_raw);
+                        std::wstring cur_id = id_raw ? id_raw : L"";
+                        if (id_raw) CoTaskMemFree(id_raw);
+                        if (cur_id == ext_id) {
+                            ext->Remove(Callback<ICoreWebView2BrowserExtensionRemoveCompletedHandler>(
+                                [alive, on_done](HRESULT rem_err) -> HRESULT {
+                                    if (!alive->load(std::memory_order_acquire)) return S_OK;
+                                    if (on_done) {
+                                        on_done(SUCCEEDED(rem_err),
+                                                SUCCEEDED(rem_err) ? L"Extension removed." : L"Failed to remove extension.");
+                                    }
+                                    return S_OK;
+                                }).Get());
+                            return S_OK;
+                        }
+                    }
+                }
+                if (on_done) on_done(false, L"Extension not found.");
+                return S_OK;
+            }).Get());
 }
 
 BrowserTab* TabManager::FindTabById(int tab_id) {

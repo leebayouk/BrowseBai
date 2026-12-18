@@ -3,9 +3,11 @@
 #include <d2d1.h>
 #include <dwrite.h>
 #include <dwmapi.h>
+#include <shobjidl.h>
 #include <wrl/client.h>
 
 #include <algorithm>
+#include <filesystem>
 #include <memory>
 #include <string>
 #include <thread>
@@ -13,6 +15,7 @@
 
 #include "adblock_engine.hpp"
 #include "config.hpp"
+#include "core_logic.hpp"
 #include "tab_manager.hpp"
 #include "updater.hpp"
 #include "version.hpp"
@@ -56,6 +59,36 @@ struct HitRegion {
     D2D1_RECT_F rect{};
 };
 
+std::filesystem::path BrowseForPath(HWND owner, bool pick_folder) {
+    ComPtr<IFileOpenDialog> dlg;
+    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg))) || !dlg) {
+        return {};
+    }
+    DWORD opts = 0;
+    dlg->GetOptions(&opts);
+    if (pick_folder) {
+        dlg->SetOptions(opts | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM);
+        dlg->SetTitle(L"Select Unpacked Extension Folder (containing manifest.json)");
+    } else {
+        dlg->SetOptions(opts | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST);
+        dlg->SetTitle(L"Select Chromium Extension ZIP (e.g. Mister Download Manager)");
+        static constexpr COMDLG_FILTERSPEC kFilters[] = {
+            {L"Extension Archive (*.zip)", L"*.zip"},
+            {L"All Files (*.*)", L"*.*"},
+        };
+        dlg->SetFileTypes(2, kFilters);
+    }
+
+    if (FAILED(dlg->Show(owner))) return {};
+    ComPtr<IShellItem> item;
+    if (FAILED(dlg->GetResult(&item)) || !item) return {};
+    PWSTR path_raw = nullptr;
+    if (FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &path_raw)) || !path_raw) return {};
+    std::filesystem::path result(path_raw);
+    CoTaskMemFree(path_raw);
+    return result;
+}
+
 } // namespace
 
 class BrowserWindow {
@@ -84,7 +117,6 @@ public:
             nullptr, nullptr, hInst, this);
         if (!m_hwnd) return false;
 
-        // Frameless dark chrome with native Windows shadow, Aero Snap, and rounded corners
         BOOL dark = TRUE;
         DwmSetWindowAttribute(m_hwnd, 20 /*DWMWA_USE_IMMERSIVE_DARK_MODE*/, &dark, sizeof(dark));
         DWORD corner = 2 /*DWMWCP_ROUND*/;
@@ -98,12 +130,14 @@ public:
         CreateUrlBar();
 
         m_tabs = std::make_unique<TabManager>(m_hwnd, m_config, *m_adblock);
-        m_tabs->Initialize([this](bool sync_url) {
-            if (sync_url) {
-                SyncUrlBarFromActiveTab();
-            }
-            InvalidateChrome();
-        });
+        m_tabs->Initialize(
+            [this](bool sync_url) {
+                if (sync_url) SyncUrlBarFromActiveTab();
+                InvalidateChrome();
+            },
+            [this](bool is_fs) {
+                SetFullscreenMode(is_fs);
+            });
 
         SetTimer(m_hwnd, kSuspendTimerId, 30000, nullptr);
         ShowWindow(m_hwnd, SW_SHOW);
@@ -115,8 +149,14 @@ public:
     int RunLoop() {
         MSG msg{};
         while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
-            if (msg.message == WM_KEYDOWN && (GetKeyState(VK_CONTROL) & 0x8000)) {
-                if (HandleShortcut(msg.wParam)) continue;
+            if (msg.message == WM_KEYDOWN) {
+                if (msg.wParam == VK_F11) {
+                    SetFullscreenMode(!m_isFullscreen);
+                    continue;
+                }
+                if ((GetKeyState(VK_CONTROL) & 0x8000) && HandleShortcut(msg.wParam)) {
+                    continue;
+                }
             }
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
@@ -125,8 +165,48 @@ public:
     }
 
 private:
+    void SetFullscreenMode(bool fullscreen) {
+        if (m_isFullscreen == fullscreen) return;
+        m_isFullscreen = fullscreen;
+
+        if (m_isFullscreen) {
+            m_savedStyle = GetWindowLongW(m_hwnd, GWL_STYLE);
+            m_savedPlacement.length = sizeof(m_savedPlacement);
+            GetWindowPlacement(m_hwnd, &m_savedPlacement);
+
+            if (m_urlEdit) ShowWindow(m_urlEdit, SW_HIDE);
+
+            DWORD corner = 1 /*DWMWCP_DONOTROUND*/;
+            DwmSetWindowAttribute(m_hwnd, 33, &corner, sizeof(corner));
+
+            SetWindowLongW(m_hwnd, GWL_STYLE, m_savedStyle & ~WS_OVERLAPPEDWINDOW);
+            HMONITOR mon = MonitorFromWindow(m_hwnd, MONITOR_DEFAULTTONEAREST);
+            MONITORINFO mi{};
+            mi.cbSize = sizeof(mi);
+            if (GetMonitorInfoW(mon, &mi)) {
+                SetWindowPos(
+                    m_hwnd, HWND_TOP,
+                    mi.rcMonitor.left, mi.rcMonitor.top,
+                    mi.rcMonitor.right - mi.rcMonitor.left,
+                    mi.rcMonitor.bottom - mi.rcMonitor.top,
+                    SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
+            }
+        } else {
+            SetWindowLongW(m_hwnd, GWL_STYLE, m_savedStyle);
+            DWORD corner = 2 /*DWMWCP_ROUND*/;
+            DwmSetWindowAttribute(m_hwnd, 33, &corner, sizeof(corner));
+            SetWindowPlacement(m_hwnd, &m_savedPlacement);
+            SetWindowPos(m_hwnd, nullptr, 0, 0, 0, 0,
+                         SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
+            if (m_urlEdit) ShowWindow(m_urlEdit, SW_SHOW);
+        }
+
+        LayoutControls();
+        InvalidateChrome();
+    }
+
     void InvalidateChrome() {
-        if (!m_hwnd) return;
+        if (!m_hwnd || m_isFullscreen) return;
         RECT rc{};
         GetClientRect(m_hwnd, &rc);
         RECT chrome{0, 0, rc.right, kChromeHeight};
@@ -137,15 +217,17 @@ private:
         if (!m_tabs) return false;
         if (vk == 'T') {
             m_tabs->CreateTab(m_config.home_url, true);
-            SetFocus(m_urlEdit);
-            SendMessageW(m_urlEdit, EM_SETSEL, 0, -1);
+            if (!m_isFullscreen) {
+                SetFocus(m_urlEdit);
+                SendMessageW(m_urlEdit, EM_SETSEL, 0, -1);
+            }
             return true;
         }
         if (vk == 'W') {
             m_tabs->CloseTab(m_tabs->ActiveIndex());
             return true;
         }
-        if (vk == 'L') {
+        if (vk == 'L' && !m_isFullscreen) {
             SetFocus(m_urlEdit);
             SendMessageW(m_urlEdit, EM_SETSEL, 0, -1);
             return true;
@@ -260,6 +342,14 @@ private:
         const int w = std::max<int>(320, rc.right - rc.left);
         const int h = std::max<int>(200, rc.bottom - rc.top);
 
+        if (m_isFullscreen) {
+            if (m_tabs) {
+                RECT vp{0, 0, w, h};
+                m_tabs->ResizeViewport(vp);
+            }
+            return;
+        }
+
         const int left_controls = 118;
         const int right_controls = 172;
         const int edit_w = std::max<int>(120, w - left_controls - right_controls);
@@ -359,19 +449,18 @@ private:
     }
 
     void PaintChrome(HDC paint_dc) {
-        if (!EnsureDCRenderTarget()) return;
+        if (m_isFullscreen || !EnsureDCRenderTarget()) return;
 
         RECT rc{};
         GetClientRect(m_hwnd, &rc);
         const int w = std::max<int>(320, rc.right - rc.left);
         RebuildHitRegions(w);
 
-        // Double-buffered offscreen bitmap sized strictly to (w x kChromeHeight)
         HDC mem_dc = CreateCompatibleDC(paint_dc);
         BITMAPINFO bmi{};
         bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
         bmi.bmiHeader.biWidth = w;
-        bmi.bmiHeader.biHeight = -kChromeHeight; // top-down DIB
+        bmi.bmiHeader.biHeight = -kChromeHeight;
         bmi.bmiHeader.biPlanes = 1;
         bmi.bmiHeader.biBitCount = 32;
         bmi.bmiHeader.biCompression = BI_RGB;
@@ -389,7 +478,6 @@ private:
             m_dcTarget->Clear(D2D1::ColorF(0x0E121A));
 
             const float wf = static_cast<float>(w);
-            // Nav bar background + subtle bottom divider
             m_dcTarget->FillRectangle(
                 D2D1::RectF(0, static_cast<float>(kTabBarHeight), wf, static_cast<float>(kChromeHeight)),
                 m_brNav.Get());
@@ -398,7 +486,6 @@ private:
                 {wf, static_cast<float>(kChromeHeight) - 0.5f},
                 m_brPillBorder.Get(), 1.0f);
 
-            // Rounded URL bar pill
             const D2D1_ROUNDED_RECT pill = D2D1::RoundedRect(
                 D2D1::RectF(118.0f, static_cast<float>(kTabBarHeight + 6), wf - 172.0f, static_cast<float>(kChromeHeight - 6)),
                 14.0f, 14.0f);
@@ -408,7 +495,6 @@ private:
             const int active_idx = m_tabs ? m_tabs->ActiveIndex() : -1;
             const auto* active_tab = m_tabs ? m_tabs->ActiveTab() : nullptr;
 
-            // Pass 1: Tabs & toolbar controls
             for (const auto& h : m_hits) {
                 if (h.kind == HitKind::TabClose) continue;
                 const bool hovered = (h.kind == m_hover.kind && h.index == m_hover.index);
@@ -464,7 +550,6 @@ private:
                 }
             }
 
-            // Pass 2: Tab close buttons on top
             for (const auto& h : m_hits) {
                 if (h.kind != HitKind::TabClose) continue;
                 const bool hovered = (h.kind == m_hover.kind && h.index == m_hover.index);
@@ -486,8 +571,39 @@ private:
         DeleteDC(mem_dc);
     }
 
+    void ApplySearchEngine(const std::string& engine_id) {
+        m_config.search_engine = engine_id;
+        m_config.home_url = Utf8ToWide(std::string(GetSearchEngineHomeUrl(engine_id)));
+        SaveConfig(m_config);
+        std::wstring msg = L"Default search engine set to " +
+                           Utf8ToWide(std::string(GetSearchEngineName(engine_id))) + L".";
+        MessageBoxW(m_hwnd, msg.c_str(), L"BrowseBai", MB_OK | MB_ICONINFORMATION);
+    }
+
     void ShowBrowserMenu(int screen_x, int screen_y) {
         HMENU menu = CreatePopupMenu();
+
+        // Search Engine submenu
+        HMENU search_sub = CreatePopupMenu();
+        auto add_se = [&](UINT id, const char* key, const wchar_t* label) {
+            UINT flags = MF_STRING | (m_config.search_engine == key ? MF_CHECKED : MF_UNCHECKED);
+            AppendMenuW(search_sub, flags, id, label);
+        };
+        add_se(301, "duckduckgo", L"DuckDuckGo");
+        add_se(302, "google", L"Google");
+        add_se(303, "brave", L"Brave Search");
+        add_se(304, "bing", L"Bing");
+        add_se(305, "startpage", L"Startpage");
+        AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(search_sub), L"Search Engine");
+
+        // Extensions submenu
+        HMENU ext_sub = CreatePopupMenu();
+        AppendMenuW(ext_sub, MF_STRING, 401, L"Install Extension from .zip (e.g. Mister Download Manager)...");
+        AppendMenuW(ext_sub, MF_STRING, 402, L"Install Unpacked Extension Folder...");
+        AppendMenuW(ext_sub, MF_STRING, 403, L"Manage / Remove Installed Extensions...");
+        AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(ext_sub), L"Extensions");
+
+        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(menu, MF_STRING, 1, L"Update Adblock Filter Lists (EasyList + uBO)");
         AppendMenuW(menu, MF_STRING, 2, L"Check for BrowseBai Update (GitHub SHA-256)");
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
@@ -500,7 +616,51 @@ private:
         const int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTALIGN, screen_x, screen_y, 0, m_hwnd, nullptr);
         DestroyMenu(menu);
 
-        if (cmd == 1) {
+        if (cmd == 301) ApplySearchEngine("duckduckgo");
+        else if (cmd == 302) ApplySearchEngine("google");
+        else if (cmd == 303) ApplySearchEngine("brave");
+        else if (cmd == 304) ApplySearchEngine("bing");
+        else if (cmd == 305) ApplySearchEngine("startpage");
+        else if (cmd == 401 && m_tabs) {
+            const auto zip_path = BrowseForPath(m_hwnd, false);
+            if (!zip_path.empty()) {
+                m_tabs->InstallExtensionFromZip(zip_path, [hwnd = m_hwnd](bool ok, const std::wstring& msg) {
+                    MessageBoxW(hwnd, msg.c_str(), L"BrowseBai Extensions",
+                                MB_OK | (ok ? MB_ICONINFORMATION : MB_ICONWARNING));
+                });
+            }
+        } else if (cmd == 402 && m_tabs) {
+            const auto folder_path = BrowseForPath(m_hwnd, true);
+            if (!folder_path.empty()) {
+                m_tabs->InstallExtensionFromFolder(folder_path, [hwnd = m_hwnd](bool ok, const std::wstring& msg) {
+                    MessageBoxW(hwnd, msg.c_str(), L"BrowseBai Extensions",
+                                MB_OK | (ok ? MB_ICONINFORMATION : MB_ICONWARNING));
+                });
+            }
+        } else if (cmd == 403 && m_tabs) {
+            m_tabs->GetInstalledExtensions([this, screen_x, screen_y](std::vector<ExtensionInfo> exts) {
+                if (exts.empty()) {
+                    MessageBoxW(m_hwnd,
+                                L"No extensions installed yet.\nUse Extensions -> Install Extension from .zip or Folder.",
+                                L"BrowseBai Extensions", MB_OK | MB_ICONINFORMATION);
+                    return;
+                }
+                HMENU emenu = CreatePopupMenu();
+                for (size_t i = 0; i < exts.size(); ++i) {
+                    std::wstring item = L"Remove: " + (exts[i].name.empty() ? exts[i].id : exts[i].name);
+                    AppendMenuW(emenu, MF_STRING, 500 + i, item.c_str());
+                }
+                const int pick = TrackPopupMenu(emenu, TPM_RETURNCMD | TPM_RIGHTALIGN, screen_x, screen_y, 0, m_hwnd, nullptr);
+                DestroyMenu(emenu);
+                if (pick >= 500 && static_cast<size_t>(pick - 500) < exts.size()) {
+                    const auto& target = exts[static_cast<size_t>(pick - 500)];
+                    m_tabs->RemoveExtensionById(target.id, [hwnd = m_hwnd](bool ok, const std::wstring& msg) {
+                        MessageBoxW(hwnd, msg.c_str(), L"BrowseBai Extensions",
+                                    MB_OK | (ok ? MB_ICONINFORMATION : MB_ICONWARNING));
+                    });
+                }
+            });
+        } else if (cmd == 1) {
             std::thread([hwnd = m_hwnd, adblock = m_adblock]() {
                 auto* msg = new std::wstring();
                 adblock->SyncOnlineLists(*msg);
@@ -549,6 +709,7 @@ private:
         } else if (cmd == 5) {
             std::wstring info = L"BrowseBai v" + std::wstring(kAppVersion) +
                                 L"\nUltra-light Win32 + Direct2D + WebView2 browser" +
+                                L"\nSearch Engine: " + Utf8ToWide(std::string(GetSearchEngineName(m_config.search_engine))) +
                                 L"\nAdblock Core: Brave adblock-rust (" +
                                 std::to_wstring(m_adblock->LoadedRuleLines()) + L" rules loaded)" +
                                 L"\nGitHub: https://github.com/leebayouk/BrowseBai";
@@ -563,6 +724,7 @@ private:
 
             case WM_NCCALCSIZE:
                 if (wp == TRUE) {
+                    if (m_isFullscreen) return 0;
                     if (IsZoomed(m_hwnd)) {
                         auto* params = reinterpret_cast<NCCALCSIZE_PARAMS*>(lp);
                         HMONITOR mon = MonitorFromWindow(m_hwnd, MONITOR_DEFAULTTONEAREST);
@@ -577,6 +739,7 @@ private:
                 break;
 
             case WM_NCHITTEST: {
+                if (m_isFullscreen) return HTCLIENT;
                 POINT pt{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
                 ScreenToClient(m_hwnd, &pt);
                 RECT rc{};
@@ -609,6 +772,7 @@ private:
                 return 0;
 
             case WM_MOUSEMOVE: {
+                if (m_isFullscreen) return 0;
                 if (!m_trackingMouse) {
                     TRACKMOUSEEVENT tme{sizeof(tme), TME_LEAVE, m_hwnd, 0};
                     TrackMouseEvent(&tme);
@@ -632,6 +796,7 @@ private:
                 return 0;
 
             case WM_LBUTTONUP: {
+                if (m_isFullscreen) return 0;
                 const auto hit = HitTestPoint(static_cast<float>(GET_X_LPARAM(lp)),
                                               static_cast<float>(GET_Y_LPARAM(lp)));
                 if (hit.kind == HitKind::Minimize) ShowWindow(m_hwnd, SW_MINIMIZE);
@@ -762,6 +927,9 @@ private:
     HBRUSH m_editBgBrush = nullptr;
     HFONT m_editFont = nullptr;
     bool m_trackingMouse = false;
+    bool m_isFullscreen = false;
+    LONG m_savedStyle = 0;
+    WINDOWPLACEMENT m_savedPlacement{sizeof(WINDOWPLACEMENT)};
 
     ComPtr<ID2D1Factory> m_d2dFactory;
     ComPtr<ID2D1DCRenderTarget> m_dcTarget;

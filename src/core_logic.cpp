@@ -125,6 +125,30 @@ bool LooksLikeHostOrIp(std::string_view s) {
 
 } // namespace
 
+std::string_view GetSearchEngineTemplate(std::string_view engine_id) {
+    if (engine_id == "google") return "https://www.google.com/search?q=";
+    if (engine_id == "brave") return "https://search.brave.com/search?q=";
+    if (engine_id == "bing") return "https://www.bing.com/search?q=";
+    if (engine_id == "startpage") return "https://www.startpage.com/sp/search?query=";
+    return "https://duckduckgo.com/?q=";
+}
+
+std::string_view GetSearchEngineHomeUrl(std::string_view engine_id) {
+    if (engine_id == "google") return "https://www.google.com/";
+    if (engine_id == "brave") return "https://search.brave.com/";
+    if (engine_id == "bing") return "https://www.bing.com/";
+    if (engine_id == "startpage") return "https://www.startpage.com/";
+    return "https://duckduckgo.com/";
+}
+
+std::string_view GetSearchEngineName(std::string_view engine_id) {
+    if (engine_id == "google") return "Google";
+    if (engine_id == "brave") return "Brave Search";
+    if (engine_id == "bing") return "Bing";
+    if (engine_id == "startpage") return "Startpage";
+    return "DuckDuckGo";
+}
+
 std::string NormalizeAddressInput(std::string_view raw_input, std::string_view search_template) {
     const std::string trimmed = Trim(raw_input);
     if (trimmed.empty()) {

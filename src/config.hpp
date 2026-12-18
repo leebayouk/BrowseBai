@@ -22,6 +22,7 @@ struct HistoryItem {
 struct AppConfig {
     bool adblock_enabled = true;
     uint64_t idle_suspend_minutes = 10;
+    std::string search_engine = "duckduckgo";
     std::wstring home_url = L"https://duckduckgo.com/";
     std::unordered_set<std::string> whitelisted_hosts;
     std::vector<BookmarkItem> bookmarks;

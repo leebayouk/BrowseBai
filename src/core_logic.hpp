@@ -29,6 +29,10 @@ struct DecodedDataUri {
     std::vector<uint8_t> bytes;
 };
 
+std::string_view GetSearchEngineTemplate(std::string_view engine_id);
+std::string_view GetSearchEngineHomeUrl(std::string_view engine_id);
+std::string_view GetSearchEngineName(std::string_view engine_id);
+
 std::string NormalizeAddressInput(std::string_view raw_input,
                                   std::string_view search_template = "https://duckduckgo.com/?q=");
 

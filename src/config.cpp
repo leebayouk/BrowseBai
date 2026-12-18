@@ -63,6 +63,9 @@ AppConfig LoadConfig() {
             try {
                 cfg.idle_suspend_minutes = std::max<uint64_t>(1, std::stoull(line.substr(12)));
             } catch (...) {}
+        } else if (line.starts_with("search_engine=")) {
+            const std::string eng = line.substr(14);
+            if (!eng.empty()) cfg.search_engine = eng;
         } else if (line.starts_with("home=")) {
             cfg.home_url = Utf8ToWide(line.substr(5));
         } else if (line.starts_with("allow=")) {
@@ -92,6 +95,7 @@ void SaveConfig(const AppConfig& cfg) {
 
     out << "adblock=" << (cfg.adblock_enabled ? "1" : "0") << "\n";
     out << "suspend_min=" << cfg.idle_suspend_minutes << "\n";
+    out << "search_engine=" << cfg.search_engine << "\n";
     out << "home=" << WideToUtf8(cfg.home_url) << "\n";
     for (const auto& host : cfg.whitelisted_hosts) {
         out << "allow=" << host << "\n";
