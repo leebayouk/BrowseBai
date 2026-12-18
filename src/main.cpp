@@ -2572,7 +2572,7 @@ private:
                     } else {
                         UpdateTooltipText(m_renderer.TooltipForHit(hit.kind));
                     }
-                    StartTabAnimationTimer();
+                    StartTabAnimTimer();
                     InvalidateAllChrome();
                 }
                 return 0;
