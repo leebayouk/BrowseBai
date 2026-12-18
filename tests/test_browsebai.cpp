@@ -273,6 +273,27 @@ int main() {
     assert(ExtractReleaseTagFromRedirectUrl("https://github.com/leebayouk/BrowseBai/releases").empty());
     assert(ExtractReleaseTagFromRedirectUrl("https://github.com/login").empty());
 
-    std::cout << "All BrowseBai v1.6.1 pure-logic tests passed (20 suites).\n";
+    
+    // 21. v1.6.2: Two-stage tab sleeping (ShouldHardDiscardTab) & Settings UI
+    TabSuspendState hd{};
+    hd.is_active = false;
+    hd.is_pinned = false;
+    hd.is_audible = false;
+    hd.is_suspended = false;
+    hd.last_active_ms = 1000;
+    assert(!ShouldHardDiscardTab(hd, 2000000, 1800000)); // Must be suspended first
+    hd.is_suspended = true;
+    assert(!ShouldHardDiscardTab(hd, 1000 + 1799999, 1800000));
+    assert(ShouldHardDiscardTab(hd, 1000 + 1800000, 1800000));
+    assert(!ShouldHardDiscardTab(hd, 1000 + 1800000, 0)); // Off
+    hd.is_pinned = true;
+    assert(!ShouldHardDiscardTab(hd, 1000 + 2000000, 1800000));
+
+    snap.hard_discard_minutes = 30;
+    const std::string st162 = BuildInternalPageHtml(kSettingsUrl, snap);
+    assert(st162.find("Hard Discard Sleeping Tabs") != std::string::npos);
+    assert(st162.find("\"hard_discard_minutes\":30") != std::string::npos);
+
+    std::cout << "All BrowseBai v1.6.2 pure-logic tests passed (21 suites).\n";
     return 0;
 }

@@ -101,11 +101,14 @@ void ChromeRenderer::SetDpi(UINT dpi) {
     RecreateTextFormats();
     m_topStrip.Release();
     m_botStrip.Release();
+    m_startStrip.Release();
 }
 
 void ChromeRenderer::RecreateTextFormats() {
     m_textFormat.Reset();
     m_badgeFormat.Reset();
+    m_brandFormat.Reset();
+    m_subFormat.Reset();
     if (!m_dwrite) return;
 
     m_dwrite->CreateTextFormat(L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_NORMAL,
@@ -123,6 +126,20 @@ void ChromeRenderer::RecreateTextFormats() {
     if (m_badgeFormat) {
         m_badgeFormat->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
         m_badgeFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+    }
+    m_dwrite->CreateTextFormat(L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_BOLD,
+                               DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
+                               34.0f * m_metrics.scale, L"en-us", m_brandFormat.GetAddressOf());
+    if (m_brandFormat) {
+        m_brandFormat->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+        m_brandFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+    }
+    m_dwrite->CreateTextFormat(L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_NORMAL,
+                               DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
+                               13.0f * m_metrics.scale, L"en-us", m_subFormat.GetAddressOf());
+    if (m_subFormat) {
+        m_subFormat->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+        m_subFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
     }
 }
 
@@ -212,6 +229,7 @@ void ChromeRenderer::PruneExtensionIcon(const std::wstring& ext_id) {
 void ChromeRenderer::ReleaseOffscreenStrips() {
     m_topStrip.Release();
     m_botStrip.Release();
+    m_startStrip.Release();
 }
 
 void ChromeRenderer::ReleaseResources() {
@@ -234,6 +252,7 @@ void ChromeRenderer::ReleaseResources() {
     m_dcTarget.Reset();
     m_topStrip.Release();
     m_botStrip.Release();
+    m_startStrip.Release();
 }
 
 bool ChromeRenderer::EnsureRenderTarget() {
@@ -566,6 +585,47 @@ void ChromeRenderer::RebuildHitRegions(const ChromeRenderState& state) {
         const float dx = static_cast<float>(state.split_divider_x);
         m_hits.push_back({HitKind::SplitDivider, -1, D2D1::RectF(dx - 4.0f, static_cast<float>(top_y), dx + 4.0f, static_cast<float>(h - bot_h))});
     }
+    if (state.show_native_start) {
+        const int top_y = TopChromeTotalHeight(false, state.show_bookmarks_bar, state.has_update_banner,
+                                               state.has_perm_banner, state.has_prompt_bar, state.find_visible);
+        const int bot_h = BottomChromeHeight(false, state.has_download_bar);
+        const float area_h = std::max<float>(200.0f, static_cast<float>(h - top_y - bot_h));
+        const float max_cw = std::min<float>(660.0f * s, static_cast<float>(w) - 48.0f * s);
+        const float cx_mid = static_cast<float>(w) * 0.5f;
+        const float left_x = cx_mid - max_cw * 0.5f;
+        const float content_h = 370.0f * s;
+        const float base_y = static_cast<float>(top_y) + std::max<float>(24.0f * s, (area_h - content_h) * 0.44f);
+
+        // Search box pill
+        const float sb_y = base_y + 78.0f * s;
+        m_hits.push_back({HitKind::StartSearch, -1, D2D1::RectF(left_x, sb_y, left_x + max_cw, sb_y + 44.0f * s)});
+
+        // 10 Quick Navigation tiles (2 rows x 5 cols)
+        const float nav_y = sb_y + 72.0f * s;
+        const float gap = 10.0f * s;
+        const float tile_w = (max_cw - gap * 4.0f) / 5.0f;
+        const float tile_h = 68.0f * s;
+        for (int i = 0; i < 10; ++i) {
+            const int row = i / 5;
+            const int col = i % 5;
+            const float tx = left_x + static_cast<float>(col) * (tile_w + gap);
+            const float ty = nav_y + static_cast<float>(row) * (tile_h + gap);
+            m_hits.push_back({HitKind::StartNavTile, i, D2D1::RectF(tx, ty, tx + tile_w, ty + tile_h)});
+        }
+
+        // Quick Links row + "+ Add" pill
+        const float ql_y = nav_y + tile_h * 2.0f + gap + 30.0f * s;
+        const float ql_h = 36.0f * s;
+        const int ql_n = state.quick_links ? std::min<int>(6, static_cast<int>(state.quick_links->size())) : 0;
+        const int total_pills = ql_n + 1;
+        const float pill_w = (max_cw - gap * static_cast<float>(total_pills - 1)) / static_cast<float>(total_pills);
+        for (int i = 0; i < ql_n; ++i) {
+            const float qx = left_x + static_cast<float>(i) * (pill_w + gap);
+            m_hits.push_back({HitKind::StartQuickLink, i, D2D1::RectF(qx, ql_y, qx + pill_w, ql_y + ql_h)});
+        }
+        const float add_x = left_x + static_cast<float>(ql_n) * (pill_w + gap);
+        m_hits.push_back({HitKind::StartAddQuickLink, -1, D2D1::RectF(add_x, ql_y, add_x + pill_w, ql_y + ql_h)});
+    }
     m_hitsDirty = false;
 }
 
@@ -587,6 +647,8 @@ const wchar_t* ChromeRenderer::TooltipForHit(HitKind kind) const {
         case HitKind::ShieldToggle: return L"BrowseBai Ad & Tracker Shield (Click to toggle for this site)";
         case HitKind::TabGroupPill: return L"Tab Group (Click to collapse / expand)";
         case HitKind::SplitDivider: return L"Drag to resize Split View";
+        case HitKind::StartSearch: return L"Search or enter URL (Ctrl+L)";
+        case HitKind::StartAddQuickLink: return L"Add a custom Quick Link";
         case HitKind::NewTab: return L"New Tab (Ctrl+T)";
         case HitKind::TabClose: return L"Close Tab (Ctrl+W)";
         case HitKind::TabMute: return L"Mute / Unmute Tab";
@@ -695,6 +757,61 @@ void ChromeRenderer::DrawShieldBadge(const D2D1_RECT_F& r, bool enabled, int blo
         m_dcTarget->DrawTextW(cnt.c_str(), static_cast<UINT32>(cnt.size()), m_badgeFormat.Get(),
                               D2D1::RectF(sx + 6.0f * s, r.top, r.right - 2.0f * s, r.bottom),
                               enabled ? m_brAccent.Get() : m_brMuted.Get());
+    }
+}
+
+void ChromeRenderer::DrawStartTileIcon(int tile_idx, const D2D1_RECT_F& r, ID2D1Brush* brush) {
+    const float s = m_metrics.scale;
+    const float cx = (r.left + r.right) * 0.5f;
+    const float cy = (r.top + r.bottom) * 0.5f;
+    ID2D1StrokeStyle* st = m_roundStroke.Get();
+    const float lw = 1.6f * s;
+
+    switch (tile_idx) {
+        case 0: // Bookmarks
+            DrawGlyph(HitKind::Bookmark, r, brush, false);
+            break;
+        case 1: // History
+            DrawGlyph(HitKind::HistoryBtn, r, brush, false);
+            break;
+        case 2: // Downloads
+            DrawGlyph(HitKind::Downloads, r, brush, false);
+            break;
+        case 3: // Extensions
+            DrawGlyph(HitKind::Extensions, r, brush, false);
+            break;
+        case 4: // Settings
+            DrawGlyph(HitKind::Settings, r, brush, false);
+            break;
+        case 5: // Reopen Tab
+            m_dcTarget->DrawLine({cx - 5.5f * s, cy - 1.5f * s}, {cx + 4.0f * s, cy - 1.5f * s}, brush, lw, st);
+            m_dcTarget->DrawLine({cx - 5.5f * s, cy - 1.5f * s}, {cx - 2.2f * s, cy - 4.8f * s}, brush, lw, st);
+            m_dcTarget->DrawLine({cx - 5.5f * s, cy - 1.5f * s}, {cx - 2.2f * s, cy + 1.8f * s}, brush, lw, st);
+            m_dcTarget->DrawLine({cx + 4.0f * s, cy - 1.5f * s}, {cx + 4.0f * s, cy + 4.5f * s}, brush, lw, st);
+            m_dcTarget->DrawLine({cx - 3.5f * s, cy + 4.5f * s}, {cx + 4.0f * s, cy + 4.5f * s}, brush, lw, st);
+            break;
+        case 6: // Chrome Store
+            m_dcTarget->DrawEllipse(D2D1::Ellipse({cx, cy}, 6.2f * s, 6.2f * s), brush, lw, st);
+            m_dcTarget->DrawEllipse(D2D1::Ellipse({cx, cy}, 2.4f * s, 2.4f * s), brush, lw, st);
+            m_dcTarget->DrawLine({cx, cy - 2.4f * s}, {cx + 5.6f * s, cy - 2.4f * s}, brush, lw, st);
+            break;
+        case 7: // Edge Store
+            m_dcTarget->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(cx - 5.5f * s, cy - 2.5f * s, cx + 5.5f * s, cy + 6.0f * s), 1.8f * s, 1.8f * s), brush, lw, st);
+            m_dcTarget->DrawLine({cx - 3.0f * s, cy - 2.5f * s}, {cx - 3.0f * s, cy - 5.5f * s}, brush, lw, st);
+            m_dcTarget->DrawLine({cx + 3.0f * s, cy - 2.5f * s}, {cx + 3.0f * s, cy - 5.5f * s}, brush, lw, st);
+            m_dcTarget->DrawLine({cx - 3.0f * s, cy - 5.5f * s}, {cx + 3.0f * s, cy - 5.5f * s}, brush, lw, st);
+            break;
+        case 8: // Updates
+            DrawGlyph(HitKind::Reload, r, brush, false);
+            break;
+        case 9: // InPrivate
+            m_dcTarget->DrawLine({cx, cy - 6.0f * s}, {cx + 5.5f * s, cy - 2.2f * s}, m_brPrivate.Get(), lw, st);
+            m_dcTarget->DrawLine({cx + 5.5f * s, cy - 2.2f * s}, {cx, cy + 6.0f * s}, m_brPrivate.Get(), lw, st);
+            m_dcTarget->DrawLine({cx, cy + 6.0f * s}, {cx - 5.5f * s, cy - 2.2f * s}, m_brPrivate.Get(), lw, st);
+            m_dcTarget->DrawLine({cx - 5.5f * s, cy - 2.2f * s}, {cx, cy - 6.0f * s}, m_brPrivate.Get(), lw, st);
+            break;
+        default:
+            break;
     }
 }
 
@@ -1198,6 +1315,126 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
         }
     });
 
+    // Native Direct2D Start Page (0 WebView2 processes & 0 MB Chromium RAM until you open a site)
+    const int bot_h_for_start = BottomChromeHeight(false, state.has_download_bar);
+    if (!state.show_native_start) {
+        m_startStrip.Release();
+    } else {
+        const int start_h = std::max<int>(1, h - top_h - bot_h_for_start);
+        PaintStripCached(paint_dc, m_startStrip, top_h, w, start_h, [&]() {
+            m_dcTarget->Clear(D2D1::ColorF(0x0B0F17));
+
+            const float max_cw = std::min<float>(660.0f * s, wf - 48.0f * s);
+            const float left_x = (wf - max_cw) * 0.5f;
+            const float content_h = 370.0f * s;
+            const float base_y = std::max<float>(24.0f * s, (static_cast<float>(start_h) - content_h) * 0.44f);
+
+            // Brand header ("BrowseBai") + subtitle
+            if (m_brandFormat) {
+                m_dcTarget->DrawTextW(L"BrowseBai", 9, m_brandFormat.Get(),
+                                      D2D1::RectF(left_x, base_y, left_x + max_cw, base_y + 44.0f * s), m_brText.Get());
+            }
+            if (m_subFormat) {
+                const size_t open_n = state.tabs ? state.tabs->Tabs().size() : 1;
+                const size_t sleep_n = state.tabs ? state.tabs->SuspendedTabCount() : 0;
+                const std::wstring eng = state.search_engine_name.empty() ? L"Google" : state.search_engine_name;
+                std::wstring sub = L"Ultra-light  \u2022  " + eng + L"  \u2022  " +
+                                   std::to_wstring(open_n) + L" tabs (" + std::to_wstring(sleep_n) + L" sleeping)";
+                m_dcTarget->DrawTextW(sub.c_str(), static_cast<UINT32>(sub.size()), m_subFormat.Get(),
+                                      D2D1::RectF(left_x, base_y + 44.0f * s, left_x + max_cw, base_y + 66.0f * s), m_brMuted.Get());
+            }
+
+            static constexpr const wchar_t* kNavLabels[10] = {
+                L"Bookmarks", L"History", L"Downloads", L"Extensions", L"Settings",
+                L"Reopen Tab", L"Chrome Store", L"Edge Store", L"Updates", L"InPrivate"
+            };
+            static constexpr const wchar_t* kNavHints[10] = {
+                L"Ctrl+B", L"Ctrl+H", L"Ctrl+J", L"Store & ZIP", L"Ctrl+,",
+                L"Ctrl+Shift+T", L"Add-ons", L"Add-ons", L"Auto-Update", L"Ctrl+Shift+N"
+            };
+
+            // Section labels
+            if (m_textFormat) {
+                const float sb_y = base_y + 78.0f * s;
+                const float nav_y = sb_y + 72.0f * s;
+                const float tile_h = 68.0f * s;
+                const float gap = 10.0f * s;
+                const float ql_y = nav_y + tile_h * 2.0f + gap + 30.0f * s;
+                m_dcTarget->DrawTextW(L"QUICK NAVIGATION", 16, m_textFormat.Get(),
+                                      D2D1::RectF(left_x, nav_y - 22.0f * s, left_x + 200.0f * s, nav_y - 4.0f * s), m_brMuted.Get());
+                m_dcTarget->DrawTextW(L"QUICK LINKS  (Right-click to remove)", 36, m_textFormat.Get(),
+                                      D2D1::RectF(left_x, ql_y - 22.0f * s, left_x + 320.0f * s, ql_y - 4.0f * s), m_brMuted.Get());
+            }
+
+            for (const auto& hreg : m_hits) {
+                if (hreg.kind != HitKind::StartSearch && hreg.kind != HitKind::StartNavTile &&
+                    hreg.kind != HitKind::StartQuickLink && hreg.kind != HitKind::StartAddQuickLink) {
+                    continue;
+                }
+                D2D1_RECT_F local = hreg.rect;
+                local.top -= static_cast<float>(top_h);
+                local.bottom -= static_cast<float>(top_h);
+                const bool hovered = (hreg.kind == state.hover.kind && hreg.index == state.hover.index);
+
+                if (hreg.kind == HitKind::StartSearch) {
+                    const D2D1_ROUNDED_RECT sr = D2D1::RoundedRect(local, 14.0f * s, 14.0f * s);
+                    m_dcTarget->FillRoundedRectangle(sr, m_brNav.Get());
+                    m_dcTarget->DrawRoundedRectangle(sr, hovered ? m_brAccent.Get() : m_brPillBorder.Get(), hovered ? 1.4f : 1.0f);
+                    DrawSecurityIcon(UrlSecurityKind::Internal, D2D1::RectF(local.left + 12.0f * s, local.top, local.left + 34.0f * s, local.bottom));
+                    const std::wstring eng = state.search_engine_name.empty() ? L"Google" : state.search_engine_name;
+                    const std::wstring ph = L"Search with " + eng + L" or enter URL...";
+                    if (m_textFormat) {
+                        m_dcTarget->DrawTextW(ph.c_str(), static_cast<UINT32>(ph.size()), m_textFormat.Get(),
+                                              D2D1::RectF(local.left + 40.0f * s, local.top, local.right - 92.0f * s, local.bottom),
+                                              m_brMuted.Get());
+                    }
+                    const D2D1_ROUNDED_RECT sbtn = D2D1::RoundedRect(
+                        D2D1::RectF(local.right - 84.0f * s, local.top + 6.0f * s, local.right - 6.0f * s, local.bottom - 6.0f * s),
+                        10.0f * s, 10.0f * s);
+                    m_dcTarget->FillRoundedRectangle(sbtn, m_brAccent.Get());
+                    if (m_badgeFormat) {
+                        m_dcTarget->DrawTextW(L"Search", 6, m_badgeFormat.Get(), sbtn.rect, m_brNav.Get());
+                    }
+                } else if (hreg.kind == HitKind::StartNavTile && hreg.index >= 0 && hreg.index < 10) {
+                    const D2D1_ROUNDED_RECT tr = D2D1::RoundedRect(local, 12.0f * s, 12.0f * s);
+                    m_dcTarget->FillRoundedRectangle(tr, hovered ? m_brTabActive.Get() : m_brNav.Get());
+                    m_dcTarget->DrawRoundedRectangle(tr, hovered ? m_brAccent.Get() : m_brPillBorder.Get(), 1.0f);
+                    DrawStartTileIcon(hreg.index, D2D1::RectF(local.left, local.top + 8.0f * s, local.right, local.top + 32.0f * s),
+                                      m_brAccent.Get());
+                    if (m_badgeFormat) {
+                        const wchar_t* lbl = kNavLabels[hreg.index];
+                        m_dcTarget->DrawTextW(lbl, static_cast<UINT32>(wcslen(lbl)), m_badgeFormat.Get(),
+                                              D2D1::RectF(local.left + 4.0f * s, local.top + 33.0f * s, local.right - 4.0f * s, local.top + 50.0f * s),
+                                              m_brText.Get());
+                        const wchar_t* hint = kNavHints[hreg.index];
+                        m_dcTarget->DrawTextW(hint, static_cast<UINT32>(wcslen(hint)), m_badgeFormat.Get(),
+                                              D2D1::RectF(local.left + 4.0f * s, local.top + 49.0f * s, local.right - 4.0f * s, local.bottom - 4.0f * s),
+                                              m_brMuted.Get());
+                    }
+                } else if (hreg.kind == HitKind::StartQuickLink && state.quick_links &&
+                           hreg.index >= 0 && hreg.index < static_cast<int>(state.quick_links->size())) {
+                    const auto& ql = (*state.quick_links)[static_cast<size_t>(hreg.index)];
+                    const D2D1_ROUNDED_RECT qr = D2D1::RoundedRect(local, 10.0f * s, 10.0f * s);
+                    m_dcTarget->FillRoundedRectangle(qr, hovered ? m_brTabActive.Get() : m_brNav.Get());
+                    m_dcTarget->DrawRoundedRectangle(qr, hovered ? m_brAccent.Get() : m_brPillBorder.Get(), 1.0f);
+                    const std::wstring& lbl = ql.title.empty() ? ql.url : ql.title;
+                    if (m_badgeFormat) {
+                        m_dcTarget->DrawTextW(lbl.c_str(), static_cast<UINT32>(lbl.size()), m_badgeFormat.Get(),
+                                              D2D1::RectF(local.left + 8.0f * s, local.top, local.right - 8.0f * s, local.bottom),
+                                              m_brText.Get());
+                    }
+                } else if (hreg.kind == HitKind::StartAddQuickLink) {
+                    const D2D1_ROUNDED_RECT ar = D2D1::RoundedRect(local, 10.0f * s, 10.0f * s);
+                    m_dcTarget->FillRoundedRectangle(ar, hovered ? m_brTabActive.Get() : m_brPill.Get());
+                    m_dcTarget->DrawRoundedRectangle(ar, hovered ? m_brAccent.Get() : m_brPillBorder.Get(), 1.0f);
+                    if (m_badgeFormat) {
+                        m_dcTarget->DrawTextW(L"+ Add", 5, m_badgeFormat.Get(), local, m_brAccent.Get());
+                    }
+                }
+            }
+        });
+    }
+
     // Split View draggable center divider
     if (state.has_split_view) {
         const int bot_h_cur = BottomChromeHeight(false, state.has_download_bar);
@@ -1212,6 +1449,7 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
     const int bot_h = BottomChromeHeight(false, state.has_download_bar);
     if (bot_h <= 0) {
         m_botStrip.Release();
+    m_startStrip.Release();
     } else if (state.tabs && state.tabs->LatestDownload()) {
         const auto* dl = state.tabs->LatestDownload();
         const int bot_y = h - bot_h;

@@ -49,6 +49,10 @@ enum class HitKind {
     PermOnce,
     BookmarkBarItem,
     SplitDivider,
+    StartSearch,
+    StartNavTile,
+    StartQuickLink,
+    StartAddQuickLink,
     PromptEnable,
     PromptDisable,
     PromptReview,
@@ -128,6 +132,9 @@ struct ChromeRenderState {
     int blocked_count = 0;
     bool has_split_view = false;
     int split_divider_x = 0;
+    bool show_native_start = false;
+    std::wstring search_engine_name;
+    const std::vector<QuickLinkItem>* quick_links = nullptr;
     std::wstring update_tag;
     std::wstring update_stage_text;
     std::wstring perm_prompt_text;
@@ -198,18 +205,22 @@ private:
     void DrawGlyph(HitKind kind, const D2D1_RECT_F& r, ID2D1Brush* brush, bool state_flag = false);
     void DrawSecurityIcon(UrlSecurityKind sec, const D2D1_RECT_F& r);
     void DrawShieldBadge(const D2D1_RECT_F& r, bool enabled, int blocked_count, bool hovered);
+    void DrawStartTileIcon(int tile_idx, const D2D1_RECT_F& r, ID2D1Brush* brush);
     ID2D1Bitmap* GetOrUploadFavicon(int tab_id, const TabFavicon& fav);
     ID2D1Bitmap* GetOrUploadExtIcon(const PinnedExtBadge& badge);
 
     ChromeLayoutMetrics m_metrics{};
     OffscreenStrip m_topStrip;
     OffscreenStrip m_botStrip;
+    OffscreenStrip m_startStrip;
 
     Microsoft::WRL::ComPtr<ID2D1Factory> m_d2dFactory;
     Microsoft::WRL::ComPtr<ID2D1DCRenderTarget> m_dcTarget;
     Microsoft::WRL::ComPtr<IDWriteFactory> m_dwrite;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> m_textFormat;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> m_badgeFormat;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> m_brandFormat;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> m_subFormat;
 
     // Cached speaker geometries (unit-centered at 0,0, translated via transform on draw)
     Microsoft::WRL::ComPtr<ID2D1PathGeometry> m_speakerCone;

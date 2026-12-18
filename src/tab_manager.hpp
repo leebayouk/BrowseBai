@@ -89,7 +89,10 @@ struct BrowserTab {
     bool can_go_back = false;
     bool can_go_forward = false;
     bool is_suspended = false;
+    bool is_discarded = false;
     bool is_internal_page = false;
+    bool is_native_start = false;
+    bool ad_filter_attached = false;
     bool is_pinned = false;
     bool is_private = false;
     bool contains_fullscreen = false;
@@ -142,6 +145,10 @@ public:
     void FlushDirtyConfig();
     void PushSnapshotToInternalTabs();
     void ApplyProfilePreferences();
+    void EnsureEnvironmentInitialized();
+    void SyncAdShieldFilters();
+    bool IsActiveTabNativeStart() const;
+    bool HasWarmPooledController() const { return m_pooledCtrl != nullptr; }
 
     // Audio, Pinning & Tab Actions
     void ToggleTabMute(int index);
@@ -241,6 +248,10 @@ private:
     void FetchFaviconForTab(int tab_id);
     void NavigateTabToCurrentUrl(BrowserTab* tab);
     void AttachWebViewToTab(int tab_id);
+    void ConfigureAttachedController(int tab_id, ICoreWebView2Controller* controller);
+    void ApplyAdShieldFilters(BrowserTab& tab, bool enable);
+    void RecycleOrCloseController(BrowserTab& tab);
+    void EvictStalePooledController(bool force);
     BrowserTab* FindTabById(int tab_id);
     DownloadItem* FindDownloadById(int dl_id);
     void NotifyChanged(bool sync_url_bar);
@@ -272,6 +283,10 @@ private:
     int m_nextDownloadId = 1;
     uint64_t m_faviconGen = 1;
     bool m_envReady = false;
+    bool m_envInitializing = false;
+    Microsoft::WRL::ComPtr<ICoreWebView2Controller> m_pooledCtrl;
+    Microsoft::WRL::ComPtr<ICoreWebView2> m_pooledWebView;
+    uint64_t m_pooledAtMs = 0;
     bool m_profileNotified = false;
     bool m_historyDirty = false;
     std::shared_ptr<std::atomic<bool>> m_alive;

@@ -187,6 +187,7 @@ TabManager::~TabManager() {
         m_alive->store(false, std::memory_order_release);
     }
     CloseExtensionPopup();
+    EvictStalePooledController(true);
     for (auto& dl : m_downloads) {
         if (dl) UnregisterDownloadTokens(*dl);
     }
@@ -293,6 +294,26 @@ void TabManager::Initialize(std::function<void(bool sync_url_bar)> on_state_chan
         m_downloads.push_back(std::move(item));
     }
 
+    // Cold-launch optimization: if opening the default start page, render natively in Direct2D
+    // and defer WebView2 environment creation until the user navigates to a real web or HTML internal page.
+    if (!m_startupUrl.empty()) {
+        CreateTab(m_startupUrl, true, false);
+        EnsureEnvironmentInitialized();
+    } else if (m_config.restore_session && !m_config.session_tabs.empty()) {
+        for (size_t i = 0; i < m_config.session_tabs.size(); ++i) {
+            const bool is_last = (i + 1 == m_config.session_tabs.size());
+            CreateTab(m_config.session_tabs[i], is_last, false, !is_last);
+        }
+        EnsureEnvironmentInitialized();
+    } else {
+        CreateTab(m_config.home_url, true, false);
+    }
+}
+
+void TabManager::EnsureEnvironmentInitialized() {
+    if (m_envReady || m_envInitializing) return;
+    m_envInitializing = true;
+
     auto options = Microsoft::WRL::Make<CoreWebView2EnvironmentOptions>();
     options->put_AdditionalBrowserArguments(
         L"--disable-background-networking --disable-sync --disable-breakpad "
@@ -314,6 +335,7 @@ void TabManager::Initialize(std::function<void(bool sync_url_bar)> on_state_chan
         Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>(
             [this, alive](HRESULT result, ICoreWebView2Environment* env) -> HRESULT {
                 if (!alive->load(std::memory_order_acquire)) return S_OK;
+                m_envInitializing = false;
                 if (FAILED(result) || !env) {
                     MessageBoxW(m_hwnd,
                                 L"Microsoft Edge WebView2 Runtime was not found. Please install the Evergreen WebView2 Runtime.",
@@ -323,26 +345,18 @@ void TabManager::Initialize(std::function<void(bool sync_url_bar)> on_state_chan
                 m_env = env;
                 m_envReady = true;
 
-                if (m_tabs.empty()) {
-                    if (!m_startupUrl.empty()) {
-                        CreateTab(m_startupUrl, true, false);
-                    } else if (m_config.restore_session && !m_config.session_tabs.empty()) {
-                        for (size_t i = 0; i < m_config.session_tabs.size(); ++i) {
-                            const bool is_last = (i + 1 == m_config.session_tabs.size());
-                            CreateTab(m_config.session_tabs[i], is_last, false, !is_last);
-                        }
-                    } else {
-                        CreateTab(m_config.home_url, true, false);
-                    }
-                } else {
-                    for (auto& tab : m_tabs) {
-                        if (!tab->controller && !tab->is_suspended) {
-                            AttachWebViewToTab(tab->id);
-                        }
+                for (auto& tab : m_tabs) {
+                    if (tab && !tab->controller && !tab->is_suspended && !tab->is_native_start) {
+                        AttachWebViewToTab(tab->id);
                     }
                 }
                 return S_OK;
             }).Get());
+}
+
+bool TabManager::IsActiveTabNativeStart() const {
+    const auto* tab = ActiveTab();
+    return tab && tab->is_native_start;
 }
 
 int TabManager::CreateTab(const std::wstring& initial_url, bool activate, bool is_private, bool lazy) {
@@ -352,6 +366,7 @@ int TabManager::CreateTab(const std::wstring& initial_url, bool activate, bool i
     tab->url = initial_url.empty() ? m_config.home_url : initial_url;
     if (IsInternalPageUrl(WideToUtf8(tab->url))) {
         tab->is_internal_page = true;
+        tab->is_native_start = (!is_private && tab->url == kNewTabUrlW);
         tab->title = is_private ? L"InPrivate" : InternalTitleForUrl(tab->url);
     } else if (is_private) {
         tab->title = L"InPrivate";
@@ -359,8 +374,9 @@ int TabManager::CreateTab(const std::wstring& initial_url, bool activate, bool i
         const std::string host = ExtractHost(WideToUtf8(tab->url));
         tab->title = host.empty() ? tab->url : Utf8ToWide(host);
     }
-    tab->is_suspended = (lazy && !activate);
+    tab->is_suspended = (lazy && !activate && !tab->is_native_start);
     tab->last_active_ms = GetTickCount64();
+    const bool needs_webview = !tab->is_native_start && !(lazy && !activate);
     const int tab_id = tab->id;
     m_tabs.push_back(std::move(tab));
     const int idx = static_cast<int>(m_tabs.size()) - 1;
@@ -368,8 +384,11 @@ int TabManager::CreateTab(const std::wstring& initial_url, bool activate, bool i
     if (activate) {
         ActivateTab(idx);
     }
-    if (m_envReady && !(lazy && !activate)) {
-        AttachWebViewToTab(tab_id);
+    if (needs_webview) {
+        EnsureEnvironmentInitialized();
+        if (m_envReady) {
+            AttachWebViewToTab(tab_id);
+        }
     }
     NotifyChanged(true);
     return idx;
@@ -397,10 +416,7 @@ void TabManager::CloseTab(int index) {
             m_closedTabs.erase(m_closedTabs.begin());
         }
     }
-    UnregisterTabTokens(*m_tabs[index]);
-    if (m_tabs[index]->controller) {
-        m_tabs[index]->controller->Close();
-    }
+    RecycleOrCloseController(*m_tabs[index]);
     m_tabs.erase(m_tabs.begin() + index);
     if (m_onTabClosed) m_onTabClosed(closed_id);
     if (was_fs && m_onFullscreenChanged) {
@@ -463,15 +479,19 @@ void TabManager::ActivateTab(int index) {
         const bool is_split = (m_splitTabId != -1 && tab->id == m_splitTabId);
         if (active || is_split) {
             tab->last_active_ms = now;
-            if (tab->is_suspended) {
+            if (tab->is_suspended || tab->is_discarded) {
                 tab->is_suspended = false;
+                tab->is_discarded = false;
                 if (tab->webview) {
                     ComPtr<ICoreWebView2_3> wv3;
                     if (SUCCEEDED(tab->webview.As(&wv3)) && wv3) {
                         wv3->Resume();
                     }
-                } else if (m_envReady) {
-                    AttachWebViewToTab(tab->id);
+                } else if (!tab->is_native_start) {
+                    EnsureEnvironmentInitialized();
+                    if (m_envReady) {
+                        AttachWebViewToTab(tab->id);
+                    }
                 }
             }
             if (tab->webview) {
@@ -591,13 +611,88 @@ void TabManager::NavigateTabToCurrentUrl(BrowserTab* tab) {
     }
 }
 
+void TabManager::ApplyAdShieldFilters(BrowserTab& tab, bool enable) {
+    if (!tab.webview) return;
+    static constexpr COREWEBVIEW2_WEB_RESOURCE_CONTEXT kAdContexts[] = {
+        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_SCRIPT,
+        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_XML_HTTP_REQUEST,
+        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_FETCH,
+        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_PING,
+        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT,
+        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_OTHER,
+    };
+    if (enable && !tab.ad_filter_attached) {
+        for (auto ctx : kAdContexts) {
+            tab.webview->AddWebResourceRequestedFilter(L"*", ctx);
+        }
+        tab.ad_filter_attached = true;
+    } else if (!enable && tab.ad_filter_attached) {
+        for (auto ctx : kAdContexts) {
+            tab.webview->RemoveWebResourceRequestedFilter(L"*", ctx);
+        }
+        tab.ad_filter_attached = false;
+    }
+}
+
+void TabManager::SyncAdShieldFilters() {
+    for (auto& tab : m_tabs) {
+        if (tab && tab->webview) {
+            ApplyAdShieldFilters(*tab, m_config.ad_shield_enabled);
+        }
+    }
+}
+
+void TabManager::RecycleOrCloseController(BrowserTab& tab) {
+    ApplyAdShieldFilters(tab, false);
+    UnregisterTabTokens(tab);
+    if (!tab.controller) {
+        tab.webview.Reset();
+        return;
+    }
+    if (!tab.is_private && !m_pooledCtrl && tab.webview) {
+        tab.controller->put_IsVisible(FALSE);
+        ComPtr<ICoreWebView2_19> wv19;
+        if (SUCCEEDED(tab.webview.As(&wv19)) && wv19) {
+            wv19->put_MemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW);
+        }
+        tab.webview->Navigate(L"about:blank");
+        m_pooledCtrl = std::move(tab.controller);
+        m_pooledWebView = std::move(tab.webview);
+        m_pooledAtMs = GetTickCount64();
+    } else {
+        tab.controller->Close();
+        tab.controller.Reset();
+        tab.webview.Reset();
+    }
+}
+
+void TabManager::EvictStalePooledController(bool force) {
+    if (!m_pooledCtrl) return;
+    const uint64_t now = GetTickCount64();
+    if (force || (m_pooledAtMs > 0 && now >= m_pooledAtMs && (now - m_pooledAtMs) >= 60000ULL)) {
+        m_pooledCtrl->Close();
+        m_pooledCtrl.Reset();
+        m_pooledWebView.Reset();
+        m_pooledAtMs = 0;
+    }
+}
+
 void TabManager::AttachWebViewToTab(int tab_id) {
     if (!m_env) return;
     BrowserTab* tab_init = FindTabById(tab_id);
-    if (!tab_init) return;
+    if (!tab_init || tab_init->is_native_start) return;
     const bool is_private = tab_init->is_private;
-    auto alive = m_alive;
 
+    // Fast path: reuse warm pooled WebView2 controller (0ms startup overhead)
+    if (!is_private && m_pooledCtrl && m_pooledWebView) {
+        ComPtr<ICoreWebView2Controller> reused = std::move(m_pooledCtrl);
+        m_pooledWebView.Reset();
+        m_pooledAtMs = 0;
+        ConfigureAttachedController(tab_id, reused.Get());
+        return;
+    }
+
+    auto alive = m_alive;
     auto on_controller = Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
         [this, alive, tab_id](HRESULT result, ICoreWebView2Controller* controller) -> HRESULT {
             if (!alive->load(std::memory_order_acquire)) {
@@ -605,15 +700,36 @@ void TabManager::AttachWebViewToTab(int tab_id) {
                 return S_OK;
             }
             if (FAILED(result) || !controller) return result;
-            BrowserTab* tab = FindTabById(tab_id);
-            if (!tab) {
-                controller->Close();
-                return S_OK;
-            }
+            ConfigureAttachedController(tab_id, controller);
+            return S_OK;
+        });
 
-            tab->controller = controller;
-            controller->get_CoreWebView2(&tab->webview);
-            if (!tab->webview) return S_OK;
+    if (is_private) {
+        ComPtr<ICoreWebView2Environment10> env10;
+        if (SUCCEEDED(m_env.As(&env10)) && env10) {
+            ComPtr<ICoreWebView2ControllerOptions> ctrl_opts;
+            if (SUCCEEDED(env10->CreateCoreWebView2ControllerOptions(&ctrl_opts)) && ctrl_opts) {
+                ctrl_opts->put_IsInPrivateModeEnabled(TRUE);
+                env10->CreateCoreWebView2ControllerWithOptions(m_hwnd, ctrl_opts.Get(), on_controller.Get());
+                return;
+            }
+        }
+    }
+    m_env->CreateCoreWebView2Controller(m_hwnd, on_controller.Get());
+}
+
+void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller* controller) {
+    if (!controller) return;
+    BrowserTab* tab = FindTabById(tab_id);
+    if (!tab || tab->is_native_start) {
+        controller->Close();
+        return;
+    }
+    auto alive = m_alive;
+
+    tab->controller = controller;
+    controller->get_CoreWebView2(&tab->webview);
+    if (!tab->webview) return;
 
             ApplyProfileSettingsToTab(tab->webview.Get());
 
@@ -668,7 +784,7 @@ void TabManager::AttachWebViewToTab(int tab_id) {
             }
 
             // Native Network-Level Ad & Tracker Shield (WebResourceRequested)
-            tab->webview->AddWebResourceRequestedFilter(L"*", COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL);
+            ApplyAdShieldFilters(*tab, m_config.ad_shield_enabled);
             tab->webview->add_WebResourceRequested(
                 Callback<ICoreWebView2WebResourceRequestedEventHandler>(
                     [this, alive, tab_id](ICoreWebView2*, ICoreWebView2WebResourceRequestedEventArgs* args) -> HRESULT {
@@ -1199,25 +1315,10 @@ void TabManager::AttachWebViewToTab(int tab_id) {
 
             NavigateTabToCurrentUrl(tab);
 
-            if (!m_profileNotified) {
-                m_profileNotified = true;
-                if (m_onProfileReady) m_onProfileReady();
-            }
-            return S_OK;
-        });
-
-    if (is_private) {
-        ComPtr<ICoreWebView2Environment10> env10;
-        if (SUCCEEDED(m_env.As(&env10)) && env10) {
-            ComPtr<ICoreWebView2ControllerOptions> ctrl_opts;
-            if (SUCCEEDED(env10->CreateCoreWebView2ControllerOptions(&ctrl_opts)) && ctrl_opts) {
-                ctrl_opts->put_IsInPrivateModeEnabled(TRUE);
-                env10->CreateCoreWebView2ControllerWithOptions(m_hwnd, ctrl_opts.Get(), on_controller.Get());
-                return;
-            }
-        }
+    if (!m_profileNotified) {
+        m_profileNotified = true;
+        if (m_onProfileReady) m_onProfileReady();
     }
-    m_env->CreateCoreWebView2Controller(m_hwnd, on_controller.Get());
 }
 
 void TabManager::NavigateActive(const std::wstring& raw_input) {
@@ -1226,7 +1327,34 @@ void TabManager::NavigateActive(const std::wstring& raw_input) {
     const auto search_tpl = GetSearchEngineTemplate(m_config.search_engine);
     const std::string normalized = NormalizeAddressInput(WideToUtf8(raw_input), search_tpl);
     tab->url = Utf8ToWide(normalized);
-    NavigateTabToCurrentUrl(tab);
+
+    if (!tab->is_private && tab->url == kNewTabUrlW) {
+        tab->is_internal_page = true;
+        tab->is_native_start = true;
+        tab->title = L"New Tab";
+        tab->is_loading = false;
+        tab->blocked_count = 0;
+        tab->favicon = {};
+        if (tab->controller) {
+            RecycleOrCloseController(*tab);
+        }
+        LayoutVisibleControllers();
+        NotifyChanged(true);
+        return;
+    }
+
+    tab->is_native_start = false;
+    tab->is_suspended = false;
+    tab->is_discarded = false;
+    if (!tab->webview) {
+        EnsureEnvironmentInitialized();
+        if (m_envReady) {
+            AttachWebViewToTab(tab->id);
+        }
+    } else {
+        NavigateTabToCurrentUrl(tab);
+    }
+    LayoutVisibleControllers();
     NotifyChanged(true);
 }
 
@@ -1293,13 +1421,16 @@ void TabManager::FlushDirtyConfig() {
 
 void TabManager::CheckIdleSuspension() {
     FlushDirtyConfig();
-    if (m_config.idle_suspend_minutes == 0) return;
+    EvictStalePooledController(false);
     const uint64_t now = GetTickCount64();
-    const uint64_t threshold_ms = m_config.idle_suspend_minutes * 60ULL * 1000ULL;
+    const uint64_t suspend_ms = m_config.idle_suspend_minutes * 60ULL * 1000ULL;
+    const uint64_t discard_ms = m_config.hard_discard_minutes * 60ULL * 1000ULL;
     auto alive = m_alive;
 
     for (int i = 0; i < static_cast<int>(m_tabs.size()); ++i) {
         auto& tab = m_tabs[i];
+        if (!tab || tab->is_native_start) continue;
+
         TabSuspendState st{};
         st.is_active = (i == m_activeIndex) || (m_splitTabId != -1 && tab->id == m_splitTabId);
         st.is_pinned = tab->is_pinned;
@@ -1307,7 +1438,21 @@ void TabManager::CheckIdleSuspension() {
         st.is_suspended = tab->is_suspended;
         st.last_active_ms = tab->last_active_ms;
 
-        if (!ShouldSuspendTab(st, now, threshold_ms) || !tab->webview) continue;
+        // Stage 2: Hard Discard long-sleeping background tabs to reclaim 100% renderer RAM
+        if (tab->controller && ShouldHardDiscardTab(st, now, discard_ms)) {
+            ApplyAdShieldFilters(*tab, false);
+            UnregisterTabTokens(*tab);
+            tab->controller->Close();
+            tab->controller.Reset();
+            tab->webview.Reset();
+            tab->is_discarded = true;
+            NotifyChanged(false);
+            PushSnapshotToInternalTabs();
+            continue;
+        }
+
+        // Stage 1: Soft Suspend via WebView2 TrySuspend()
+        if (!ShouldSuspendTab(st, now, suspend_ms) || !tab->webview) continue;
 
         ComPtr<ICoreWebView2_19> wv19;
         if (SUCCEEDED(tab->webview.As(&wv19)) && wv19) {
@@ -1334,6 +1479,7 @@ void TabManager::CheckIdleSuspension() {
 }
 
 void TabManager::SetWindowMinimized(bool minimized) {
+    if (minimized) EvictStalePooledController(true);
     auto* tab = ActiveTab();
     if (!tab || !tab->webview || tab->is_suspended) return;
     ComPtr<ICoreWebView2_19> wv19;
@@ -1565,9 +1711,11 @@ void TabManager::OpenExtensionPopup(HINSTANCE hInst, int anchor_right_x, int anc
     if (!m_env || url.empty()) return;
     if (IsExtensionPopupOpenFor(ext_id)) {
         CloseExtensionPopup();
+    EvictStalePooledController(true);
         return;
     }
     CloseExtensionPopup();
+    EvictStalePooledController(true);
 
     static bool s_reg = false;
     if (!s_reg) {
@@ -1668,6 +1816,7 @@ void TabManager::OpenExtensionPopup(HINSTANCE hInst, int anchor_right_x, int anc
                                 CoTaskMemFree(uri_raw);
                                 args->put_Handled(TRUE);
                                 CloseExtensionPopup();
+    EvictStalePooledController(true);
                                 CreateTab(target, true, false);
                             }
                             return S_OK;

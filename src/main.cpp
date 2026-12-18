@@ -116,6 +116,9 @@ constexpr int kFindEditId = 2002;
 constexpr int kAutoCompleteId = 2003;
 constexpr int kTabSwitchEditId = 2004;
 constexpr int kTabSwitchListId = 2005;
+constexpr int kQlTitleEditId = 2006;
+constexpr int kQlUrlEditId = 2007;
+constexpr int kQlSaveBtnId = 2008;
 constexpr UINT WM_APP_UPDATE_RESULT = WM_APP + 10;
 constexpr UINT WM_APP_STORE_RESULT = WM_APP + 12;
 constexpr UINT WM_APP_DETECT_RESULT = WM_APP + 13;
@@ -266,6 +269,14 @@ public:
         tswc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
         tswc.lpszClassName = L"BrowseBaiTabSwitcher";
         RegisterClassExW(&tswc);
+
+        WNDCLASSEXW qlwc{};
+        qlwc.cbSize = sizeof(qlwc);
+        qlwc.lpfnWndProc = QuickLinkAddWndProc;
+        qlwc.hInstance = hInst;
+        qlwc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+        qlwc.lpszClassName = L"BrowseBaiQuickLinkAdd";
+        RegisterClassExW(&qlwc);
 
         m_hwnd = CreateWindowExW(
             0, wc.lpszClassName, L"BrowseBai",
@@ -542,6 +553,9 @@ private:
         st.blocked_count = m_tabs ? m_tabs->ActiveTabBlockedCount() : 0;
         st.has_split_view = (m_tabs && m_tabs->HasSplitView());
         st.split_divider_x = m_tabs ? m_tabs->SplitDividerX() : 0;
+        st.show_native_start = (m_tabs && m_tabs->IsActiveTabNativeStart() && !st.has_split_view);
+        st.search_engine_name = Utf8ToWide(std::string(GetSearchEngineName(m_config.search_engine)));
+        st.quick_links = &m_config.quick_links;
         st.hover_url = m_hoverPreviewUrl;
         st.hover = m_hover;
         st.tabs = m_tabs.get();
@@ -747,6 +761,83 @@ private:
             default:
                 break;
         }
+    }
+
+    void HideAddQuickLinkPopup() {
+        if (m_qlAddWnd && IsWindowVisible(m_qlAddWnd)) {
+            ShowWindow(m_qlAddWnd, SW_HIDE);
+        }
+    }
+
+    void ShowAddQuickLinkPopup() {
+        const float s = m_renderer.Metrics().scale;
+        const int pw = static_cast<int>(std::lround(360.0f * s));
+        const int ph = static_cast<int>(std::lround(142.0f * s));
+        if (!m_qlAddWnd) {
+            m_qlAddWnd = CreateWindowExW(
+                WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
+                L"BrowseBaiQuickLinkAdd", L"Add Quick Link",
+                WS_POPUP | WS_BORDER,
+                0, 0, pw, ph,
+                m_hwnd, nullptr, m_hInst, this);
+            if (!m_qlAddWnd) return;
+            BOOL dark = TRUE;
+            DwmSetWindowAttribute(m_qlAddWnd, 20, &dark, sizeof(dark));
+            DWORD corner = 2;
+            DwmSetWindowAttribute(m_qlAddWnd, 33, &corner, sizeof(corner));
+
+            m_qlTitleEdit = CreateWindowExW(
+                WS_EX_CLIENTEDGE, L"EDIT", L"",
+                WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL,
+                static_cast<int>(14 * s), static_cast<int>(16 * s), pw - static_cast<int>(28 * s), static_cast<int>(26 * s),
+                m_qlAddWnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kQlTitleEditId)), m_hInst, nullptr);
+            SendMessageW(m_qlTitleEdit, WM_SETFONT, reinterpret_cast<WPARAM>(m_editFont), TRUE);
+            SendMessageW(m_qlTitleEdit, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(L"Site name (e.g. YouTube)"));
+
+            m_qlUrlEdit = CreateWindowExW(
+                WS_EX_CLIENTEDGE, L"EDIT", L"",
+                WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL,
+                static_cast<int>(14 * s), static_cast<int>(52 * s), pw - static_cast<int>(28 * s), static_cast<int>(26 * s),
+                m_qlAddWnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kQlUrlEditId)), m_hInst, nullptr);
+            SendMessageW(m_qlUrlEdit, WM_SETFONT, reinterpret_cast<WPARAM>(m_editFont), TRUE);
+            SendMessageW(m_qlUrlEdit, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(L"https://example.com"));
+
+            HWND save_btn = CreateWindowExW(
+                0, L"BUTTON", L"Save Quick Link",
+                WS_CHILD | WS_VISIBLE | BS_DEFPUSHBUTTON,
+                pw - static_cast<int>(134 * s), static_cast<int>(92 * s), static_cast<int>(120 * s), static_cast<int>(30 * s),
+                m_qlAddWnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kQlSaveBtnId)), m_hInst, nullptr);
+            SendMessageW(save_btn, WM_SETFONT, reinterpret_cast<WPARAM>(m_editFont), TRUE);
+        }
+        RECT rc{};
+        GetWindowRect(m_hwnd, &rc);
+        const int x = rc.left + std::max<int>(12, ((rc.right - rc.left) - pw) / 2);
+        const int y = rc.top + std::max<int>(90, ((rc.bottom - rc.top) - ph) / 2);
+        SetWindowTextW(m_qlTitleEdit, L"");
+        SetWindowTextW(m_qlUrlEdit, L"");
+        SetWindowPos(m_qlAddWnd, HWND_TOPMOST, x, y, pw, ph, SWP_SHOWWINDOW);
+        SetForegroundWindow(m_qlAddWnd);
+        SetFocus(m_qlTitleEdit);
+    }
+
+    void SaveQuickLinkFromPopup() {
+        if (!m_qlTitleEdit || !m_qlUrlEdit) return;
+        wchar_t tbuf[256]{}, ubuf[512]{};
+        GetWindowTextW(m_qlTitleEdit, tbuf, 256);
+        GetWindowTextW(m_qlUrlEdit, ubuf, 512);
+        const std::string raw_url = WideToUtf8(ubuf);
+        if (raw_url.empty()) {
+            HideAddQuickLinkPopup();
+            return;
+        }
+        const std::string url = NormalizeAddressInput(raw_url, GetSearchEngineTemplate(m_config.search_engine));
+        const std::wstring title = tbuf[0] ? std::wstring(tbuf) : Utf8ToWide(url);
+        m_config.quick_links.push_back({title, Utf8ToWide(url)});
+        m_config.quick_links_customized = true;
+        ScheduleConfigSave();
+        HideAddQuickLinkPopup();
+        m_renderer.MarkHitsDirty();
+        InvalidateAllChrome();
     }
 
     void HideTabSwitcher() {
@@ -1036,6 +1127,7 @@ private:
         s.search_engine = m_config.search_engine;
         s.accent_color = m_config.accent_color;
         s.idle_suspend_minutes = m_config.idle_suspend_minutes;
+        s.hard_discard_minutes = m_config.hard_discard_minutes;
         s.tracking_prevention_level = m_config.tracking_prevention_level;
         s.prefer_dark_web = m_config.prefer_dark_web;
         s.restore_session = m_config.restore_session;
@@ -1249,6 +1341,12 @@ private:
             m_tabs->PushSnapshotToInternalTabs();
             return;
         }
+        if (action == "set_discard") {
+            try { m_config.hard_discard_minutes = std::stoull(value); } catch (...) {}
+            ScheduleConfigSave();
+            m_tabs->PushSnapshotToInternalTabs();
+            return;
+        }
         if (action == "set_tracking") {
             try { m_config.tracking_prevention_level = NormalizeTrackingLevel(std::stoi(value)); } catch (...) {}
             ScheduleConfigSave();
@@ -1258,6 +1356,7 @@ private:
         }
         if (action == "toggle_shield") {
             m_config.ad_shield_enabled = (value == "1");
+            m_tabs->SyncAdShieldFilters();
             ScheduleConfigSave();
             LayoutControls();
             InvalidateAllChrome();
@@ -1704,6 +1803,10 @@ private:
 
     void InvalidateAllChrome() {
         if (!m_hwnd || m_isFullscreen) return;
+        if (m_tabs && m_tabs->IsActiveTabNativeStart() && !m_tabs->HasSplitView()) {
+            InvalidateRect(m_hwnd, nullptr, FALSE);
+            return;
+        }
         RECT rc{};
         GetClientRect(m_hwnd, &rc);
         const int top_h = m_renderer.TopChromeTotalHeight(false, m_config.show_bookmarks_bar, HasUpdateBanner(), HasPermissionBanner(), HasExtensionPromptBar(), m_findVisible);
@@ -2022,6 +2125,34 @@ private:
                 if (m_isFullscreen || !m_tabs) return 0;
                 const auto hit = m_renderer.HitTestPoint(static_cast<float>(GET_X_LPARAM(lp)),
                                                          static_cast<float>(GET_Y_LPARAM(lp)));
+                if (hit.kind == HitKind::StartQuickLink && hit.index >= 0 &&
+                    hit.index < static_cast<int>(m_config.quick_links.size())) {
+                    HMENU menu = CreatePopupMenu();
+                    AppendMenuW(menu, MF_STRING, 1, L"Open in New Tab");
+                    AppendMenuW(menu, MF_STRING, 2, L"Remove Quick Link");
+                    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+                    AppendMenuW(menu, MF_STRING, 3, L"Reset Default Quick Links");
+                    POINT pt{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+                    ClientToScreen(m_hwnd, &pt);
+                    const int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_LEFTALIGN, pt.x, pt.y, 0, m_hwnd, nullptr);
+                    DestroyMenu(menu);
+                    if (cmd == 1) {
+                        m_tabs->CreateTab(m_config.quick_links[static_cast<size_t>(hit.index)].url, true, false);
+                    } else if (cmd == 2) {
+                        m_config.quick_links.erase(m_config.quick_links.begin() + hit.index);
+                        m_config.quick_links_customized = true;
+                        ScheduleConfigSave();
+                        m_renderer.MarkHitsDirty();
+                        InvalidateAllChrome();
+                    } else if (cmd == 3) {
+                        m_config.quick_links = DefaultQuickLinks();
+                        m_config.quick_links_customized = false;
+                        ScheduleConfigSave();
+                        m_renderer.MarkHitsDirty();
+                        InvalidateAllChrome();
+                    }
+                    return 0;
+                }
                 if (hit.kind == HitKind::MediaMuteAll) {
                     HMENU menu = CreatePopupMenu();
                     AppendMenuW(menu, MF_STRING, 1, m_tabs->AreAllAudibleMuted() ? L"Unmute All Audio Tabs (Ctrl+Shift+M)" : L"Mute All Audio Tabs (Ctrl+Shift+M)");
@@ -2167,6 +2298,28 @@ private:
                     m_tabs->OpenOrFocusInternalTab(kSettingsUrlW);
                 } else if (hit.kind == HitKind::AppMenu) {
                     ShowAppMenuAt(hit.rect);
+                } else if (hit.kind == HitKind::StartSearch && m_urlEdit) {
+                    SetFocus(m_urlEdit);
+                    SendMessageW(m_urlEdit, EM_SETSEL, 0, -1);
+                } else if (hit.kind == HitKind::StartNavTile && m_tabs) {
+                    switch (hit.index) {
+                        case 0: m_tabs->OpenOrFocusInternalTab(kBookmarksUrlW); break;
+                        case 1: m_tabs->OpenOrFocusInternalTab(kHistoryUrlW); break;
+                        case 2: m_tabs->OpenOrFocusInternalTab(kDownloadsUrlW); break;
+                        case 3: RefreshExtensionsAndMaybeDetect(false); m_tabs->OpenOrFocusInternalTab(kExtensionsUrlW); break;
+                        case 4: m_tabs->OpenOrFocusInternalTab(kSettingsUrlW); break;
+                        case 5: m_tabs->ReopenClosedTab(); break;
+                        case 6: m_tabs->CreateTab(L"https://chromewebstore.google.com/", true, false); break;
+                        case 7: m_tabs->CreateTab(L"https://microsoftedge.microsoft.com/addons/Microsoft-Edge-Extensions-Home", true, false); break;
+                        case 8: m_tabs->OpenOrFocusInternalTab(kSettingsUrlW); StartUpdateCheckAsync(true); break;
+                        case 9: m_tabs->CreateTab(m_config.home_url, true, true); break;
+                        default: break;
+                    }
+                } else if (hit.kind == HitKind::StartQuickLink && m_tabs && hit.index >= 0 &&
+                           hit.index < static_cast<int>(m_config.quick_links.size())) {
+                    m_tabs->NavigateActive(m_config.quick_links[static_cast<size_t>(hit.index)].url);
+                } else if (hit.kind == HitKind::StartAddQuickLink) {
+                    ShowAddQuickLinkPopup();
                 } else if (hit.kind == HitKind::ShieldToggle && m_tabs) {
                     m_tabs->ToggleActiveSiteShield();
                     LayoutControls();
@@ -2463,6 +2616,7 @@ private:
                 if (m_hoverPreview) DestroyWindow(m_hoverPreview);
                 if (m_autoList) DestroyWindow(m_autoList);
                 if (m_tabSwitchWnd) DestroyWindow(m_tabSwitchWnd);
+                if (m_qlAddWnd) DestroyWindow(m_qlAddWnd);
                 m_appMenu.Hide();
                 m_tabs.reset();
                 m_renderer.ReleaseResources();
@@ -2477,6 +2631,41 @@ private:
                 return 0;
         }
         return DefWindowProcW(m_hwnd, msg, wp, lp);
+    }
+
+    static LRESULT CALLBACK QuickLinkAddWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+        BrowserWindow* self = nullptr;
+        if (msg == WM_NCCREATE) {
+            auto* cs = reinterpret_cast<CREATESTRUCTW*>(lp);
+            self = reinterpret_cast<BrowserWindow*>(cs->lpCreateParams);
+            SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
+        } else {
+            self = reinterpret_cast<BrowserWindow*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+        }
+        if (!self) return DefWindowProcW(hwnd, msg, wp, lp);
+
+        if (msg == WM_ACTIVATE && LOWORD(wp) == WA_INACTIVE) {
+            self->HideAddQuickLinkPopup();
+            return 0;
+        }
+        if (msg == WM_ERASEBKGND) {
+            HDC dc = reinterpret_cast<HDC>(wp);
+            RECT rc{};
+            GetClientRect(hwnd, &rc);
+            FillRect(dc, &rc, self->m_hoverBgBrush ? self->m_hoverBgBrush : reinterpret_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+            return 1;
+        }
+        if (msg == WM_CTLCOLOREDIT) {
+            HDC dc = reinterpret_cast<HDC>(wp);
+            SetTextColor(dc, RGB(226, 232, 240));
+            SetBkColor(dc, RGB(23, 31, 46));
+            return reinterpret_cast<LRESULT>(self->m_editBgBrush);
+        }
+        if (msg == WM_COMMAND && LOWORD(wp) == kQlSaveBtnId) {
+            self->SaveQuickLinkFromPopup();
+            return 0;
+        }
+        return DefWindowProcW(hwnd, msg, wp, lp);
     }
 
     static LRESULT CALLBACK TabSwitchEditProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
@@ -2685,6 +2874,9 @@ private:
     HWND m_tabSwitchWnd = nullptr;
     HWND m_tabSwitchEdit = nullptr;
     HWND m_tabSwitchList = nullptr;
+    HWND m_qlAddWnd = nullptr;
+    HWND m_qlTitleEdit = nullptr;
+    HWND m_qlUrlEdit = nullptr;
     WNDPROC m_origTabSwitchEditProc = nullptr;
     WNDPROC m_origEditProc = nullptr;
     WNDPROC m_origFindProc = nullptr;

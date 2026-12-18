@@ -510,6 +510,14 @@ bool ShouldSuspendTab(const TabSuspendState& state, uint64_t now_ms, uint64_t id
     return (now_ms - state.last_active_ms) >= idle_threshold_ms;
 }
 
+bool ShouldHardDiscardTab(const TabSuspendState& state, uint64_t now_ms, uint64_t discard_threshold_ms) {
+    if (discard_threshold_ms == 0 || state.is_active || state.is_pinned || state.is_audible || !state.is_suspended) {
+        return false;
+    }
+    if (now_ms < state.last_active_ms) return false;
+    return (now_ms - state.last_active_ms) >= discard_threshold_ms;
+}
+
 std::string FormatBytes(int64_t bytes) {
     if (bytes <= 0) return "0 B";
     static constexpr const char* kUnits[] = {"B", "KB", "MB", "GB", "TB"};

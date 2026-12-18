@@ -279,7 +279,8 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
       << "<label class='switch'><input id='chk-autodetect' type='checkbox' onchange=\"send('toggle_autodetect',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
       << "</section>"
       << "<section class='card'><h2>Performance &amp; RAM Guard</h2>"
-      << "<div class='row'><div><div class='row-title'>Auto-Suspend Idle Background Tabs</div><div class='row-desc'>Uses WebView2 TrySuspend() to drop memory usage while keeping scroll &amp; form state intact (skips audible tabs)</div></div><div id='ram-pills' class='pills'></div></div>"
+      << "<div class='row'><div><div class='row-title'>Auto-Suspend Idle Background Tabs</div><div class='row-desc'>Stage 1: pauses scripts &amp; drops RAM via TrySuspend while preserving scroll state</div></div><div id='ram-pills' class='pills'></div></div>"
+      << "<div class='row'><div><div class='row-title'>Hard Discard Sleeping Tabs</div><div class='row-desc'>Stage 2: fully closes long-sleeping background WebView2 controllers to reclaim 100% renderer RAM (reloads on click)</div></div><div id='discard-pills' class='pills'></div></div>"
       << "</section>"
       << "<section class='card'><h2>Privacy &amp; Downloads</h2>"
       << "<div class='row'><div><div class='row-title'>Built-in Ad &amp; Tracker Shield</div><div class='row-desc'>Blocks third-party ad &amp; telemetry networks before requests leave BrowseBai (click the URL Shield to allow specific sites)</div></div>"
@@ -309,6 +310,7 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
       << R"JS(<script>
 const ENGINES=[['google','Google'],['duckduckgo','DuckDuckGo'],['brave','Brave Search'],['bing','Bing'],['startpage','Startpage']];
 const RAM_OPTS=[[5,'5 min'],[10,'10 min'],[30,'30 min'],[0,'Off']];
+const DISCARD_OPTS=[[15,'15 min'],[30,'30 min'],[60,'60 min'],[0,'Off']];
 const TRACK_OPTS=[[0,'Off'],[1,'Basic'],[2,'Balanced'],[3,'Strict']];
 const ACCENT_OPTS=[['cyan','Cyan','#38bdf8'],['indigo','Indigo','#818cf8'],['emerald','Emerald','#34d399'],['amber','Amber','#fbbf24'],['rose','Rose','#fb7185']];
 function render(){
@@ -316,6 +318,7 @@ function render(){
   if(STATE.banner_notice){b.textContent=STATE.banner_notice;b.classList.add('show');}else{b.classList.remove('show');}
   document.getElementById('se-pills').innerHTML=ENGINES.map(([id,lbl])=>`<button class="pill ${STATE.search_engine===id?'active':''}" onclick="send('set_search','${id}')">${lbl}</button>`).join('');
   document.getElementById('ram-pills').innerHTML=RAM_OPTS.map(([m,lbl])=>`<button class="pill ${STATE.idle_suspend_minutes===m?'active':''}" onclick="send('set_suspend','${m}')">${lbl}</button>`).join('');
+  document.getElementById('discard-pills').innerHTML=DISCARD_OPTS.map(([m,lbl])=>`<button class="pill ${STATE.hard_discard_minutes===m?'active':''}" onclick="send('set_discard','${m}')">${lbl}</button>`).join('');
   document.getElementById('track-pills').innerHTML=TRACK_OPTS.map(([lvl,lbl])=>`<button class="pill ${STATE.tracking_prevention_level===lvl?'active':''}" onclick="send('set_tracking','${lvl}')">${lbl}</button>`).join('');
   document.getElementById('chk-shield').checked=!!STATE.ad_shield_enabled;
   document.getElementById('chk-darkweb').checked=!!STATE.prefer_dark_web;
@@ -513,6 +516,7 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
       << "\"search_engine\":\"" << JsonEscape(snap.search_engine) << "\","
       << "\"accent_color\":\"" << JsonEscape(snap.accent_color) << "\","
       << "\"idle_suspend_minutes\":" << snap.idle_suspend_minutes << ","
+      << "\"hard_discard_minutes\":" << snap.hard_discard_minutes << ","
       << "\"tracking_prevention_level\":" << snap.tracking_prevention_level << ","
       << "\"prefer_dark_web\":" << (snap.prefer_dark_web ? "true" : "false") << ","
       << "\"restore_session\":" << (snap.restore_session ? "true" : "false") << ","

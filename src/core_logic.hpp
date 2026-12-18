@@ -94,6 +94,7 @@ std::string ExtractExtensionPathFromPreferences(std::string_view prefs_json, std
 std::string ExtractManifestIconPath(std::string_view manifest_json);
 
 bool ShouldSuspendTab(const TabSuspendState& state, uint64_t now_ms, uint64_t idle_threshold_ms);
+bool ShouldHardDiscardTab(const TabSuspendState& state, uint64_t now_ms, uint64_t discard_threshold_ms);
 std::string FormatBytes(int64_t bytes);
 double ClampZoomFactor(double factor);
 bool IsRestorableTabUrl(std::string_view url);

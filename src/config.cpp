@@ -73,6 +73,8 @@ AppConfig LoadConfig() {
     while (std::getline(in, line)) {
         if (line.starts_with("suspend_min=")) {
             try { cfg.idle_suspend_minutes = std::stoull(line.substr(12)); } catch (...) {}
+        } else if (line.starts_with("hard_discard_min=")) {
+            try { cfg.hard_discard_minutes = std::stoull(line.substr(17)); } catch (...) {}
         } else if (line.starts_with("tracking_level=")) {
             try { cfg.tracking_prevention_level = NormalizeTrackingLevel(std::stoi(line.substr(15))); } catch (...) {}
         } else if (line.starts_with("prefer_dark=")) {
@@ -188,6 +190,7 @@ void SaveConfig(const AppConfig& cfg) {
         if (!out.is_open()) return;
 
         out << "suspend_min=" << cfg.idle_suspend_minutes << "\n";
+        out << "hard_discard_min=" << cfg.hard_discard_minutes << "\n";
         out << "tracking_level=" << NormalizeTrackingLevel(cfg.tracking_prevention_level) << "\n";
         out << "prefer_dark=" << (cfg.prefer_dark_web ? "1" : "0") << "\n";
         out << "restore_session=" << (cfg.restore_session ? "1" : "0") << "\n";

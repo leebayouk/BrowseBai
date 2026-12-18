@@ -34,6 +34,7 @@ struct SavedDownloadItem {
 
 struct AppConfig {
     uint64_t idle_suspend_minutes = 10; // 0 = off
+    uint64_t hard_discard_minutes = 30; // 0 = off (Stage 2 full controller close)
     int tracking_prevention_level = 2;  // 0=Off, 1=Basic, 2=Balanced, 3=Strict
     bool prefer_dark_web = true;
     bool restore_session = false;
