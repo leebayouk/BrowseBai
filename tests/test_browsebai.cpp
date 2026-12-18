@@ -456,6 +456,42 @@ int main() {
     assert(IsBlockedAdOrTrackerUrl("https://mc.yandex.ru/metrika/tag.js", "news.site"));
     assert(!IsBlockedAdOrTrackerUrl("https://sentry.io/docs/", "sentry.io")); // 1st-party safe
 
-    std::cout << "All BrowseBai v1.7.0 pure-logic tests passed (33 suites).\n";
+    
+    // 34. v1.7.1: Neon accent palette
+    const auto neon = GetAccentPalette("neon");
+    assert(neon.id == "neon" && neon.rgb == 0x22D3EEu && neon.hex == "#22d3ee");
+
+    // 35. v1.7.1: MRU Ctrl+Tab cycling
+    const std::vector<int> mru = {30, 10, 20};
+    assert(ComputeNextMruTabId(mru, 30, false) == 10);
+    assert(ComputeNextMruTabId(mru, 30, true) == 20);
+    assert(ComputeNextMruTabId(mru, 20, false) == 30);
+    assert(ComputeNextMruTabId({5}, 5, false) == 5);
+
+    // 36. v1.7.1: Shield, History, Media compact flyouts + filter input
+    snap.active_host = "www.youtube.com";
+    snap.active_site_shield_enabled = true;
+    snap.active_blocked_count = 7;
+    snap.total_ram_mb = 142;
+    snap.discarded_tabs = 2;
+    const std::string fly_sh = BuildToolbarFlyoutHtml("shield", snap);
+    assert(fly_sh.find("const KIND='shield';") != std::string::npos);
+    assert(fly_sh.find("toggle_site_shield") != std::string::npos);
+    assert(fly_sh.find("toggle_cosmetic") != std::string::npos);
+    const std::string fly_hi = BuildToolbarFlyoutHtml("history", snap);
+    assert(fly_hi.find("const KIND='history';") != std::string::npos);
+    assert(fly_hi.find("Search recent history") != std::string::npos);
+    const std::string fly_me = BuildToolbarFlyoutHtml("media", snap);
+    assert(fly_me.find("const KIND='media';") != std::string::npos);
+    assert(fly_me.find("toggle_mute_all") != std::string::npos);
+
+    // 37. v1.7.1: Live Memory & Tab State panel + Neon option in Settings
+    const std::string st171 = BuildInternalPageHtml(kSettingsUrl, snap);
+    assert(st171.find("Live Memory &amp; Tab State") != std::string::npos);
+    assert(st171.find("sleep_trim_ram") != std::string::npos);
+    assert(st171.find("['neon','Neon','#22d3ee']") != std::string::npos);
+    assert(st171.find("\"total_ram_mb\":142") != std::string::npos);
+
+    std::cout << "All BrowseBai v1.7.1 pure-logic tests passed (37 suites).\n";
     return 0;
 }

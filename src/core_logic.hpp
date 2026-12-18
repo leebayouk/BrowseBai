@@ -223,5 +223,6 @@ struct NavProgressState {
 
 bool StepNavProgress(NavProgressState& st, bool is_loading, float dt_sec);
 float ComputeExpSmoothAlpha(float dt_sec, float rate = 18.0f);
+int ComputeNextMruTabId(const std::vector<int>& mru_ids, int active_id, bool reverse);
 
 } // namespace browsebai

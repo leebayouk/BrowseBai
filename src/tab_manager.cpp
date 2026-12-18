@@ -428,6 +428,7 @@ void TabManager::CloseTab(int index) {
         }
     }
     RecycleOrCloseController(*m_tabs[index]);
+    std::erase(m_mruTabIds, closed_id);
     m_tabs.erase(m_tabs.begin() + index);
     if (m_onTabClosed) m_onTabClosed(closed_id);
     if (was_fs && m_onFullscreenChanged) {
@@ -472,9 +473,37 @@ void TabManager::MoveTab(int from_index, int to_index) {
     NotifyChanged(false);
 }
 
+bool TabManager::CycleMruTab(bool reverse) {
+    if (m_tabs.size() <= 1) return false;
+    std::vector<int> valid_mru;
+    valid_mru.reserve(m_tabs.size());
+    for (int id : m_mruTabIds) {
+        if (FindTabById(id)) valid_mru.push_back(id);
+    }
+    for (const auto& t : m_tabs) {
+        if (std::find(valid_mru.begin(), valid_mru.end(), t->id) == valid_mru.end()) {
+            valid_mru.push_back(t->id);
+        }
+    }
+    m_mruTabIds = valid_mru;
+    const int active_id = ActiveTab() ? ActiveTab()->id : -1;
+    const int target_id = ComputeNextMruTabId(m_mruTabIds, active_id, reverse);
+    if (target_id == active_id) return false;
+    for (int i = 0; i < static_cast<int>(m_tabs.size()); ++i) {
+        if (m_tabs[i]->id == target_id) {
+            ActivateTab(i);
+            return true;
+        }
+    }
+    return false;
+}
+
 void TabManager::ActivateTab(int index) {
     if (index < 0 || index >= static_cast<int>(m_tabs.size())) return;
     m_activeIndex = index;
+    const int active_tab_id = m_tabs[m_activeIndex]->id;
+    std::erase(m_mruTabIds, active_tab_id);
+    m_mruTabIds.insert(m_mruTabIds.begin(), active_tab_id);
     const uint64_t now = GetTickCount64();
 
     if (!m_tabs[m_activeIndex]->group_name.empty()) {
@@ -1306,6 +1335,21 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
                             }
                         }
 
+                        if (!t->is_internal_page && sender && m_config.ad_shield_enabled && m_config.cosmetic_hiding_enabled) {
+                            const std::string page_host = ExtractHost(WideToUtf8(t->url));
+                            if (!page_host.empty() && !m_config.shield_whitelist.contains(page_host)) {
+                                static constexpr const wchar_t* kCosmeticJs =
+                                    L"(() => {"
+                                    L"  if (document.getElementById('bb-cosmetic-hide')) return;"
+                                    L"  const s = document.createElement('style');"
+                                    L"  s.id = 'bb-cosmetic-hide';"
+                                    L"  s.textContent = 'ins.adsbygoogle,[id^=\"google_ads_iframe\"],[data-ad-slot],iframe[src*=\"doubleclick.net\"],iframe[src*=\"googlesyndication.com\"],.adsbygoogle{display:none!important;visibility:hidden!important;height:0!important;min-height:0!important}';"
+                                    L"  (document.head || document.documentElement).appendChild(s);"
+                                    L"})();";
+                                sender->ExecuteScript(kCosmeticJs, nullptr);
+                            }
+                        }
+
                         if (!t->is_internal_page && t->controller) {
                             const std::string host = ExtractHost(WideToUtf8(t->url));
                             auto zit = m_config.zoom_by_host.find(host);
@@ -1951,7 +1995,8 @@ void TabManager::OpenToolbarFlyout(HINSTANCE hInst, int anchor_right_x, int anch
                                     const std::string val = (sep == std::string::npos) ? "" : body.substr(sep + 2);
                                     const bool should_close =
                                         (act == "nav" || act == "open_url" || act == "open_internal" ||
-                                         act == "open_ext_popup" || act == "import_bookmarks");
+                                         act == "open_ext_popup" || act == "import_bookmarks" ||
+                                         act == "jump_tab" || act == "reopen_tab");
                                     if (should_close) {
                                         CloseExtensionPopup();
                                     }
@@ -2114,7 +2159,8 @@ void TabManager::OpenExtensionPopup(HINSTANCE hInst, int anchor_right_x, int anc
                                     const std::string val = (sep == std::string::npos) ? "" : body.substr(sep + 2);
                                     const bool should_close =
                                         (act == "nav" || act == "open_url" || act == "open_internal" ||
-                                         act == "open_ext_popup" || act == "import_bookmarks");
+                                         act == "open_ext_popup" || act == "import_bookmarks" ||
+                                         act == "jump_tab" || act == "reopen_tab");
                                     if (should_close) {
                                         CloseExtensionPopup();
                                     }
@@ -2337,6 +2383,7 @@ void TabManager::CloseOtherTabs(int index) {
                 if (m_closedTabs.size() > 30) m_closedTabs.erase(m_closedTabs.begin());
             }
             RecycleOrCloseController(*m_tabs[i]);
+            std::erase(m_mruTabIds, cid);
             m_tabs.erase(m_tabs.begin() + i);
             if (m_onTabClosed) m_onTabClosed(cid);
             removed_any = true;
@@ -2363,6 +2410,7 @@ void TabManager::CloseTabsToRight(int index) {
                 if (m_closedTabs.size() > 30) m_closedTabs.erase(m_closedTabs.begin());
             }
             RecycleOrCloseController(*m_tabs[i]);
+            std::erase(m_mruTabIds, cid);
             m_tabs.erase(m_tabs.begin() + i);
             if (m_onTabClosed) m_onTabClosed(cid);
             removed_any = true;
@@ -2934,7 +2982,15 @@ const BrowserTab* TabManager::ActiveTab() const {
 size_t TabManager::SuspendedTabCount() const {
     size_t count = 0;
     for (const auto& t : m_tabs) {
-        if (t->is_suspended) ++count;
+        if (t && t->is_suspended && !t->is_discarded) ++count;
+    }
+    return count;
+}
+
+size_t TabManager::DiscardedTabCount() const {
+    size_t count = 0;
+    for (const auto& t : m_tabs) {
+        if (t && t->is_discarded) ++count;
     }
     return count;
 }

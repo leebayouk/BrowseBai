@@ -137,6 +137,7 @@ public:
     void CloseTab(int index);
     bool ReopenClosedTab();
     void ActivateTab(int index);
+    bool CycleMruTab(bool reverse);
     void MoveTab(int from_index, int to_index);
     void NavigateActive(const std::wstring& raw_input);
     void GoBack();
@@ -246,6 +247,7 @@ public:
     BrowserTab* ActiveTab();
     const BrowserTab* ActiveTab() const;
     size_t SuspendedTabCount() const;
+    size_t DiscardedTabCount() const;
 
 private:
     Microsoft::WRL::ComPtr<ICoreWebView2Profile> GetActiveProfile() const;
@@ -274,6 +276,7 @@ private:
     Microsoft::WRL::ComPtr<ICoreWebView2Environment> m_env;
     std::vector<std::unique_ptr<BrowserTab>> m_tabs;
     std::vector<std::wstring> m_closedTabs;
+    std::vector<int> m_mruTabIds;
     std::vector<std::unique_ptr<DownloadItem>> m_downloads;
     std::vector<PendingPermissionPrompt> m_permQueue;
     std::unordered_set<std::wstring> m_collapsedGroups;

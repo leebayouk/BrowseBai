@@ -176,7 +176,7 @@ public:
     ChromeRenderer() = default;
     ~ChromeRenderer();
 
-    void Initialize(UINT dpi);
+    void Initialize(HWND hwnd, UINT dpi);
     void SetDpi(UINT dpi);
     void SetAccentRgb(uint32_t rgb);
     void ReleaseResources();
@@ -210,7 +210,7 @@ private:
         Microsoft::WRL::ComPtr<ID2D1Bitmap> bitmap;
     };
 
-    bool EnsureRenderTarget();
+    bool EnsureRenderTarget(int w, int h);
     void BuildCachedGeometries();
     void RecreateTextFormats();
     void PaintStripCached(HDC paint_dc, OffscreenStrip& strip, int dest_y, int w, int strip_h,
@@ -230,6 +230,9 @@ private:
     OffscreenStrip m_startStrip;
 
     Microsoft::WRL::ComPtr<ID2D1Factory> m_d2dFactory;
+    HWND m_hwnd = nullptr;
+    Microsoft::WRL::ComPtr<ID2D1RenderTarget> m_rt;
+    Microsoft::WRL::ComPtr<ID2D1HwndRenderTarget> m_hwndTarget;
     Microsoft::WRL::ComPtr<ID2D1DCRenderTarget> m_dcTarget;
     Microsoft::WRL::ComPtr<IDWriteFactory> m_dwrite;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> m_textFormat;

@@ -952,6 +952,7 @@ AccentPalette GetAccentPalette(std::string_view accent_id) {
     if (id == "emerald") return {"emerald", "Emerald", 0x34D399u, "#34d399", "#6ee7b7"};
     if (id == "amber")   return {"amber",   "Amber",   0xFBBF24u, "#fbbf24", "#fde68a"};
     if (id == "rose")    return {"rose",    "Rose",    0xFB7185u, "#fb7185", "#fda4af"};
+    if (id == "neon")    return {"neon",    "Neon",    0x22D3EEu, "#22d3ee", "#c084fc"};
     return {"cyan", "Cyan", 0x38BDF8u, "#38bdf8", "#7dd3fc"};
 }
 
@@ -1644,6 +1645,24 @@ bool StepNavProgress(NavProgressState& st, bool is_loading, float dt_sec) {
 float ComputeExpSmoothAlpha(float dt_sec, float rate) {
     const float dt = std::clamp(dt_sec, 0.001f, 0.05f);
     return std::clamp(1.0f - std::exp(-dt * rate), 0.05f, 1.0f);
+}
+
+
+int ComputeNextMruTabId(const std::vector<int>& mru_ids, int active_id, bool reverse) {
+    if (mru_ids.size() <= 1) return active_id;
+    size_t idx = 0;
+    bool found = false;
+    for (size_t i = 0; i < mru_ids.size(); ++i) {
+        if (mru_ids[i] == active_id) {
+            idx = i;
+            found = true;
+            break;
+        }
+    }
+    if (!found) return mru_ids.front();
+    const size_t n = mru_ids.size();
+    const size_t next = reverse ? ((idx + n - 1) % n) : ((idx + 1) % n);
+    return mru_ids[next];
 }
 
 } // namespace browsebai

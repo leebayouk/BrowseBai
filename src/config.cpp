@@ -95,6 +95,8 @@ AppConfig LoadConfig() {
             cfg.auto_install_updates = (line.substr(12) != "0");
         } else if (line.starts_with("ad_shield=")) {
             cfg.ad_shield_enabled = (line.substr(10) != "0");
+        } else if (line.starts_with("cosmetic_hide=")) {
+            cfg.cosmetic_hiding_enabled = (line.substr(14) != "0");
         } else if (line.starts_with("shield_allow=")) {
             std::string h = line.substr(13);
             while (!h.empty() && std::isspace(static_cast<unsigned char>(h.front()))) h.erase(h.begin());

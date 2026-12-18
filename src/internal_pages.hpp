@@ -43,6 +43,14 @@ struct UiPermissionEntry {
     bool allow = false;
 };
 
+struct UiMediaTabEntry {
+    int tab_index = 0;
+    std::string title;
+    std::string url;
+    bool audible = false;
+    bool muted = false;
+};
+
 struct UiDownloadEntry {
     int id = 0;
     std::string filename;
@@ -53,7 +61,7 @@ struct UiDownloadEntry {
 };
 
 struct UiPageSnapshot {
-    std::string app_version = "1.7.0";
+    std::string app_version = "1.7.1";
     std::string search_engine = "google";
     std::string accent_color = "cyan";
     uint64_t idle_suspend_minutes = 10;
@@ -67,8 +75,11 @@ struct UiPageSnapshot {
     bool show_bookmarks_bar = false;
     bool auto_install_updates = true;
     bool ad_shield_enabled = true;
+    bool cosmetic_hiding_enabled = true;
     size_t open_tabs = 1;
     size_t suspended_tabs = 0;
+    size_t discarded_tabs = 0;
+    uint64_t total_ram_mb = 0;
     std::vector<UiQuickLinkEntry> quick_links;
     std::vector<UiBookmarkEntry> bookmarks;
     std::vector<UiHistoryEntry> history;
@@ -76,6 +87,7 @@ struct UiPageSnapshot {
     std::vector<UiDetectedExtensionEntry> detected_extensions;
     std::vector<UiDownloadEntry> downloads;
     std::vector<UiPermissionEntry> permissions;
+    std::vector<UiMediaTabEntry> media_tabs;
     std::string update_status;
     bool update_available = false;
     bool update_in_progress = false;
@@ -86,6 +98,9 @@ struct UiPageSnapshot {
     bool active_bookmarkable = false;
     std::string active_title;
     std::string active_url;
+    std::string active_host;
+    bool active_site_shield_enabled = true;
+    int active_blocked_count = 0;
 };
 
 std::string SerializeSnapshotJson(const UiPageSnapshot& snap);

@@ -338,7 +338,7 @@ public:
         SetWindowPos(m_hwnd, nullptr, 0, 0, 0, 0,
                      SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
 
-        m_renderer.Initialize(m_dpi);
+        m_renderer.Initialize(m_hwnd, m_dpi);
         ApplyAccentColor();
         CreateChildControls();
         CreateTooltipControl();
@@ -1465,6 +1465,17 @@ private:
             s.active_bookmarkable = (!tab->is_internal_page && !tab->is_native_start && !tab->url.empty());
             s.active_title = WideToUtf8(tab->title);
             s.active_url = WideToUtf8(tab->url);
+            s.active_host = ExtractHost(s.active_url);
+            s.active_site_shield_enabled = m_tabs->IsActiveSiteShieldEnabled();
+            s.active_blocked_count = m_tabs->ActiveTabBlockedCount();
+        }
+        if (m_tabs) {
+            for (int i = 0; i < static_cast<int>(m_tabs->Tabs().size()); ++i) {
+                const auto& t = m_tabs->Tabs()[i];
+                if (t && (t->is_playing_audio || t->is_muted)) {
+                    s.media_tabs.push_back({i, WideToUtf8(t->title), WideToUtf8(t->url), t->is_playing_audio, t->is_muted});
+                }
+            }
         }
         return s;
     }
@@ -1704,6 +1715,45 @@ private:
             try { m_config.tracking_prevention_level = NormalizeTrackingLevel(std::stoi(value)); } catch (...) {}
             ScheduleConfigSave();
             m_tabs->ApplyProfilePreferences();
+            m_tabs->PushSnapshotToInternalTabs();
+            return;
+        }
+        if (action == "toggle_site_shield") {
+            m_tabs->ToggleActiveSiteShield();
+            LayoutControls();
+            InvalidateAllChrome();
+            m_tabs->PushSnapshotToInternalTabs();
+            return;
+        }
+        if (action == "toggle_cosmetic") {
+            m_config.cosmetic_hiding_enabled = (value == "1");
+            ScheduleConfigSave();
+            m_tabs->PushSnapshotToInternalTabs();
+            return;
+        }
+        if (action == "sleep_trim_ram") {
+            const size_t slept = m_tabs->SleepAllBackgroundTabs();
+            TrimHostWorkingSet();
+            m_bannerNotice = L"Slept " + std::to_wstring(slept) + L" background tab(s) and trimmed host RAM.";
+            InvalidateAllChrome();
+            m_tabs->PushSnapshotToInternalTabs();
+            return;
+        }
+        if (action == "jump_tab") {
+            try { m_tabs->ActivateTab(std::stoi(value)); } catch (...) {}
+            LayoutControls();
+            InvalidateAllChrome();
+            return;
+        }
+        if (action == "toggle_tab_mute") {
+            try { m_tabs->ToggleTabMute(std::stoi(value)); } catch (...) {}
+            InvalidateAllChrome();
+            m_tabs->PushSnapshotToInternalTabs();
+            return;
+        }
+        if (action == "toggle_mute_all") {
+            m_tabs->ToggleMuteAllAudibleTabs();
+            InvalidateAllChrome();
             m_tabs->PushSnapshotToInternalTabs();
             return;
         }
@@ -2073,9 +2123,7 @@ private:
             }
         }
         if (vk == VK_TAB && m_tabs->Tabs().size() > 1) {
-            const int count = static_cast<int>(m_tabs->Tabs().size());
-            int next = (m_tabs->ActiveIndex() + (shift ? count - 1 : 1)) % count;
-            m_tabs->ActivateTab(next);
+            m_tabs->CycleMruTab(shift);
             return true;
         }
         return false;
@@ -2508,6 +2556,12 @@ private:
                     }
                     return 0;
                 }
+                if (hit.kind == HitKind::ShieldToggle && m_tabs) {
+                    m_tabs->ToggleActiveSiteShield();
+                    LayoutControls();
+                    InvalidateAllChrome();
+                    return 0;
+                }
                 if (hit.kind == HitKind::Bookmark && m_tabs) {
                     m_tabs->ToggleActiveTabBookmark();
                     InvalidateAllChrome();
@@ -2664,7 +2718,9 @@ private:
                     ClientToScreen(m_hwnd, &anc);
                     m_tabs->OpenToolbarFlyout(m_hInst, anc.x, anc.y, "bookmarks", m_renderer.Metrics().scale);
                 } else if (hit.kind == HitKind::HistoryBtn && m_tabs) {
-                    m_tabs->OpenOrFocusInternalTab(kHistoryUrlW);
+                    POINT anc{static_cast<LONG>(hit.rect.right), static_cast<LONG>(hit.rect.bottom + 4.0f)};
+                    ClientToScreen(m_hwnd, &anc);
+                    m_tabs->OpenToolbarFlyout(m_hInst, anc.x, anc.y, "history", m_renderer.Metrics().scale);
                 } else if (hit.kind == HitKind::Downloads && m_tabs) {
                     POINT anc{static_cast<LONG>(hit.rect.right), static_cast<LONG>(hit.rect.bottom + 4.0f)};
                     ClientToScreen(m_hwnd, &anc);
@@ -2701,9 +2757,9 @@ private:
                 } else if (hit.kind == HitKind::StartAddQuickLink) {
                     ShowAddQuickLinkPopup();
                 } else if (hit.kind == HitKind::ShieldToggle && m_tabs) {
-                    m_tabs->ToggleActiveSiteShield();
-                    LayoutControls();
-                    InvalidateAllChrome();
+                    POINT anc{static_cast<LONG>(hit.rect.left + 350.0f * m_renderer.Metrics().scale), static_cast<LONG>(hit.rect.bottom + 4.0f)};
+                    ClientToScreen(m_hwnd, &anc);
+                    m_tabs->OpenToolbarFlyout(m_hInst, anc.x, anc.y, "shield", m_renderer.Metrics().scale);
                 } else if (hit.kind == HitKind::TabGroupPill && m_tabs && !hit.group_name.empty()) {
                     m_tabs->ToggleGroupCollapse(hit.group_name);
                     LayoutControls();
@@ -2716,7 +2772,9 @@ private:
                     ClientToScreen(m_hwnd, &anc);
                     m_tabs->OpenExtensionPopup(m_hInst, anc.x, anc.y, pe.id, pe.name, pe.enabled, info.url, m_renderer.Metrics().scale);
                 } else if (hit.kind == HitKind::MediaMuteAll && m_tabs) {
-                    m_tabs->ToggleMuteAllAudibleTabs();
+                    POINT anc{static_cast<LONG>(hit.rect.right), static_cast<LONG>(hit.rect.bottom + 4.0f)};
+                    ClientToScreen(m_hwnd, &anc);
+                    m_tabs->OpenToolbarFlyout(m_hInst, anc.x, anc.y, "media", m_renderer.Metrics().scale);
                 } else if (hit.kind == HitKind::BookmarkBarItem && hit.index >= 0 &&
                            hit.index < static_cast<int>(m_config.bookmarks.size()) && m_tabs) {
                     m_tabs->NavigateActive(m_config.bookmarks[static_cast<size_t>(hit.index)].url);
