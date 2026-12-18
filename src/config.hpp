@@ -43,11 +43,13 @@ struct AppConfig {
     bool quick_links_customized = false;
     bool show_bookmarks_bar = false;
     bool auto_install_updates = true;
+    bool ad_shield_enabled = true;
     std::string search_engine = "google";
     std::string accent_color = "cyan";
     std::string last_update_attempt_tag;
     std::wstring home_url = L"browsebai://newtab";
     std::unordered_set<std::string> dismissed_extensions;
+    std::unordered_set<std::string> shield_whitelist;
     std::unordered_map<std::string, bool> site_permissions;
     std::unordered_map<std::string, double> zoom_by_host;
     std::vector<std::string> pinned_extensions;

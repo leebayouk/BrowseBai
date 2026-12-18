@@ -344,52 +344,16 @@ void PurgeStagedExtensionFiles(const std::string& ext_id, const std::string& ext
     }
 }
 
-std::wstring FindExtensionLaunchUrl(const std::wstring& ext_id, const std::wstring& ext_name) {
-    const std::string id_l = ToLowerStr(WideToUtf8(ext_id));
-    const std::string name_l = ToLowerStr(WideToUtf8(ext_name));
-    std::error_code ec;
-
-    auto inspect_dir = [&](const std::filesystem::path& dir) -> std::wstring {
-        const auto mf = dir / L"manifest.json";
-        if (!std::filesystem::exists(mf, ec)) return {};
-        const std::string json = ReadSmallFile(mf);
-        const std::string rel = ExtractManifestPopupOrOptions(json);
-        if (rel.empty()) return {};
-        return L"chrome-extension://" + ext_id + L"/" + Utf8ToWide(rel);
-    };
-
-    const auto bb_ext = GetAppDataDir() / L"Extensions";
-    if (std::filesystem::exists(bb_ext, ec)) {
-        if (std::filesystem::exists(bb_ext / ext_id, ec)) {
-            auto u = inspect_dir(bb_ext / ext_id);
-            if (!u.empty()) return u;
-        }
-        for (const auto& entry : std::filesystem::directory_iterator(bb_ext, ec)) {
-            if (!entry.is_directory()) continue;
-            const auto mf = entry.path() / L"manifest.json";
-            if (!std::filesystem::exists(mf, ec)) continue;
-            const std::string resolved = ToLowerStr(ResolveLocalizedExtensionName(entry.path(), ReadSmallFile(mf)));
-            if (!name_l.empty() && resolved == name_l) {
-                auto u = inspect_dir(entry.path());
-                if (!u.empty()) return u;
-            }
-        }
-    }
-
-    const auto prof_ext = GetAppDataDir() / L"Profile" / L"EBWebView" / L"Default" / L"Extensions" / ext_id;
-    if (std::filesystem::exists(prof_ext, ec)) {
-        for (const auto& ver : std::filesystem::directory_iterator(prof_ext, ec)) {
-            if (ver.is_directory()) {
-                auto u = inspect_dir(ver.path());
-                if (!u.empty()) return u;
-            }
-        }
-    }
-    return {};
-}
-
-
 namespace {
+
+std::string NormalizeAlnumLower(std::string_view s) {
+    std::string out;
+    out.reserve(s.size());
+    for (unsigned char c : s) {
+        if (std::isalnum(c)) out.push_back(static_cast<char>(std::tolower(c)));
+    }
+    return out;
+}
 
 bool DecodeImageFileToPbgra(const std::filesystem::path& file_path,
                             uint32_t& out_w, uint32_t& out_h, std::vector<uint8_t>& out_bgra) {
@@ -444,25 +408,59 @@ bool DecodeImageFileToPbgra(const std::filesystem::path& file_path,
 }
 
 std::filesystem::path LocateExtensionManifestDir(const std::wstring& ext_id, const std::wstring& ext_name) {
+    const std::string id_utf8 = WideToUtf8(ext_id);
     const std::string name_l = ToLowerStr(WideToUtf8(ext_name));
+    const std::string name_alnum = NormalizeAlnumLower(name_l);
     std::error_code ec;
 
+    // 1. Authoritative source: WebView2 Preferences / Secure Preferences JSON maps ext_id -> exact path
+    const std::filesystem::path pref_files[] = {
+        GetAppDataDir() / L"Profile" / L"EBWebView" / L"Default" / L"Preferences",
+        GetAppDataDir() / L"Profile" / L"EBWebView" / L"Default" / L"Secure Preferences",
+    };
+    for (const auto& pf : pref_files) {
+        if (!std::filesystem::exists(pf, ec)) continue;
+        const std::string pref_json = ReadSmallFile(pf);
+        const std::string raw_path = ExtractExtensionPathFromPreferences(pref_json, id_utf8);
+        if (!raw_path.empty()) {
+            std::filesystem::path p(Utf8ToWide(raw_path));
+            if (p.is_relative()) {
+                p = GetAppDataDir() / L"Profile" / L"EBWebView" / L"Default" / L"Extensions" / p;
+            }
+            if (std::filesystem::exists(p / L"manifest.json", ec)) {
+                return p;
+            }
+        }
+    }
+
+    // 2. Direct & recursive scan inside %LOCALAPPDATA%\BrowseBai\Extensions
     const auto bb_ext = GetAppDataDir() / L"Extensions";
     if (std::filesystem::exists(bb_ext, ec)) {
         if (std::filesystem::exists(bb_ext / ext_id / L"manifest.json", ec)) {
             return bb_ext / ext_id;
         }
-        for (const auto& entry : std::filesystem::directory_iterator(bb_ext, ec)) {
-            if (!entry.is_directory()) continue;
-            const auto mf = entry.path() / L"manifest.json";
-            if (!std::filesystem::exists(mf, ec)) continue;
-            const std::string resolved = ToLowerStr(ResolveLocalizedExtensionName(entry.path(), ReadSmallFile(mf)));
+        std::filesystem::path fuzzy_match;
+        for (const auto& entry : std::filesystem::recursive_directory_iterator(
+                 bb_ext, std::filesystem::directory_options::skip_permission_denied, ec)) {
+            if (!entry.is_regular_file() || entry.path().filename() != L"manifest.json") continue;
+            const auto dir = entry.path().parent_path();
+            const std::string resolved = ToLowerStr(ResolveLocalizedExtensionName(dir, ReadSmallFile(entry.path())));
             if (!name_l.empty() && resolved == name_l) {
-                return entry.path();
+                return dir;
+            }
+            if (fuzzy_match.empty() && !name_alnum.empty() && !resolved.empty()) {
+                const std::string res_alnum = NormalizeAlnumLower(resolved);
+                if (res_alnum == name_alnum ||
+                    (name_alnum.size() >= 6 && res_alnum.find(name_alnum) != std::string::npos) ||
+                    (res_alnum.size() >= 6 && name_alnum.find(res_alnum) != std::string::npos)) {
+                    fuzzy_match = dir;
+                }
             }
         }
+        if (!fuzzy_match.empty()) return fuzzy_match;
     }
 
+    // 3. WebView2 Profile Extensions folder
     const auto prof_ext = GetAppDataDir() / L"Profile" / L"EBWebView" / L"Default" / L"Extensions" / ext_id;
     if (std::filesystem::exists(prof_ext, ec)) {
         for (const auto& ver : std::filesystem::directory_iterator(prof_ext, ec)) {
@@ -471,10 +469,65 @@ std::filesystem::path LocateExtensionManifestDir(const std::wstring& ext_id, con
             }
         }
     }
+
+    // 4. Fallback: check local Edge / Chrome / Brave extension folders by ID
+    PWSTR local_app = nullptr;
+    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &local_app)) && local_app) {
+        const std::filesystem::path base(local_app);
+        CoTaskMemFree(local_app);
+        const std::filesystem::path roots[] = {
+            base / L"BraveSoftware" / L"Brave-Browser" / L"User Data" / L"Default" / L"Extensions" / ext_id,
+            base / L"Google" / L"Chrome" / L"User Data" / L"Default" / L"Extensions" / ext_id,
+            base / L"Microsoft" / L"Edge" / L"User Data" / L"Default" / L"Extensions" / ext_id,
+        };
+        for (const auto& r : roots) {
+            if (!std::filesystem::exists(r, ec)) continue;
+            for (const auto& ver : std::filesystem::directory_iterator(r, ec)) {
+                if (ver.is_directory() && std::filesystem::exists(ver.path() / L"manifest.json", ec)) {
+                    return ver.path();
+                }
+            }
+        }
+    }
     return {};
 }
 
+std::filesystem::path FindFallbackIconFile(const std::filesystem::path& dir) {
+    std::error_code ec;
+    std::filesystem::path best;
+    int best_score = -1;
+    for (const auto& entry : std::filesystem::recursive_directory_iterator(
+             dir, std::filesystem::directory_options::skip_permission_denied, ec)) {
+        if (!entry.is_regular_file()) continue;
+        const std::string ext = ToLowerStr(WideToUtf8(entry.path().extension().wstring()));
+        if (ext != ".png" && ext != ".ico") continue;
+        const std::string fn = ToLowerStr(WideToUtf8(entry.path().filename().wstring()));
+        int score = 1;
+        if (fn.find("icon") != std::string::npos || fn.find("logo") != std::string::npos) score += 10;
+        if (fn.find("32") != std::string::npos || fn.find("48") != std::string::npos || fn.find("64") != std::string::npos) score += 6;
+        if (fn.find("128") != std::string::npos) score += 4;
+        if (fn.find("disabled") != std::string::npos || fn.find("gray") != std::string::npos || fn.find("off") != std::string::npos) score -= 8;
+        if (score > best_score) {
+            best_score = score;
+            best = entry.path();
+        }
+    }
+    return best;
+}
+
 } // namespace
+
+ExtensionLaunchInfo FindExtensionLaunchInfo(const std::wstring& ext_id, const std::wstring& ext_name) {
+    const auto dir = LocateExtensionManifestDir(ext_id, ext_name);
+    if (dir.empty()) return {};
+    const auto target = ExtractManifestUiTarget(ReadSmallFile(dir / L"manifest.json"));
+    if (target.rel_path.empty()) return {};
+    return {L"chrome-extension://" + ext_id + L"/" + Utf8ToWide(target.rel_path), target.is_popup};
+}
+
+std::wstring FindExtensionLaunchUrl(const std::wstring& ext_id, const std::wstring& ext_name) {
+    return FindExtensionLaunchInfo(ext_id, ext_name).url;
+}
 
 bool LoadExtensionIconPbgra(const std::wstring& ext_id, const std::wstring& ext_name,
                             uint32_t& out_w, uint32_t& out_h, std::vector<uint8_t>& out_bgra) {
@@ -482,8 +535,15 @@ bool LoadExtensionIconPbgra(const std::wstring& ext_id, const std::wstring& ext_
     if (dir.empty()) return false;
     const std::string json = ReadSmallFile(dir / L"manifest.json");
     const std::string rel = ExtractManifestIconPath(json);
-    if (rel.empty()) return false;
-    return DecodeImageFileToPbgra(dir / Utf8ToWide(rel), out_w, out_h, out_bgra);
+    if (!rel.empty() && DecodeImageFileToPbgra(dir / Utf8ToWide(rel), out_w, out_h, out_bgra)) {
+        return true;
+    }
+    // Fallback: locate the best PNG/ICO icon inside the extension folder
+    const auto fb = FindFallbackIconFile(dir);
+    if (!fb.empty()) {
+        return DecodeImageFileToPbgra(fb, out_w, out_h, out_bgra);
+    }
+    return false;
 }
 
 std::vector<DetectedExtension> ScanLocalExtensions(

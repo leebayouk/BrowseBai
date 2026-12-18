@@ -1,4 +1,6 @@
 #include "app_menu.hpp"
+#include "config.hpp"
+#include "core_logic.hpp"
 #include "version.hpp"
 
 #include <windowsx.h>
@@ -126,6 +128,9 @@ void AppMenuPopup::BuildRows() {
     add_action(AppMenuCommand::NewWindow, IconKind::NewWindow, L"New window", L"Ctrl+N");
     add_action(AppMenuCommand::ReopenClosedTab, IconKind::ReopenTab, L"Reopen closed tab", L"Ctrl+Shift+T");
     add_action(AppMenuCommand::TabSwitcher, IconKind::TabStack, L"Tab switcher...", L"Ctrl+Shift+A");
+    add_action(AppMenuCommand::SplitView, IconKind::SplitPane,
+               m_state.split_view_active ? L"Exit split view" : L"Split view", L"Ctrl+Shift+V");
+    add_action(AppMenuCommand::SleepBackgroundTabs, IconKind::SleepMoon, L"Sleep background tabs", L"Ctrl+Shift+S");
 
     add_sep();
     add_section(L"LIBRARY");
@@ -165,7 +170,10 @@ void AppMenuPopup::BuildRows() {
 
     {
         const float fh = 25.0f * s;
-        std::wstring ver = L"BrowseBai v" + std::wstring(kAppVersion);
+        std::wstring ver = L"v" + std::wstring(kAppVersion);
+        if (m_state.combined_ram_bytes > 0) {
+            ver += L" \u2022 " + Utf8ToWide(FormatBytes(m_state.combined_ram_bytes));
+        }
         m_rows.push_back({RowKind::Footer, AppMenuCommand::None, IconKind::UpdateSpark, ver, L"", y, y + fh});
         m_subHits.push_back({AppMenuCommand::CheckUpdates,
                              D2D1::RectF(wf - 108.0f * s, y + 2.0f * s, wf - 8.0f * s, y + fh - 2.0f * s), true});
@@ -466,6 +474,20 @@ void AppMenuPopup::DrawOriginalIcon(IconKind icon, const D2D1_RECT_F& r, ID2D1Br
             m_dcTarget->DrawLine({cx, cy - 2.5f * s}, {cx, cy + 2.8f * s}, m_brAccent.Get(), lw, st);
             m_dcTarget->DrawLine({cx - 2.5f * s, cy + 0.5f * s}, {cx, cy + 3.0f * s}, m_brAccent.Get(), lw, st);
             m_dcTarget->DrawLine({cx + 2.5f * s, cy + 0.5f * s}, {cx, cy + 3.0f * s}, m_brAccent.Get(), lw, st);
+            break;
+
+        case IconKind::SplitPane:
+            m_dcTarget->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(cx - 6.2f * s, cy - 5.0f * s, cx + 6.2f * s, cy + 5.0f * s), 2.0f * s, 2.0f * s), brush, lw, st);
+            m_dcTarget->DrawLine({cx, cy - 4.6f * s}, {cx, cy + 4.6f * s}, m_brAccent.Get(), lw, st);
+            break;
+
+        case IconKind::SleepMoon:
+            m_dcTarget->DrawLine({cx - 5.0f * s, cy - 4.0f * s}, {cx + 1.0f * s, cy - 4.0f * s}, m_brAccent.Get(), lw, st);
+            m_dcTarget->DrawLine({cx + 1.0f * s, cy - 4.0f * s}, {cx - 5.0f * s, cy + 2.0f * s}, m_brAccent.Get(), lw, st);
+            m_dcTarget->DrawLine({cx - 5.0f * s, cy + 2.0f * s}, {cx + 1.0f * s, cy + 2.0f * s}, m_brAccent.Get(), lw, st);
+            m_dcTarget->DrawLine({cx + 2.0f * s, cy + 0.5f * s}, {cx + 5.8f * s, cy + 0.5f * s}, brush, lw, st);
+            m_dcTarget->DrawLine({cx + 5.8f * s, cy + 0.5f * s}, {cx + 2.0f * s, cy + 5.0f * s}, brush, lw, st);
+            m_dcTarget->DrawLine({cx + 2.0f * s, cy + 5.0f * s}, {cx + 5.8f * s, cy + 5.0f * s}, brush, lw, st);
             break;
 
         case IconKind::TabStack:

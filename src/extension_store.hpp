@@ -32,6 +32,11 @@ StoreDownloadResult DownloadExtensionFromStore(const std::string& url_or_id,
                                                ExtensionStoreKind default_store);
 
 void PurgeStagedExtensionFiles(const std::string& ext_id, const std::string& ext_name);
+struct ExtensionLaunchInfo {
+    std::wstring url;
+    bool is_popup = false;
+};
+ExtensionLaunchInfo FindExtensionLaunchInfo(const std::wstring& ext_id, const std::wstring& ext_name);
 std::wstring FindExtensionLaunchUrl(const std::wstring& ext_id, const std::wstring& ext_name);
 bool LoadExtensionIconPbgra(const std::wstring& ext_id, const std::wstring& ext_name,
                             uint32_t& out_w, uint32_t& out_h, std::vector<uint8_t>& out_bgra);

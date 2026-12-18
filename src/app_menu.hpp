@@ -32,6 +32,8 @@ enum class AppMenuCommand {
     FindInPage,
     SavePage,
     TabSwitcher,
+    SplitView,
+    SleepBackgroundTabs,
     PictureInPicture,
     ToggleMuteAll,
     DevTools,
@@ -46,6 +48,8 @@ struct AppMenuState {
     bool update_available = false;
     bool has_audible_tab = false;
     bool all_audible_muted = false;
+    bool split_view_active = false;
+    int64_t combined_ram_bytes = 0;
     int zoom_percent = 100;
     float dpi_scale = 1.0f;
     uint32_t accent_rgb = 0x38BDF8u;
@@ -89,6 +93,8 @@ private:
         FindPage,
         SavePage,
         TabStack,
+        SplitPane,
+        SleepMoon,
         PipWindow,
         AudioMute,
         DevCode,

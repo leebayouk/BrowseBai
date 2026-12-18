@@ -10,6 +10,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 #include "config.hpp"
@@ -68,6 +69,8 @@ struct TabTokens {
     EventRegistrationToken favicon{};
     EventRegistrationToken status_bar{};
     EventRegistrationToken permission{};
+    EventRegistrationToken web_res{};
+    EventRegistrationToken ctx_menu{};
 };
 
 struct PendingPermissionPrompt {
@@ -94,6 +97,10 @@ struct BrowserTab {
     bool is_muted = false;
     double zoom_factor = 1.0;
     uint64_t last_active_ms = 0;
+    int blocked_count = 0;
+    uint64_t last_block_ui_ms = 0;
+    std::wstring group_name;
+    uint32_t group_color = 0;
     TabFavicon favicon{};
 
     Microsoft::WRL::ComPtr<ICoreWebView2Controller> controller;
@@ -115,7 +122,8 @@ public:
                     std::function<void(const std::wstring& status_url)> on_hover_url,
                     std::function<void(int current, int total)> on_find_count,
                     std::function<void(int tab_id)> on_tab_closed,
-                    std::function<void()> on_config_dirty);
+                    std::function<void()> on_config_dirty,
+                    const std::wstring& startup_url = L"");
 
     int CreateTab(const std::wstring& initial_url, bool activate = true, bool is_private = false, bool lazy = false);
     int OpenOrFocusInternalTab(const std::wstring& internal_url);
@@ -130,6 +138,7 @@ public:
     void ResizeViewport(const RECT& bounds);
     void CheckIdleSuspension();
     void SetWindowMinimized(bool minimized);
+    size_t SleepAllBackgroundTabs();
     void FlushDirtyConfig();
     void PushSnapshotToInternalTabs();
     void ApplyProfilePreferences();
@@ -151,6 +160,32 @@ public:
     void DuplicateTab(int index);
     void CloseOtherTabs(int index);
     void CloseTabsToRight(int index);
+
+    // Native Ad Shield
+    bool IsActiveSiteShieldEnabled() const;
+    int ActiveTabBlockedCount() const;
+    void ToggleActiveSiteShield();
+
+    // Side-by-Side Split View
+    bool HasSplitView() const;
+    int SplitTabIndex() const;
+    float SplitRatio() const { return m_splitRatio; }
+    int SplitDividerX() const;
+    void ToggleSplitViewWithTab(int index);
+    void CloseSplitView();
+    void SetSplitRatio(float ratio);
+
+    // Colored Collapsible Tab Groups
+    void SetTabGroup(int index, const std::wstring& name, uint32_t color_rgb);
+    void ClearTabGroup(int index);
+    void ToggleGroupCollapse(const std::wstring& group_name);
+    bool IsGroupCollapsed(const std::wstring& group_name) const;
+
+    // Floating Extension Popup UI
+    void OpenExtensionPopup(HINSTANCE hInst, int anchor_right_x, int anchor_top_y,
+                            const std::wstring& ext_id, const std::wstring& url, float dpi_scale);
+    void CloseExtensionPopup();
+    bool IsExtensionPopupOpenFor(const std::wstring& ext_id) const;
 
     // Zoom
     void AdjustZoom(double delta);
@@ -209,6 +244,9 @@ private:
     BrowserTab* FindTabById(int tab_id);
     DownloadItem* FindDownloadById(int dl_id);
     void NotifyChanged(bool sync_url_bar);
+    void LayoutVisibleControllers();
+    void ResizeExtPopupToContent();
+    static LRESULT CALLBACK ExtPopupWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
 
     HWND m_hwnd = nullptr;
     AppConfig& m_config;
@@ -218,6 +256,17 @@ private:
     std::vector<std::wstring> m_closedTabs;
     std::vector<std::unique_ptr<DownloadItem>> m_downloads;
     std::vector<PendingPermissionPrompt> m_permQueue;
+    std::unordered_set<std::wstring> m_collapsedGroups;
+    std::wstring m_startupUrl;
+    int m_splitTabId = -1;
+    float m_splitRatio = 0.5f;
+    HWND m_extPopupHwnd = nullptr;
+    std::wstring m_extPopupId;
+    int m_extPopupAnchorX = 0;
+    int m_extPopupAnchorY = 0;
+    float m_extPopupScale = 1.0f;
+    Microsoft::WRL::ComPtr<ICoreWebView2Controller> m_extPopupCtrl;
+    Microsoft::WRL::ComPtr<ICoreWebView2> m_extPopupWebView;
     int m_activeIndex = -1;
     int m_nextTabId = 1;
     int m_nextDownloadId = 1;

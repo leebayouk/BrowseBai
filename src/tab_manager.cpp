@@ -3,6 +3,7 @@
 #include "extension_store.hpp"
 
 #include <WebView2EnvironmentOptions.h>
+#include <dwmapi.h>
 #include <shellapi.h>
 #include <shlwapi.h>
 #include <wincodec.h>
@@ -17,6 +18,26 @@ using Microsoft::WRL::ComPtr;
 namespace browsebai {
 
 namespace {
+
+
+void CopyTextToClipboard(HWND owner, const std::wstring& text) {
+    if (text.empty()) return;
+    if (!OpenClipboard(owner)) return;
+    EmptyClipboard();
+    const size_t bytes = (text.size() + 1) * sizeof(wchar_t);
+    HGLOBAL hMem = GlobalAlloc(GMEM_MOVEABLE, bytes);
+    if (hMem) {
+        void* ptr = GlobalLock(hMem);
+        if (ptr) {
+            memcpy(ptr, text.c_str(), bytes);
+            GlobalUnlock(hMem);
+            SetClipboardData(CF_UNICODETEXT, hMem);
+        } else {
+            GlobalFree(hMem);
+        }
+    }
+    CloseClipboard();
+}
 
 std::wstring JsEscapeW(const std::wstring& w) {
     std::wstring out;
@@ -165,6 +186,7 @@ TabManager::~TabManager() {
     if (m_alive) {
         m_alive->store(false, std::memory_order_release);
     }
+    CloseExtensionPopup();
     for (auto& dl : m_downloads) {
         if (dl) UnregisterDownloadTokens(*dl);
     }
@@ -208,6 +230,11 @@ void TabManager::UnregisterTabTokens(BrowserTab& tab) {
         if (tab.tokens.new_win.value) tab.webview->remove_NewWindowRequested(tab.tokens.new_win);
         if (tab.tokens.proc_failed.value) tab.webview->remove_ProcessFailed(tab.tokens.proc_failed);
         if (tab.tokens.permission.value) tab.webview->remove_PermissionRequested(tab.tokens.permission);
+        if (tab.tokens.web_res.value) tab.webview->remove_WebResourceRequested(tab.tokens.web_res);
+        ComPtr<ICoreWebView2_11> wv11;
+        if (SUCCEEDED(tab.webview.As(&wv11)) && wv11) {
+            if (tab.tokens.ctx_menu.value) wv11->remove_ContextMenuRequested(tab.tokens.ctx_menu);
+        }
 
         ComPtr<ICoreWebView2_8> wv8;
         if (SUCCEEDED(tab.webview.As(&wv8)) && wv8) {
@@ -239,7 +266,9 @@ void TabManager::Initialize(std::function<void(bool sync_url_bar)> on_state_chan
                             std::function<void(const std::wstring& status_url)> on_hover_url,
                             std::function<void(int current, int total)> on_find_count,
                             std::function<void(int tab_id)> on_tab_closed,
-                            std::function<void()> on_config_dirty) {
+                            std::function<void()> on_config_dirty,
+                            const std::wstring& startup_url) {
+    m_startupUrl = startup_url;
     m_onStateChanged = std::move(on_state_changed);
     m_onFullscreenChanged = std::move(on_fullscreen_changed);
     m_onAccelerator = std::move(on_accelerator);
@@ -295,7 +324,9 @@ void TabManager::Initialize(std::function<void(bool sync_url_bar)> on_state_chan
                 m_envReady = true;
 
                 if (m_tabs.empty()) {
-                    if (m_config.restore_session && !m_config.session_tabs.empty()) {
+                    if (!m_startupUrl.empty()) {
+                        CreateTab(m_startupUrl, true, false);
+                    } else if (m_config.restore_session && !m_config.session_tabs.empty()) {
                         for (size_t i = 0; i < m_config.session_tabs.size(); ++i) {
                             const bool is_last = (i + 1 == m_config.session_tabs.size());
                             CreateTab(m_config.session_tabs[i], is_last, false, !is_last);
@@ -359,6 +390,7 @@ void TabManager::CloseTab(int index) {
     if (index < 0 || index >= static_cast<int>(m_tabs.size())) return;
     const bool was_fs = m_tabs[index]->contains_fullscreen;
     const int closed_id = m_tabs[index]->id;
+    if (closed_id == m_splitTabId) m_splitTabId = -1;
     if (!m_tabs[index]->is_private && IsRestorableTabUrl(WideToUtf8(m_tabs[index]->url))) {
         m_closedTabs.push_back(m_tabs[index]->url);
         if (m_closedTabs.size() > 30) {
@@ -418,10 +450,18 @@ void TabManager::ActivateTab(int index) {
     m_activeIndex = index;
     const uint64_t now = GetTickCount64();
 
+    if (!m_tabs[m_activeIndex]->group_name.empty()) {
+        m_collapsedGroups.erase(m_tabs[m_activeIndex]->group_name);
+    }
+    if (m_tabs[m_activeIndex]->id == m_splitTabId) {
+        m_splitTabId = -1;
+    }
+
     for (int i = 0; i < static_cast<int>(m_tabs.size()); ++i) {
         auto& tab = m_tabs[i];
         const bool active = (i == m_activeIndex);
-        if (active) {
+        const bool is_split = (m_splitTabId != -1 && tab->id == m_splitTabId);
+        if (active || is_split) {
             tab->last_active_ms = now;
             if (tab->is_suspended) {
                 tab->is_suspended = false;
@@ -447,13 +487,8 @@ void TabManager::ActivateTab(int index) {
                 wv19->put_MemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW);
             }
         }
-        if (tab->controller) {
-            tab->controller->put_IsVisible(active ? TRUE : FALSE);
-            if (active) {
-                tab->controller->put_Bounds(m_viewport);
-            }
-        }
     }
+    LayoutVisibleControllers();
     if (m_onHoverUrl) m_onHoverUrl(L"");
     if (m_onFullscreenChanged) {
         const auto* active = ActiveTab();
@@ -588,9 +623,7 @@ void TabManager::AttachWebViewToTab(int tab_id) {
                 COREWEBVIEW2_COLOR dark_bg{255, 14, 18, 26};
                 ctrl2->put_DefaultBackgroundColor(dark_bg);
             }
-            const bool is_active = (ActiveTab() == tab);
-            controller->put_Bounds(m_viewport);
-            controller->put_IsVisible(is_active ? TRUE : FALSE);
+            LayoutVisibleControllers();
             controller->put_ZoomFactor(tab->zoom_factor);
 
             controller->add_AcceleratorKeyPressed(
@@ -632,6 +665,139 @@ void TabManager::AttachWebViewToTab(int tab_id) {
                 settings->put_IsStatusBarEnabled(FALSE);
                 settings->put_AreDevToolsEnabled(TRUE);
                 settings->put_IsWebMessageEnabled(TRUE);
+            }
+
+            // Native Network-Level Ad & Tracker Shield (WebResourceRequested)
+            tab->webview->AddWebResourceRequestedFilter(L"*", COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL);
+            tab->webview->add_WebResourceRequested(
+                Callback<ICoreWebView2WebResourceRequestedEventHandler>(
+                    [this, alive, tab_id](ICoreWebView2*, ICoreWebView2WebResourceRequestedEventArgs* args) -> HRESULT {
+                        if (!alive->load(std::memory_order_acquire) || !args || !m_env) return S_OK;
+                        if (!m_config.ad_shield_enabled) return S_OK;
+                        BrowserTab* t = FindTabById(tab_id);
+                        if (!t || t->is_internal_page) return S_OK;
+
+                        const std::string page_host = ExtractHost(WideToUtf8(t->url));
+                        if (!page_host.empty() && m_config.shield_whitelist.contains(page_host)) {
+                            return S_OK;
+                        }
+
+                        ComPtr<ICoreWebView2WebResourceRequest> req;
+                        if (FAILED(args->get_Request(&req)) || !req) return S_OK;
+                        LPWSTR uri_raw = nullptr;
+                        if (FAILED(req->get_Uri(&uri_raw)) || !uri_raw) return S_OK;
+                        const std::string req_url = WideToUtf8(uri_raw);
+                        CoTaskMemFree(uri_raw);
+
+                        if (IsBlockedAdOrTrackerUrl(req_url, page_host)) {
+                            ComPtr<ICoreWebView2WebResourceResponse> empty_resp;
+                            if (SUCCEEDED(m_env->CreateWebResourceResponse(
+                                    nullptr, 204, L"Blocked", L"Content-Type: text/plain", &empty_resp)) && empty_resp) {
+                                args->put_Response(empty_resp.Get());
+                                ++t->blocked_count;
+                                const uint64_t now = GetTickCount64();
+                                if (!ShouldThrottleEvent(now, t->last_block_ui_ms, 200)) {
+                                    t->last_block_ui_ms = now;
+                                    if (ActiveTab() == t) NotifyChanged(false);
+                                }
+                            }
+                        }
+                        return S_OK;
+                    }).Get(), &tab->tokens.web_res);
+
+            // Smarter Context Menu: Open link in InPrivate, Copy clean link, Search selection
+            ComPtr<ICoreWebView2_11> wv11;
+            if (SUCCEEDED(tab->webview.As(&wv11)) && wv11) {
+                wv11->add_ContextMenuRequested(
+                    Callback<ICoreWebView2ContextMenuRequestedEventHandler>(
+                        [this, alive](ICoreWebView2*, ICoreWebView2ContextMenuRequestedEventArgs* args) -> HRESULT {
+                            if (!alive->load(std::memory_order_acquire) || !args || !m_env) return S_OK;
+                            ComPtr<ICoreWebView2Environment9> env9;
+                            if (FAILED(m_env.As(&env9)) || !env9) return S_OK;
+
+                            ComPtr<ICoreWebView2ContextMenuTarget> target;
+                            ComPtr<ICoreWebView2ContextMenuItemCollection> items;
+                            if (FAILED(args->get_ContextMenuTarget(&target)) || !target ||
+                                FAILED(args->get_MenuItems(&items)) || !items) {
+                                return S_OK;
+                            }
+
+                            BOOL has_link = FALSE;
+                            target->get_HasLinkUri(&has_link);
+                            if (has_link) {
+                                LPWSTR link_raw = nullptr;
+                                if (SUCCEEDED(target->get_LinkUri(&link_raw)) && link_raw && link_raw[0]) {
+                                    std::wstring link_url(link_raw);
+                                    CoTaskMemFree(link_raw);
+
+                                    ComPtr<ICoreWebView2ContextMenuItem> priv_item;
+                                    if (SUCCEEDED(env9->CreateContextMenuItem(
+                                            L"Open link in InPrivate tab", nullptr,
+                                            COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_COMMAND, &priv_item)) && priv_item) {
+                                        priv_item->add_CustomItemSelected(
+                                            Callback<ICoreWebView2CustomItemSelectedEventHandler>(
+                                                [this, alive, link_url](ICoreWebView2ContextMenuItem*, IUnknown*) -> HRESULT {
+                                                    if (alive->load(std::memory_order_acquire)) {
+                                                        CreateTab(link_url, true, true);
+                                                    }
+                                                    return S_OK;
+                                                }).Get(), nullptr);
+                                        items->InsertValueAtIndex(0, priv_item.Get());
+                                    }
+
+                                    ComPtr<ICoreWebView2ContextMenuItem> clean_item;
+                                    if (SUCCEEDED(env9->CreateContextMenuItem(
+                                            L"Copy clean link (strip trackers)", nullptr,
+                                            COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_COMMAND, &clean_item)) && clean_item) {
+                                        clean_item->add_CustomItemSelected(
+                                            Callback<ICoreWebView2CustomItemSelectedEventHandler>(
+                                                [this, alive, link_url](ICoreWebView2ContextMenuItem*, IUnknown*) -> HRESULT {
+                                                    if (alive->load(std::memory_order_acquire)) {
+                                                        const std::string cleaned = StripTrackingParams(WideToUtf8(link_url));
+                                                        CopyTextToClipboard(m_hwnd, Utf8ToWide(cleaned));
+                                                    }
+                                                    return S_OK;
+                                                }).Get(), nullptr);
+                                        items->InsertValueAtIndex(1, clean_item.Get());
+                                    }
+                                } else if (link_raw) {
+                                    CoTaskMemFree(link_raw);
+                                }
+                            }
+
+                            BOOL has_sel = FALSE;
+                            target->get_HasSelection(&has_sel);
+                            if (has_sel) {
+                                LPWSTR sel_raw = nullptr;
+                                if (SUCCEEDED(target->get_SelectionText(&sel_raw)) && sel_raw && sel_raw[0]) {
+                                    std::wstring sel_text(sel_raw);
+                                    CoTaskMemFree(sel_raw);
+                                    std::wstring label = L"Search \"" +
+                                        (sel_text.size() > 26 ? sel_text.substr(0, 26) + L"..." : sel_text) +
+                                        L"\" in new tab";
+                                    ComPtr<ICoreWebView2ContextMenuItem> search_item;
+                                    if (SUCCEEDED(env9->CreateContextMenuItem(
+                                            label.c_str(), nullptr,
+                                            COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_COMMAND, &search_item)) && search_item) {
+                                        search_item->add_CustomItemSelected(
+                                            Callback<ICoreWebView2CustomItemSelectedEventHandler>(
+                                                [this, alive, sel_text](ICoreWebView2ContextMenuItem*, IUnknown*) -> HRESULT {
+                                                    if (alive->load(std::memory_order_acquire)) {
+                                                        const std::string qurl = NormalizeAddressInput(
+                                                            WideToUtf8(sel_text),
+                                                            GetSearchEngineTemplate(m_config.search_engine));
+                                                        CreateTab(Utf8ToWide(qurl), true, false);
+                                                    }
+                                                    return S_OK;
+                                                }).Get(), nullptr);
+                                        items->InsertValueAtIndex(0, search_item.Get());
+                                    }
+                                } else if (sel_raw) {
+                                    CoTaskMemFree(sel_raw);
+                                }
+                            }
+                            return S_OK;
+                        }).Get(), &tab->tokens.ctx_menu);
             }
 
             // Site Permissions Manager (Camera, Microphone, Notifications, Geolocation, Clipboard)
@@ -920,6 +1086,7 @@ void TabManager::AttachWebViewToTab(int tab_id) {
                             }
                         }
                         t->is_loading = true;
+                        t->blocked_count = 0;
                         NotifyChanged(true);
                         return S_OK;
                     }).Get(), &tab->tokens.nav_start);
@@ -1087,11 +1254,34 @@ void TabManager::ReloadOrStop() {
     }
 }
 
+void TabManager::LayoutVisibleControllers() {
+    const int active_id = (ActiveTab()) ? ActiveTab()->id : -1;
+    const bool has_split = HasSplitView();
+    const int div_x = SplitDividerX();
+    constexpr int kDividerHalf = 3;
+    RECT left_rc = m_viewport;
+    RECT right_rc = m_viewport;
+    if (has_split) {
+        left_rc.right = std::max<LONG>(left_rc.left + 80, div_x - kDividerHalf);
+        right_rc.left = std::min<LONG>(right_rc.right - 80, div_x + kDividerHalf);
+    }
+    for (auto& tab : m_tabs) {
+        if (!tab || !tab->controller) continue;
+        if (tab->id == active_id) {
+            tab->controller->put_IsVisible(TRUE);
+            tab->controller->put_Bounds(has_split ? left_rc : m_viewport);
+        } else if (has_split && tab->id == m_splitTabId) {
+            tab->controller->put_IsVisible(TRUE);
+            tab->controller->put_Bounds(right_rc);
+        } else {
+            tab->controller->put_IsVisible(FALSE);
+        }
+    }
+}
+
 void TabManager::ResizeViewport(const RECT& bounds) {
     m_viewport = bounds;
-    if (auto* tab = ActiveTab(); tab && tab->controller) {
-        tab->controller->put_Bounds(m_viewport);
-    }
+    LayoutVisibleControllers();
 }
 
 void TabManager::FlushDirtyConfig() {
@@ -1111,7 +1301,7 @@ void TabManager::CheckIdleSuspension() {
     for (int i = 0; i < static_cast<int>(m_tabs.size()); ++i) {
         auto& tab = m_tabs[i];
         TabSuspendState st{};
-        st.is_active = (i == m_activeIndex);
+        st.is_active = (i == m_activeIndex) || (m_splitTabId != -1 && tab->id == m_splitTabId);
         st.is_pinned = tab->is_pinned;
         st.is_audible = tab->is_playing_audio;
         st.is_suspended = tab->is_suspended;
@@ -1152,6 +1342,392 @@ void TabManager::SetWindowMinimized(bool minimized) {
             minimized ? COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW
                       : COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL);
     }
+}
+
+size_t TabManager::SleepAllBackgroundTabs() {
+    size_t count = 0;
+    auto alive = m_alive;
+    for (int i = 0; i < static_cast<int>(m_tabs.size()); ++i) {
+        auto& tab = m_tabs[i];
+        if (!tab || !tab->webview || tab->is_suspended) continue;
+        if (i == m_activeIndex || tab->is_pinned || tab->is_playing_audio || tab->id == m_splitTabId) continue;
+
+        ComPtr<ICoreWebView2_19> wv19;
+        if (SUCCEEDED(tab->webview.As(&wv19)) && wv19) {
+            wv19->put_MemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW);
+        }
+        ComPtr<ICoreWebView2_3> wv3;
+        if (SUCCEEDED(tab->webview.As(&wv3)) && wv3) {
+            const int tid = tab->id;
+            ++count;
+            wv3->TrySuspend(Callback<ICoreWebView2TrySuspendCompletedHandler>(
+                [this, alive, tid](HRESULT err, BOOL is_successful) -> HRESULT {
+                    if (!alive->load(std::memory_order_acquire)) return S_OK;
+                    if (SUCCEEDED(err) && is_successful) {
+                        if (BrowserTab* t = FindTabById(tid); t && ActiveTab() != t && t->id != m_splitTabId) {
+                            t->is_suspended = true;
+                            NotifyChanged(false);
+                            PushSnapshotToInternalTabs();
+                        }
+                    }
+                    return S_OK;
+                }).Get());
+        }
+    }
+    return count;
+}
+
+bool TabManager::IsActiveSiteShieldEnabled() const {
+    if (!m_config.ad_shield_enabled) return false;
+    const auto* tab = ActiveTab();
+    if (!tab || tab->is_internal_page) return true;
+    const std::string host = ExtractHost(WideToUtf8(tab->url));
+    return host.empty() || !m_config.shield_whitelist.contains(host);
+}
+
+int TabManager::ActiveTabBlockedCount() const {
+    const auto* tab = ActiveTab();
+    return tab ? tab->blocked_count : 0;
+}
+
+void TabManager::ToggleActiveSiteShield() {
+    auto* tab = ActiveTab();
+    if (!tab || tab->is_internal_page) {
+        m_config.ad_shield_enabled = !m_config.ad_shield_enabled;
+        if (m_onConfigDirty) m_onConfigDirty();
+        NotifyChanged(false);
+        PushSnapshotToInternalTabs();
+        return;
+    }
+    const std::string host = ExtractHost(WideToUtf8(tab->url));
+    if (host.empty()) return;
+    if (!m_config.ad_shield_enabled) {
+        m_config.ad_shield_enabled = true;
+        m_config.shield_whitelist.erase(host);
+    } else if (m_config.shield_whitelist.contains(host)) {
+        m_config.shield_whitelist.erase(host);
+    } else {
+        m_config.shield_whitelist.insert(host);
+    }
+    if (m_onConfigDirty) m_onConfigDirty();
+    ReloadOrStop();
+    NotifyChanged(false);
+    PushSnapshotToInternalTabs();
+}
+
+bool TabManager::HasSplitView() const {
+    return SplitTabIndex() >= 0;
+}
+
+int TabManager::SplitTabIndex() const {
+    if (m_splitTabId == -1 || m_activeIndex < 0) return -1;
+    for (int i = 0; i < static_cast<int>(m_tabs.size()); ++i) {
+        if (m_tabs[i]->id == m_splitTabId && i != m_activeIndex) return i;
+    }
+    return -1;
+}
+
+int TabManager::SplitDividerX() const {
+    const int w = std::max<int>(1, m_viewport.right - m_viewport.left);
+    return m_viewport.left + static_cast<int>(std::lround(static_cast<float>(w) * ClampSplitRatio(m_splitRatio)));
+}
+
+void TabManager::ToggleSplitViewWithTab(int index) {
+    if (index < 0 || index >= static_cast<int>(m_tabs.size())) return;
+    const int target_id = m_tabs[index]->id;
+    if (m_splitTabId == target_id) {
+        CloseSplitView();
+        return;
+    }
+    if (index == m_activeIndex) {
+        if (HasSplitView()) {
+            CloseSplitView();
+            return;
+        }
+        // Pick adjacent tab or create a fresh tab for the right split pane
+        if (m_tabs.size() > 1) {
+            const int other = (m_activeIndex + 1 < static_cast<int>(m_tabs.size())) ? (m_activeIndex + 1) : (m_activeIndex - 1);
+            m_splitTabId = m_tabs[other]->id;
+        } else {
+            const int new_idx = CreateTab(m_config.home_url, false, false);
+            m_splitTabId = m_tabs[new_idx]->id;
+        }
+    } else {
+        m_splitTabId = target_id;
+    }
+    ActivateTab(m_activeIndex);
+}
+
+void TabManager::CloseSplitView() {
+    if (m_splitTabId == -1) return;
+    m_splitTabId = -1;
+    ActivateTab(m_activeIndex);
+}
+
+void TabManager::SetSplitRatio(float ratio) {
+    m_splitRatio = ClampSplitRatio(ratio);
+    LayoutVisibleControllers();
+    NotifyChanged(false);
+}
+
+void TabManager::SetTabGroup(int index, const std::wstring& name, uint32_t color_rgb) {
+    if (index < 0 || index >= static_cast<int>(m_tabs.size())) return;
+    m_tabs[index]->group_name = name;
+    m_tabs[index]->group_color = color_rgb;
+    m_collapsedGroups.erase(name);
+    NotifyChanged(false);
+}
+
+void TabManager::ClearTabGroup(int index) {
+    if (index < 0 || index >= static_cast<int>(m_tabs.size())) return;
+    m_tabs[index]->group_name.clear();
+    m_tabs[index]->group_color = 0;
+    NotifyChanged(false);
+}
+
+void TabManager::ToggleGroupCollapse(const std::wstring& group_name) {
+    if (group_name.empty()) return;
+    if (m_collapsedGroups.contains(group_name)) {
+        m_collapsedGroups.erase(group_name);
+    } else {
+        m_collapsedGroups.insert(group_name);
+    }
+    NotifyChanged(false);
+}
+
+bool TabManager::IsGroupCollapsed(const std::wstring& group_name) const {
+    return !group_name.empty() && m_collapsedGroups.contains(group_name);
+}
+
+bool TabManager::IsExtensionPopupOpenFor(const std::wstring& ext_id) const {
+    return m_extPopupHwnd && IsWindowVisible(m_extPopupHwnd) && m_extPopupId == ext_id;
+}
+
+void TabManager::CloseExtensionPopup() {
+    if (m_extPopupCtrl) {
+        m_extPopupCtrl->Close();
+        m_extPopupCtrl.Reset();
+    }
+    m_extPopupWebView.Reset();
+    if (m_extPopupHwnd) {
+        DestroyWindow(m_extPopupHwnd);
+        m_extPopupHwnd = nullptr;
+    }
+    m_extPopupId.clear();
+}
+
+void TabManager::ResizeExtPopupToContent() {
+    if (!m_extPopupHwnd || !m_extPopupWebView) return;
+    auto alive = m_alive;
+    m_extPopupWebView->ExecuteScript(
+        L"(() => {"
+        L"  const b = document.body, d = document.documentElement;"
+        L"  const w = Math.max(b ? b.scrollWidth : 0, d ? d.scrollWidth : 0, 340);"
+        L"  const h = Math.max(b ? b.scrollHeight : 0, d ? d.scrollHeight : 0, 260);"
+        L"  return w + 'x' + h;"
+        L"})();",
+        Callback<ICoreWebView2ExecuteScriptCompletedHandler>(
+            [this, alive](HRESULT err, LPCWSTR res_json) -> HRESULT {
+                if (!alive->load(std::memory_order_acquire) || FAILED(err) || !res_json || !m_extPopupHwnd) return S_OK;
+                std::wstring s(res_json);
+                if (s.size() >= 2 && s.front() == L'"' && s.back() == L'"') s = s.substr(1, s.size() - 2);
+                const size_t x = s.find(L'x');
+                if (x == std::wstring::npos) return S_OK;
+                try {
+                    const float sc = std::clamp(m_extPopupScale, 1.0f, 3.0f);
+                    int pw = std::clamp(static_cast<int>(std::lround(std::stoi(s.substr(0, x)) * sc)) + 4,
+                                        static_cast<int>(330 * sc), static_cast<int>(460 * sc));
+                    int ph = std::clamp(static_cast<int>(std::lround(std::stoi(s.substr(x + 1)) * sc)) + 4,
+                                        static_cast<int>(240 * sc), static_cast<int>(580 * sc));
+                    POINT anchor{m_extPopupAnchorX, m_extPopupAnchorY};
+                    HMONITOR mon = MonitorFromPoint(anchor, MONITOR_DEFAULTTONEAREST);
+                    MONITORINFO mi{sizeof(mi)};
+                    int left = m_extPopupAnchorX - pw;
+                    int top = m_extPopupAnchorY;
+                    if (GetMonitorInfoW(mon, &mi)) {
+                        if (left < mi.rcWork.left + 8) left = mi.rcWork.left + 8;
+                        if (top + ph > mi.rcWork.bottom - 8) {
+                            top = std::max<int>(mi.rcWork.top + 8, mi.rcWork.bottom - ph - 8);
+                        }
+                    }
+                    SetWindowPos(m_extPopupHwnd, HWND_TOPMOST, left, top, pw, ph, SWP_NOACTIVATE);
+                    if (m_extPopupCtrl) {
+                        RECT rc{1, 1, pw - 1, ph - 1};
+                        m_extPopupCtrl->put_Bounds(rc);
+                    }
+                } catch (...) {}
+                return S_OK;
+            }).Get());
+}
+
+void TabManager::OpenExtensionPopup(HINSTANCE hInst, int anchor_right_x, int anchor_top_y,
+                                    const std::wstring& ext_id, const std::wstring& url, float dpi_scale) {
+    if (!m_env || url.empty()) return;
+    if (IsExtensionPopupOpenFor(ext_id)) {
+        CloseExtensionPopup();
+        return;
+    }
+    CloseExtensionPopup();
+
+    static bool s_reg = false;
+    if (!s_reg) {
+        WNDCLASSEXW wc{};
+        wc.cbSize = sizeof(wc);
+        wc.style = CS_HREDRAW | CS_VREDRAW;
+        wc.lpfnWndProc = ExtPopupWndProc;
+        wc.hInstance = hInst;
+        wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+        wc.lpszClassName = L"BrowseBaiExtPopup";
+        RegisterClassExW(&wc);
+        s_reg = true;
+    }
+
+    m_extPopupId = ext_id;
+    m_extPopupAnchorX = anchor_right_x;
+    m_extPopupAnchorY = anchor_top_y;
+    m_extPopupScale = dpi_scale;
+
+    const int init_w = static_cast<int>(std::lround(370.0f * dpi_scale));
+    const int init_h = static_cast<int>(std::lround(470.0f * dpi_scale));
+    POINT anchor{anchor_right_x, anchor_top_y};
+    HMONITOR mon = MonitorFromPoint(anchor, MONITOR_DEFAULTTONEAREST);
+    MONITORINFO mi{sizeof(mi)};
+    int left = anchor_right_x - init_w;
+    int top = anchor_top_y;
+    if (GetMonitorInfoW(mon, &mi)) {
+        if (left < mi.rcWork.left + 8) left = mi.rcWork.left + 8;
+        if (top + init_h > mi.rcWork.bottom - 8) {
+            top = std::max<int>(mi.rcWork.top + 8, mi.rcWork.bottom - init_h - 8);
+        }
+    }
+
+    m_extPopupHwnd = CreateWindowExW(
+        WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
+        L"BrowseBaiExtPopup", L"",
+        WS_POPUP | WS_CLIPCHILDREN,
+        left, top, init_w, init_h,
+        m_hwnd, nullptr, hInst, this);
+    if (!m_extPopupHwnd) return;
+
+    BOOL dark = TRUE;
+    DwmSetWindowAttribute(m_extPopupHwnd, 20, &dark, sizeof(dark));
+    DWORD corner = 2 /*DWMWCP_ROUND*/;
+    DwmSetWindowAttribute(m_extPopupHwnd, 33, &corner, sizeof(corner));
+    ShowWindow(m_extPopupHwnd, SW_SHOW);
+    SetForegroundWindow(m_extPopupHwnd);
+
+    auto alive = m_alive;
+    HWND popup_hwnd = m_extPopupHwnd;
+    m_env->CreateCoreWebView2Controller(
+        popup_hwnd,
+        Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
+            [this, alive, popup_hwnd, url](HRESULT hr, ICoreWebView2Controller* ctrl) -> HRESULT {
+                if (!alive->load(std::memory_order_acquire) || m_extPopupHwnd != popup_hwnd) {
+                    if (ctrl) ctrl->Close();
+                    return S_OK;
+                }
+                if (FAILED(hr) || !ctrl) return hr;
+                m_extPopupCtrl = ctrl;
+                ctrl->get_CoreWebView2(&m_extPopupWebView);
+                if (!m_extPopupWebView) return S_OK;
+
+                ComPtr<ICoreWebView2Controller2> ctrl2;
+                if (SUCCEEDED(ctrl->QueryInterface(IID_PPV_ARGS(&ctrl2))) && ctrl2) {
+                    COREWEBVIEW2_COLOR dark_bg{255, 18, 24, 36};
+                    ctrl2->put_DefaultBackgroundColor(dark_bg);
+                }
+
+                RECT rc{};
+                GetClientRect(popup_hwnd, &rc);
+                RECT inner{1, 1, std::max<LONG>(2, rc.right - 1), std::max<LONG>(2, rc.bottom - 1)};
+                ctrl->put_Bounds(inner);
+                ctrl->put_IsVisible(TRUE);
+
+                // Pressing Escape inside the extension popup closes it cleanly
+                ctrl->add_AcceleratorKeyPressed(
+                    Callback<ICoreWebView2AcceleratorKeyPressedEventHandler>(
+                        [this, alive](ICoreWebView2Controller*, ICoreWebView2AcceleratorKeyPressedEventArgs* args) -> HRESULT {
+                            if (!alive->load(std::memory_order_acquire)) return S_OK;
+                            UINT vk = 0;
+                            args->get_VirtualKey(&vk);
+                            if (vk == VK_ESCAPE) {
+                                args->put_Handled(TRUE);
+                                PostMessageW(m_extPopupHwnd, WM_CLOSE, 0, 0);
+                            }
+                            return S_OK;
+                        }).Get(), nullptr);
+
+                // Links opened from inside the extension popup open in a new BrowseBai tab
+                m_extPopupWebView->add_NewWindowRequested(
+                    Callback<ICoreWebView2NewWindowRequestedEventHandler>(
+                        [this, alive](ICoreWebView2*, ICoreWebView2NewWindowRequestedEventArgs* args) -> HRESULT {
+                            if (!alive->load(std::memory_order_acquire)) return S_OK;
+                            LPWSTR uri_raw = nullptr;
+                            if (SUCCEEDED(args->get_Uri(&uri_raw)) && uri_raw) {
+                                std::wstring target(uri_raw);
+                                CoTaskMemFree(uri_raw);
+                                args->put_Handled(TRUE);
+                                CloseExtensionPopup();
+                                CreateTab(target, true, false);
+                            }
+                            return S_OK;
+                        }).Get(), nullptr);
+
+                m_extPopupWebView->add_NavigationCompleted(
+                    Callback<ICoreWebView2NavigationCompletedEventHandler>(
+                        [this, alive](ICoreWebView2*, ICoreWebView2NavigationCompletedEventArgs*) -> HRESULT {
+                            if (!alive->load(std::memory_order_acquire)) return S_OK;
+                            ResizeExtPopupToContent();
+                            if (m_extPopupHwnd) SetTimer(m_extPopupHwnd, 91, 220, nullptr);
+                            return S_OK;
+                        }).Get(), nullptr);
+
+                m_extPopupWebView->Navigate(url.c_str());
+                return S_OK;
+            }).Get());
+}
+
+LRESULT CALLBACK TabManager::ExtPopupWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    TabManager* self = nullptr;
+    if (msg == WM_NCCREATE) {
+        auto* cs = reinterpret_cast<CREATESTRUCTW*>(lp);
+        self = reinterpret_cast<TabManager*>(cs->lpCreateParams);
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
+    } else {
+        self = reinterpret_cast<TabManager*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+    }
+    if (!self) return DefWindowProcW(hwnd, msg, wp, lp);
+
+    switch (msg) {
+        case WM_ERASEBKGND: {
+            HDC dc = reinterpret_cast<HDC>(wp);
+            RECT rc{};
+            GetClientRect(hwnd, &rc);
+            HBRUSH bg = CreateSolidBrush(RGB(18, 24, 36));
+            FillRect(dc, &rc, bg);
+            DeleteObject(bg);
+            HBRUSH border = CreateSolidBrush(RGB(43, 53, 72));
+            FrameRect(dc, &rc, border);
+            DeleteObject(border);
+            return 1;
+        }
+        case WM_TIMER:
+            if (wp == 91) {
+                KillTimer(hwnd, 91);
+                self->ResizeExtPopupToContent();
+                return 0;
+            }
+            break;
+        case WM_ACTIVATE:
+            if (LOWORD(wp) == WA_INACTIVE) {
+                PostMessageW(hwnd, WM_CLOSE, 0, 0);
+            }
+            return 0;
+        case WM_CLOSE:
+            self->CloseExtensionPopup();
+            return 0;
+    }
+    return DefWindowProcW(hwnd, msg, wp, lp);
 }
 
 void TabManager::ToggleTabMute(int index) {

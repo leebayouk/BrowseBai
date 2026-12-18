@@ -53,7 +53,7 @@ struct UiDownloadEntry {
 };
 
 struct UiPageSnapshot {
-    std::string app_version = "1.5.4";
+    std::string app_version = "1.6.0";
     std::string search_engine = "google";
     std::string accent_color = "cyan";
     uint64_t idle_suspend_minutes = 10;
@@ -65,6 +65,7 @@ struct UiPageSnapshot {
     bool auto_detect_extensions = true;
     bool show_bookmarks_bar = false;
     bool auto_install_updates = true;
+    bool ad_shield_enabled = true;
     size_t open_tabs = 1;
     size_t suspended_tabs = 0;
     std::vector<UiQuickLinkEntry> quick_links;

@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdio>
 #include <sstream>
+#include <unordered_set>
 
 namespace browsebai {
 
@@ -631,96 +632,159 @@ int NormalizeTrackingLevel(int level) {
 }
 
 
-std::string ExtractManifestPopupOrOptions(std::string_view manifest_json) {
-    static constexpr std::string_view kKeys[] = {
-        "default_popup",
-        "options_page",
-        "page",
-    };
-    for (auto key : kKeys) {
+namespace {
+
+std::string CleanRelativeManifestPath(std::string s) {
+    s = Trim(s);
+    while (s.starts_with("./") || s.starts_with(".\\")) s.erase(0, 2);
+    while (!s.empty() && (s.front() == '/' || s.front() == '\\')) s.erase(0, 1);
+    return s;
+}
+
+std::string_view FindJsonSubObject(std::string_view src, std::string_view key) {
+    const std::string needle = "\"" + std::string(key) + "\"";
+    size_t pos = 0;
+    while (true) {
+        const size_t k = src.find(needle, pos);
+        if (k == std::string_view::npos) return {};
+        size_t i = k + needle.size();
+        while (i < src.size() && std::isspace(static_cast<unsigned char>(src[i]))) ++i;
+        if (i >= src.size() || src[i] != ':') { pos = k + needle.size(); continue; }
+        ++i;
+        while (i < src.size() && std::isspace(static_cast<unsigned char>(src[i]))) ++i;
+        if (i >= src.size() || src[i] != '{') { pos = i; continue; }
+        int depth = 0;
+        bool in_str = false, esc = false;
+        for (size_t j = i; j < src.size(); ++j) {
+            char c = src[j];
+            if (in_str) {
+                if (esc) esc = false;
+                else if (c == '\\') esc = true;
+                else if (c == '"') in_str = false;
+            } else {
+                if (c == '"') in_str = true;
+                else if (c == '{') ++depth;
+                else if (c == '}') {
+                    --depth;
+                    if (depth == 0) return src.substr(i, j - i + 1);
+                }
+            }
+        }
+        return {};
+    }
+}
+
+bool IsRasterImagePath(std::string_view rel) {
+    const std::string l = ToLowerAscii(rel);
+    if (l.empty() || l.ends_with(".svg")) return false;
+    return l.ends_with(".png") || l.ends_with(".ico") || l.ends_with(".jpg") ||
+           l.ends_with(".jpeg") || l.ends_with(".bmp") || l.ends_with(".webp") ||
+           l.ends_with(".gif");
+}
+
+} // namespace
+
+ExtensionUiTarget ExtractManifestUiTarget(std::string_view manifest_json) {
+    // 1. Check action.default_popup / browser_action.default_popup / page_action.default_popup
+    for (std::string_view act_key : {std::string_view("action"), std::string_view("browser_action"), std::string_view("page_action")}) {
+        auto act_obj = FindJsonSubObject(manifest_json, act_key);
+        if (act_obj.empty()) continue;
+        size_t next = 0;
+        if (auto val = FindJsonStringField(act_obj, "default_popup", 0, next)) {
+            std::string rel = CleanRelativeManifestPath(*val);
+            if (!rel.empty() && rel.find(".htm") != std::string::npos) {
+                return {rel, true};
+            }
+        }
+    }
+    // 2. Direct top-level default_popup fallback
+    {
+        size_t next = 0;
+        if (auto val = FindJsonStringField(manifest_json, "default_popup", 0, next)) {
+            std::string rel = CleanRelativeManifestPath(*val);
+            if (!rel.empty() && rel.find(".htm") != std::string::npos) {
+                return {rel, true};
+            }
+        }
+    }
+    // 3. Fallback to options_page or options_ui.page or side_panel.default_path
+    for (std::string_view key : {std::string_view("options_page"), std::string_view("default_path")}) {
         size_t next = 0;
         if (auto val = FindJsonStringField(manifest_json, key, 0, next)) {
-            std::string trimmed = Trim(*val);
-            while (!trimmed.empty() && trimmed.front() == '/') trimmed.erase(0, 1);
-            if (!trimmed.empty() && trimmed.find(".htm") != std::string::npos) {
-                return trimmed;
+            std::string rel = CleanRelativeManifestPath(*val);
+            if (!rel.empty() && rel.find(".htm") != std::string::npos) {
+                return {rel, false};
+            }
+        }
+    }
+    auto opt_ui = FindJsonSubObject(manifest_json, "options_ui");
+    if (!opt_ui.empty()) {
+        size_t next = 0;
+        if (auto val = FindJsonStringField(opt_ui, "page", 0, next)) {
+            std::string rel = CleanRelativeManifestPath(*val);
+            if (!rel.empty() && rel.find(".htm") != std::string::npos) {
+                return {rel, false};
             }
         }
     }
     return {};
 }
 
+std::string ExtractManifestPopupOrOptions(std::string_view manifest_json) {
+    return ExtractManifestUiTarget(manifest_json).rel_path;
+}
 
 std::string ExtractManifestIconPath(std::string_view manifest_json) {
-    auto clean_rel = [](std::string s) {
-        s = Trim(s);
-        while (!s.empty() && (s.front() == '/' || s.front() == '\\')) s.erase(0, 1);
-        return s;
-    };
-
     auto pick_from_object = [&](std::string_view obj) -> std::string {
-        static constexpr std::string_view kSizes[] = {"32", "48", "64", "24", "128", "16", "96", "256"};
+        static constexpr std::string_view kSizes[] = {
+            "32", "48", "64", "38", "24", "19", "128", "16", "96", "256"
+        };
         for (auto sz : kSizes) {
             size_t next = 0;
             if (auto val = FindJsonStringField(obj, sz, 0, next)) {
-                auto p = clean_rel(*val);
-                if (!p.empty()) return p;
+                auto p = CleanRelativeManifestPath(*val);
+                if (IsRasterImagePath(p)) return p;
             }
+        }
+        // Fallback: first raster image string inside the object for non-standard keys
+        size_t pos = 0;
+        while (pos < obj.size()) {
+            const size_t colon = obj.find(':', pos);
+            if (colon == std::string_view::npos) break;
+            size_t i = colon + 1;
+            while (i < obj.size() && std::isspace(static_cast<unsigned char>(obj[i]))) ++i;
+            if (i < obj.size() && obj[i] == '"') {
+                size_t next = 0;
+                if (auto val = ReadJsonStringAt(obj, i, next)) {
+                    auto p = CleanRelativeManifestPath(*val);
+                    if (IsRasterImagePath(p)) return p;
+                    pos = next;
+                    continue;
+                }
+            }
+            pos = colon + 1;
         }
         return {};
     };
 
-    auto find_sub_object = [&](std::string_view src, std::string_view key) -> std::string_view {
-        const std::string needle = "\"" + std::string(key) + "\"";
-        size_t pos = 0;
-        while (true) {
-            const size_t k = src.find(needle, pos);
-            if (k == std::string_view::npos) return {};
-            size_t i = k + needle.size();
-            while (i < src.size() && std::isspace(static_cast<unsigned char>(src[i]))) ++i;
-            if (i >= src.size() || src[i] != ':') { pos = k + needle.size(); continue; }
-            ++i;
-            while (i < src.size() && std::isspace(static_cast<unsigned char>(src[i]))) ++i;
-            if (i >= src.size() || src[i] != '{') { pos = i; continue; }
-            int depth = 0;
-            bool in_str = false, esc = false;
-            for (size_t j = i; j < src.size(); ++j) {
-                char c = src[j];
-                if (in_str) {
-                    if (esc) esc = false;
-                    else if (c == '\\') esc = true;
-                    else if (c == '"') in_str = false;
-                } else {
-                    if (c == '"') in_str = true;
-                    else if (c == '{') ++depth;
-                    else if (c == '}') {
-                        --depth;
-                        if (depth == 0) return src.substr(i, j - i + 1);
-                    }
-                }
-            }
-            return {};
-        }
-    };
-
-    // 1. Prefer action.default_icon or browser_action.default_icon (string or size map)
-    for (std::string_view act_key : {std::string_view("action"), std::string_view("browser_action")}) {
-        auto act_obj = find_sub_object(manifest_json, act_key);
+    // 1. Prefer action.default_icon / browser_action.default_icon / page_action.default_icon
+    for (std::string_view act_key : {std::string_view("action"), std::string_view("browser_action"), std::string_view("page_action")}) {
+        auto act_obj = FindJsonSubObject(manifest_json, act_key);
         if (act_obj.empty()) continue;
-        auto di_obj = find_sub_object(act_obj, "default_icon");
+        auto di_obj = FindJsonSubObject(act_obj, "default_icon");
         if (!di_obj.empty()) {
             auto p = pick_from_object(di_obj);
             if (!p.empty()) return p;
         }
         size_t next = 0;
         if (auto di_str = FindJsonStringField(act_obj, "default_icon", 0, next)) {
-            auto p = clean_rel(*di_str);
-            if (!p.empty()) return p;
+            auto p = CleanRelativeManifestPath(*di_str);
+            if (IsRasterImagePath(p)) return p;
         }
     }
 
     // 2. Fallback to top-level "icons" object
-    auto icons_obj = find_sub_object(manifest_json, "icons");
+    auto icons_obj = FindJsonSubObject(manifest_json, "icons");
     if (!icons_obj.empty()) {
         auto p = pick_from_object(icons_obj);
         if (!p.empty()) return p;
@@ -729,6 +793,16 @@ std::string ExtractManifestIconPath(std::string_view manifest_json) {
     return {};
 }
 
+std::string ExtractExtensionPathFromPreferences(std::string_view prefs_json, std::string_view ext_id) {
+    if (prefs_json.empty() || ext_id.empty()) return {};
+    auto ext_obj = FindJsonSubObject(prefs_json, ext_id);
+    if (ext_obj.empty()) return {};
+    size_t next = 0;
+    if (auto p = FindJsonStringField(ext_obj, "path", 0, next)) {
+        return Trim(*p);
+    }
+    return {};
+}
 
 std::string MakePermissionKey(std::string_view host, std::string_view kind) {
     return ToLowerAscii(Trim(host)) + "|" + ToLowerAscii(Trim(kind));
@@ -875,6 +949,129 @@ bool ShouldAutoInstallUpdate(std::string_view current_ver,
         return false; // Prevent bootloop if the previous attempt did not replace the binary
     }
     return true;
+}
+
+
+namespace {
+
+const std::unordered_set<std::string_view>& AdTrackerDomainSet() {
+    static const std::unordered_set<std::string_view> kDomains = {
+        "doubleclick.net", "googlesyndication.com", "googleadservices.com", "adservice.google.com",
+        "pagead2.googlesyndication.com", "google-analytics.com", "googletagmanager.com", "googletagservices.com",
+        "adnxs.com", "adsrvr.org", "criteo.com", "criteo.net", "outbrain.com", "taboola.com",
+        "pubmatic.com", "rubiconproject.com", "openx.net", "scorecardresearch.com", "quantserve.com",
+        "moatads.com", "amazon-adsystem.com", "advertising.com", "ads-twitter.com", "analytics.tiktok.com",
+        "pixel.facebook.com", "an.facebook.com", "hotjar.com", "mixpanel.com", "segment.io", "segment.com",
+        "bugsnag.com", "newrelic.com", "nr-data.net", "chartbeat.com", "chartbeat.net", "omtrdc.net",
+        "demdex.net", "krxd.net", "bluekai.com", "casalemedia.com", "bidswitch.net", "popads.net",
+        "popcash.net", "propellerads.com", "exoclick.com", "juicyads.com", "mgid.com", "revcontent.com",
+        "zedo.com", "yieldmo.com", "sharethrough.com", "33across.com", "smartadserver.com", "indexww.com",
+        "lijit.com", "spotxchange.com", "innovid.com", "serving-sys.com", "mathtag.com", "rlcdn.com",
+        "tapad.com", "branch.io", "adjust.com", "appsflyer.com", "clarity.ms", "bat.bing.com",
+        "adform.net", "adroll.com", "mediavine.com", "adthrive.com", "media.net", "infolinks.com",
+        "buysellads.com", "carbonads.net", "adsafeprotected.com", "doubleverify.com", "imrworldwide.com",
+        "fullstory.com", "mouseflow.com", "crazyegg.com", "kissmetrics.com", "heapanalytics.com",
+        "amplitude.com", "pendo.io", "intercom.io", "drift.com", "onesignal.com", "pushengage.com"
+    };
+    return kDomains;
+}
+
+std::string_view ExtractRegistrableTail(std::string_view host) {
+    const size_t last = host.rfind('.');
+    if (last == std::string_view::npos || last == 0) return host;
+    const size_t prev = host.rfind('.', last - 1);
+    return (prev == std::string_view::npos) ? host : host.substr(prev + 1);
+}
+
+bool IsTrackingParamKey(std::string_view key_lower) {
+    if (key_lower.starts_with("utm_")) return true;
+    static constexpr std::string_view kKeys[] = {
+        "fbclid", "gclid", "dclid", "msclkid", "gbraid", "wbraid",
+        "mc_cid", "mc_eid", "igshid", "si", "yclid", "mkt_tok",
+        "_hsenc", "_hsmi", "ref_src", "ref_url", "spm", "vero_id"
+    };
+    for (auto k : kKeys) {
+        if (key_lower == k) return true;
+    }
+    return false;
+}
+
+} // namespace
+
+bool IsBlockedAdOrTrackerUrl(std::string_view request_url, std::string_view page_host) {
+    if (request_url.empty()) return false;
+    if (request_url.starts_with("browsebai://") || request_url.starts_with("chrome-extension://") ||
+        request_url.starts_with("data:") || request_url.starts_with("blob:")) {
+        return false;
+    }
+
+    const std::string req_host = ExtractHost(request_url);
+    if (req_host.empty()) return false;
+
+    // Never block first-party same-site requests
+    if (!page_host.empty()) {
+        const std::string page_l = ToLowerAscii(page_host);
+        if (req_host == page_l || ExtractRegistrableTail(req_host) == ExtractRegistrableTail(page_l)) {
+            return false;
+        }
+    }
+
+    const auto& blocked = AdTrackerDomainSet();
+    std::string_view sv(req_host);
+    while (true) {
+        if (blocked.contains(sv)) return true;
+        const size_t dot = sv.find('.');
+        if (dot == std::string_view::npos) break;
+        sv.remove_prefix(dot + 1);
+    }
+    return false;
+}
+
+std::string StripTrackingParams(std::string_view url) {
+    const std::string s = Trim(url);
+    const size_t qpos = s.find('?');
+    if (qpos == std::string::npos) return s;
+
+    const size_t hash_pos = s.find('#', qpos);
+    const std::string_view base = std::string_view(s).substr(0, qpos);
+    const std::string_view query = (hash_pos == std::string::npos)
+                                       ? std::string_view(s).substr(qpos + 1)
+                                       : std::string_view(s).substr(qpos + 1, hash_pos - qpos - 1);
+    const std::string_view frag = (hash_pos == std::string::npos)
+                                      ? std::string_view{}
+                                      : std::string_view(s).substr(hash_pos);
+
+    std::string kept;
+    size_t pos = 0;
+    while (pos <= query.size()) {
+        const size_t amp = query.find('&', pos);
+        const std::string_view pair = (amp == std::string_view::npos)
+                                          ? query.substr(pos)
+                                          : query.substr(pos, amp - pos);
+        if (!pair.empty()) {
+            const size_t eq = pair.find('=');
+            const std::string key = ToLowerAscii(eq == std::string_view::npos ? pair : pair.substr(0, eq));
+            if (!IsTrackingParamKey(key)) {
+                if (!kept.empty()) kept.push_back('&');
+                kept.append(pair);
+            }
+        }
+        if (amp == std::string_view::npos) break;
+        pos = amp + 1;
+    }
+
+    std::string out(base);
+    if (!kept.empty()) {
+        out.push_back('?');
+        out.append(kept);
+    }
+    out.append(frag);
+    return out;
+}
+
+float ClampSplitRatio(float ratio) {
+    if (!std::isfinite(ratio)) return 0.5f;
+    return std::clamp(ratio, 0.25f, 0.75f);
 }
 
 } // namespace browsebai

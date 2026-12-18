@@ -239,6 +239,33 @@ int main() {
     assert(!ShouldAutoInstallUpdate("1.5.4", "v1.5.4", "", true));        // Already on latest
     assert(!ShouldAutoInstallUpdate("1.5.3", "v1.5.4", "", false));       // Auto-update disabled
 
-    std::cout << "All BrowseBai v1.5.4 pure-logic tests passed (16 suites).\n";
+    
+    // 17. v1.6.0: Hardened Extension manifest icon/popup & Preferences path extraction
+    assert(ExtractManifestIconPath(R"({"action":{"default_icon":{"19":"./icons/19.png","38":"./icons/38.png"}}})") == "icons/38.png");
+    assert(ExtractManifestIconPath(R"({"action":{"default_icon":"icon.svg"},"icons":{"48":"./img/logo48.png"}})") == "img/logo48.png");
+    auto ui_t1 = ExtractManifestUiTarget(R"({"action":{"default_popup":"./popup/index.html"},"options_page":"options.html"})");
+    assert(ui_t1.is_popup && ui_t1.rel_path == "popup/index.html");
+    auto ui_t2 = ExtractManifestUiTarget(R"({"options_ui":{"page":"/settings.html"}})");
+    assert(!ui_t2.is_popup && ui_t2.rel_path == "settings.html");
+    assert(ExtractExtensionPathFromPreferences(
+               R"({"extensions":{"settings":{"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa":{"path":"C:\\Users\\Admin\\Ext\\adguard"}}}})",
+               "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") == "C:\\Users\\Admin\\Ext\\adguard");
+
+    // 18. v1.6.0: Native Ad & Tracker Shield (3rd-party block + 1st-party safe pass)
+    assert(IsBlockedAdOrTrackerUrl("https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js", "example.com"));
+    assert(IsBlockedAdOrTrackerUrl("https://stats.g.doubleclick.net/r/collect", "news.ycombinator.com"));
+    assert(!IsBlockedAdOrTrackerUrl("https://www.youtube.com/watch?v=123", "www.youtube.com"));
+    assert(!IsBlockedAdOrTrackerUrl("https://cdn.doubleclick.net/logo.png", "doubleclick.net")); // 1st-party safe
+    assert(!IsBlockedAdOrTrackerUrl("chrome-extension://abcdefghijklmnopabcdefghijklmnop/popup.html", "example.com"));
+
+    // 19. v1.6.0: Clean URL tracker stripping & Split View ratio clamping
+    assert(StripTrackingParams("https://youtu.be/abc?si=12345&t=42&utm_source=share") == "https://youtu.be/abc?t=42");
+    assert(StripTrackingParams("https://example.com/post?fbclid=xyz&gclid=999#top") == "https://example.com/post#top");
+    assert(StripTrackingParams("https://example.com/clean") == "https://example.com/clean");
+    assert(std::abs(ClampSplitRatio(0.1f) - 0.25f) < 1e-4f);
+    assert(std::abs(ClampSplitRatio(0.9f) - 0.75f) < 1e-4f);
+    assert(std::abs(ClampSplitRatio(0.55f) - 0.55f) < 1e-4f);
+
+    std::cout << "All BrowseBai v1.6.0 pure-logic tests passed (19 suites).\n";
     return 0;
 }

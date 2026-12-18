@@ -282,6 +282,10 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
       << "<div class='row'><div><div class='row-title'>Auto-Suspend Idle Background Tabs</div><div class='row-desc'>Uses WebView2 TrySuspend() to drop memory usage while keeping scroll &amp; form state intact (skips audible tabs)</div></div><div id='ram-pills' class='pills'></div></div>"
       << "</section>"
       << "<section class='card'><h2>Privacy &amp; Downloads</h2>"
+      << "<div class='row'><div><div class='row-title'>Built-in Ad &amp; Tracker Shield</div><div class='row-desc'>Blocks third-party ad &amp; telemetry networks before requests leave BrowseBai (click the URL Shield to allow specific sites)</div></div>"
+      << "<label class='switch'><input id='chk-shield' type='checkbox' onchange=\"send('toggle_shield',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
+      << "<div class='row'><div><div class='row-title'>Default Windows Browser</div><div class='row-desc'>Register BrowseBai for HTTP/HTTPS links and open Windows Default Apps</div></div>"
+      << "<button class='btn primary' onclick=\"send('set_default_browser')\">Set as Default</button></div>"
       << "<div class='row'><div><div class='row-title'>Tracking Prevention</div><div class='row-desc'>Native Chromium tracker blocking level (applies immediately)</div></div><div id='track-pills' class='pills'></div></div>"
       << "<div class='row'><div><div class='row-title'>Prefer Dark Theme on Websites</div><div class='row-desc'>Requests dark mode, scrollbars, and menus from sites that support it</div></div>"
       << "<label class='switch'><input id='chk-darkweb' type='checkbox' onchange=\"send('toggle_darkweb',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
@@ -313,6 +317,7 @@ function render(){
   document.getElementById('se-pills').innerHTML=ENGINES.map(([id,lbl])=>`<button class="pill ${STATE.search_engine===id?'active':''}" onclick="send('set_search','${id}')">${lbl}</button>`).join('');
   document.getElementById('ram-pills').innerHTML=RAM_OPTS.map(([m,lbl])=>`<button class="pill ${STATE.idle_suspend_minutes===m?'active':''}" onclick="send('set_suspend','${m}')">${lbl}</button>`).join('');
   document.getElementById('track-pills').innerHTML=TRACK_OPTS.map(([lvl,lbl])=>`<button class="pill ${STATE.tracking_prevention_level===lvl?'active':''}" onclick="send('set_tracking','${lvl}')">${lbl}</button>`).join('');
+  document.getElementById('chk-shield').checked=!!STATE.ad_shield_enabled;
   document.getElementById('chk-darkweb').checked=!!STATE.prefer_dark_web;
   document.getElementById('chk-restore').checked=!!STATE.restore_session;
   document.getElementById('accent-pills').innerHTML=ACCENT_OPTS.map(([id,lbl,hex])=>`<button class="pill ${STATE.accent_color===id?'active':''}" onclick="send('set_accent','${id}')"><span style="display:inline-block;width:9px;height:9px;border-radius:999px;background:${hex};margin-right:6px;vertical-align:middle"></span>${lbl}</button>`).join('');
@@ -516,6 +521,7 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
       << "\"auto_detect_extensions\":" << (snap.auto_detect_extensions ? "true" : "false") << ","
       << "\"show_bookmarks_bar\":" << (snap.show_bookmarks_bar ? "true" : "false") << ","
       << "\"auto_install_updates\":" << (snap.auto_install_updates ? "true" : "false") << ","
+      << "\"ad_shield_enabled\":" << (snap.ad_shield_enabled ? "true" : "false") << ","
       << "\"open_tabs\":" << snap.open_tabs << ","
       << "\"suspended_tabs\":" << snap.suspended_tabs << ","
       << "\"update_status\":\"" << JsonEscape(snap.update_status) << "\","

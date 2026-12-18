@@ -2,6 +2,7 @@
 #include <windowsx.h>
 #include <commctrl.h>
 #include <dwmapi.h>
+#include <psapi.h>
 #include <shellapi.h>
 #include <shobjidl.h>
 #include <wrl/client.h>
@@ -32,6 +33,79 @@ using Microsoft::WRL::ComPtr;
 namespace browsebai {
 
 namespace {
+
+constexpr ULONG_PTR kCopyDataUrlMagic = 0x42425552u; // "BBUR"
+HANDLE g_appJob = nullptr;
+
+int64_t QueryCombinedJobRamBytes() {
+    auto read_proc_ws = [](HANDLE hProc) -> int64_t {
+        PROCESS_MEMORY_COUNTERS_EX pmc{};
+        pmc.cb = sizeof(pmc);
+        if (K32GetProcessMemoryInfo(hProc, reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&pmc), sizeof(pmc))) {
+            return static_cast<int64_t>(pmc.WorkingSetSize);
+        }
+        return 0;
+    };
+
+    if (!g_appJob) {
+        return read_proc_ws(GetCurrentProcess());
+    }
+
+    std::vector<uint8_t> buf(sizeof(JOBOBJECT_BASIC_PROCESS_ID_LIST) + sizeof(ULONG_PTR) * 64);
+    DWORD ret_len = 0;
+    if (!QueryInformationJobObject(g_appJob, JobObjectBasicProcessIdList, buf.data(),
+                                   static_cast<DWORD>(buf.size()), &ret_len)) {
+        return read_proc_ws(GetCurrentProcess());
+    }
+    const auto* list = reinterpret_cast<const JOBOBJECT_BASIC_PROCESS_ID_LIST*>(buf.data());
+    int64_t total = 0;
+    for (DWORD i = 0; i < list->NumberOfProcessIdsInList; ++i) {
+        const DWORD pid = static_cast<DWORD>(list->ProcessIdList[i]);
+        if (pid == GetCurrentProcessId()) {
+            total += read_proc_ws(GetCurrentProcess());
+            continue;
+        }
+        HANDLE hp = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ, FALSE, pid);
+        if (hp) {
+            total += read_proc_ws(hp);
+            CloseHandle(hp);
+        }
+    }
+    return total > 0 ? total : read_proc_ws(GetCurrentProcess());
+}
+
+void RegisterDefaultBrowserUser() {
+    wchar_t exe_buf[MAX_PATH]{};
+    if (GetModuleFileNameW(nullptr, exe_buf, MAX_PATH) == 0) return;
+    const std::wstring exe(exe_buf);
+    const std::wstring open_cmd = L"\"" + exe + L"\" \"%1\"";
+    const std::wstring icon_val = exe + L",0";
+
+    auto set_reg_str = [](const wchar_t* subkey, const wchar_t* val_name, const std::wstring& val) {
+        HKEY hk = nullptr;
+        if (RegCreateKeyExW(HKEY_CURRENT_USER, subkey, 0, nullptr, 0, KEY_WRITE, nullptr, &hk, nullptr) == ERROR_SUCCESS) {
+            RegSetValueExW(hk, val_name, 0, REG_SZ,
+                           reinterpret_cast<const BYTE*>(val.c_str()),
+                           static_cast<DWORD>((val.size() + 1) * sizeof(wchar_t)));
+            RegCloseKey(hk);
+        }
+    };
+
+    set_reg_str(L"Software\\Classes\\BrowseBaiURL", nullptr, L"BrowseBai HTML Document");
+    set_reg_str(L"Software\\Classes\\BrowseBaiURL\\DefaultIcon", nullptr, icon_val);
+    set_reg_str(L"Software\\Classes\\BrowseBaiURL\\shell\\open\\command", nullptr, open_cmd);
+
+    set_reg_str(L"Software\\Clients\\StartMenuInternet\\BrowseBai", nullptr, L"BrowseBai");
+    set_reg_str(L"Software\\Clients\\StartMenuInternet\\BrowseBai\\Capabilities", L"ApplicationName", L"BrowseBai");
+    set_reg_str(L"Software\\Clients\\StartMenuInternet\\BrowseBai\\Capabilities", L"ApplicationDescription", L"Ultra-Light Windows Browser");
+    set_reg_str(L"Software\\Clients\\StartMenuInternet\\BrowseBai\\Capabilities\\URLAssociations", L"http", L"BrowseBaiURL");
+    set_reg_str(L"Software\\Clients\\StartMenuInternet\\BrowseBai\\Capabilities\\URLAssociations", L"https", L"BrowseBaiURL");
+    set_reg_str(L"Software\\Clients\\StartMenuInternet\\BrowseBai\\DefaultIcon", nullptr, icon_val);
+    set_reg_str(L"Software\\Clients\\StartMenuInternet\\BrowseBai\\shell\\open\\command", nullptr, open_cmd);
+
+    set_reg_str(L"Software\\RegisteredApplications", L"BrowseBai", L"Software\\Clients\\StartMenuInternet\\BrowseBai\\Capabilities");
+    ShellExecuteW(nullptr, L"open", L"ms-settings:defaultapps", nullptr, nullptr, SW_SHOWNORMAL);
+}
 
 constexpr UINT_PTR kSuspendTimerId = 1;
 constexpr UINT_PTR kLoadAnimTimerId = 2;
@@ -160,7 +234,7 @@ bool IsClickableHit(HitKind k) {
 
 class BrowserWindow {
 public:
-    bool Create(HINSTANCE hInst) {
+    bool Create(HINSTANCE hInst, const std::wstring& startup_url = L"") {
         m_hInst = hInst;
         m_config = LoadConfig();
 
@@ -225,12 +299,14 @@ public:
                 const bool perm_now = (m_tabs->ActivePermissionPrompt() != nullptr);
                 const bool aud_now = m_tabs->HasAnyAudibleTab();
                 const size_t tab_n = m_tabs->Tabs().size();
+                const bool blk_pos = (m_tabs->ActiveTabBlockedCount() > 0);
                 if (dl_now != m_lastDownloadBarVisible || perm_now != m_lastPermBannerVisible ||
-                    aud_now != m_lastAudibleVisible || tab_n != m_lastTabCount) {
+                    aud_now != m_lastAudibleVisible || tab_n != m_lastTabCount || blk_pos != m_lastBlockedBadge) {
                     m_lastDownloadBarVisible = dl_now;
                     m_lastPermBannerVisible = perm_now;
                     m_lastAudibleVisible = aud_now;
                     m_lastTabCount = tab_n;
+                    m_lastBlockedBadge = blk_pos;
                     LayoutControls();
                     StartTabAnimTimer();
                 } else {
@@ -272,7 +348,8 @@ public:
             },
             [this]() {
                 ScheduleConfigSave();
-            });
+            },
+            startup_url);
 
         StartUpdateCheckAsync(false);
 
@@ -446,6 +523,8 @@ private:
         }
         st.has_audible_tab = (m_tabs && m_tabs->HasAnyAudibleTab());
         st.all_audible_muted = (m_tabs && m_tabs->AreAllAudibleMuted());
+        st.split_view_active = (m_tabs && m_tabs->HasSplitView());
+        st.combined_ram_bytes = QueryCombinedJobRamBytes();
         st.has_prompt_bar = HasExtensionPromptBar();
         st.pinned_extensions = &m_pinnedBadges;
         st.has_download_bar = (m_tabs && m_tabs->HasActiveDownloadBar());
@@ -461,6 +540,10 @@ private:
         if (const auto* tab = m_tabs ? m_tabs->ActiveTab() : nullptr) {
             st.url_security = ClassifyUrlSecurity(WideToUtf8(tab->url));
         }
+        st.shield_enabled = !m_tabs || m_tabs->IsActiveSiteShieldEnabled();
+        st.blocked_count = m_tabs ? m_tabs->ActiveTabBlockedCount() : 0;
+        st.has_split_view = (m_tabs && m_tabs->HasSplitView());
+        st.split_divider_x = m_tabs ? m_tabs->SplitDividerX() : 0;
         st.hover_url = m_hoverPreviewUrl;
         st.hover = m_hover;
         st.tabs = m_tabs.get();
@@ -499,7 +582,8 @@ private:
             STARTUPINFOW si{};
             si.cb = sizeof(si);
             PROCESS_INFORMATION pi{};
-            if (CreateProcessW(exe_buf, nullptr, nullptr, nullptr, FALSE,
+            std::wstring cmd = L"\"" + std::wstring(exe_buf) + L"\" --new-window";
+            if (CreateProcessW(exe_buf, cmd.data(), nullptr, nullptr, FALSE,
                                CREATE_BREAKAWAY_FROM_JOB | DETACHED_PROCESS, nullptr, nullptr, &si, &pi)) {
                 CloseHandle(pi.hThread);
                 CloseHandle(pi.hProcess);
@@ -539,6 +623,8 @@ private:
         st.update_available = m_lastUpdate.update_available;
         st.has_audible_tab = (m_tabs && m_tabs->HasAnyAudibleTab());
         st.all_audible_muted = (m_tabs && m_tabs->AreAllAudibleMuted());
+        st.split_view_active = (m_tabs && m_tabs->HasSplitView());
+        st.combined_ram_bytes = QueryCombinedJobRamBytes();
         st.zoom_percent = static_cast<int>(std::lround((m_tabs ? m_tabs->ActiveZoomFactor() : 1.0) * 100.0));
         st.dpi_scale = m_renderer.Metrics().scale;
         st.accent_rgb = GetAccentPalette(m_config.accent_color).rgb;
@@ -627,6 +713,16 @@ private:
                 break;
             case AppMenuCommand::TabSwitcher:
                 ShowTabSwitcher();
+                break;
+            case AppMenuCommand::SplitView:
+                m_tabs->ToggleSplitViewWithTab(m_tabs->ActiveIndex());
+                LayoutControls();
+                InvalidateAllChrome();
+                break;
+            case AppMenuCommand::SleepBackgroundTabs:
+                m_tabs->SleepAllBackgroundTabs();
+                TrimHostWorkingSet();
+                InvalidateAllChrome();
                 break;
             case AppMenuCommand::PictureInPicture:
                 m_tabs->TriggerActivePictureInPicture();
@@ -950,6 +1046,7 @@ private:
         s.auto_detect_extensions = m_config.auto_detect_extensions;
         s.show_bookmarks_bar = m_config.show_bookmarks_bar;
         s.auto_install_updates = m_config.auto_install_updates;
+        s.ad_shield_enabled = m_config.ad_shield_enabled;
         s.open_tabs = m_tabs ? m_tabs->Tabs().size() : 0;
         s.suspended_tabs = m_tabs ? m_tabs->SuspendedTabCount() : 0;
 
@@ -1158,6 +1255,20 @@ private:
             try { m_config.tracking_prevention_level = NormalizeTrackingLevel(std::stoi(value)); } catch (...) {}
             ScheduleConfigSave();
             m_tabs->ApplyProfilePreferences();
+            m_tabs->PushSnapshotToInternalTabs();
+            return;
+        }
+        if (action == "toggle_shield") {
+            m_config.ad_shield_enabled = (value == "1");
+            ScheduleConfigSave();
+            LayoutControls();
+            InvalidateAllChrome();
+            m_tabs->PushSnapshotToInternalTabs();
+            return;
+        }
+        if (action == "set_default_browser") {
+            RegisterDefaultBrowserUser();
+            m_bannerNotice = L"Registered BrowseBai. Choose BrowseBai in Windows Default Apps.";
             m_tabs->PushSnapshotToInternalTabs();
             return;
         }
@@ -1455,6 +1566,13 @@ private:
         if (vk == 'U' && !shift) { m_tabs->ViewPageSource(); return true; }
         if (vk == 'I' && shift) { m_tabs->OpenDevTools(); return true; }
         if (vk == 'A' && shift && !m_isFullscreen) { ShowTabSwitcher(); return true; }
+        if (vk == 'V' && shift && !m_isFullscreen) {
+            m_tabs->ToggleSplitViewWithTab(m_tabs->ActiveIndex());
+            LayoutControls(); InvalidateAllChrome(); return true;
+        }
+        if (vk == 'S' && shift) {
+            m_tabs->SleepAllBackgroundTabs(); TrimHostWorkingSet(); return true;
+        }
         if (vk == VK_DELETE && shift) {
             m_tabs->ClearBrowsingDataNow([this](bool ok) {
                 m_bannerNotice = ok ? L"Cleared cookies, cache, DOM storage, and download history." : L"Could not clear browsing data.";
@@ -1598,6 +1716,11 @@ private:
             RECT bot_rc{0, rc.bottom - bot_h, rc.right, rc.bottom};
             InvalidateRect(m_hwnd, &bot_rc, FALSE);
         }
+        if (m_tabs && m_tabs->HasSplitView()) {
+            const int dx = m_tabs->SplitDividerX();
+            RECT div_rc{dx - 4, top_h, dx + 4, rc.bottom - bot_h};
+            InvalidateRect(m_hwnd, &div_rc, FALSE);
+        }
     }
 
     void SyncUrlBarFromActiveTab() {
@@ -1629,8 +1752,9 @@ private:
         const float s = m.scale;
         const int left_controls = m.url_left;
         const int right_controls = m_renderer.RightToolbarWidth(ShowZoomPill(), m_tabs && m_tabs->HasAnyAudibleTab(), m_pinnedBadges.size());
-        // Leave room on the left of the URL pill for the HTTPS lock icon
-        const int edit_left = left_controls + static_cast<int>(std::lround(30.0f * s));
+        // Leave room on the left of the URL pill for the HTTPS lock + Ad Shield badge
+        const int blk_cnt = m_tabs ? m_tabs->ActiveTabBlockedCount() : 0;
+        const int edit_left = left_controls + m_renderer.UrlEditLeftInset(blk_cnt);
         const int edit_w = std::max<int>(100, w - edit_left - right_controls - static_cast<int>(std::lround(12.0f * s)));
         const int edit_h = static_cast<int>(std::lround(20.0f * s));
         if (m_urlEdit) {
@@ -1655,6 +1779,22 @@ private:
 
     LRESULT HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
         switch (msg) {
+            case WM_COPYDATA: {
+                const auto* cds = reinterpret_cast<const COPYDATASTRUCT*>(lp);
+                if (cds && cds->dwData == kCopyDataUrlMagic && cds->lpData && cds->cbData >= sizeof(wchar_t)) {
+                    const size_t chars = cds->cbData / sizeof(wchar_t);
+                    std::wstring url(reinterpret_cast<const wchar_t*>(cds->lpData), chars);
+                    while (!url.empty() && url.back() == L'\0') url.pop_back();
+                    if (IsIconic(m_hwnd)) ShowWindow(m_hwnd, SW_RESTORE);
+                    SetForegroundWindow(m_hwnd);
+                    if (!url.empty() && m_tabs) {
+                        m_tabs->CreateTab(url, true, false);
+                    }
+                    return TRUE;
+                }
+                break;
+            }
+
             case WM_ERASEBKGND:
                 return 1;
 
@@ -1674,9 +1814,15 @@ private:
             }
 
             case WM_SETCURSOR:
-                if (LOWORD(lp) == HTCLIENT && !m_isFullscreen && IsClickableHit(m_hover.kind)) {
-                    SetCursor(LoadCursorW(nullptr, IDC_HAND));
-                    return TRUE;
+                if (LOWORD(lp) == HTCLIENT && !m_isFullscreen) {
+                    if (m_isDraggingSplit || m_hover.kind == HitKind::SplitDivider) {
+                        SetCursor(LoadCursorW(nullptr, IDC_SIZEWE));
+                        return TRUE;
+                    }
+                    if (IsClickableHit(m_hover.kind)) {
+                        SetCursor(LoadCursorW(nullptr, IDC_HAND));
+                        return TRUE;
+                    }
                 }
                 break;
 
@@ -1738,6 +1884,7 @@ private:
                             m_tabAnimActive = false;
                         }
                         m_appMenu.Hide();
+                        if (m_tabs) m_tabs->CloseExtensionPopup();
                         HideTabSwitcher();
                         UpdateHoverPreview(L"");
                         m_renderer.ReleaseOffscreenStrips();
@@ -1785,7 +1932,10 @@ private:
                 const float px = static_cast<float>(GET_X_LPARAM(lp));
                 const float py = static_cast<float>(GET_Y_LPARAM(lp));
                 const auto hit = m_renderer.HitTestPoint(px, py);
-                if (hit.kind == HitKind::Tab && m_tabs) {
+                if (hit.kind == HitKind::SplitDivider && m_tabs && m_tabs->HasSplitView()) {
+                    m_isDraggingSplit = true;
+                    SetCapture(m_hwnd);
+                } else if (hit.kind == HitKind::Tab && m_tabs) {
                     m_dragTabIndex = hit.index;
                     m_dragStartX = px;
                     m_isDraggingTab = false;
@@ -1799,6 +1949,15 @@ private:
                 const float px = static_cast<float>(GET_X_LPARAM(lp));
                 const float py = static_cast<float>(GET_Y_LPARAM(lp));
 
+                if (m_isDraggingSplit && (wp & MK_LBUTTON) && m_tabs) {
+                    RECT rc{};
+                    GetClientRect(m_hwnd, &rc);
+                    const float cw = std::max<float>(1.0f, static_cast<float>(rc.right - rc.left));
+                    m_tabs->SetSplitRatio(px / cw);
+                    m_renderer.MarkHitsDirty();
+                    InvalidateAllChrome();
+                    return 0;
+                }
                 if (m_dragTabIndex >= 0 && (wp & MK_LBUTTON) && m_tabs) {
                     if (!m_isDraggingTab && std::abs(px - m_dragStartX) > 6.0f * m_renderer.Metrics().scale) {
                         m_isDraggingTab = true;
@@ -1849,6 +2008,7 @@ private:
             case WM_CAPTURECHANGED:
                 m_dragTabIndex = -1;
                 m_isDraggingTab = false;
+                m_isDraggingSplit = false;
                 return 0;
 
             case WM_MOUSELEAVE:
@@ -1879,7 +2039,9 @@ private:
                 if (hit.kind == HitKind::PinnedExtension && hit.index >= 0 && hit.index < static_cast<int>(m_pinnedBadges.size())) {
                     const auto pe = m_pinnedBadges[static_cast<size_t>(hit.index)];
                     HMENU menu = CreatePopupMenu();
-                    AppendMenuW(menu, MF_STRING, 1, L"Open Extension Page");
+                    AppendMenuW(menu, MF_STRING, 1, L"Open Extension Popup");
+                    AppendMenuW(menu, MF_STRING, 4, L"Open Extension in New Tab");
+                    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
                     AppendMenuW(menu, MF_STRING, 2, pe.enabled ? L"Disable Extension" : L"Enable Extension");
                     AppendMenuW(menu, MF_STRING, 3, L"Unpin from Toolbar");
                     POINT pt{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
@@ -1887,8 +2049,17 @@ private:
                     const int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTALIGN, pt.x, pt.y, 0, m_hwnd, nullptr);
                     DestroyMenu(menu);
                     if (cmd == 1) {
-                        auto launch = FindExtensionLaunchUrl(pe.id, pe.name);
-                        if (!launch.empty()) m_tabs->CreateTab(launch, true, false);
+                        auto info = FindExtensionLaunchInfo(pe.id, pe.name);
+                        if (!info.url.empty()) {
+                            POINT anc{static_cast<LONG>(hit.rect.right), static_cast<LONG>(hit.rect.bottom + 4.0f)};
+                            ClientToScreen(m_hwnd, &anc);
+                            m_tabs->OpenExtensionPopup(m_hInst, anc.x, anc.y, pe.id, info.url, m_renderer.Metrics().scale);
+                        } else {
+                            m_tabs->OpenOrFocusInternalTab(kExtensionsUrlW);
+                        }
+                    } else if (cmd == 4) {
+                        auto info = FindExtensionLaunchInfo(pe.id, pe.name);
+                        if (!info.url.empty()) m_tabs->CreateTab(info.url, true, false);
                         else m_tabs->OpenOrFocusInternalTab(kExtensionsUrlW);
                     } else if (cmd == 2) {
                         HandleInternalUiAction("toggle_ext", WideToUtf8(pe.id) + (pe.enabled ? "::0" : "::1"));
@@ -1904,6 +2075,18 @@ private:
                     AppendMenuW(menu, MF_STRING, 1, tab->is_pinned ? L"Unpin Tab" : L"Pin Tab");
                     AppendMenuW(menu, MF_STRING, 2, tab->is_muted ? L"Unmute Tab" : L"Mute Tab");
                     AppendMenuW(menu, MF_STRING, 3, L"Duplicate Tab");
+                    AppendMenuW(menu, MF_STRING, 7, (m_tabs->SplitTabIndex() == hit.index) ? L"Exit Split View" : L"Open in Split View");
+                    HMENU grp_menu = CreatePopupMenu();
+                    AppendMenuW(grp_menu, MF_STRING, 10, L"Work (Indigo)");
+                    AppendMenuW(grp_menu, MF_STRING, 11, L"Media (Rose)");
+                    AppendMenuW(grp_menu, MF_STRING, 12, L"Dev (Emerald)");
+                    AppendMenuW(grp_menu, MF_STRING, 13, L"Research (Amber)");
+                    if (!tab->group_name.empty()) {
+                        AppendMenuW(grp_menu, MF_SEPARATOR, 0, nullptr);
+                        AppendMenuW(grp_menu, MF_STRING, 14, L"Toggle Group Collapse");
+                        AppendMenuW(grp_menu, MF_STRING, 15, L"Remove from Group");
+                    }
+                    AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(grp_menu), L"Tab Group");
                     AppendMenuW(menu, MF_STRING, 6, L"New InPrivate Tab (Ctrl+Shift+N)");
                     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
                     AppendMenuW(menu, MF_STRING, 4, L"Close Other Tabs");
@@ -1918,6 +2101,13 @@ private:
                     else if (cmd == 4) m_tabs->CloseOtherTabs(hit.index);
                     else if (cmd == 5) m_tabs->CloseTabsToRight(hit.index);
                     else if (cmd == 6) m_tabs->CreateTab(m_config.home_url, true, true);
+                    else if (cmd == 7) { m_tabs->ToggleSplitViewWithTab(hit.index); LayoutControls(); InvalidateAllChrome(); }
+                    else if (cmd == 10) { m_tabs->SetTabGroup(hit.index, L"Work", 0x818CF8u); LayoutControls(); InvalidateAllChrome(); }
+                    else if (cmd == 11) { m_tabs->SetTabGroup(hit.index, L"Media", 0xFB7185u); LayoutControls(); InvalidateAllChrome(); }
+                    else if (cmd == 12) { m_tabs->SetTabGroup(hit.index, L"Dev", 0x34D399u); LayoutControls(); InvalidateAllChrome(); }
+                    else if (cmd == 13) { m_tabs->SetTabGroup(hit.index, L"Research", 0xFBBF24u); LayoutControls(); InvalidateAllChrome(); }
+                    else if (cmd == 14 && !tab->group_name.empty()) { m_tabs->ToggleGroupCollapse(tab->group_name); LayoutControls(); InvalidateAllChrome(); }
+                    else if (cmd == 15) { m_tabs->ClearTabGroup(hit.index); LayoutControls(); InvalidateAllChrome(); }
                 }
                 return 0;
             }
@@ -1944,9 +2134,10 @@ private:
 
             case WM_LBUTTONUP: {
                 if (GetCapture() == m_hwnd) ReleaseCapture();
-                const bool was_dragging = m_isDraggingTab;
+                const bool was_dragging = m_isDraggingTab || m_isDraggingSplit;
                 m_dragTabIndex = -1;
                 m_isDraggingTab = false;
+                m_isDraggingSplit = false;
                 if (m_isFullscreen || was_dragging) return 0;
 
                 const auto hit = m_renderer.HitTestPoint(static_cast<float>(GET_X_LPARAM(lp)),
@@ -1978,12 +2169,26 @@ private:
                     m_tabs->OpenOrFocusInternalTab(kSettingsUrlW);
                 } else if (hit.kind == HitKind::AppMenu) {
                     ShowAppMenuAt(hit.rect);
+                } else if (hit.kind == HitKind::ShieldToggle && m_tabs) {
+                    m_tabs->ToggleActiveSiteShield();
+                    LayoutControls();
+                    InvalidateAllChrome();
+                } else if (hit.kind == HitKind::TabGroupPill && m_tabs && !hit.group_name.empty()) {
+                    m_tabs->ToggleGroupCollapse(hit.group_name);
+                    LayoutControls();
+                    InvalidateAllChrome();
                 } else if (hit.kind == HitKind::PinnedExtension && hit.index >= 0 &&
                            hit.index < static_cast<int>(m_pinnedBadges.size()) && m_tabs) {
                     const auto& pe = m_pinnedBadges[static_cast<size_t>(hit.index)];
-                    auto launch = FindExtensionLaunchUrl(pe.id, pe.name);
-                    if (!launch.empty()) m_tabs->CreateTab(launch, true, false);
-                    else { RefreshExtensionsAndMaybeDetect(false); m_tabs->OpenOrFocusInternalTab(kExtensionsUrlW); }
+                    auto info = FindExtensionLaunchInfo(pe.id, pe.name);
+                    if (!info.url.empty()) {
+                        POINT anc{static_cast<LONG>(hit.rect.right), static_cast<LONG>(hit.rect.bottom + 4.0f)};
+                        ClientToScreen(m_hwnd, &anc);
+                        m_tabs->OpenExtensionPopup(m_hInst, anc.x, anc.y, pe.id, info.url, m_renderer.Metrics().scale);
+                    } else {
+                        RefreshExtensionsAndMaybeDetect(false);
+                        m_tabs->OpenOrFocusInternalTab(kExtensionsUrlW);
+                    }
                 } else if (hit.kind == HitKind::MediaMuteAll && m_tabs) {
                     m_tabs->ToggleMuteAllAudibleTabs();
                 } else if (hit.kind == HitKind::BookmarkBarItem && hit.index >= 0 &&
@@ -2511,6 +2716,8 @@ private:
     bool m_suppressAutoChange = false;
     bool m_urlSelectAllOnMouseUp = false;
     bool m_isDraggingTab = false;
+    bool m_isDraggingSplit = false;
+    bool m_lastBlockedBadge = false;
     int m_dragTabIndex = -1;
     float m_dragStartX = 0.0f;
     float m_tabScrollX = 0.0f;
@@ -2541,26 +2748,72 @@ private:
 
 } // namespace browsebai
 
-int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
+int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmd_line, int) {
     SetCurrentProcessExplicitAppUserModelID(L"leebayouk.BrowseBai");
 
-    // Bind BrowseBai and all child WebView2 processes to a Job Object so zero orphan processes remain on exit
+    bool force_new_window = false;
+    std::wstring startup_url;
+    if (cmd_line && cmd_line[0]) {
+        int argc = 0;
+        LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+        if (argv) {
+            for (int i = 1; i < argc; ++i) {
+                std::wstring arg(argv[i]);
+                if (arg == L"--new-window") {
+                    force_new_window = true;
+                } else if (startup_url.empty() && !arg.starts_with(L"--")) {
+                    startup_url = arg;
+                }
+            }
+            LocalFree(argv);
+        }
+    }
+
+    // Single-instance handoff (unless --new-window was explicitly requested via Ctrl+N)
+    HANDLE hMutex = nullptr;
+    if (!force_new_window) {
+        hMutex = CreateMutexW(nullptr, FALSE, L"Local\BrowseBaiSingleInstanceMutex");
+        if (hMutex && GetLastError() == ERROR_ALREADY_EXISTS) {
+            HWND existing = FindWindowW(L"BrowseBaiMainWindow", nullptr);
+            if (existing) {
+                if (!startup_url.empty()) {
+                    COPYDATASTRUCT cds{};
+                    cds.dwData = browsebai::kCopyDataUrlMagic;
+                    cds.cbData = static_cast<DWORD>((startup_url.size() + 1) * sizeof(wchar_t));
+                    cds.lpData = const_cast<wchar_t*>(startup_url.c_str());
+                    SendMessageTimeoutW(existing, WM_COPYDATA, 0, reinterpret_cast<LPARAM>(&cds),
+                                        SMTO_ABORTIFHUNG, 1500, nullptr);
+                } else {
+                    if (IsIconic(existing)) ShowWindow(existing, SW_RESTORE);
+                    SetForegroundWindow(existing);
+                }
+                CloseHandle(hMutex);
+                return 0;
+            }
+        }
+    }
+
+    // Bind BrowseBai and all child WebView2 processes to a Job Object (with breakaway for updater & Ctrl+N)
     HANDLE hJob = CreateJobObjectW(nullptr, nullptr);
     if (hJob) {
         JOBOBJECT_EXTENDED_LIMIT_INFORMATION info{};
         info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_BREAKAWAY_OK;
         if (SetInformationJobObject(hJob, JobObjectExtendedLimitInformation, &info, sizeof(info))) {
-            AssignProcessToJobObject(hJob, GetCurrentProcess());
+            if (AssignProcessToJobObject(hJob, GetCurrentProcess())) {
+                browsebai::g_appJob = hJob;
+            }
         }
     }
 
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     browsebai::BrowserWindow app;
     int code = 0;
-    if (app.Create(hInst)) {
+    if (app.Create(hInst, startup_url)) {
         code = app.RunLoop();
     }
     CoUninitialize();
+    browsebai::g_appJob = nullptr;
     if (hJob) CloseHandle(hJob);
+    if (hMutex) CloseHandle(hMutex);
     return code;
 }

@@ -22,6 +22,7 @@ enum class HitKind {
     Tab,
     TabClose,
     TabMute,
+    TabGroupPill,
     NewTab,
     Minimize,
     Maximize,
@@ -30,6 +31,7 @@ enum class HitKind {
     Forward,
     Reload,
     Home,
+    ShieldToggle,
     ZoomReset,
     MediaMuteAll,
     Bookmark,
@@ -46,6 +48,7 @@ enum class HitKind {
     PermBlock,
     PermOnce,
     BookmarkBarItem,
+    SplitDivider,
     PromptEnable,
     PromptDisable,
     PromptReview,
@@ -72,6 +75,8 @@ struct HitRegion {
     HitKind kind = HitKind::None;
     int index = -1;
     D2D1_RECT_F rect{};
+    std::wstring group_name;
+    uint32_t color_rgb = 0;
 };
 
 struct ChromeLayoutMetrics {
@@ -119,6 +124,10 @@ struct ChromeRenderState {
     int find_current = 0;
     int find_total = 0;
     UrlSecurityKind url_security = UrlSecurityKind::Internal;
+    bool shield_enabled = true;
+    int blocked_count = 0;
+    bool has_split_view = false;
+    int split_divider_x = 0;
     std::wstring update_tag;
     std::wstring update_stage_text;
     std::wstring perm_prompt_text;
@@ -161,6 +170,7 @@ public:
     int PromptBarTopY(bool show_bm, bool has_update, bool has_perm) const;
     int FindBarTopY(bool show_bm, bool has_update, bool has_perm, bool has_prompt) const;
     int RightToolbarWidth(bool show_zoom_pill, bool show_media_pill, size_t pinned_ext_count) const;
+    int UrlEditLeftInset(int blocked_count) const;
     int BottomChromeHeight(bool is_fullscreen, bool has_download_bar) const;
     float MaxTabScrollX(int client_w, const TabManager* tabs) const;
 
@@ -187,6 +197,7 @@ private:
                           const std::function<void()>& draw_fn);
     void DrawGlyph(HitKind kind, const D2D1_RECT_F& r, ID2D1Brush* brush, bool state_flag = false);
     void DrawSecurityIcon(UrlSecurityKind sec, const D2D1_RECT_F& r);
+    void DrawShieldBadge(const D2D1_RECT_F& r, bool enabled, int blocked_count, bool hovered);
     ID2D1Bitmap* GetOrUploadFavicon(int tab_id, const TabFavicon& fav);
     ID2D1Bitmap* GetOrUploadExtIcon(const PinnedExtBadge& badge);
 

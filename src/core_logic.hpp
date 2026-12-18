@@ -84,7 +84,13 @@ std::string ExtractManifestName(std::string_view manifest_json);
 std::string ExtractManifestDefaultLocale(std::string_view manifest_json);
 std::string ExtractManifestMessageKey(std::string_view manifest_json);
 std::string LookupLocaleMessage(std::string_view messages_json, std::string_view key);
+struct ExtensionUiTarget {
+    std::string rel_path;
+    bool is_popup = false;
+};
+ExtensionUiTarget ExtractManifestUiTarget(std::string_view manifest_json);
 std::string ExtractManifestPopupOrOptions(std::string_view manifest_json);
+std::string ExtractExtensionPathFromPreferences(std::string_view prefs_json, std::string_view ext_id);
 std::string ExtractManifestIconPath(std::string_view manifest_json);
 
 bool ShouldSuspendTab(const TabSuspendState& state, uint64_t now_ms, uint64_t idle_threshold_ms);
@@ -155,5 +161,10 @@ bool ShouldAutoInstallUpdate(std::string_view current_ver,
                              std::string_view latest_tag,
                              std::string_view last_attempted_tag,
                              bool auto_install_enabled);
+
+
+bool IsBlockedAdOrTrackerUrl(std::string_view request_url, std::string_view page_host);
+std::string StripTrackingParams(std::string_view url);
+float ClampSplitRatio(float ratio);
 
 } // namespace browsebai

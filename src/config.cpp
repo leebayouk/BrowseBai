@@ -90,6 +90,11 @@ AppConfig LoadConfig() {
             cfg.show_bookmarks_bar = (line.substr(14) == "1");
         } else if (line.starts_with("auto_update=")) {
             cfg.auto_install_updates = (line.substr(12) != "0");
+        } else if (line.starts_with("ad_shield=")) {
+            cfg.ad_shield_enabled = (line.substr(10) != "0");
+        } else if (line.starts_with("shield_allow=")) {
+            const auto h = ToLowerAscii(Trim(line.substr(13)));
+            if (!h.empty()) cfg.shield_whitelist.insert(h);
         } else if (line.starts_with("search_engine=")) {
             const std::string eng = line.substr(14);
             if (!eng.empty()) cfg.search_engine = eng;
@@ -188,6 +193,10 @@ void SaveConfig(const AppConfig& cfg) {
         out << "ql_custom=" << (cfg.quick_links_customized ? "1" : "0") << "\n";
         out << "bookmarks_bar=" << (cfg.show_bookmarks_bar ? "1" : "0") << "\n";
         out << "auto_update=" << (cfg.auto_install_updates ? "1" : "0") << "\n";
+        out << "ad_shield=" << (cfg.ad_shield_enabled ? "1" : "0") << "\n";
+        for (const auto& h : cfg.shield_whitelist) {
+            out << "shield_allow=" << h << "\n";
+        }
         out << "search_engine=" << cfg.search_engine << "\n";
         out << "accent=" << NormalizeAccentId(cfg.accent_color) << "\n";
         if (!cfg.last_update_attempt_tag.empty()) {
