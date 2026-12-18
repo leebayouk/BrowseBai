@@ -338,6 +338,43 @@ int main() {
     assert(FormatUpdateErrorSummary("   \r\n  ").empty());
     assert(FormatUpdateErrorSummary(std::string(150, 'x')).size() == 120);
 
-    std::cout << "All BrowseBai v1.6.6 pure-logic tests passed (25 suites).\n";
+    
+    // 26. v1.6.7: CRX2 & CRX3 public key extraction + SHA-256 extension ID matching
+    const std::vector<uint8_t> fake_key_a = {0x30, 0x59, 0x30, 0x13, 0x01, 0x02, 0x03, 0x04};
+    const std::vector<uint8_t> fake_key_b = {0x30, 0x59, 0x30, 0x13, 0xAA, 0xBB, 0xCC, 0xDD};
+    const std::string id_a = ComputeExtensionIdFromPublicKey(fake_key_a.data(), fake_key_a.size());
+    const std::string id_b = ComputeExtensionIdFromPublicKey(fake_key_b.data(), fake_key_b.size());
+    assert(IsValidExtensionId(id_a) && IsValidExtensionId(id_b) && id_a != id_b);
+    const std::string b64_b = Base64EncodeBytes(fake_key_b.data(), fake_key_b.size());
+
+    // Build synthetic CRX2 with fake_key_b
+    std::vector<uint8_t> crx2_pk = {'C', 'r', '2', '4', 2, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0, 0};
+    crx2_pk.insert(crx2_pk.end(), fake_key_b.begin(), fake_key_b.end());
+    assert(ExtractCrxPublicKeyBase64(crx2_pk.data(), crx2_pk.size()) == b64_b);
+
+    // Build synthetic CRX3 with two RSA proofs (key_a then key_b) and ask for id_b
+    std::vector<uint8_t> proof_a = {0x0A, 8};
+    proof_a.insert(proof_a.end(), fake_key_a.begin(), fake_key_a.end());
+    std::vector<uint8_t> proof_b = {0x0A, 8};
+    proof_b.insert(proof_b.end(), fake_key_b.begin(), fake_key_b.end());
+    std::vector<uint8_t> hdr3;
+    hdr3.push_back(0x12); hdr3.push_back(static_cast<uint8_t>(proof_a.size()));
+    hdr3.insert(hdr3.end(), proof_a.begin(), proof_a.end());
+    hdr3.push_back(0x12); hdr3.push_back(static_cast<uint8_t>(proof_b.size()));
+    hdr3.insert(hdr3.end(), proof_b.begin(), proof_b.end());
+    std::vector<uint8_t> crx3_pk = {'C', 'r', '2', '4', 3, 0, 0, 0, static_cast<uint8_t>(hdr3.size()), 0, 0, 0};
+    crx3_pk.insert(crx3_pk.end(), hdr3.begin(), hdr3.end());
+    assert(ExtractCrxPublicKeyBase64(crx3_pk.data(), crx3_pk.size(), id_b) == b64_b);
+
+    // 27. v1.6.7: InjectManifestKey (normal, UTF-8 BOM, and idempotent)
+    const std::string mf_in = R"({"manifest_version": 3, "name": "MDM"})";
+    const std::string mf_out = InjectManifestKey(mf_in, b64_b);
+    assert(mf_out.find("\"key\": \"" + b64_b + "\",") != std::string::npos);
+    assert(InjectManifestKey(mf_out, "OTHERKEY") == mf_out); // idempotent
+    const std::string mf_bom = std::string("\xEF\xBB\xBF") + mf_in;
+    const std::string mf_bom_out = InjectManifestKey(mf_bom, b64_b);
+    assert(mf_bom_out.starts_with("\xEF\xBB\xBF{") && mf_bom_out.find("\"key\": \"" + b64_b + "\",") != std::string::npos);
+
+    std::cout << "All BrowseBai v1.6.7 pure-logic tests passed (27 suites).\n";
     return 0;
 }

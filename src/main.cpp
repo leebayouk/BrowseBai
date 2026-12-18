@@ -391,6 +391,7 @@ public:
             },
             startup_url);
 
+        SyncNativeMessagingHostsToEdge();
         RebuildPinnedExtensionBadges();
         RebuildQuickLinkIcons();
         m_updateErrorText = ConsumeLastUpdateErrorLog();
@@ -1301,7 +1302,8 @@ private:
         if (!m_tabs) return;
         m_tabs->GetInstalledExtensions([this, run_detector](std::vector<ExtensionInfo> exts) {
             m_cachedExtensions = std::move(exts);
-            RebuildPinnedExtensionBadges();
+            SyncNativeMessagingHostsToEdge();
+        RebuildPinnedExtensionBadges();
         RebuildQuickLinkIcons();
             LayoutControls();
             InvalidateAllChrome();
@@ -1659,7 +1661,8 @@ private:
                     m_config.pinned_extensions.erase(it);
                 }
                 ScheduleConfigSave();
-                RebuildPinnedExtensionBadges();
+                SyncNativeMessagingHostsToEdge();
+        RebuildPinnedExtensionBadges();
         RebuildQuickLinkIcons();
                 LayoutControls();
                 InvalidateAllChrome();
@@ -2717,7 +2720,8 @@ private:
                                         m_config.pinned_extensions.push_back(installed_id);
                                         ScheduleConfigSave();
                                     }
-                                    RebuildPinnedExtensionBadges();
+                                    SyncNativeMessagingHostsToEdge();
+        RebuildPinnedExtensionBadges();
                                     LayoutControls();
                                     InvalidateAllChrome();
                                     if (m_tabs) {

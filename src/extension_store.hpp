@@ -32,6 +32,7 @@ StoreDownloadResult DownloadExtensionFromStore(const std::string& url_or_id,
                                                ExtensionStoreKind default_store);
 
 void PurgeStagedExtensionFiles(const std::string& ext_id, const std::string& ext_name);
+void SyncNativeMessagingHostsToEdge();
 struct ExtensionLaunchInfo {
     std::wstring url;
     bool is_popup = false;

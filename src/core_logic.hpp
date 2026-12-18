@@ -187,4 +187,10 @@ std::string BuildExtensionFallbackPopupHtml(std::string_view ext_name,
                                             bool enabled,
                                             std::string_view accent_hex = "#38bdf8");
 
+
+std::string ComputeExtensionIdFromPublicKey(const uint8_t* key_data, size_t key_size);
+std::string Base64EncodeBytes(const uint8_t* data, size_t size);
+std::string ExtractCrxPublicKeyBase64(const uint8_t* crx_data, size_t crx_size, std::string_view expected_ext_id = {});
+std::string InjectManifestKey(std::string_view manifest_json, std::string_view key_b64);
+
 } // namespace browsebai

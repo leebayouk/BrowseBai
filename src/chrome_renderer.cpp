@@ -1,4 +1,5 @@
 #include "chrome_renderer.hpp"
+#include <wincodec.h>
 
 #include <algorithm>
 #include <cmath>
@@ -236,6 +237,8 @@ void ChromeRenderer::ReleaseResources() {
     m_faviconCache.clear();
     m_extIconCache.clear();
     m_qlIconCache.clear();
+    m_brandLogoBitmap.Reset();
+    m_brandLogoAttempted = false;
     m_brNav.Reset();
     m_brTabActive.Reset();
     m_brTabHover.Reset();
@@ -596,11 +599,11 @@ void ChromeRenderer::RebuildHitRegions(const ChromeRenderState& state) {
         const float max_cw = std::min<float>(660.0f * s, static_cast<float>(w) - 48.0f * s);
         const float cx_mid = static_cast<float>(w) * 0.5f;
         const float left_x = cx_mid - max_cw * 0.5f;
-        const float content_h = 370.0f * s;
-        const float base_y = static_cast<float>(top_y) + std::max<float>(24.0f * s, (area_h - content_h) * 0.44f);
+        const float content_h = 434.0f * s;
+        const float base_y = static_cast<float>(top_y) + std::max<float>(20.0f * s, (area_h - content_h) * 0.42f);
 
-        // Search box pill
-        const float sb_y = base_y + 78.0f * s;
+        // Search box pill (sits cleanly below centered 58px logo + BrowseBai title + subtitle)
+        const float sb_y = base_y + 142.0f * s;
         m_hits.push_back({HitKind::StartSearch, -1, D2D1::RectF(left_x, sb_y, left_x + max_cw, sb_y + 44.0f * s)});
 
         // 10 Quick Navigation tiles (2 rows x 5 cols)
@@ -726,6 +729,40 @@ ID2D1Bitmap* ChromeRenderer::GetOrUploadQuickLinkIcon(const QuickLinkIconBadge& 
         return entry.bitmap.Get();
     }
     return nullptr;
+}
+
+ID2D1Bitmap* ChromeRenderer::GetOrLoadBrandLogo() {
+    if (m_brandLogoBitmap) return m_brandLogoBitmap.Get();
+    if (m_brandLogoAttempted || !m_dcTarget) return nullptr;
+    m_brandLogoAttempted = true;
+
+    HICON hIcon = static_cast<HICON>(LoadImageW(
+        GetModuleHandleW(nullptr), MAKEINTRESOURCEW(101), IMAGE_ICON, 128, 128, LR_DEFAULTCOLOR));
+    if (!hIcon) return nullptr;
+
+    ComPtr<IWICImagingFactory> wic;
+    if (SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic))) && wic) {
+        ComPtr<IWICBitmap> wic_bmp;
+        if (SUCCEEDED(wic->CreateBitmapFromHICON(hIcon, &wic_bmp)) && wic_bmp) {
+            ComPtr<IWICFormatConverter> conv;
+            if (SUCCEEDED(wic->CreateFormatConverter(&conv)) && conv &&
+                SUCCEEDED(conv->Initialize(wic_bmp.Get(), GUID_WICPixelFormat32bppPBGRA,
+                                           WICBitmapDitherTypeNone, nullptr, 0.0, WICBitmapPaletteTypeCustom))) {
+                UINT w = 0, h = 0;
+                if (SUCCEEDED(conv->GetSize(&w, &h)) && w > 0 && h > 0) {
+                    const UINT stride = w * 4;
+                    std::vector<uint8_t> pixels(static_cast<size_t>(stride) * h);
+                    if (SUCCEEDED(conv->CopyPixels(nullptr, stride, static_cast<UINT>(pixels.size()), pixels.data()))) {
+                        D2D1_BITMAP_PROPERTIES props = D2D1::BitmapProperties(
+                            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96.0f, 96.0f);
+                        m_dcTarget->CreateBitmap(D2D1::SizeU(w, h), pixels.data(), stride, props, m_brandLogoBitmap.GetAddressOf());
+                    }
+                }
+            }
+        }
+    }
+    DestroyIcon(hIcon);
+    return m_brandLogoBitmap.Get();
 }
 
 void ChromeRenderer::DrawSecurityIcon(UrlSecurityKind sec, const D2D1_RECT_F& r) {
@@ -1346,13 +1383,22 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
 
             const float max_cw = std::min<float>(660.0f * s, wf - 48.0f * s);
             const float left_x = (wf - max_cw) * 0.5f;
-            const float content_h = 370.0f * s;
-            const float base_y = std::max<float>(24.0f * s, (static_cast<float>(start_h) - content_h) * 0.44f);
+            const float content_h = 434.0f * s;
+            const float base_y = std::max<float>(20.0f * s, (static_cast<float>(start_h) - content_h) * 0.42f);
+
+            // Centered BrowseBai app logo above brand header
+            if (ID2D1Bitmap* logo_bmp = GetOrLoadBrandLogo()) {
+                const float lsz = 58.0f * s;
+                const float lx = (wf - lsz) * 0.5f;
+                const float ly = base_y;
+                m_dcTarget->DrawBitmap(logo_bmp, D2D1::RectF(lx, ly, lx + lsz, ly + lsz), 1.0f,
+                                       D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+            }
 
             // Brand header ("BrowseBai") + subtitle
             if (m_brandFormat) {
                 m_dcTarget->DrawTextW(L"BrowseBai", 9, m_brandFormat.Get(),
-                                      D2D1::RectF(left_x, base_y, left_x + max_cw, base_y + 44.0f * s), m_brText.Get());
+                                      D2D1::RectF(left_x, base_y + 64.0f * s, left_x + max_cw, base_y + 108.0f * s), m_brText.Get());
             }
             if (m_subFormat) {
                 const size_t open_n = state.tabs ? state.tabs->Tabs().size() : 1;
@@ -1361,7 +1407,7 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
                 std::wstring sub = L"Ultra-light  \u2022  " + eng + L"  \u2022  " +
                                    std::to_wstring(open_n) + L" tabs (" + std::to_wstring(sleep_n) + L" sleeping)";
                 m_dcTarget->DrawTextW(sub.c_str(), static_cast<UINT32>(sub.size()), m_subFormat.Get(),
-                                      D2D1::RectF(left_x, base_y + 44.0f * s, left_x + max_cw, base_y + 66.0f * s), m_brMuted.Get());
+                                      D2D1::RectF(left_x, base_y + 108.0f * s, left_x + max_cw, base_y + 130.0f * s), m_brMuted.Get());
             }
 
             static constexpr const wchar_t* kNavLabels[10] = {
@@ -1375,7 +1421,7 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
 
             // Section labels
             if (m_textFormat) {
-                const float sb_y = base_y + 78.0f * s;
+                const float sb_y = base_y + 142.0f * s;
                 const float nav_y = sb_y + 72.0f * s;
                 const float tile_h = 68.0f * s;
                 const float gap = 10.0f * s;

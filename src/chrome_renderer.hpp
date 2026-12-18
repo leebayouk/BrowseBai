@@ -219,6 +219,7 @@ private:
     ID2D1Bitmap* GetOrUploadFavicon(int tab_id, const TabFavicon& fav);
     ID2D1Bitmap* GetOrUploadExtIcon(const PinnedExtBadge& badge);
     ID2D1Bitmap* GetOrUploadQuickLinkIcon(const QuickLinkIconBadge& badge);
+    ID2D1Bitmap* GetOrLoadBrandLogo();
 
     ChromeLayoutMetrics m_metrics{};
     OffscreenStrip m_topStrip;
@@ -261,6 +262,8 @@ private:
     std::unordered_map<int, CachedFaviconBitmap> m_faviconCache;
     std::unordered_map<std::wstring, CachedFaviconBitmap> m_extIconCache;
     std::unordered_map<std::string, CachedFaviconBitmap> m_qlIconCache;
+    Microsoft::WRL::ComPtr<ID2D1Bitmap> m_brandLogoBitmap;
+    bool m_brandLogoAttempted = false;
     std::unordered_map<int, float> m_tabAnimX;
     std::vector<HitRegion> m_hits;
     bool m_hitsDirty = true;

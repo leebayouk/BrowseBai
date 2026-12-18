@@ -302,10 +302,25 @@ StoreDownloadResult DownloadExtensionFromStore(const std::string& url_or_id,
     std::filesystem::remove(tmp_zip, ec);
     std::filesystem::remove_all(target_dir / L"_metadata", ec);
 
-    if (!extracted || !std::filesystem::exists(target_dir / L"manifest.json", ec)) {
+    const auto manifest_file = target_dir / L"manifest.json";
+    if (!extracted || !std::filesystem::exists(manifest_file, ec)) {
         res.message = L"Failed to unpack extension archive or manifest.json is missing.";
         return res;
     }
+
+    // Preserve the official Chrome Web Store / Edge Add-ons extension ID by injecting the CRX public key into manifest.json
+    const std::string pub_key_b64 = ExtractCrxPublicKeyBase64(crx_bytes.data(), crx_bytes.size(), parsed.extension_id);
+    if (!pub_key_b64.empty()) {
+        const std::string orig_mf = ReadSmallFile(manifest_file);
+        const std::string patched_mf = InjectManifestKey(orig_mf, pub_key_b64);
+        if (!patched_mf.empty() && patched_mf != orig_mf) {
+            std::ofstream mf_out(manifest_file, std::ios::binary | std::ios::trunc);
+            if (mf_out.is_open()) {
+                mf_out.write(patched_mf.data(), static_cast<std::streamsize>(patched_mf.size()));
+            }
+        }
+    }
+    SyncNativeMessagingHostsToEdge();
 
     res.ok = true;
     res.unpacked_dir = target_dir;
@@ -313,6 +328,62 @@ StoreDownloadResult DownloadExtensionFromStore(const std::string& url_or_id,
     return res;
 }
 
+
+void SyncNativeMessagingHostsToEdge() {
+    static constexpr const wchar_t* kSrcRoots[] = {
+        L"Software\\Google\\Chrome\\NativeMessagingHosts",
+        L"Software\\BraveSoftware\\Brave-Browser\\NativeMessagingHosts",
+    };
+    static constexpr const wchar_t* kDstRoot = L"Software\\Microsoft\\Edge\\NativeMessagingHosts";
+
+    HKEY dst_root = nullptr;
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, kDstRoot, 0, nullptr, 0, KEY_WRITE | KEY_READ, nullptr, &dst_root, nullptr) != ERROR_SUCCESS) {
+        return;
+    }
+
+    for (const wchar_t* src_root_path : kSrcRoots) {
+        for (HKEY hive : {HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE}) {
+            HKEY src_root = nullptr;
+            if (RegOpenKeyExW(hive, src_root_path, 0, KEY_READ, &src_root) != ERROR_SUCCESS) continue;
+
+            DWORD idx = 0;
+            wchar_t sub_name[256]{};
+            DWORD sub_len = 256;
+            while (RegEnumKeyExW(src_root, idx++, sub_name, &sub_len, nullptr, nullptr, nullptr, nullptr) == ERROR_SUCCESS) {
+                HKEY src_sub = nullptr;
+                if (RegOpenKeyExW(src_root, sub_name, 0, KEY_READ, &src_sub) == ERROR_SUCCESS) {
+                    wchar_t manifest_path[MAX_PATH * 2]{};
+                    DWORD cb = sizeof(manifest_path);
+                    DWORD type = 0;
+                    if (RegQueryValueExW(src_sub, nullptr, nullptr, &type, reinterpret_cast<BYTE*>(manifest_path), &cb) == ERROR_SUCCESS &&
+                        (type == REG_SZ || type == REG_EXPAND_SZ) && manifest_path[0] != L'\0') {
+                        // Only mirror if Edge doesn't already have this native messaging host registered
+                        HKEY existing = nullptr;
+                        const bool already_in_hkcu = (RegOpenKeyExW(dst_root, sub_name, 0, KEY_READ, &existing) == ERROR_SUCCESS);
+                        if (existing) RegCloseKey(existing);
+                        HKEY hklm_existing = nullptr;
+                        const std::wstring hklm_sub = std::wstring(kDstRoot) + L"\\" + sub_name;
+                        const bool already_in_hklm = (RegOpenKeyExW(HKEY_LOCAL_MACHINE, hklm_sub.c_str(), 0, KEY_READ, &hklm_existing) == ERROR_SUCCESS);
+                        if (hklm_existing) RegCloseKey(hklm_existing);
+
+                        if (!already_in_hkcu && !already_in_hklm) {
+                            HKEY dst_sub = nullptr;
+                            if (RegCreateKeyExW(dst_root, sub_name, 0, nullptr, 0, KEY_WRITE, nullptr, &dst_sub, nullptr) == ERROR_SUCCESS) {
+                                const DWORD write_bytes = static_cast<DWORD>((wcslen(manifest_path) + 1) * sizeof(wchar_t));
+                                RegSetValueExW(dst_sub, nullptr, 0, type, reinterpret_cast<const BYTE*>(manifest_path), write_bytes);
+                                RegCloseKey(dst_sub);
+                            }
+                        }
+                    }
+                    RegCloseKey(src_sub);
+                }
+                sub_len = 256;
+            }
+            RegCloseKey(src_root);
+        }
+    }
+    RegCloseKey(dst_root);
+}
 
 void PurgeStagedExtensionFiles(const std::string& ext_id, const std::string& ext_name) {
     const auto bb_ext = GetAppDataDir() / L"Extensions";
