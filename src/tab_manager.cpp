@@ -5,7 +5,6 @@
 #include <WebView2EnvironmentOptions.h>
 #include <dwmapi.h>
 #include <shellapi.h>
-#include <shlobj.h>
 #include <shlwapi.h>
 #include <wincodec.h>
 
@@ -182,7 +181,7 @@ TabManager::~TabManager() {
     if (m_alive) {
         m_alive->store(false, std::memory_order_release);
     }
-    CloseExtensionPopup();
+    DestroyPooledFlyout();
     EvictStalePooledController(true);
     for (auto& dl : m_downloads) {
         if (dl) UnregisterDownloadTokens(*dl);
@@ -629,9 +628,10 @@ void TabManager::FetchFaviconForTab(int tab_id) {
             }).Get());
 }
 
-void TabManager::PushSnapshotToInternalTabs() {
+void TabManager::PushSnapshotToInternalTabs(bool force) {
     if (!m_snapshotProvider) return;
-    bool has_internal = (m_extPopupIsFlyout && m_extPopupWebView != nullptr);
+    const bool flyout_live = (m_extPopupIsFlyout && !m_flyoutHidden && m_extPopupWebView != nullptr);
+    bool has_internal = flyout_live;
     if (!has_internal) {
         for (const auto& tab : m_tabs) {
             if (tab && tab->webview && tab->is_internal_page) {
@@ -642,6 +642,12 @@ void TabManager::PushSnapshotToInternalTabs() {
     }
     if (!has_internal) return;
 
+    const uint64_t now = GetTickCount64();
+    if (ShouldThrottleSnapshotPush(now, m_lastSnapshotPushMs, force)) {
+        return;
+    }
+    m_lastSnapshotPushMs = now;
+
     const std::wstring script = L"if(window.__bbUpdate){window.__bbUpdate(" +
                                 Utf8ToWide(SerializeSnapshotJson(m_snapshotProvider())) + L");}";
     for (auto& tab : m_tabs) {
@@ -649,7 +655,7 @@ void TabManager::PushSnapshotToInternalTabs() {
             tab->webview->ExecuteScript(script.c_str(), nullptr);
         }
     }
-    if (m_extPopupIsFlyout && m_extPopupWebView) {
+    if (flyout_live) {
         m_extPopupWebView->ExecuteScript(script.c_str(), nullptr);
     }
 }
@@ -1699,9 +1705,53 @@ void TabManager::FlushDirtyConfig() {
     }
 }
 
+void TabManager::PrewarmPooledController() {
+    if (!m_envReady || !m_env || m_pooledCtrl || m_prewarmingPool || !m_hwnd) return;
+    if (IsIconic(m_hwnd)) return;
+    bool has_any_wv = false;
+    for (const auto& t : m_tabs) {
+        if (t && t->webview) { has_any_wv = true; break; }
+    }
+    if (!has_any_wv) return;
+
+    m_prewarmingPool = true;
+    auto alive = m_alive;
+    m_env->CreateCoreWebView2Controller(
+        m_hwnd,
+        Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
+            [this, alive](HRESULT hr, ICoreWebView2Controller* ctrl) -> HRESULT {
+                if (!alive->load(std::memory_order_acquire)) {
+                    if (ctrl) ctrl->Close();
+                    return S_OK;
+                }
+                m_prewarmingPool = false;
+                if (FAILED(hr) || !ctrl) return S_OK;
+                if (m_pooledCtrl || IsIconic(m_hwnd)) {
+                    ctrl->Close();
+                    return S_OK;
+                }
+                ctrl->put_IsVisible(FALSE);
+                ComPtr<ICoreWebView2> wv;
+                ctrl->get_CoreWebView2(&wv);
+                if (wv) {
+                    ComPtr<ICoreWebView2_19> wv19;
+                    if (SUCCEEDED(wv.As(&wv19)) && wv19) {
+                        wv19->put_MemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW);
+                    }
+                    m_pooledCtrl = ctrl;
+                    m_pooledWebView = wv;
+                    m_pooledAtMs = GetTickCount64();
+                } else {
+                    ctrl->Close();
+                }
+                return S_OK;
+            }).Get());
+}
+
 void TabManager::CheckIdleSuspension() {
     FlushDirtyConfig();
     EvictStalePooledController(false);
+    PrewarmPooledController();
     const uint64_t now = GetTickCount64();
     const uint64_t suspend_ms = m_config.idle_suspend_minutes * 60ULL * 1000ULL;
     const uint64_t discard_ms = m_config.hard_discard_minutes * 60ULL * 1000ULL;
@@ -1759,7 +1809,10 @@ void TabManager::CheckIdleSuspension() {
 }
 
 void TabManager::SetWindowMinimized(bool minimized) {
-    if (minimized) EvictStalePooledController(true);
+    if (minimized) {
+        DestroyPooledFlyout();
+        EvictStalePooledController(true);
+    }
     auto* tab = ActiveTab();
     if (!tab || !tab->webview || tab->is_suspended) return;
     ComPtr<ICoreWebView2_19> wv19;
@@ -1929,7 +1982,7 @@ bool TabManager::IsExtensionPopupOpenFor(const std::wstring& ext_id) const {
     return m_extPopupHwnd && IsWindowVisible(m_extPopupHwnd) && m_extPopupId == ext_id;
 }
 
-void TabManager::CloseExtensionPopup() {
+void TabManager::DestroyPooledFlyout() {
     if (m_extPopupWebView) {
         if (m_popupMsgTok.value) m_extPopupWebView->remove_WebMessageReceived(m_popupMsgTok);
         if (m_popupNewWinTok.value) m_extPopupWebView->remove_NewWindowRequested(m_popupNewWinTok);
@@ -1952,7 +2005,25 @@ void TabManager::CloseExtensionPopup() {
     const bool had_popup = !m_extPopupId.empty();
     m_extPopupId.clear();
     m_extPopupIsFlyout = false;
+    m_flyoutHidden = false;
+    m_flyoutLoaded = false;
     if (had_popup) NotifyChanged(false);
+}
+
+void TabManager::CloseExtensionPopup() {
+    // Fast path: keep toolbar flyout controller pooled & hidden for <10ms re-open
+    if (m_extPopupIsFlyout && m_extPopupHwnd && m_extPopupCtrl && m_flyoutLoaded) {
+        if (!m_flyoutHidden) {
+            m_flyoutHidden = true;
+            m_extPopupCtrl->put_IsVisible(FALSE);
+            ShowWindow(m_extPopupHwnd, SW_HIDE);
+            const bool had_popup = !m_extPopupId.empty();
+            m_extPopupId.clear();
+            if (had_popup) NotifyChanged(false);
+        }
+        return;
+    }
+    DestroyPooledFlyout();
 }
 
 void TabManager::ResizeExtPopupToContent() {
@@ -2027,11 +2098,54 @@ void TabManager::NotifyActiveStorePageInstalled(const std::string& ext_id, const
 void TabManager::OpenToolbarFlyout(HINSTANCE hInst, int anchor_right_x, int anchor_top_y,
                                    const std::string& flyout_kind, float dpi_scale) {
     const std::wstring fly_id = L"__flyout:" + Utf8ToWide(flyout_kind);
-    if (IsExtensionPopupOpenFor(fly_id)) {
+    if (IsExtensionPopupOpenFor(fly_id) && !m_flyoutHidden) {
         CloseExtensionPopup();
         return;
     }
-    CloseExtensionPopup();
+
+    // Fast path: reuse warm pooled toolbar flyout (<10ms open, zero WebView2 creation)
+    if (m_extPopupIsFlyout && m_extPopupHwnd && m_extPopupCtrl && m_extPopupWebView && m_flyoutLoaded) {
+        m_extPopupId = fly_id;
+        m_flyoutHidden = false;
+        m_extPopupAnchorX = anchor_right_x;
+        m_extPopupAnchorY = anchor_top_y;
+        m_extPopupScale = dpi_scale;
+        m_extPopupOpenedMs = GetTickCount64();
+
+        const int init_w = static_cast<int>(std::lround(350.0f * dpi_scale));
+        const int init_h = static_cast<int>(std::lround(360.0f * dpi_scale));
+        POINT anchor{anchor_right_x, anchor_top_y};
+        HMONITOR mon = MonitorFromPoint(anchor, MONITOR_DEFAULTTONEAREST);
+        MONITORINFO mi{sizeof(mi)};
+        int left = anchor_right_x - init_w;
+        int top = anchor_top_y;
+        if (GetMonitorInfoW(mon, &mi)) {
+            if (left < mi.rcWork.left + 8) left = mi.rcWork.left + 8;
+            if (top + init_h > mi.rcWork.bottom - 8) {
+                top = std::max<int>(mi.rcWork.top + 8, mi.rcWork.bottom - init_h - 8);
+            }
+        }
+        SetWindowPos(m_extPopupHwnd, HWND_TOPMOST, left, top, init_w, init_h, SWP_SHOWWINDOW);
+        RECT rc{};
+        GetClientRect(m_extPopupHwnd, &rc);
+        RECT inner{1, 1, std::max<LONG>(2, rc.right - 1), std::max<LONG>(2, rc.bottom - 1)};
+        m_extPopupCtrl->put_Bounds(inner);
+        m_extPopupCtrl->put_IsVisible(TRUE);
+        SetForegroundWindow(m_extPopupHwnd);
+        m_extPopupCtrl->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+
+        UiPageSnapshot snap = m_snapshotProvider ? m_snapshotProvider() : UiPageSnapshot{};
+        const std::wstring script = L"if(window.__bbSetFlyout){window.__bbSetFlyout('" +
+                                    Utf8ToWide(flyout_kind) + L"'," +
+                                    Utf8ToWide(SerializeSnapshotJson(snap)) + L");}";
+        m_extPopupWebView->ExecuteScript(script.c_str(), nullptr);
+        ResizeExtPopupToContent();
+        SetTimer(m_extPopupHwnd, 91, 90, nullptr);
+        NotifyChanged(false);
+        return;
+    }
+
+    DestroyPooledFlyout();
 
     if (!m_env) {
         m_pendingExtPopup = {true, hInst, anchor_right_x, anchor_top_y, fly_id, L"", true, L"", flyout_kind, dpi_scale};
@@ -2163,6 +2277,7 @@ void TabManager::OpenToolbarFlyout(HINSTANCE hInst, int anchor_right_x, int anch
                     Callback<ICoreWebView2NavigationCompletedEventHandler>(
                         [this, alive](ICoreWebView2*, ICoreWebView2NavigationCompletedEventArgs*) -> HRESULT {
                             if (!alive->load(std::memory_order_acquire)) return S_OK;
+                            m_flyoutLoaded = true;
                             ResizeExtPopupToContent();
                             if (m_extPopupHwnd) SetTimer(m_extPopupHwnd, 91, 140, nullptr);
                             return S_OK;
@@ -2184,10 +2299,10 @@ void TabManager::OpenExtensionPopup(HINSTANCE hInst, int anchor_right_x, int anc
                                     bool ext_enabled, const std::wstring& url, float dpi_scale) {
     if (ext_id.empty()) return;
     if (IsExtensionPopupOpenFor(ext_id)) {
-        CloseExtensionPopup();
+        DestroyPooledFlyout();
         return;
     }
-    CloseExtensionPopup();
+    DestroyPooledFlyout();
 
     // If WebView2 hasn't initialized yet (cold launch on Native Start Page), initialize it and queue popup!
     if (!m_env) {
@@ -2511,95 +2626,6 @@ void TabManager::ToggleMuteAllAudibleTabs() {
         }
     }
     NotifyChanged(false);
-}
-
-void TabManager::ToggleActiveReaderMode() {
-    auto* tab = ActiveTab();
-    if (!tab || !tab->webview || tab->is_internal_page || tab->is_native_start) return;
-    static constexpr const wchar_t* kReaderJs =
-        L"(() => {"
-        L"  const existing = document.getElementById('bb-reader-overlay');"
-        L"  if (existing) { existing.remove(); document.documentElement.style.overflow = ''; return; }"
-        L"  const root = document.querySelector('article, main, [role=\"main\"]') || document.body;"
-        L"  if (!root) return;"
-        L"  const title = (document.querySelector('h1')?.innerText || document.title || '').trim();"
-        L"  const blocks = [];"
-        L"  root.querySelectorAll('h1,h2,h3,p,li,blockquote,pre').forEach(el => {"
-        L"    if (el.closest('nav,header,footer,aside,[role=\"navigation\"]')) return;"
-        L"    const t = (el.innerText || '').trim();"
-        L"    if (t.length >= 25 || el.tagName.startsWith('H')) {"
-        L"      blocks.push({tag: el.tagName.toLowerCase(), text: t});"
-        L"    }"
-        L"  });"
-        L"  const ov = document.createElement('div');"
-        L"  ov.id = 'bb-reader-overlay';"
-        L"  ov.style.cssText = 'position:fixed;inset:0;z-index:2147483646;background:#0f141e;color:#e2e8f0;overflow-y:auto;padding:32px 20px 80px;font-family:Georgia,Segoe UI,serif;line-height:1.75;font-size:18px';"
-        L"  const bar = document.createElement('div');"
-        L"  bar.style.cssText = 'position:sticky;top:0;max-width:740px;margin:0 auto 24px;display:flex;align-items:center;justify-content:space-between;background:rgba(15,20,30,.94);padding:10px 14px;border:1px solid #243044;border-radius:12px;font-family:Segoe UI,sans-serif;font-size:13px';"
-        L"  bar.innerHTML = '<span style=\"font-weight:700;color:#38bdf8\">BrowseBai Reader</span><div style=\"display:flex;gap:8px\"><button id=\"bb-rf-dec\" style=\"background:#171f2e;color:#e2e8f0;border:1px solid #243044;border-radius:7px;padding:4px 10px;cursor:pointer\">A-</button><button id=\"bb-rf-inc\" style=\"background:#171f2e;color:#e2e8f0;border:1px solid #243044;border-radius:7px;padding:4px 10px;cursor:pointer\">A+</button><button id=\"bb-rf-close\" style=\"background:#38bdf8;color:#0b0f17;border:none;border-radius:7px;padding:4px 12px;font-weight:600;cursor:pointer\">Exit Reader</button></div>';"
-        L"  const art = document.createElement('div');"
-        L"  art.style.cssText = 'max-width:700px;margin:0 auto';"
-        L"  if (title) { const h = document.createElement('h1'); h.textContent = title; h.style.cssText = 'font-size:28px;line-height:1.3;margin-bottom:18px;color:#f8fafc;font-family:Segoe UI,sans-serif'; art.appendChild(h); }"
-        L"  if (!blocks.length) { const p = document.createElement('p'); p.textContent = 'No readable article text found on this page.'; p.style.color = '#94a3b8'; art.appendChild(p); }"
-        L"  else { blocks.slice(0, 260).forEach(b => { const el = document.createElement(b.tag === 'h1' ? 'h2' : b.tag); el.textContent = b.text; el.style.marginBottom = '14px'; if (b.tag === 'pre') el.style.cssText += ';background:#171f2e;padding:12px;border-radius:8px;overflow-x:auto;font-size:14px'; art.appendChild(el); }); }"
-        L"  ov.appendChild(bar); ov.appendChild(art); document.body.appendChild(ov);"
-        L"  document.documentElement.style.overflow = 'hidden';"
-        L"  let fsz = 18;"
-        L"  bar.querySelector('#bb-rf-dec').onclick = () => { fsz = Math.max(14, fsz - 2); ov.style.fontSize = fsz + 'px'; };"
-        L"  bar.querySelector('#bb-rf-inc').onclick = () => { fsz = Math.min(26, fsz + 2); ov.style.fontSize = fsz + 'px'; };"
-        L"  bar.querySelector('#bb-rf-close').onclick = () => { ov.remove(); document.documentElement.style.overflow = ''; };"
-        L"})();";
-    tab->webview->ExecuteScript(kReaderJs, nullptr);
-}
-
-void TabManager::CaptureActiveTabScreenshot(std::function<void(bool ok, const std::wstring& message)> on_done) {
-    auto* tab = ActiveTab();
-    if (!tab || !tab->webview || tab->is_native_start) {
-        if (on_done) on_done(false, L"Open a webpage first to capture a screenshot.");
-        return;
-    }
-
-    std::filesystem::path save_dir;
-    PWSTR dl_path = nullptr;
-    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Downloads, 0, nullptr, &dl_path)) && dl_path) {
-        save_dir = std::filesystem::path(dl_path);
-        CoTaskMemFree(dl_path);
-    } else {
-        save_dir = GetAppDataDir() / L"Screenshots";
-    }
-    std::error_code ec;
-    std::filesystem::create_directories(save_dir, ec);
-
-    SYSTEMTIME st{};
-    GetLocalTime(&st);
-    wchar_t fname[96]{};
-    swprintf_s(fname, L"BrowseBai-Screenshot-%04u%02u%02u-%02u%02u%02u.png",
-               st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
-    const std::filesystem::path out_path = save_dir / fname;
-
-    ComPtr<IStream> stream;
-    if (FAILED(SHCreateStreamOnFileEx(out_path.c_str(), STGM_CREATE | STGM_WRITE | STGM_SHARE_EXCLUSIVE,
-                                      FILE_ATTRIBUTE_NORMAL, TRUE, nullptr, &stream)) || !stream) {
-        if (on_done) on_done(false, L"Could not create screenshot file in Downloads.");
-        return;
-    }
-
-    auto alive = m_alive;
-    const std::wstring filename_only = out_path.filename().wstring();
-    tab->webview->CapturePreview(
-        COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG,
-        stream.Get(),
-        Callback<ICoreWebView2CapturePreviewCompletedHandler>(
-            [alive, stream, filename_only, on_done](HRESULT hr) -> HRESULT {
-                if (!alive->load(std::memory_order_acquire)) return S_OK;
-                if (SUCCEEDED(hr)) {
-                    stream->Commit(STGC_DEFAULT);
-                    if (on_done) on_done(true, L"Saved screenshot to Downloads: " + filename_only);
-                } else {
-                    if (on_done) on_done(false, L"Screenshot capture failed.");
-                }
-                return S_OK;
-            }).Get());
 }
 
 void TabManager::TriggerActivePictureInPicture() {

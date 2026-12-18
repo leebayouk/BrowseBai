@@ -129,7 +129,6 @@ void AppMenuPopup::BuildRows() {
     add_section(L"TABS & WINDOW");
     add_action(AppMenuCommand::NewWindow, IconKind::NewWindow, L"New window", L"Ctrl+N");
     add_action(AppMenuCommand::ReopenClosedTab, IconKind::ReopenTab, L"Reopen closed tab", L"Ctrl+Shift+T");
-    add_action(AppMenuCommand::TabSwitcher, IconKind::TabStack, L"Tab switcher...", L"Ctrl+Shift+A");
     add_action(AppMenuCommand::SplitView, IconKind::SplitPane,
                m_state.split_view_active ? L"Exit split view" : L"Split view", L"Ctrl+Shift+V");
     add_action(AppMenuCommand::SleepBackgroundTabs, IconKind::SleepMoon, L"Sleep background tabs", L"Ctrl+Shift+S");
@@ -162,8 +161,6 @@ void AppMenuPopup::BuildRows() {
     add_action(AppMenuCommand::Print, IconKind::PrintDoc, L"Print / Save PDF", L"Ctrl+P");
     add_action(AppMenuCommand::FindInPage, IconKind::FindPage, L"Find in page", L"Ctrl+F");
     add_action(AppMenuCommand::SavePage, IconKind::SavePage, L"Save page as...", L"Ctrl+S");
-    add_action(AppMenuCommand::CaptureScreenshot, IconKind::SavePage, L"Capture screenshot", L"Ctrl+Shift+X");
-    add_action(AppMenuCommand::ToggleReaderMode, IconKind::FindPage, L"Reader mode", L"Ctrl+Alt+R");
     add_action(AppMenuCommand::ToggleMuteAll, IconKind::AudioMute,
                m_state.all_audible_muted ? L"Unmute all audio" : L"Mute all audio", L"Ctrl+Shift+M");
     add_action(AppMenuCommand::DevTools, IconKind::DevCode, L"Developer tools", L"F12");

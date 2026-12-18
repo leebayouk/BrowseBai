@@ -1896,4 +1896,16 @@ bool ShouldEngageGamingMode(int quns_state, bool auto_gaming_enabled) {
     return quns_state == 2 || quns_state == 3;
 }
 
+
+std::string_view GetTimeOfDayGreeting(int hour_24) {
+    if (hour_24 >= 5 && hour_24 < 12) return "Good morning, let's explore";
+    if (hour_24 >= 12 && hour_24 < 18) return "Good afternoon, let's explore";
+    return "Good evening, let's explore";
+}
+
+bool ShouldThrottleSnapshotPush(uint64_t now_ms, uint64_t last_push_ms, bool force) {
+    if (force || last_push_ms == 0 || now_ms < last_push_ms) return false;
+    return (now_ms - last_push_ms) < 120ULL;
+}
+
 } // namespace browsebai

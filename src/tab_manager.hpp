@@ -149,7 +149,7 @@ public:
     void SetWindowMinimized(bool minimized);
     size_t SleepAllBackgroundTabs();
     void FlushDirtyConfig();
-    void PushSnapshotToInternalTabs();
+    void PushSnapshotToInternalTabs(bool force = true);
     void ApplyProfilePreferences();
     void EnsureEnvironmentInitialized();
     void SyncAdShieldFilters();
@@ -162,8 +162,6 @@ public:
     bool AreAllAudibleMuted() const;
     void ToggleMuteAllAudibleTabs();
     void TriggerActivePictureInPicture();
-    void ToggleActiveReaderMode();
-    void CaptureActiveTabScreenshot(std::function<void(bool ok, const std::wstring& message)> on_done);
     void ShowPrintDialog();
     void OpenDevTools();
     void ViewPageSource();
@@ -204,6 +202,7 @@ public:
                            const std::string& flyout_kind, float dpi_scale);
     void NotifyActiveStorePageInstalled(const std::string& ext_id, const std::wstring& ext_name);
     void CloseExtensionPopup();
+    void DestroyPooledFlyout();
     bool IsExtensionPopupOpenFor(const std::wstring& ext_id) const;
     std::wstring ActiveExtensionPopupId() const { return (m_extPopupHwnd && IsWindowVisible(m_extPopupHwnd)) ? m_extPopupId : L""; }
 
@@ -272,6 +271,7 @@ private:
     void ApplyAdShieldFilters(BrowserTab& tab, bool enable);
     void RecycleOrCloseController(BrowserTab& tab);
     void EvictStalePooledController(bool force);
+    void PrewarmPooledController();
     BrowserTab* FindTabById(int tab_id);
     DownloadItem* FindDownloadById(int dl_id);
     void NotifyChanged(bool sync_url_bar);
@@ -299,6 +299,10 @@ private:
     float m_extPopupScale = 1.0f;
     uint64_t m_extPopupOpenedMs = 0;
     bool m_extPopupIsFlyout = false;
+    bool m_flyoutHidden = false;
+    bool m_flyoutLoaded = false;
+    bool m_prewarmingPool = false;
+    uint64_t m_lastSnapshotPushMs = 0;
     struct PendingExtPopup {
         bool active = false;
         HINSTANCE hInst = nullptr;

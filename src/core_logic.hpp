@@ -75,6 +75,8 @@ std::string NormalizeBlockDomain(std::string_view raw_input);
 bool IsCustomBlockedUrl(std::string_view request_url, std::string_view page_host,
                         const std::unordered_set<std::string>& custom_domains);
 bool ShouldEngageGamingMode(int quns_state, bool auto_gaming_enabled);
+std::string_view GetTimeOfDayGreeting(int hour_24);
+bool ShouldThrottleSnapshotPush(uint64_t now_ms, uint64_t last_push_ms, bool force);
 std::string NormalizeAddressInput(std::string_view raw_input,
                                   std::string_view search_template = "https://www.google.com/search?q=");
 

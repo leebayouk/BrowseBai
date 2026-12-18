@@ -436,16 +436,16 @@ int main() {
     snap.active_title = "YouTube";
     snap.active_url = "https://www.youtube.com/";
     const std::string fly_bm = BuildToolbarFlyoutHtml("bookmarks", snap);
-    assert(fly_bm.find("const KIND='bookmarks';") != std::string::npos);
+    assert(fly_bm.find("let KIND='bookmarks';") != std::string::npos);
     assert(fly_bm.find("toggle_active_bookmark") != std::string::npos);
     assert(fly_bm.find("All Bookmarks") != std::string::npos);
 
     const std::string fly_dl = BuildToolbarFlyoutHtml("downloads", snap);
-    assert(fly_dl.find("const KIND='downloads';") != std::string::npos);
+    assert(fly_dl.find("let KIND='downloads';") != std::string::npos);
     assert(fly_dl.find("dl_folder") != std::string::npos);
 
     const std::string fly_ext = BuildToolbarFlyoutHtml("extensions", snap);
-    assert(fly_ext.find("const KIND='extensions';") != std::string::npos);
+    assert(fly_ext.find("let KIND='extensions';") != std::string::npos);
     assert(fly_ext.find("open_ext_popup") != std::string::npos);
     assert(fly_ext.find("Manage Extensions") != std::string::npos);
 
@@ -475,14 +475,14 @@ int main() {
     snap.total_ram_mb = 142;
     snap.discarded_tabs = 2;
     const std::string fly_sh = BuildToolbarFlyoutHtml("shield", snap);
-    assert(fly_sh.find("const KIND='shield';") != std::string::npos);
+    assert(fly_sh.find("let KIND='shield';") != std::string::npos);
     assert(fly_sh.find("toggle_site_shield") != std::string::npos);
     assert(fly_sh.find("toggle_cosmetic") != std::string::npos);
     const std::string fly_hi = BuildToolbarFlyoutHtml("history", snap);
-    assert(fly_hi.find("const KIND='history';") != std::string::npos);
+    assert(fly_hi.find("let KIND='history';") != std::string::npos);
     assert(fly_hi.find("Search recent history") != std::string::npos);
     const std::string fly_me = BuildToolbarFlyoutHtml("media", snap);
-    assert(fly_me.find("const KIND='media';") != std::string::npos);
+    assert(fly_me.find("let KIND='media';") != std::string::npos);
     assert(fly_me.find("toggle_mute_all") != std::string::npos);
 
     // 37. v1.7.1: Live Memory & Tab State panel + Neon option in Settings
@@ -598,6 +598,24 @@ int main() {
     assert(st180.find("Auto Gaming Mode") != std::string::npos);
     assert(st180.find("Ad Shield Rules &amp; Custom Blocklist") != std::string::npos);
 
-    std::cout << "All BrowseBai v1.8.0 pure-logic tests passed (49 suites).\n";
+    
+    // 50. v1.8.2: Design 1 time-of-day greeting
+    assert(GetTimeOfDayGreeting(8) == "Good morning, let's explore");
+    assert(GetTimeOfDayGreeting(14) == "Good afternoon, let's explore");
+    assert(GetTimeOfDayGreeting(21) == "Good evening, let's explore");
+    assert(GetTimeOfDayGreeting(2) == "Good evening, let's explore");
+
+    // 51. v1.8.2: IPC snapshot push throttling
+    assert(!ShouldThrottleSnapshotPush(1000, 0, false));
+    assert(ShouldThrottleSnapshotPush(1050, 1000, false));
+    assert(!ShouldThrottleSnapshotPush(1150, 1000, false));
+    assert(!ShouldThrottleSnapshotPush(1050, 1000, true)); // force bypasses throttle
+
+    // 52. v1.8.2: Pooled toolbar flyout exposes window.__bbSetFlyout for instant kind switching
+    const std::string fly182 = BuildToolbarFlyoutHtml("bookmarks", snap);
+    assert(fly182.find("let KIND='bookmarks';") != std::string::npos);
+    assert(fly182.find("window.__bbSetFlyout=function(k,next)") != std::string::npos);
+
+    std::cout << "All BrowseBai v1.8.2 pure-logic tests passed (52 suites).\n";
     return 0;
 }

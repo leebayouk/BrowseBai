@@ -271,6 +271,11 @@ private:
     Microsoft::WRL::ComPtr<ID2D1Bitmap> m_brandLogoBitmap;
     bool m_brandLogoAttempted = false;
     std::unordered_map<int, float> m_tabAnimX;
+    HitKind m_lastHoverKind = HitKind::None;
+    int m_lastHoverIdx = -1;
+    float m_hoverAlpha = 0.0f;
+    std::wstring m_scratchLabel;
+    std::wstring m_scratchSub;
     std::vector<HitRegion> m_hits;
     bool m_hitsDirty = true;
     uint32_t m_accentRgb = 0x38BDF8u;

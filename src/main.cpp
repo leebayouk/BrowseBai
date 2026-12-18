@@ -147,8 +147,6 @@ constexpr UINT_PTR kSuggestTimerId = 5;
 constexpr int kUrlEditId = 2001;
 constexpr int kFindEditId = 2002;
 constexpr int kAutoCompleteId = 2003;
-constexpr int kTabSwitchEditId = 2004;
-constexpr int kTabSwitchListId = 2005;
 constexpr int kQlTitleEditId = 2006;
 constexpr int kQlUrlEditId = 2007;
 constexpr int kQlSaveBtnId = 2008;
@@ -310,14 +308,6 @@ public:
         hwc.hInstance = hInst;
         hwc.lpszClassName = L"BrowseBaiHoverPreview";
         RegisterClassExW(&hwc);
-
-        WNDCLASSEXW tswc{};
-        tswc.cbSize = sizeof(tswc);
-        tswc.lpfnWndProc = TabSwitchWndProc;
-        tswc.hInstance = hInst;
-        tswc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-        tswc.lpszClassName = L"BrowseBaiTabSwitcher";
-        RegisterClassExW(&tswc);
 
         WNDCLASSEXW qlwc{};
         qlwc.cbSize = sizeof(qlwc);
@@ -1002,15 +992,6 @@ private:
             case AppMenuCommand::SavePage:
                 SaveCurrentPageDialog();
                 break;
-            case AppMenuCommand::CaptureScreenshot:
-                TriggerScreenshotCapture();
-                break;
-            case AppMenuCommand::ToggleReaderMode:
-                m_tabs->ToggleActiveReaderMode();
-                break;
-            case AppMenuCommand::TabSwitcher:
-                ShowTabSwitcher();
-                break;
             case AppMenuCommand::SplitView:
                 m_tabs->ToggleSplitViewWithTab(m_tabs->ActiveIndex());
                 LayoutControls();
@@ -1130,15 +1111,6 @@ private:
         InvalidateAllChrome();
     }
 
-    void TriggerScreenshotCapture() {
-        if (!m_tabs) return;
-        m_tabs->CaptureActiveTabScreenshot([this](bool, const std::wstring& msg) {
-            m_bannerNotice = msg;
-            InvalidateAllChrome();
-            if (m_tabs) m_tabs->PushSnapshotToInternalTabs();
-        });
-    }
-
     void CheckAutoGamingMode() {
         if (!m_config.auto_gaming_mode) {
             if (m_gamingModeActive) {
@@ -1161,139 +1133,6 @@ private:
             m_gamingModeActive = false;
             if (!m_isMinimized) SetHostEcoQoS(false);
             if (m_tabs) m_tabs->PushSnapshotToInternalTabs();
-        }
-    }
-
-    void HideTabSwitcher() {
-        if (m_tabSwitchWnd && IsWindowVisible(m_tabSwitchWnd)) {
-            ShowWindow(m_tabSwitchWnd, SW_HIDE);
-        }
-        m_tabSwitchIndices.clear();
-    }
-
-    void RefreshTabSwitcherList() {
-        if (!m_tabSwitchList || !m_tabs) return;
-        wchar_t qbuf[256]{};
-        if (m_tabSwitchEdit) GetWindowTextW(m_tabSwitchEdit, qbuf, 256);
-        std::string q = ToLowerAscii(WideToUtf8(qbuf));
-
-        SendMessageW(m_tabSwitchList, LB_RESETCONTENT, 0, 0);
-        m_tabSwitchIndices.clear();
-        for (int i = 0; i < static_cast<int>(m_tabs->Tabs().size()); ++i) {
-            const auto& t = m_tabs->Tabs()[static_cast<size_t>(i)];
-            const std::string tl = ToLowerAscii(WideToUtf8(t->title));
-            const std::string ul = ToLowerAscii(WideToUtf8(t->url));
-            if (!q.empty() && tl.find(q) == std::string::npos && ul.find(q) == std::string::npos) {
-                continue;
-            }
-            m_tabSwitchIndices.push_back(i);
-            std::wstring row = (t->is_suspended ? L"[zZ] " : L"") + t->title + L"  -  " + t->url;
-            SendMessageW(m_tabSwitchList, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(row.c_str()));
-        }
-
-        struct QuickCmd {
-            int code;
-            const char* key;
-            const wchar_t* label;
-        };
-        static constexpr QuickCmd kCmds[] = {
-            {-1, "screenshot capture png", L"> Capture Screenshot (Ctrl+Shift+X)"},
-            {-2, "reader mode article",    L"> Toggle Reader Mode (Ctrl+Alt+R)"},
-            {-3, "sleep ram memory trim",  L"> Sleep Background Tabs & Trim RAM"},
-            {-4, "shield ad block toggle", L"> Toggle Ad & Tracker Shield"},
-            {-5, "settings preferences",   L"> Open Settings (Ctrl+,)"},
-            {-6, "extensions store",       L"> Open Extensions"},
-        };
-        for (const auto& c : kCmds) {
-            if (!q.empty() && std::string_view(c.key).find(q) == std::string_view::npos &&
-                ToLowerAscii(WideToUtf8(c.label)).find(q) == std::string::npos) {
-                continue;
-            }
-            m_tabSwitchIndices.push_back(c.code);
-            SendMessageW(m_tabSwitchList, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(c.label));
-        }
-
-        if (!m_tabSwitchIndices.empty()) {
-            SendMessageW(m_tabSwitchList, LB_SETCURSEL, 0, 0);
-        }
-    }
-
-    void ShowTabSwitcher() {
-        if (!m_tabs) return;
-        const float s = m_renderer.Metrics().scale;
-        const int sw = static_cast<int>(std::lround(460.0f * s));
-        const int sh = static_cast<int>(std::lround(310.0f * s));
-
-        if (!m_tabSwitchWnd) {
-            m_tabSwitchWnd = CreateWindowExW(
-                WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
-                L"BrowseBaiTabSwitcher", L"Switch Tab",
-                WS_POPUP | WS_BORDER,
-                0, 0, sw, sh,
-                m_hwnd, nullptr, m_hInst, this);
-            if (!m_tabSwitchWnd) return;
-            BOOL dark = TRUE;
-            DwmSetWindowAttribute(m_tabSwitchWnd, 20, &dark, sizeof(dark));
-            DWORD corner = 2 /*DWMWCP_ROUND*/;
-            DwmSetWindowAttribute(m_tabSwitchWnd, 33, &corner, sizeof(corner));
-
-            m_tabSwitchEdit = CreateWindowExW(
-                0, L"EDIT", L"",
-                WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL,
-                static_cast<int>(12.0f * s), static_cast<int>(10.0f * s),
-                sw - static_cast<int>(24.0f * s), static_cast<int>(24.0f * s),
-                m_tabSwitchWnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kTabSwitchEditId)), m_hInst, nullptr);
-            SendMessageW(m_tabSwitchEdit, WM_SETFONT, reinterpret_cast<WPARAM>(m_editFont), TRUE);
-            SetWindowLongPtrW(m_tabSwitchEdit, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
-            m_origTabSwitchEditProc = reinterpret_cast<WNDPROC>(
-                SetWindowLongPtrW(m_tabSwitchEdit, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(TabSwitchEditProc)));
-
-            m_tabSwitchList = CreateWindowExW(
-                0, L"LISTBOX", L"",
-                WS_CHILD | WS_VISIBLE | WS_VSCROLL | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT,
-                static_cast<int>(8.0f * s), static_cast<int>(42.0f * s),
-                sw - static_cast<int>(16.0f * s), sh - static_cast<int>(50.0f * s),
-                m_tabSwitchWnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kTabSwitchListId)), m_hInst, nullptr);
-            SendMessageW(m_tabSwitchList, WM_SETFONT, reinterpret_cast<WPARAM>(m_editFont), TRUE);
-        }
-
-        RECT rc{};
-        GetWindowRect(m_hwnd, &rc);
-        const int x = rc.left + std::max<int>(12, ((rc.right - rc.left) - sw) / 2);
-        const int y = rc.top + static_cast<int>(std::lround(90.0f * s));
-        SetWindowTextW(m_tabSwitchEdit, L"");
-        RefreshTabSwitcherList();
-        SetWindowPos(m_tabSwitchWnd, HWND_TOPMOST, x, y, sw, sh, SWP_SHOWWINDOW);
-        SetForegroundWindow(m_tabSwitchWnd);
-        SetFocus(m_tabSwitchEdit);
-    }
-
-    void ActivateSelectedSwitcherTab() {
-        if (!m_tabSwitchList || !m_tabs) return;
-        const int sel = static_cast<int>(SendMessageW(m_tabSwitchList, LB_GETCURSEL, 0, 0));
-        if (sel >= 0 && static_cast<size_t>(sel) < m_tabSwitchIndices.size()) {
-            const int target_idx = m_tabSwitchIndices[static_cast<size_t>(sel)];
-            HideTabSwitcher();
-            if (target_idx >= 0) {
-                m_tabs->ActivateTab(target_idx);
-            } else if (target_idx == -1) {
-                TriggerScreenshotCapture();
-            } else if (target_idx == -2) {
-                m_tabs->ToggleActiveReaderMode();
-            } else if (target_idx == -3) {
-                HandleInternalUiAction("sleep_trim_ram", "");
-            } else if (target_idx == -4) {
-                m_tabs->ToggleActiveSiteShield();
-                LayoutControls();
-                InvalidateAllChrome();
-            } else if (target_idx == -5) {
-                m_tabs->OpenOrFocusInternalTab(kSettingsUrlW);
-            } else if (target_idx == -6) {
-                RefreshExtensionsAndMaybeDetect(false);
-                m_tabs->OpenOrFocusInternalTab(kExtensionsUrlW);
-            }
-        } else {
-            HideTabSwitcher();
         }
     }
 
@@ -1342,10 +1181,16 @@ private:
         m_autoList = CreateWindowExW(
             WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
             L"LISTBOX", L"",
-            WS_POPUP | WS_BORDER | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | LBS_OWNERDRAWFIXED | LBS_HASSTRINGS,
+            WS_POPUP | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | LBS_OWNERDRAWFIXED | LBS_HASSTRINGS,
             0, 0, 400, 140,
             m_hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kAutoCompleteId)), m_hInst, nullptr);
-        SendMessageW(m_autoList, WM_SETFONT, reinterpret_cast<WPARAM>(m_editFont), TRUE);
+        if (m_autoList) {
+            BOOL dark = TRUE;
+            DwmSetWindowAttribute(m_autoList, 20, &dark, sizeof(dark));
+            DWORD corner = 2 /*DWMWCP_ROUND*/;
+            DwmSetWindowAttribute(m_autoList, 33, &corner, sizeof(corner));
+            SendMessageW(m_autoList, WM_SETFONT, reinterpret_cast<WPARAM>(m_editFont), TRUE);
+        }
     }
 
     void RecreateEditFonts() {
@@ -2292,9 +2137,6 @@ private:
         if (vk == 'S' && !shift) { SaveCurrentPageDialog(); return true; }
         if (vk == 'U' && !shift) { m_tabs->ViewPageSource(); return true; }
         if (vk == 'I' && shift) { m_tabs->OpenDevTools(); return true; }
-        if ((vk == 'K' && !shift) || (vk == 'A' && shift)) { if (!m_isFullscreen) ShowTabSwitcher(); return true; }
-        if (vk == 'X' && shift) { TriggerScreenshotCapture(); return true; }
-        if (vk == 'R' && !shift && (GetKeyState(VK_MENU) & 0x8000)) { m_tabs->ToggleActiveReaderMode(); return true; }
         if (vk == 'V' && shift && !m_isFullscreen) {
             m_tabs->ToggleSplitViewWithTab(m_tabs->ActiveIndex());
             LayoutControls(); InvalidateAllChrome(); return true;
@@ -2616,7 +2458,6 @@ private:
                         }
                         m_appMenu.Hide();
                         if (m_tabs) m_tabs->CloseExtensionPopup();
-                        HideTabSwitcher();
                         UpdateHoverPreview(L"");
                         m_renderer.ReleaseOffscreenStrips();
                         if (m_tabs) m_tabs->SetWindowMinimized(true);
@@ -2731,6 +2572,7 @@ private:
                     } else {
                         UpdateTooltipText(m_renderer.TooltipForHit(hit.kind));
                     }
+                    StartTabAnimationTimer();
                     InvalidateAllChrome();
                 }
                 return 0;
@@ -3402,7 +3244,6 @@ private:
                 if (m_tabAnimActive) KillTimer(m_hwnd, kTabAnimTimerId);
                 if (m_hoverPreview) DestroyWindow(m_hoverPreview);
                 if (m_autoList) DestroyWindow(m_autoList);
-                if (m_tabSwitchWnd) DestroyWindow(m_tabSwitchWnd);
                 if (m_qlAddWnd) DestroyWindow(m_qlAddWnd);
                 m_appMenu.Hide();
                 m_tabs.reset();
@@ -3461,70 +3302,6 @@ private:
         }
         if (msg == WM_COMMAND && LOWORD(wp) == kQlSaveBtnId) {
             self->SaveQuickLinkFromPopup();
-            return 0;
-        }
-        return DefWindowProcW(hwnd, msg, wp, lp);
-    }
-
-    static LRESULT CALLBACK TabSwitchEditProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
-        auto* self = reinterpret_cast<BrowserWindow*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
-        if (!self) return DefWindowProcW(hwnd, msg, wp, lp);
-        if (msg == WM_CHAR && (wp == VK_RETURN || wp == VK_ESCAPE)) return 0;
-        if (msg == WM_KEYDOWN) {
-            if (wp == VK_ESCAPE) { self->HideTabSwitcher(); return 0; }
-            if (wp == VK_RETURN) { self->ActivateSelectedSwitcherTab(); return 0; }
-            if (self->m_tabSwitchList) {
-                const int count = static_cast<int>(SendMessageW(self->m_tabSwitchList, LB_GETCOUNT, 0, 0));
-                int cur = static_cast<int>(SendMessageW(self->m_tabSwitchList, LB_GETCURSEL, 0, 0));
-                if (wp == VK_DOWN && count > 0) {
-                    SendMessageW(self->m_tabSwitchList, LB_SETCURSEL, (cur + 1) % count, 0);
-                    return 0;
-                }
-                if (wp == VK_UP && count > 0) {
-                    SendMessageW(self->m_tabSwitchList, LB_SETCURSEL, (cur <= 0 ? count - 1 : cur - 1), 0);
-                    return 0;
-                }
-            }
-        }
-        return CallWindowProcW(self->m_origTabSwitchEditProc, hwnd, msg, wp, lp);
-    }
-
-    static LRESULT CALLBACK TabSwitchWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
-        BrowserWindow* self = nullptr;
-        if (msg == WM_NCCREATE) {
-            auto* cs = reinterpret_cast<CREATESTRUCTW*>(lp);
-            self = reinterpret_cast<BrowserWindow*>(cs->lpCreateParams);
-            SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
-        } else {
-            self = reinterpret_cast<BrowserWindow*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
-        }
-        if (!self) return DefWindowProcW(hwnd, msg, wp, lp);
-
-        if (msg == WM_ACTIVATE && LOWORD(wp) == WA_INACTIVE) {
-            self->HideTabSwitcher();
-            return 0;
-        }
-        if (msg == WM_ERASEBKGND) {
-            HDC dc = reinterpret_cast<HDC>(wp);
-            RECT rc{};
-            GetClientRect(hwnd, &rc);
-            FillRect(dc, &rc, self->m_hoverBgBrush ? self->m_hoverBgBrush : reinterpret_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
-            return 1;
-        }
-        if (msg == WM_CTLCOLOREDIT || msg == WM_CTLCOLORLISTBOX) {
-            HDC dc = reinterpret_cast<HDC>(wp);
-            SetTextColor(dc, RGB(226, 232, 240));
-            SetBkColor(dc, RGB(23, 31, 46));
-            return reinterpret_cast<LRESULT>(self->m_editBgBrush);
-        }
-        if (msg == WM_COMMAND) {
-            const int cid = LOWORD(wp);
-            const int code = HIWORD(wp);
-            if (cid == kTabSwitchEditId && code == EN_CHANGE) {
-                self->RefreshTabSwitcherList();
-            } else if (cid == kTabSwitchListId && (code == LBN_DBLCLK || code == LBN_SELCHANGE)) {
-                if (code == LBN_DBLCLK) self->ActivateSelectedSwitcherTab();
-            }
             return 0;
         }
         return DefWindowProcW(hwnd, msg, wp, lp);
@@ -3669,13 +3446,9 @@ private:
     HWND m_autoList = nullptr;
     HWND m_tooltip = nullptr;
     HWND m_hoverPreview = nullptr;
-    HWND m_tabSwitchWnd = nullptr;
-    HWND m_tabSwitchEdit = nullptr;
-    HWND m_tabSwitchList = nullptr;
     HWND m_qlAddWnd = nullptr;
     HWND m_qlTitleEdit = nullptr;
     HWND m_qlUrlEdit = nullptr;
-    WNDPROC m_origTabSwitchEditProc = nullptr;
     WNDPROC m_origQlEditProc = nullptr;
     WNDPROC m_origEditProc = nullptr;
     WNDPROC m_origFindProc = nullptr;
@@ -3741,7 +3514,6 @@ private:
     std::vector<AutocompleteCandidate> m_autoItems;
     std::vector<PinnedExtBadge> m_pinnedBadges;
     std::vector<QuickLinkIconBadge> m_quickLinkIcons;
-    std::vector<int> m_tabSwitchIndices;
     uint64_t m_extIconGen = 1;
     uint64_t m_qlIconGen = 1;
     uint64_t m_suggestGen = 0;

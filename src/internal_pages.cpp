@@ -736,7 +736,7 @@ std::string BuildToolbarFlyoutHtml(std::string_view kind, const UiPageSnapshot& 
       << ".ft-link:hover{background:rgba(255,255,255,.06)}"
       << "</style></head><body><div class='wrap' id='app'></div>"
       << "<script>"
-      << "const KIND='" << kind_s << "';"
+      << "let KIND='" << kind_s << "';"
       << "let STATE=" << snap_json << ";"
       << "let FILTER='';"
       << "function esc(s){return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\"/g,'&quot;');}"
@@ -848,7 +848,7 @@ std::string BuildToolbarFlyoutHtml(std::string_view kind, const UiPageSnapshot& 
       << "    renderListOnly();"
       << "  }"
       << "}"
-      << "window.__bbUpdate=function(next){STATE=next;const q=document.querySelector('.qbox');const hadFocus=q&&(document.activeElement===q);if(hadFocus&&document.getElementById('fly-list')){renderListOnly();return;}render();};"
+      << "window.__bbUpdate=function(next){STATE=next;const q=document.querySelector('.qbox');const hadFocus=q&&(document.activeElement===q);if(hadFocus&&document.getElementById('fly-list')){renderListOnly();return;}render();};window.__bbSetFlyout=function(k,next){KIND=k;STATE=next;FILTER='';render();};"
       << "render();"
       << "</script></body></html>";
     return h.str();
