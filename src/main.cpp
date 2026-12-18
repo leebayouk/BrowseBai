@@ -36,12 +36,27 @@ namespace {
 
 constexpr ULONG_PTR kCopyDataUrlMagic = 0x42425552u; // "BBUR"
 HANDLE g_appJob = nullptr;
+HANDLE g_singleInstanceMutex = nullptr;
+
+void ReleaseSingleInstanceMutex() {
+    if (g_singleInstanceMutex) {
+        CloseHandle(g_singleInstanceMutex);
+        g_singleInstanceMutex = nullptr;
+    }
+}
 
 void DisableJobKillOnCloseForUpdate() {
     if (!g_appJob) return;
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION info{};
-    info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_BREAKAWAY_OK;
-    SetInformationJobObject(g_appJob, JobObjectExtendedLimitInformation, &info, sizeof(info));
+    DWORD ret = 0;
+    if (QueryInformationJobObject(g_appJob, JobObjectExtendedLimitInformation, &info, sizeof(info), &ret)) {
+        info.BasicLimitInformation.LimitFlags &= ~JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        info.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_BREAKAWAY_OK | JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK;
+        SetInformationJobObject(g_appJob, JobObjectExtendedLimitInformation, &info, sizeof(info));
+    } else {
+        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_BREAKAWAY_OK | JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK;
+        SetInformationJobObject(g_appJob, JobObjectExtendedLimitInformation, &info, sizeof(info));
+    }
 }
 
 void CleanupOldUpdateFiles() {
@@ -2626,7 +2641,17 @@ private:
                                 m_tabs->FlushDirtyConfig();
                             }
                             FlushConfigSave();
+                            ReleaseSingleInstanceMutex();
                             DisableJobKillOnCloseForUpdate();
+                            if (info->needs_relaunch) {
+                                if (!LaunchUpdatedBrowseBai(GetCurrentProcessId())) {
+                                    m_updateErrorText = L"Updated files installed, but could not auto-relaunch. Please reopen BrowseBai.";
+                                    m_lastUpdate.message = m_updateErrorText;
+                                    LayoutControls();
+                                    InvalidateAllChrome();
+                                    return 0;
+                                }
+                            }
                             DestroyWindow(m_hwnd);
                             return 0;
                         }
@@ -3129,10 +3154,9 @@ private:
 int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmd_line, int) {
     SetCurrentProcessExplicitAppUserModelID(L"leebayouk.BrowseBai");
 
-    browsebai::CleanupOldUpdateFiles();
-
     bool force_new_window = false;
     bool skip_auto_update = false;
+    uint32_t updated_from_pid = 0;
     std::wstring startup_url;
     if (cmd_line && cmd_line[0]) {
         int argc = 0;
@@ -3144,6 +3168,8 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmd_line, int) {
                     force_new_window = true;
                 } else if (arg == L"--skip-auto-update") {
                     skip_auto_update = true;
+                } else if (arg.starts_with(L"--updated-from-pid=")) {
+                    updated_from_pid = browsebai::ParseUpdatedFromPidArg(browsebai::WideToUtf8(arg));
                 } else if (startup_url.empty() && !arg.starts_with(L"--")) {
                     startup_url = arg;
                 }
@@ -3152,10 +3178,19 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmd_line, int) {
         }
     }
 
+    // If relaunched right after an in-process self-update, wait for the old instance to finish exiting
+    if (updated_from_pid != 0 && updated_from_pid != GetCurrentProcessId()) {
+        HANDLE hOld = OpenProcess(SYNCHRONIZE, FALSE, updated_from_pid);
+        if (hOld) {
+            WaitForSingleObject(hOld, 5000);
+            CloseHandle(hOld);
+        }
+    }
+    browsebai::CleanupOldUpdateFiles();
+
     // Single-instance handoff (unless --new-window was explicitly requested via Ctrl+N)
-    HANDLE hMutex = nullptr;
     if (!force_new_window) {
-        hMutex = CreateMutexW(nullptr, FALSE, L"Local\\BrowseBaiSingleInstanceMutex");
+        HANDLE hMutex = CreateMutexW(nullptr, FALSE, L"Local\\BrowseBaiSingleInstanceMutex");
         if (hMutex && GetLastError() == ERROR_ALREADY_EXISTS) {
             HWND existing = FindWindowW(L"BrowseBaiMainWindow", nullptr);
             if (existing) {
@@ -3174,6 +3209,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmd_line, int) {
                 return 0;
             }
         }
+        browsebai::g_singleInstanceMutex = hMutex;
     }
 
     // Bind BrowseBai and all child WebView2 processes to a Job Object (with breakaway for updater & Ctrl+N)
@@ -3195,7 +3231,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmd_line, int) {
         code = app.RunLoop();
     }
     CoUninitialize();
-    if (hMutex) CloseHandle(hMutex);
+    browsebai::ReleaseSingleInstanceMutex();
     browsebai::g_appJob = nullptr;
     if (hJob) CloseHandle(hJob);
     return code;

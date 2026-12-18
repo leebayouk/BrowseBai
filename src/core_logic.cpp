@@ -1500,4 +1500,22 @@ std::string InjectManifestKey(std::string_view manifest_json, std::string_view k
     return out;
 }
 
+
+uint32_t ParseUpdatedFromPidArg(std::string_view arg) {
+    static constexpr std::string_view kPrefix = "--updated-from-pid=";
+    if (!arg.starts_with(kPrefix)) return 0;
+    const std::string_view num = arg.substr(kPrefix.size());
+    if (num.empty() || num.size() > 10) return 0;
+    uint64_t val = 0;
+    for (char c : num) {
+        if (c < '0' || c > '9') return 0;
+        val = val * 10 + static_cast<uint64_t>(c - '0');
+    }
+    return (val > 0 && val <= 0xFFFFFFFFULL) ? static_cast<uint32_t>(val) : 0;
+}
+
+bool IsValidPeHeader(const uint8_t* data, size_t size) {
+    return data && size >= 64 && data[0] == 'M' && data[1] == 'Z';
+}
+
 } // namespace browsebai

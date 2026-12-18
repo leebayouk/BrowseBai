@@ -171,6 +171,8 @@ float ClampSplitRatio(float ratio);
 std::string ExtractReleaseTagFromRedirectUrl(std::string_view location_url);
 std::string SanitizeCacheFilename(std::string_view host);
 std::string FormatUpdateErrorSummary(std::string_view raw_log);
+uint32_t ParseUpdatedFromPidArg(std::string_view arg);
+bool IsValidPeHeader(const uint8_t* data, size_t size);
 
 
 struct CrxDownloadMatch {

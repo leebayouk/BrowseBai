@@ -375,6 +375,20 @@ int main() {
     const std::string mf_bom_out = InjectManifestKey(mf_bom, b64_b);
     assert(mf_bom_out.starts_with("\xEF\xBB\xBF{") && mf_bom_out.find("\"key\": \"" + b64_b + "\",") != std::string::npos);
 
-    std::cout << "All BrowseBai v1.6.7 pure-logic tests passed (27 suites).\n";
+    
+    // 28. v1.6.8: In-process self-updater PID handoff arg parsing & PE header validation
+    assert(ParseUpdatedFromPidArg("--updated-from-pid=12345") == 12345u);
+    assert(ParseUpdatedFromPidArg("--updated-from-pid=0") == 0u);
+    assert(ParseUpdatedFromPidArg("--updated-from-pid=abc") == 0u);
+    assert(ParseUpdatedFromPidArg("--new-window") == 0u);
+
+    std::vector<uint8_t> pe_ok(64, 0);
+    pe_ok[0] = 'M'; pe_ok[1] = 'Z';
+    assert(IsValidPeHeader(pe_ok.data(), pe_ok.size()));
+    pe_ok[0] = 'P';
+    assert(!IsValidPeHeader(pe_ok.data(), pe_ok.size()));
+    assert(!IsValidPeHeader(pe_ok.data(), 16));
+
+    std::cout << "All BrowseBai v1.6.8 pure-logic tests passed (28 suites).\n";
     return 0;
 }

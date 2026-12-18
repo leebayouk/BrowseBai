@@ -25,6 +25,7 @@ struct UpdateProgressInfo {
     std::wstring stage_text;
     bool finished = false;
     bool success = false;
+    bool needs_relaunch = false;
 };
 
 using UpdateProgressCallback = std::function<void(const UpdateProgressInfo&)>;
@@ -33,6 +34,7 @@ UpdateCheckResult CheckForGitHubUpdate();
 
 bool ComputeFileSha256Hex(const std::filesystem::path& file_path, std::string& hex_out);
 std::wstring ConsumeLastUpdateErrorLog();
+bool LaunchUpdatedBrowseBai(uint32_t old_pid);
 
 bool DownloadAndApplyUpdate(const UpdateCheckResult& info,
                             std::wstring& status_out,
