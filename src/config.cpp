@@ -63,7 +63,7 @@ AppConfig LoadConfig() {
         } else if (line.starts_with("prefer_dark=")) {
             cfg.prefer_dark_web = (line.substr(12) != "0");
         } else if (line.starts_with("restore_session=")) {
-            cfg.restore_session = (line.substr(16) != "0");
+            cfg.restore_session = (line.substr(16) == "1");
         } else if (line.starts_with("clear_on_exit=")) {
             cfg.clear_on_exit = (line.substr(14) == "1");
         } else if (line.starts_with("ext_dl_handoff=")) {
@@ -73,12 +73,14 @@ AppConfig LoadConfig() {
         } else if (line.starts_with("search_engine=")) {
             const std::string eng = line.substr(14);
             if (!eng.empty()) cfg.search_engine = eng;
-        } else if (line.starts_with("home=")) {
-            const auto h = line.substr(5);
-            if (!h.empty()) cfg.home_url = Utf8ToWide(h);
         } else if (line.starts_with("dismiss_ext=")) {
             const auto k = line.substr(12);
             if (!k.empty()) cfg.dismissed_extensions.insert(k);
+        } else if (line.starts_with("pin_ext=")) {
+            const auto id = line.substr(8);
+            if (!id.empty() && std::find(cfg.pinned_extensions.begin(), cfg.pinned_extensions.end(), id) == cfg.pinned_extensions.end()) {
+                cfg.pinned_extensions.push_back(id);
+            }
         } else if (line.starts_with("session=")) {
             const auto u = line.substr(8);
             if (!u.empty()) cfg.session_tabs.push_back(Utf8ToWide(u));
@@ -96,6 +98,7 @@ AppConfig LoadConfig() {
             }
         }
     }
+    cfg.home_url = L"browsebai://newtab";
     return cfg;
 }
 
@@ -116,9 +119,12 @@ void SaveConfig(const AppConfig& cfg) {
         out << "ext_dl_handoff=" << (cfg.external_downloader_handoff ? "1" : "0") << "\n";
         out << "auto_detect_ext=" << (cfg.auto_detect_extensions ? "1" : "0") << "\n";
         out << "search_engine=" << cfg.search_engine << "\n";
-        out << "home=" << WideToUtf8(cfg.home_url) << "\n";
+        out << "home=browsebai://newtab\n";
         for (const auto& k : cfg.dismissed_extensions) {
             out << "dismiss_ext=" << k << "\n";
+        }
+        for (const auto& id : cfg.pinned_extensions) {
+            out << "pin_ext=" << id << "\n";
         }
         for (const auto& st : cfg.session_tabs) {
             out << "session=" << WideToUtf8(st) << "\n";

@@ -131,27 +131,27 @@ uint32_t ReadLe32(const uint8_t* p) {
 } // namespace
 
 std::string_view GetSearchEngineTemplate(std::string_view engine_id) {
-    if (engine_id == "google") return "https://www.google.com/search?q=";
+    if (engine_id == "duckduckgo") return "https://duckduckgo.com/?q=";
     if (engine_id == "brave") return "https://search.brave.com/search?q=";
     if (engine_id == "bing") return "https://www.bing.com/search?q=";
     if (engine_id == "startpage") return "https://www.startpage.com/sp/search?query=";
-    return "https://duckduckgo.com/?q=";
+    return "https://www.google.com/search?q=";
 }
 
 std::string_view GetSearchEngineHomeUrl(std::string_view engine_id) {
-    if (engine_id == "google") return "https://www.google.com/";
+    if (engine_id == "duckduckgo") return "https://duckduckgo.com/";
     if (engine_id == "brave") return "https://search.brave.com/";
     if (engine_id == "bing") return "https://www.bing.com/";
     if (engine_id == "startpage") return "https://www.startpage.com/";
-    return "https://duckduckgo.com/";
+    return "https://www.google.com/";
 }
 
 std::string_view GetSearchEngineName(std::string_view engine_id) {
-    if (engine_id == "google") return "Google";
+    if (engine_id == "duckduckgo") return "DuckDuckGo";
     if (engine_id == "brave") return "Brave Search";
     if (engine_id == "bing") return "Bing";
     if (engine_id == "startpage") return "Startpage";
-    return "DuckDuckGo";
+    return "Google";
 }
 
 bool IsInternalPageUrl(std::string_view url) {
@@ -625,6 +625,26 @@ std::vector<AutocompleteCandidate> FilterAutocompleteSuggestions(
 
 int NormalizeTrackingLevel(int level) {
     return std::clamp(level, 0, 3);
+}
+
+
+std::string ExtractManifestPopupOrOptions(std::string_view manifest_json) {
+    static constexpr std::string_view kKeys[] = {
+        "default_popup",
+        "options_page",
+        "page",
+    };
+    for (auto key : kKeys) {
+        size_t next = 0;
+        if (auto val = FindJsonStringField(manifest_json, key, 0, next)) {
+            std::string trimmed = Trim(*val);
+            while (!trimmed.empty() && trimmed.front() == '/') trimmed.erase(0, 1);
+            if (!trimmed.empty() && trimmed.find(".htm") != std::string::npos) {
+                return trimmed;
+            }
+        }
+    }
+    return {};
 }
 
 } // namespace browsebai

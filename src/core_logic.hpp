@@ -65,7 +65,7 @@ std::string_view GetSearchEngineName(std::string_view engine_id);
 
 bool IsInternalPageUrl(std::string_view url);
 std::string NormalizeAddressInput(std::string_view raw_input,
-                                  std::string_view search_template = "https://duckduckgo.com/?q=");
+                                  std::string_view search_template = "https://www.google.com/search?q=");
 
 std::string ExtractHost(std::string_view url);
 
@@ -84,6 +84,7 @@ std::string ExtractManifestName(std::string_view manifest_json);
 std::string ExtractManifestDefaultLocale(std::string_view manifest_json);
 std::string ExtractManifestMessageKey(std::string_view manifest_json);
 std::string LookupLocaleMessage(std::string_view messages_json, std::string_view key);
+std::string ExtractManifestPopupOrOptions(std::string_view manifest_json);
 
 bool ShouldSuspendTab(const TabSuspendState& state, uint64_t now_ms, uint64_t idle_threshold_ms);
 std::string FormatBytes(int64_t bytes);

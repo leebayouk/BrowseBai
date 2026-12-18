@@ -36,6 +36,10 @@ enum class HitKind {
     Downloads,
     Extensions,
     Settings,
+    PinnedExtension,
+    UpdateInstall,
+    UpdateSettings,
+    UpdateDismiss,
     PromptEnable,
     PromptDisable,
     PromptReview,
@@ -45,6 +49,13 @@ enum class HitKind {
     DlPauseResume,
     DlOpenFolder,
     DlDismiss,
+};
+
+struct PinnedExtBadge {
+    std::wstring id;
+    std::wstring name;
+    std::wstring monogram;
+    bool enabled = true;
 };
 
 struct HitRegion {
@@ -58,6 +69,7 @@ struct ChromeLayoutMetrics {
     int tab_bar_h = 38;
     int nav_bar_h = 42;
     int chrome_h = 80;
+    int update_bar_h = 38;
     int prompt_bar_h = 36;
     int find_bar_h = 36;
     int download_bar_h = 38;
@@ -76,6 +88,7 @@ struct ChromeRenderState {
     int height = 820;
     bool is_fullscreen = false;
     bool find_visible = false;
+    bool has_update_banner = false;
     bool has_prompt_bar = false;
     bool has_download_bar = false;
     bool update_available = false;
@@ -87,10 +100,12 @@ struct ChromeRenderState {
     int find_current = 0;
     int find_total = 0;
     UrlSecurityKind url_security = UrlSecurityKind::Internal;
+    std::wstring update_tag;
     std::wstring hover_url;
     HitRegion hover{};
     const TabManager* tabs = nullptr;
     const std::vector<DetectedExtension>* detected_extensions = nullptr;
+    const std::vector<PinnedExtBadge>* pinned_extensions = nullptr;
 };
 
 struct OffscreenStrip {
@@ -115,8 +130,10 @@ public:
     void ReleaseResources();
 
     const ChromeLayoutMetrics& Metrics() const { return m_metrics; }
-    int TopChromeTotalHeight(bool is_fullscreen, bool has_prompt, bool find_visible) const;
-    int FindBarTopY(bool has_prompt) const;
+    int TopChromeTotalHeight(bool is_fullscreen, bool has_update, bool has_prompt, bool find_visible) const;
+    int PromptBarTopY(bool has_update) const;
+    int FindBarTopY(bool has_update, bool has_prompt) const;
+    int RightToolbarWidth(bool show_zoom_pill, size_t pinned_ext_count) const;
     int BottomChromeHeight(bool is_fullscreen, bool has_download_bar) const;
     float MaxTabScrollX(int client_w, const TabManager* tabs) const;
 
@@ -170,6 +187,7 @@ private:
     Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> m_brWarn;
     Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> m_brOk;
     Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> m_brPromptBg;
+    Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> m_brUpdateBg;
 
     std::unordered_map<int, CachedFaviconBitmap> m_faviconCache;
     std::vector<HitRegion> m_hits;

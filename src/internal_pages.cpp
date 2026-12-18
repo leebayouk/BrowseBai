@@ -191,7 +191,7 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
       << "</section></main>"
       << SharedBridgeScript(snap)
       << R"JS(<script>
-const ENGINES=[['duckduckgo','DuckDuckGo'],['google','Google'],['brave','Brave Search'],['bing','Bing'],['startpage','Startpage']];
+const ENGINES=[['google','Google'],['duckduckgo','DuckDuckGo'],['brave','Brave Search'],['bing','Bing'],['startpage','Startpage']];
 const RAM_OPTS=[[5,'5 min'],[10,'10 min'],[30,'30 min'],[0,'Off']];
 const TRACK_OPTS=[[0,'Off'],[1,'Basic'],[2,'Balanced'],[3,'Strict']];
 function render(){
@@ -337,6 +337,7 @@ function render(){
       <div class="list-title">${esc(e.name||e.id)} <span class="badge ${e.enabled?'ok':'muted'}">${e.enabled?'Enabled':'Disabled'}</span></div>
       <div class="list-url">ID: ${esc(e.id)}</div>
     </div><div class="actions">
+      <button class="btn ${e.pinned?'primary':''}" onclick="send('pin_ext','${esc(e.id)}::${e.pinned?'0':'1'}')">${e.pinned?'Pinned':'Pin'}</button>
       <button class="btn" onclick="send('toggle_ext','${esc(e.id)}::${e.enabled?'0':'1'}')">${e.enabled?'Disable':'Enable'}</button>
       <button class="btn danger" onclick="send('remove_ext','${esc(e.id)}')">Remove</button>
     </div></div>`).join('');

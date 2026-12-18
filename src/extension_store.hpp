@@ -31,6 +31,9 @@ StoreDownloadResult UnpackExtensionZipFile(const std::filesystem::path& zip_path
 StoreDownloadResult DownloadExtensionFromStore(const std::string& url_or_id,
                                                ExtensionStoreKind default_store);
 
+void PurgeStagedExtensionFiles(const std::string& ext_id, const std::string& ext_name);
+std::wstring FindExtensionLaunchUrl(const std::wstring& ext_id, const std::wstring& ext_name);
+
 std::vector<DetectedExtension> ScanLocalExtensions(
     const std::vector<std::wstring>& installed_names_or_ids,
     const std::unordered_set<std::string>& dismissed_keys);

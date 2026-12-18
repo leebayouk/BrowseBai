@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cwctype>
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -195,8 +196,54 @@ public:
     }
 
 private:
+    bool HasUpdateBanner() const {
+        return !m_isFullscreen && m_lastUpdate.update_available && !m_updateBannerDismissed;
+    }
+
     bool HasExtensionPromptBar() const {
         return !m_isFullscreen && !m_detectedExtensions.empty();
+    }
+
+    static std::string ToLowerAsciiStr(std::string s) {
+        std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        return s;
+    }
+
+    static std::wstring MakeMonogram(const std::wstring& name) {
+        std::wstring out;
+        bool take = true;
+        for (wchar_t ch : name) {
+            if (std::iswalnum(ch)) {
+                if (take) {
+                    out.push_back(static_cast<wchar_t>(std::towupper(ch)));
+                    if (out.size() == 2) break;
+                    take = false;
+                }
+            } else {
+                take = true;
+            }
+        }
+        if (out.empty()) out = L"EX";
+        return out;
+    }
+
+    void RebuildPinnedExtensionBadges() {
+        m_pinnedBadges.clear();
+        for (const auto& pid : m_config.pinned_extensions) {
+            const std::wstring pid_w = Utf8ToWide(pid);
+            for (const auto& e : m_cachedExtensions) {
+                if (e.id == pid_w) {
+                    const std::wstring label = e.name.empty() ? e.id : e.name;
+                    m_pinnedBadges.push_back({e.id, label, MakeMonogram(label), e.enabled});
+                    break;
+                }
+            }
+        }
+    }
+
+    void ClearDismissedForExtension(const std::string& ext_id, const std::string& ext_name) {
+        if (!ext_id.empty()) m_config.dismissed_extensions.erase("id:" + ToLowerAsciiStr(ext_id));
+        if (!ext_name.empty()) m_config.dismissed_extensions.erase("name:" + ToLowerAsciiStr(ext_name));
     }
 
     bool ShowZoomPill() const {
@@ -211,7 +258,10 @@ private:
         st.height = std::max<int>(200, rc.bottom - rc.top);
         st.is_fullscreen = m_isFullscreen;
         st.find_visible = m_findVisible;
+        st.has_update_banner = HasUpdateBanner();
+        st.update_tag = Utf8ToWide(m_lastUpdate.latest_tag);
         st.has_prompt_bar = HasExtensionPromptBar();
+        st.pinned_extensions = &m_pinnedBadges;
         st.has_download_bar = (m_tabs && m_tabs->HasActiveDownloadBar());
         st.update_available = m_lastUpdate.update_available;
         st.active_bookmarked = (m_tabs && m_tabs->IsActiveTabBookmarked());
@@ -433,7 +483,9 @@ private:
             s.history.push_back({WideToUtf8(h.title), WideToUtf8(h.url)});
         }
         for (const auto& e : m_cachedExtensions) {
-            s.extensions.push_back({WideToUtf8(e.id), WideToUtf8(e.name), e.enabled});
+            const std::string eid = WideToUtf8(e.id);
+            const bool is_pinned = std::find(m_config.pinned_extensions.begin(), m_config.pinned_extensions.end(), eid) != m_config.pinned_extensions.end();
+            s.extensions.push_back({eid, WideToUtf8(e.name), e.enabled, is_pinned});
         }
         for (const auto& d : m_detectedExtensions) {
             s.detected_extensions.push_back({d.key, d.name, d.source, WideToUtf8(d.folder_path.wstring())});
@@ -460,6 +512,9 @@ private:
         if (!m_tabs) return;
         m_tabs->GetInstalledExtensions([this, run_detector](std::vector<ExtensionInfo> exts) {
             m_cachedExtensions = std::move(exts);
+            RebuildPinnedExtensionBadges();
+            LayoutControls();
+            InvalidateAllChrome();
             if (m_tabs) m_tabs->PushSnapshotToInternalTabs();
             if (!run_detector) return;
 
@@ -481,6 +536,9 @@ private:
     void EnableDetectedAt(size_t idx) {
         if (!m_tabs || idx >= m_detectedExtensions.size()) return;
         const auto target = m_detectedExtensions[idx];
+        m_config.dismissed_extensions.erase(target.key);
+        ClearDismissedForExtension("", target.name);
+        SaveConfig(m_config);
         m_detectedExtensions.erase(m_detectedExtensions.begin() + static_cast<ptrdiff_t>(idx));
         LayoutControls();
         InvalidateAllChrome();
@@ -708,8 +766,42 @@ private:
             }
             return;
         }
+        if (action == "pin_ext") {
+            const size_t sep = value.find("::");
+            if (sep != std::string::npos) {
+                const std::string eid = value.substr(0, sep);
+                const bool pin = (value.substr(sep + 2) == "1");
+                auto it = std::find(m_config.pinned_extensions.begin(), m_config.pinned_extensions.end(), eid);
+                if (pin && it == m_config.pinned_extensions.end()) {
+                    m_config.pinned_extensions.push_back(eid);
+                } else if (!pin && it != m_config.pinned_extensions.end()) {
+                    m_config.pinned_extensions.erase(it);
+                }
+                SaveConfig(m_config);
+                RebuildPinnedExtensionBadges();
+                LayoutControls();
+                InvalidateAllChrome();
+                m_tabs->PushSnapshotToInternalTabs();
+            }
+            return;
+        }
         if (action == "remove_ext") {
-            m_tabs->RemoveExtensionById(Utf8ToWide(value), [this](bool, const std::wstring& msg) {
+            const std::wstring target_id_w = Utf8ToWide(value);
+            std::string removed_name;
+            for (const auto& e : m_cachedExtensions) {
+                if (e.id == target_id_w) { removed_name = WideToUtf8(e.name); break; }
+            }
+            m_tabs->RemoveExtensionById(target_id_w, [this, value, removed_name](bool ok, const std::wstring& msg) {
+                if (ok) {
+                    m_config.dismissed_extensions.insert("id:" + ToLowerAsciiStr(value));
+                    if (!removed_name.empty()) {
+                        m_config.dismissed_extensions.insert("name:" + ToLowerAsciiStr(removed_name));
+                    }
+                    auto pit = std::find(m_config.pinned_extensions.begin(), m_config.pinned_extensions.end(), value);
+                    if (pit != m_config.pinned_extensions.end()) m_config.pinned_extensions.erase(pit);
+                    PurgeStagedExtensionFiles(value, removed_name);
+                    SaveConfig(m_config);
+                }
                 m_bannerNotice = msg;
                 RefreshExtensionsAndMaybeDetect(false);
             });
@@ -860,7 +952,7 @@ private:
         if (!m_hwnd || m_isFullscreen) return;
         RECT rc{};
         GetClientRect(m_hwnd, &rc);
-        const int top_h = m_renderer.TopChromeTotalHeight(false, HasExtensionPromptBar(), m_findVisible);
+        const int top_h = m_renderer.TopChromeTotalHeight(false, HasUpdateBanner(), HasExtensionPromptBar(), m_findVisible);
         RECT top_rc{0, 0, rc.right, top_h};
         InvalidateRect(m_hwnd, &top_rc, FALSE);
         const int bot_h = m_renderer.BottomChromeHeight(false, m_tabs && m_tabs->HasActiveDownloadBar());
@@ -898,7 +990,7 @@ private:
         const auto& m = m_renderer.Metrics();
         const float s = m.scale;
         const int left_controls = m.url_left;
-        const int right_controls = ShowZoomPill() ? static_cast<int>(std::lround(242.0f * s)) : m.url_right_pad;
+        const int right_controls = m_renderer.RightToolbarWidth(ShowZoomPill(), m_pinnedBadges.size());
         // Leave room on the left of the URL pill for the HTTPS lock icon
         const int edit_left = left_controls + static_cast<int>(std::lround(30.0f * s));
         const int edit_w = std::max<int>(100, w - edit_left - right_controls - static_cast<int>(std::lround(12.0f * s)));
@@ -909,12 +1001,12 @@ private:
 
         if (m_findEdit && m_findVisible) {
             const int fx = std::max<int>(16, w - static_cast<int>(std::lround(340.0f * s)));
-            const int fy = m_renderer.FindBarTopY(HasExtensionPromptBar());
+            const int fy = m_renderer.FindBarTopY(HasUpdateBanner(), HasExtensionPromptBar());
             MoveWindow(m_findEdit, fx + static_cast<int>(10.0f * s), fy + (m.find_bar_h - edit_h) / 2,
                        static_cast<int>(std::lround(210.0f * s)), edit_h, TRUE);
         }
 
-        const int top_h = m_renderer.TopChromeTotalHeight(false, HasExtensionPromptBar(), m_findVisible);
+        const int top_h = m_renderer.TopChromeTotalHeight(false, HasUpdateBanner(), HasExtensionPromptBar(), m_findVisible);
         const int bot_h = m_renderer.BottomChromeHeight(false, m_tabs && m_tabs->HasActiveDownloadBar());
         if (m_tabs) {
             RECT vp{0, top_h, w, std::max<int>(top_h + 1, h - bot_h)};
@@ -1067,7 +1159,12 @@ private:
                 const auto hit = m_renderer.HitTestPoint(px, py);
                 if (hit.kind != m_hover.kind || hit.index != m_hover.index) {
                     m_hover = hit;
-                    UpdateTooltipText(m_renderer.TooltipForHit(hit.kind));
+                    if (hit.kind == HitKind::PinnedExtension && hit.index >= 0 && hit.index < static_cast<int>(m_pinnedBadges.size())) {
+                        std::wstring tip = m_pinnedBadges[static_cast<size_t>(hit.index)].name + L" (Click to open, Right-click for options)";
+                        UpdateTooltipText(tip.c_str());
+                    } else {
+                        UpdateTooltipText(m_renderer.TooltipForHit(hit.kind));
+                    }
                     InvalidateAllChrome();
                 }
                 return 0;
@@ -1091,6 +1188,27 @@ private:
                 if (m_isFullscreen || !m_tabs) return 0;
                 const auto hit = m_renderer.HitTestPoint(static_cast<float>(GET_X_LPARAM(lp)),
                                                          static_cast<float>(GET_Y_LPARAM(lp)));
+                if (hit.kind == HitKind::PinnedExtension && hit.index >= 0 && hit.index < static_cast<int>(m_pinnedBadges.size())) {
+                    const auto pe = m_pinnedBadges[static_cast<size_t>(hit.index)];
+                    HMENU menu = CreatePopupMenu();
+                    AppendMenuW(menu, MF_STRING, 1, L"Open Extension Page");
+                    AppendMenuW(menu, MF_STRING, 2, pe.enabled ? L"Disable Extension" : L"Enable Extension");
+                    AppendMenuW(menu, MF_STRING, 3, L"Unpin from Toolbar");
+                    POINT pt{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+                    ClientToScreen(m_hwnd, &pt);
+                    const int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTALIGN, pt.x, pt.y, 0, m_hwnd, nullptr);
+                    DestroyMenu(menu);
+                    if (cmd == 1) {
+                        auto launch = FindExtensionLaunchUrl(pe.id, pe.name);
+                        if (!launch.empty()) m_tabs->CreateTab(launch, true, false);
+                        else m_tabs->OpenOrFocusInternalTab(kExtensionsUrlW);
+                    } else if (cmd == 2) {
+                        HandleInternalUiAction("toggle_ext", WideToUtf8(pe.id) + (pe.enabled ? "::0" : "::1"));
+                    } else if (cmd == 3) {
+                        HandleInternalUiAction("pin_ext", WideToUtf8(pe.id) + "::0");
+                    }
+                    return 0;
+                }
                 if ((hit.kind == HitKind::Tab || hit.kind == HitKind::TabClose || hit.kind == HitKind::TabMute) &&
                     hit.index >= 0 && hit.index < static_cast<int>(m_tabs->Tabs().size())) {
                     const auto& tab = m_tabs->Tabs()[hit.index];
@@ -1227,6 +1345,8 @@ private:
                 std::unique_ptr<UpdateCheckResult> res(reinterpret_cast<UpdateCheckResult*>(lp));
                 if (res) {
                     m_lastUpdate = *res;
+                    if (m_lastUpdate.update_available) m_updateBannerDismissed = false;
+                    LayoutControls();
                     InvalidateAllChrome();
                     if (m_tabs) m_tabs->PushSnapshotToInternalTabs();
                 }
@@ -1237,6 +1357,8 @@ private:
                 std::unique_ptr<StoreDownloadResult> res(reinterpret_cast<StoreDownloadResult*>(lp));
                 if (res && m_tabs) {
                     if (res->ok) {
+                        ClearDismissedForExtension(res->extension_id, "");
+                        SaveConfig(m_config);
                         m_tabs->InstallExtensionFromFolder(res->unpacked_dir, [this](bool, const std::wstring& msg) {
                             m_bannerNotice = msg;
                             RefreshExtensionsAndMaybeDetect(false);
@@ -1432,6 +1554,7 @@ private:
     bool m_findVisible = false;
     bool m_lastDownloadBarVisible = false;
     bool m_clearingBeforeExit = false;
+    bool m_updateBannerDismissed = false;
     bool m_loadTimerActive = false;
     bool m_suppressAutoChange = false;
     bool m_isDraggingTab = false;
@@ -1457,6 +1580,7 @@ private:
     std::vector<ExtensionInfo> m_cachedExtensions;
     std::vector<DetectedExtension> m_detectedExtensions;
     std::vector<AutocompleteCandidate> m_autoItems;
+    std::vector<PinnedExtBadge> m_pinnedBadges;
 };
 
 } // namespace browsebai

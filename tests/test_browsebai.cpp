@@ -16,7 +16,9 @@ int main() {
     assert(NormalizeAddressInput("youtube.com") == "https://youtube.com");
     assert(NormalizeAddressInput("https://github.com/leebayouk") == "https://github.com/leebayouk");
     assert(NormalizeAddressInput("localhost:8080") == "http://localhost:8080");
-    assert(NormalizeAddressInput("fast browser") == "https://duckduckgo.com/?q=fast+browser");
+    assert(NormalizeAddressInput("fast browser") == "https://www.google.com/search?q=fast+browser");
+    assert(GetSearchEngineName("unknown") == "Google");
+    assert(GetSearchEngineTemplate("duckduckgo") == "https://duckduckgo.com/?q=");
     assert(NormalizeAddressInput("browsebai", GetSearchEngineTemplate("google")) == "https://www.google.com/search?q=browsebai");
     assert(NormalizeAddressInput("   ") == "browsebai://newtab");
     assert(IsInternalPageUrl("browsebai://extensions"));
@@ -96,6 +98,8 @@ int main() {
     assert(ExtractManifestMessageKey(R"({"name":"__MSG_extName__"})") == "extName");
     assert(LookupLocaleMessage(R"({"extName":{"message":"AdGuard AdBlocker"}})", "extName") == "AdGuard AdBlocker");
     assert(LookupLocaleMessage(R"({"EXTNAME":{"message":"Tampermonkey"}})", "extname") == "Tampermonkey");
+    assert(ExtractManifestPopupOrOptions(R"({"action":{"default_popup":"popup.html"}})") == "popup.html");
+    assert(ExtractManifestPopupOrOptions(R"({"options_ui":{"page":"/options.html"}})") == "options.html");
 
     // 8. Idle tab suspension, formatting, zoom, escaping
     TabSuspendState bg_idle{false, false, false, false, 1000};
@@ -143,6 +147,6 @@ int main() {
     assert(ac[0].url == "https://github.com/leebayouk/BrowseBai"); // bookmark boost puts it first
     assert(FilterAutocompleteSuggestions("   ", pool, 5).empty());
 
-    std::cout << "All BrowseBai v1.3.0 pure-logic tests passed (11 suites).\n";
+    std::cout << "All BrowseBai v1.3.1 pure-logic tests passed (11 suites, Google default + pinned popup parser).\n";
     return 0;
 }

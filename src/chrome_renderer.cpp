@@ -22,6 +22,7 @@ ChromeLayoutMetrics ChromeLayoutMetrics::ForDpi(UINT dpi) {
     m.tab_bar_h = ScalePx(38, m.scale);
     m.nav_bar_h = ScalePx(42, m.scale);
     m.chrome_h = m.tab_bar_h + m.nav_bar_h;
+    m.update_bar_h = ScalePx(38, m.scale);
     m.prompt_bar_h = ScalePx(36, m.scale);
     m.find_bar_h = ScalePx(36, m.scale);
     m.download_bar_h = ScalePx(38, m.scale);
@@ -168,6 +169,7 @@ void ChromeRenderer::ReleaseResources() {
     m_brWarn.Reset();
     m_brOk.Reset();
     m_brPromptBg.Reset();
+    m_brUpdateBg.Reset();
     m_dcTarget.Reset();
     m_topStrip.Release();
     m_botStrip.Release();
@@ -201,19 +203,34 @@ bool ChromeRenderer::EnsureRenderTarget() {
     m_dcTarget->CreateSolidColorBrush(D2D1::ColorF(0xF59E0B), m_brWarn.GetAddressOf());
     m_dcTarget->CreateSolidColorBrush(D2D1::ColorF(0x10B981), m_brOk.GetAddressOf());
     m_dcTarget->CreateSolidColorBrush(D2D1::ColorF(0x122536), m_brPromptBg.GetAddressOf());
+    m_dcTarget->CreateSolidColorBrush(D2D1::ColorF(0x0D2B22), m_brUpdateBg.GetAddressOf());
     return true;
 }
 
-int ChromeRenderer::TopChromeTotalHeight(bool is_fullscreen, bool has_prompt, bool find_visible) const {
+int ChromeRenderer::TopChromeTotalHeight(bool is_fullscreen, bool has_update, bool has_prompt, bool find_visible) const {
     if (is_fullscreen) return 0;
     int h = m_metrics.chrome_h;
+    if (has_update) h += m_metrics.update_bar_h;
     if (has_prompt) h += m_metrics.prompt_bar_h;
     if (find_visible) h += m_metrics.find_bar_h;
     return h;
 }
 
-int ChromeRenderer::FindBarTopY(bool has_prompt) const {
-    return m_metrics.chrome_h + (has_prompt ? m_metrics.prompt_bar_h : 0);
+int ChromeRenderer::PromptBarTopY(bool has_update) const {
+    return m_metrics.chrome_h + (has_update ? m_metrics.update_bar_h : 0);
+}
+
+int ChromeRenderer::FindBarTopY(bool has_update, bool has_prompt) const {
+    return PromptBarTopY(has_update) + (has_prompt ? m_metrics.prompt_bar_h : 0);
+}
+
+int ChromeRenderer::RightToolbarWidth(bool show_zoom_pill, size_t pinned_ext_count) const {
+    const float s = m_metrics.scale;
+    const size_t capped = std::min<size_t>(6, pinned_ext_count);
+    float w = 188.0f * s;
+    if (capped > 0) w += static_cast<float>(capped) * 34.0f * s + 6.0f * s;
+    if (show_zoom_pill) w += 54.0f * s;
+    return static_cast<int>(std::lround(w));
 }
 
 int ChromeRenderer::BottomChromeHeight(bool is_fullscreen, bool has_download_bar) const {
@@ -315,25 +332,47 @@ void ChromeRenderer::RebuildHitRegions(const ChromeRenderState& state) {
     m_hits.push_back({HitKind::Reload, -1, D2D1::RectF(78.0f * s, ny1, 110.0f * s, ny2)});
     m_hits.push_back({HitKind::Home, -1, D2D1::RectF(112.0f * s, ny1, 144.0f * s, ny2)});
 
-    if (state.show_zoom_pill) {
-        m_hits.push_back({HitKind::ZoomReset, -1, D2D1::RectF(w - 234.0f * s, ny1, w - 186.0f * s, ny2)});
+    float rx = static_cast<float>(w) - 6.0f * s;
+    auto push_right = [&](HitKind k, int idx, float bw) {
+        m_hits.push_back({k, idx, D2D1::RectF(rx - bw, ny1, rx, ny2)});
+        rx -= (bw + 4.0f * s);
+    };
+    push_right(HitKind::Settings, -1, 32.0f * s);
+    push_right(HitKind::Extensions, -1, 32.0f * s);
+    push_right(HitKind::Downloads, -1, 32.0f * s);
+    push_right(HitKind::HistoryBtn, -1, 32.0f * s);
+    push_right(HitKind::Bookmark, -1, 32.0f * s);
+
+    if (state.pinned_extensions && !state.pinned_extensions->empty()) {
+        rx -= 4.0f * s;
+        const size_t count = std::min<size_t>(6, state.pinned_extensions->size());
+        for (int i = static_cast<int>(count) - 1; i >= 0; --i) {
+            push_right(HitKind::PinnedExtension, i, 30.0f * s);
+        }
     }
-    m_hits.push_back({HitKind::Bookmark, -1, D2D1::RectF(w - 182.0f * s, ny1, w - 150.0f * s, ny2)});
-    m_hits.push_back({HitKind::HistoryBtn, -1, D2D1::RectF(w - 146.0f * s, ny1, w - 114.0f * s, ny2)});
-    m_hits.push_back({HitKind::Downloads, -1, D2D1::RectF(w - 110.0f * s, ny1, w - 78.0f * s, ny2)});
-    m_hits.push_back({HitKind::Extensions, -1, D2D1::RectF(w - 74.0f * s, ny1, w - 42.0f * s, ny2)});
-    m_hits.push_back({HitKind::Settings, -1, D2D1::RectF(w - 38.0f * s, ny1, w - 6.0f * s, ny2)});
+    if (state.show_zoom_pill) {
+        push_right(HitKind::ZoomReset, -1, 48.0f * s);
+    }
+
+    if (state.has_update_banner) {
+        const float uy1 = static_cast<float>(m_metrics.chrome_h) + 5.0f * s;
+        const float uy2 = static_cast<float>(m_metrics.chrome_h + m_metrics.update_bar_h) - 5.0f * s;
+        m_hits.push_back({HitKind::UpdateInstall, -1, D2D1::RectF(w - 274.0f * s, uy1, w - 166.0f * s, uy2)});
+        m_hits.push_back({HitKind::UpdateSettings, -1, D2D1::RectF(w - 160.0f * s, uy1, w - 88.0f * s, uy2)});
+        m_hits.push_back({HitKind::UpdateDismiss, -1, D2D1::RectF(w - 82.0f * s, uy1, w - 12.0f * s, uy2)});
+    }
 
     if (state.has_prompt_bar) {
-        const float py1 = static_cast<float>(m_metrics.chrome_h) + 5.0f * s;
-        const float py2 = static_cast<float>(m_metrics.chrome_h + m_metrics.prompt_bar_h) - 5.0f * s;
+        const float py_top = static_cast<float>(PromptBarTopY(state.has_update_banner));
+        const float py1 = py_top + 5.0f * s;
+        const float py2 = py_top + static_cast<float>(m_metrics.prompt_bar_h) - 5.0f * s;
         m_hits.push_back({HitKind::PromptEnable, -1, D2D1::RectF(w - 236.0f * s, py1, w - 166.0f * s, py2)});
         m_hits.push_back({HitKind::PromptDisable, -1, D2D1::RectF(w - 160.0f * s, py1, w - 90.0f * s, py2)});
         m_hits.push_back({HitKind::PromptReview, -1, D2D1::RectF(w - 84.0f * s, py1, w - 12.0f * s, py2)});
     }
 
     if (state.find_visible) {
-        const float fy = static_cast<float>(FindBarTopY(state.has_prompt_bar));
+        const float fy = static_cast<float>(FindBarTopY(state.has_update_banner, state.has_prompt_bar));
         const float fy1 = fy + 5.0f * s;
         const float fy2 = fy + static_cast<float>(m_metrics.find_bar_h) - 5.0f * s;
         m_hits.push_back({HitKind::FindPrev, -1, D2D1::RectF(w - 110.0f * s, fy1, w - 80.0f * s, fy2)});
@@ -537,7 +576,7 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
     const float wf = static_cast<float>(w);
     const float tab_h = static_cast<float>(m_metrics.tab_bar_h);
     const float chrome_h = static_cast<float>(m_metrics.chrome_h);
-    const int top_h = TopChromeTotalHeight(false, state.has_prompt_bar, state.find_visible);
+    const int top_h = TopChromeTotalHeight(false, state.has_update_banner, state.has_prompt_bar, state.find_visible);
     const auto* active_tab = state.tabs ? state.tabs->ActiveTab() : nullptr;
 
     PaintStripCached(paint_dc, m_topStrip, 0, w, top_h, [&]() {
@@ -558,7 +597,8 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
         }
 
         // URL bar pill + HTTPS lock icon
-        const float pill_right = state.show_zoom_pill ? (wf - 242.0f * s) : (wf - 188.0f * s);
+        const size_t pinned_n = state.pinned_extensions ? state.pinned_extensions->size() : 0;
+        const float pill_right = wf - static_cast<float>(RightToolbarWidth(state.show_zoom_pill, pinned_n));
         const float pill_left = static_cast<float>(m_metrics.url_left);
         const D2D1_ROUNDED_RECT pill = D2D1::RoundedRect(
             D2D1::RectF(pill_left, tab_h + 6.0f * s, pill_right, chrome_h - 6.0f * s), 14.0f * s, 14.0f * s);
@@ -569,10 +609,23 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
         DrawSecurityIcon(state.url_security,
                          D2D1::RectF(pill_left + 8.0f * s, tab_h + 6.0f * s, pill_left + 28.0f * s, chrome_h - 6.0f * s));
 
+        // Update Available popup banner
+        if (state.has_update_banner) {
+            const float uy1 = chrome_h;
+            const float uy2 = chrome_h + static_cast<float>(m_metrics.update_bar_h);
+            m_dcTarget->FillRectangle(D2D1::RectF(0, uy1, wf, uy2), m_brUpdateBg.Get());
+            m_dcTarget->DrawLine({0, uy2 - 0.5f}, {wf, uy2 - 0.5f}, m_brOk.Get(), 1.0f);
+            std::wstring umsg = L"New BrowseBai update available: " + state.update_tag + L"  (SHA-256 verified)";
+            if (m_textFormat) {
+                m_dcTarget->DrawTextW(umsg.c_str(), static_cast<UINT32>(umsg.size()), m_textFormat.Get(),
+                                      D2D1::RectF(14.0f * s, uy1, wf - 284.0f * s, uy2), m_brText.Get());
+            }
+        }
+
         // Auto-detected extension prompt banner
         if (state.has_prompt_bar && state.detected_extensions && !state.detected_extensions->empty()) {
-            const float py1 = chrome_h;
-            const float py2 = chrome_h + static_cast<float>(m_metrics.prompt_bar_h);
+            const float py1 = static_cast<float>(PromptBarTopY(state.has_update_banner));
+            const float py2 = py1 + static_cast<float>(m_metrics.prompt_bar_h);
             m_dcTarget->FillRectangle(D2D1::RectF(0, py1, wf, py2), m_brPromptBg.Get());
             m_dcTarget->DrawLine({0, py2 - 0.5f}, {wf, py2 - 0.5f}, m_brAccent.Get(), 1.0f);
             const auto& first = state.detected_extensions->front();
@@ -588,7 +641,7 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
 
         // Find bar with match count ("1 / 8")
         if (state.find_visible) {
-            const float fy1 = static_cast<float>(FindBarTopY(state.has_prompt_bar));
+            const float fy1 = static_cast<float>(FindBarTopY(state.has_update_banner, state.has_prompt_bar));
             const float fy2 = fy1 + static_cast<float>(m_metrics.find_bar_h);
             m_dcTarget->FillRectangle(D2D1::RectF(0, fy1, wf, fy2), m_brNav.Get());
             m_dcTarget->DrawLine({0, fy2 - 0.5f}, {wf, fy2 - 0.5f}, m_brPillBorder.Get(), 1.0f);
@@ -697,6 +750,33 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
                 if (m_badgeFormat) {
                     m_dcTarget->DrawTextW(zlbl.c_str(), static_cast<UINT32>(zlbl.size()), m_badgeFormat.Get(),
                                           hreg.rect, m_brAccent.Get());
+                }
+            } else if (hreg.kind == HitKind::PinnedExtension && state.pinned_extensions &&
+                       hreg.index >= 0 && hreg.index < static_cast<int>(state.pinned_extensions->size())) {
+                const auto& pe = (*state.pinned_extensions)[static_cast<size_t>(hreg.index)];
+                m_dcTarget->FillRoundedRectangle(D2D1::RoundedRect(hreg.rect, 7.0f * s, 7.0f * s),
+                                                 hovered ? m_brTabActive.Get() : m_brPill.Get());
+                m_dcTarget->DrawRoundedRectangle(D2D1::RoundedRect(hreg.rect, 7.0f * s, 7.0f * s),
+                                                 pe.enabled ? m_brAccent.Get() : m_brPillBorder.Get(), 1.0f);
+                if (m_badgeFormat) {
+                    m_dcTarget->DrawTextW(pe.monogram.c_str(), static_cast<UINT32>(pe.monogram.size()),
+                                          m_badgeFormat.Get(), hreg.rect, pe.enabled ? m_brText.Get() : m_brMuted.Get());
+                }
+                if (pe.enabled) {
+                    m_dcTarget->FillEllipse(D2D1::Ellipse({hreg.rect.right - 4.0f * s, hreg.rect.top + 4.0f * s}, 2.4f * s, 2.4f * s),
+                                            m_brOk.Get());
+                }
+            } else if (hreg.kind == HitKind::UpdateInstall || hreg.kind == HitKind::UpdateSettings || hreg.kind == HitKind::UpdateDismiss) {
+                ID2D1Brush* fill = (hreg.kind == HitKind::UpdateInstall)
+                    ? m_brOk.Get()
+                    : (hovered ? m_brTabActive.Get() : m_brPill.Get());
+                m_dcTarget->FillRoundedRectangle(D2D1::RoundedRect(hreg.rect, 6.0f * s, 6.0f * s), fill);
+                const wchar_t* lbl = (hreg.kind == HitKind::UpdateInstall)
+                    ? L"Update Now"
+                    : (hreg.kind == HitKind::UpdateSettings ? L"Settings" : L"Later");
+                if (m_badgeFormat) {
+                    m_dcTarget->DrawTextW(lbl, static_cast<UINT32>(wcslen(lbl)), m_badgeFormat.Get(),
+                                          hreg.rect, hreg.kind == HitKind::UpdateInstall ? m_brNav.Get() : m_brText.Get());
                 }
             } else if (hreg.kind == HitKind::PromptEnable || hreg.kind == HitKind::PromptDisable || hreg.kind == HitKind::PromptReview) {
                 ID2D1Brush* fill = (hreg.kind == HitKind::PromptEnable)

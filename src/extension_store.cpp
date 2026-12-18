@@ -311,6 +311,81 @@ StoreDownloadResult DownloadExtensionFromStore(const std::string& url_or_id,
     return res;
 }
 
+
+void PurgeStagedExtensionFiles(const std::string& ext_id, const std::string& ext_name) {
+    const auto bb_ext = GetAppDataDir() / L"Extensions";
+    std::error_code ec;
+    if (!std::filesystem::exists(bb_ext, ec)) return;
+
+    const std::string id_l = ToLowerStr(ext_id);
+    const std::string name_l = ToLowerStr(ext_name);
+    std::vector<std::filesystem::path> to_delete;
+
+    for (const auto& entry : std::filesystem::directory_iterator(bb_ext, ec)) {
+        if (!entry.is_directory()) continue;
+        const std::string folder_l = ToLowerStr(WideToUtf8(entry.path().filename().wstring()));
+        if (!id_l.empty() && folder_l == id_l) {
+            to_delete.push_back(entry.path());
+            continue;
+        }
+        const auto mf = entry.path() / L"manifest.json";
+        if (std::filesystem::exists(mf, ec)) {
+            const std::string resolved = ToLowerStr(ResolveLocalizedExtensionName(entry.path(), ReadSmallFile(mf)));
+            if (!name_l.empty() && resolved == name_l) {
+                to_delete.push_back(entry.path());
+            }
+        }
+    }
+
+    for (const auto& p : to_delete) {
+        std::filesystem::remove_all(p, ec);
+    }
+}
+
+std::wstring FindExtensionLaunchUrl(const std::wstring& ext_id, const std::wstring& ext_name) {
+    const std::string id_l = ToLowerStr(WideToUtf8(ext_id));
+    const std::string name_l = ToLowerStr(WideToUtf8(ext_name));
+    std::error_code ec;
+
+    auto inspect_dir = [&](const std::filesystem::path& dir) -> std::wstring {
+        const auto mf = dir / L"manifest.json";
+        if (!std::filesystem::exists(mf, ec)) return {};
+        const std::string json = ReadSmallFile(mf);
+        const std::string rel = ExtractManifestPopupOrOptions(json);
+        if (rel.empty()) return {};
+        return L"chrome-extension://" + ext_id + L"/" + Utf8ToWide(rel);
+    };
+
+    const auto bb_ext = GetAppDataDir() / L"Extensions";
+    if (std::filesystem::exists(bb_ext, ec)) {
+        if (std::filesystem::exists(bb_ext / ext_id, ec)) {
+            auto u = inspect_dir(bb_ext / ext_id);
+            if (!u.empty()) return u;
+        }
+        for (const auto& entry : std::filesystem::directory_iterator(bb_ext, ec)) {
+            if (!entry.is_directory()) continue;
+            const auto mf = entry.path() / L"manifest.json";
+            if (!std::filesystem::exists(mf, ec)) continue;
+            const std::string resolved = ToLowerStr(ResolveLocalizedExtensionName(entry.path(), ReadSmallFile(mf)));
+            if (!name_l.empty() && resolved == name_l) {
+                auto u = inspect_dir(entry.path());
+                if (!u.empty()) return u;
+            }
+        }
+    }
+
+    const auto prof_ext = GetAppDataDir() / L"Profile" / L"EBWebView" / L"Default" / L"Extensions" / ext_id;
+    if (std::filesystem::exists(prof_ext, ec)) {
+        for (const auto& ver : std::filesystem::directory_iterator(prof_ext, ec)) {
+            if (ver.is_directory()) {
+                auto u = inspect_dir(ver.path());
+                if (!u.empty()) return u;
+            }
+        }
+    }
+    return {};
+}
+
 std::vector<DetectedExtension> ScanLocalExtensions(
     const std::vector<std::wstring>& installed_names_or_ids,
     const std::unordered_set<std::string>& dismissed_keys) {
@@ -327,13 +402,14 @@ std::vector<DetectedExtension> ScanLocalExtensions(
         if (!std::filesystem::exists(manifest_path, ec)) return;
 
         const std::string key = ToLowerStr(WideToUtf8(manifest_dir.wstring()));
-        if (dismissed_keys.contains(key)) return;
+        const std::string id_lower = ToLowerStr(fallback_id);
+        if (dismissed_keys.contains(key) || dismissed_keys.contains("id:" + id_lower)) return;
 
         std::string name = ResolveLocalizedExtensionName(manifest_dir, ReadSmallFile(manifest_path));
         if (name.empty()) name = fallback_id;
         const std::string name_lower = ToLowerStr(name);
-        const std::string id_lower = ToLowerStr(fallback_id);
 
+        if (dismissed_keys.contains("name:" + name_lower)) return;
         if (installed_lower.contains(name_lower) || installed_lower.contains(id_lower)) return;
         if (seen_names.contains(name_lower)) return;
         seen_names.insert(name_lower);
