@@ -95,6 +95,8 @@ AppConfig LoadConfig() {
             if (!eng.empty()) cfg.search_engine = eng;
         } else if (line.starts_with("accent=")) {
             cfg.accent_color = NormalizeAccentId(line.substr(7));
+        } else if (line.starts_with("last_update_attempt=")) {
+            cfg.last_update_attempt_tag = line.substr(20);
         } else if (line.starts_with("dismiss_ext=")) {
             const auto k = line.substr(12);
             if (!k.empty()) cfg.dismissed_extensions.insert(k);
@@ -188,6 +190,9 @@ void SaveConfig(const AppConfig& cfg) {
         out << "auto_update=" << (cfg.auto_install_updates ? "1" : "0") << "\n";
         out << "search_engine=" << cfg.search_engine << "\n";
         out << "accent=" << NormalizeAccentId(cfg.accent_color) << "\n";
+        if (!cfg.last_update_attempt_tag.empty()) {
+            out << "last_update_attempt=" << cfg.last_update_attempt_tag << "\n";
+        }
         out << "home=browsebai://newtab\n";
         for (const auto& k : cfg.dismissed_extensions) {
             out << "dismiss_ext=" << k << "\n";

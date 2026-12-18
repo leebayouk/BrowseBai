@@ -214,6 +214,31 @@ int main() {
     assert(st152.find("Accent Color") != std::string::npos);
     assert(st152.find("\"accent_color\":\"emerald\"") != std::string::npos);
 
-    std::cout << "All BrowseBai v1.5.2 pure-logic tests passed (14 suites).\n";
+    
+    // 15. v1.5.3: Icon downscaling math & download IPC throttling
+    auto s1 = ComputeScaledIconSize(256, 256, 32);
+    assert(s1.width == 32 && s1.height == 32);
+    auto s2 = ComputeScaledIconSize(16, 16, 32);
+    assert(s2.width == 16 && s2.height == 16);
+    auto s3 = ComputeScaledIconSize(128, 64, 32);
+    assert(s3.width == 32 && s3.height == 16);
+    auto s4 = ComputeScaledIconSize(0, 32, 32);
+    assert(s4.width == 0 && s4.height == 0);
+
+    assert(!ShouldThrottleEvent(1000, 0, 150));
+    assert(ShouldThrottleEvent(1050, 1000, 150));
+    assert(!ShouldThrottleEvent(1150, 1000, 150));
+    assert(!ShouldThrottleEvent(500, 1000, 150));
+
+    
+    // 16. v1.5.4: Anti-bootloop update guard
+    assert(ShouldAutoInstallUpdate("1.5.3", "v1.5.4", "", true));
+    assert(ShouldAutoInstallUpdate("1.5.3", "v1.5.4", "v1.5.3", true));
+    assert(!ShouldAutoInstallUpdate("1.5.3", "v1.5.4", "v1.5.4", true));  // Already attempted -> stop bootloop
+    assert(!ShouldAutoInstallUpdate("1.5.3", "v1.5.4", " V1.5.4 ", true));
+    assert(!ShouldAutoInstallUpdate("1.5.4", "v1.5.4", "", true));        // Already on latest
+    assert(!ShouldAutoInstallUpdate("1.5.3", "v1.5.4", "", false));       // Auto-update disabled
+
+    std::cout << "All BrowseBai v1.5.4 pure-logic tests passed (16 suites).\n";
     return 0;
 }

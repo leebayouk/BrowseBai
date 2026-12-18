@@ -156,6 +156,7 @@ private:
     int m_width = 278;
     int m_height = 468;
     bool m_tracking = false;
+    float m_textFmtScale = 0.0f;
     CachedBuffer m_buffer;
 
     Microsoft::WRL::ComPtr<ID2D1Factory> m_d2dFactory;

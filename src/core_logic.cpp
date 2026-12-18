@@ -845,4 +845,36 @@ std::string NormalizeAccentId(std::string_view accent_id) {
     return std::string(GetAccentPalette(accent_id).id);
 }
 
+
+ScaledDimensions ComputeScaledIconSize(uint32_t w, uint32_t h, uint32_t max_dim) {
+    if (w == 0 || h == 0 || max_dim == 0) return {0, 0};
+    if (w <= max_dim && h <= max_dim) return {w, h};
+    if (w >= h) {
+        const uint32_t nh = std::max<uint32_t>(1u, static_cast<uint32_t>((static_cast<uint64_t>(h) * max_dim) / w));
+        return {max_dim, nh};
+    }
+    const uint32_t nw = std::max<uint32_t>(1u, static_cast<uint32_t>((static_cast<uint64_t>(w) * max_dim) / h));
+    return {nw, max_dim};
+}
+
+bool ShouldThrottleEvent(uint64_t now_ms, uint64_t last_ms, uint64_t min_interval_ms) {
+    if (last_ms == 0 || now_ms < last_ms) return false;
+    return (now_ms - last_ms) < min_interval_ms;
+}
+
+
+bool ShouldAutoInstallUpdate(std::string_view current_ver,
+                             std::string_view latest_tag,
+                             std::string_view last_attempted_tag,
+                             bool auto_install_enabled) {
+    if (!auto_install_enabled) return false;
+    if (!IsNewerVersion(current_ver, latest_tag)) return false;
+    const std::string latest_norm = ToLowerAscii(Trim(latest_tag));
+    const std::string attempted_norm = ToLowerAscii(Trim(last_attempted_tag));
+    if (!attempted_norm.empty() && latest_norm == attempted_norm) {
+        return false; // Prevent bootloop if the previous attempt did not replace the binary
+    }
+    return true;
+}
+
 } // namespace browsebai

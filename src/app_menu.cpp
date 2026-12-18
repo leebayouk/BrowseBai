@@ -66,6 +66,7 @@ void AppMenuPopup::Hide() {
         ShowWindow(m_hwnd, SW_HIDE);
     }
     m_hoverCmd = AppMenuCommand::None;
+    m_buffer.Release();
 }
 
 void AppMenuPopup::BuildRows() {
@@ -240,12 +241,13 @@ void AppMenuPopup::EnsureD2D() {
                             reinterpret_cast<IUnknown**>(m_dwrite.GetAddressOf()));
     }
     const float s = m_state.dpi_scale;
-    m_labelFmt.Reset();
-    m_shortcutFmt.Reset();
-    m_centerFmt.Reset();
-    m_sectionFmt.Reset();
-    m_tileFmt.Reset();
-    if (m_dwrite) {
+    if (m_dwrite && (!m_labelFmt || std::abs(m_textFmtScale - s) > 0.005f)) {
+        m_textFmtScale = s;
+        m_labelFmt.Reset();
+        m_shortcutFmt.Reset();
+        m_centerFmt.Reset();
+        m_sectionFmt.Reset();
+        m_tileFmt.Reset();
         m_dwrite->CreateTextFormat(L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_NORMAL,
                                    DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
                                    12.8f * s, L"en-us", m_labelFmt.GetAddressOf());

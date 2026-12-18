@@ -45,6 +45,7 @@ struct AppConfig {
     bool auto_install_updates = true;
     std::string search_engine = "google";
     std::string accent_color = "cyan";
+    std::string last_update_attempt_tag;
     std::wstring home_url = L"browsebai://newtab";
     std::unordered_set<std::string> dismissed_extensions;
     std::unordered_map<std::string, bool> site_permissions;

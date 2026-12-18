@@ -39,6 +39,7 @@ struct DownloadItem {
     int64_t bytes_received = 0;
     int64_t total_bytes = 0;
     DownloadStatus status = DownloadStatus::InProgress;
+    uint64_t last_ui_update_ms = 0;
     Microsoft::WRL::ComPtr<ICoreWebView2DownloadOperation> op;
     EventRegistrationToken bytes_token{};
     EventRegistrationToken state_token{};
@@ -128,6 +129,7 @@ public:
     void ReloadOrStop();
     void ResizeViewport(const RECT& bounds);
     void CheckIdleSuspension();
+    void SetWindowMinimized(bool minimized);
     void FlushDirtyConfig();
     void PushSnapshotToInternalTabs();
     void ApplyProfilePreferences();

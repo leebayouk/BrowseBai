@@ -143,4 +143,17 @@ struct AccentPalette {
 AccentPalette GetAccentPalette(std::string_view accent_id);
 std::string NormalizeAccentId(std::string_view accent_id);
 
+
+struct ScaledDimensions {
+    uint32_t width = 0;
+    uint32_t height = 0;
+};
+
+ScaledDimensions ComputeScaledIconSize(uint32_t w, uint32_t h, uint32_t max_dim = 32);
+bool ShouldThrottleEvent(uint64_t now_ms, uint64_t last_ms, uint64_t min_interval_ms);
+bool ShouldAutoInstallUpdate(std::string_view current_ver,
+                             std::string_view latest_tag,
+                             std::string_view last_attempted_tag,
+                             bool auto_install_enabled);
+
 } // namespace browsebai

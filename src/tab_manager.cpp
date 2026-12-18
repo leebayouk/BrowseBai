@@ -97,15 +97,21 @@ std::wstring InternalTitleForUrl(const std::wstring& url) {
     return L"New Tab";
 }
 
+IWICImagingFactory* GetSharedWicFactory() {
+    static thread_local ComPtr<IWICImagingFactory> s_wic;
+    if (!s_wic) {
+        CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&s_wic));
+    }
+    return s_wic.Get();
+}
+
 bool DecodePngStreamToPbgra(IStream* stream, uint32_t& out_w, uint32_t& out_h, std::vector<uint8_t>& out_bgra) {
     out_w = out_h = 0;
     out_bgra.clear();
     if (!stream) return false;
 
-    ComPtr<IWICImagingFactory> wic;
-    if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic))) || !wic) {
-        return false;
-    }
+    IWICImagingFactory* wic = GetSharedWicFactory();
+    if (!wic) return false;
 
     ComPtr<IWICBitmapDecoder> decoder;
     if (FAILED(wic->CreateDecoderFromStream(stream, nullptr, WICDecodeMetadataCacheOnLoad, &decoder)) || !decoder) {
@@ -116,11 +122,23 @@ bool DecodePngStreamToPbgra(IStream* stream, uint32_t& out_w, uint32_t& out_h, s
     if (FAILED(decoder->GetFrame(0, &frame)) || !frame) return false;
 
     UINT w = 0, h = 0;
-    if (FAILED(frame->GetSize(&w, &h)) || w == 0 || h == 0 || w > 256 || h > 256) return false;
+    if (FAILED(frame->GetSize(&w, &h)) || w == 0 || h == 0 || w > 512 || h > 512) return false;
+
+    const auto scaled = ComputeScaledIconSize(w, h, 32);
+    ComPtr<IWICBitmapSource> src_bmp = frame;
+    if (scaled.width != w || scaled.height != h) {
+        ComPtr<IWICBitmapScaler> scaler;
+        if (SUCCEEDED(wic->CreateBitmapScaler(&scaler)) && scaler &&
+            SUCCEEDED(scaler->Initialize(frame.Get(), scaled.width, scaled.height, WICBitmapInterpolationModeFant))) {
+            src_bmp = scaler;
+            w = scaled.width;
+            h = scaled.height;
+        }
+    }
 
     ComPtr<IWICFormatConverter> conv;
     if (FAILED(wic->CreateFormatConverter(&conv)) || !conv) return false;
-    if (FAILED(conv->Initialize(frame.Get(), GUID_WICPixelFormat32bppPBGRA,
+    if (FAILED(conv->Initialize(src_bmp.Get(), GUID_WICPixelFormat32bppPBGRA,
                                 WICBitmapDitherTypeNone, nullptr, 0.0, WICBitmapPaletteTypeCustom))) {
         return false;
     }
@@ -249,7 +267,9 @@ void TabManager::Initialize(std::function<void(bool sync_url_bar)> on_state_chan
     auto options = Microsoft::WRL::Make<CoreWebView2EnvironmentOptions>();
     options->put_AdditionalBrowserArguments(
         L"--disable-background-networking --disable-sync --disable-breakpad "
-        L"--disable-component-update --disable-features=msEdgeSidebarV2");
+        L"--disable-component-update --disable-domain-reliability --metrics-recording-only "
+        L"--no-first-run --disk-cache-size=104857600 "
+        L"--disable-features=msEdgeSidebarV2,msEdgeCollections,msEdgeShoppingAssistant,msEdgeReadAloud,msEdgeDiscover,Translate");
 
     ComPtr<ICoreWebView2EnvironmentOptions6> options6;
     if (SUCCEEDED(options.As(&options6)) && options6) {
@@ -503,10 +523,19 @@ void TabManager::FetchFaviconForTab(int tab_id) {
 
 void TabManager::PushSnapshotToInternalTabs() {
     if (!m_snapshotProvider) return;
+    bool has_internal = false;
+    for (const auto& tab : m_tabs) {
+        if (tab && tab->webview && tab->is_internal_page) {
+            has_internal = true;
+            break;
+        }
+    }
+    if (!has_internal) return;
+
     const std::wstring script = L"if(window.__bbUpdate){window.__bbUpdate(" +
                                 Utf8ToWide(SerializeSnapshotJson(m_snapshotProvider())) + L");}";
     for (auto& tab : m_tabs) {
-        if (tab->webview && (tab->is_internal_page || IsInternalPageUrl(WideToUtf8(tab->url)))) {
+        if (tab && tab->webview && tab->is_internal_page) {
             tab->webview->ExecuteScript(script.c_str(), nullptr);
         }
     }
@@ -809,8 +838,12 @@ void TabManager::AttachWebViewToTab(int tab_id) {
                                             dop->get_TotalBytesToReceive(&tot);
                                             d->bytes_received = rec;
                                             if (tot > 0) d->total_bytes = tot;
-                                            NotifyChanged(false);
-                                            PushSnapshotToInternalTabs();
+                                            const uint64_t now = GetTickCount64();
+                                            if (!ShouldThrottleEvent(now, d->last_ui_update_ms, 150) || (tot > 0 && rec >= tot)) {
+                                                d->last_ui_update_ms = now;
+                                                NotifyChanged(false);
+                                                PushSnapshotToInternalTabs();
+                                            }
                                         }
                                         return S_OK;
                                     }).Get(), &item->bytes_token);
@@ -1107,6 +1140,17 @@ void TabManager::CheckIdleSuspension() {
                     return S_OK;
                 }).Get());
         }
+    }
+}
+
+void TabManager::SetWindowMinimized(bool minimized) {
+    auto* tab = ActiveTab();
+    if (!tab || !tab->webview || tab->is_suspended) return;
+    ComPtr<ICoreWebView2_19> wv19;
+    if (SUCCEEDED(tab->webview.As(&wv19)) && wv19) {
+        wv19->put_MemoryUsageTargetLevel(
+            minimized ? COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW
+                      : COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL);
     }
 }
 

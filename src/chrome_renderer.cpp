@@ -209,6 +209,11 @@ void ChromeRenderer::PruneExtensionIcon(const std::wstring& ext_id) {
     m_hitsDirty = true;
 }
 
+void ChromeRenderer::ReleaseOffscreenStrips() {
+    m_topStrip.Release();
+    m_botStrip.Release();
+}
+
 void ChromeRenderer::ReleaseResources() {
     m_faviconCache.clear();
     m_extIconCache.clear();
@@ -1099,9 +1104,11 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
         }
     });
 
-    // Bottom Download Bar strip
+    // Bottom Download Bar strip (release GDI DIB immediately when hidden)
     const int bot_h = BottomChromeHeight(false, state.has_download_bar);
-    if (bot_h > 0 && state.tabs && state.tabs->LatestDownload()) {
+    if (bot_h <= 0) {
+        m_botStrip.Release();
+    } else if (state.tabs && state.tabs->LatestDownload()) {
         const auto* dl = state.tabs->LatestDownload();
         const int bot_y = h - bot_h;
         PaintStripCached(paint_dc, m_botStrip, bot_y, w, bot_h, [&]() {

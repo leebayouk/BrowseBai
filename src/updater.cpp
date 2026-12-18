@@ -352,23 +352,40 @@ bool DownloadAndApplyUpdate(const UpdateCheckResult& info,
 
     const auto exe_dir = GetExeDir();
     const auto exe_path = exe_dir / L"BrowseBai.exe";
+    const auto extract_dir = stage_dir / L"extracted";
+    const auto log_path = stage_dir / L"update.log";
     const auto ps_path = stage_dir / L"apply_update.ps1";
     {
         std::ofstream ps(ps_path, std::ios::trunc);
-        ps << "$pidToWait = " << GetCurrentProcessId() << "\n"
-           << "Wait-Process -Id $pidToWait -ErrorAction SilentlyContinue\n"
+        ps << "$ErrorActionPreference = 'Stop'\n"
+           << "$pidToWait = " << GetCurrentProcessId() << "\n"
            << "$zip = '" << EscapePsSingleQuote(WideToUtf8(zip_path.wstring())) << "'\n"
+           << "$ext = '" << EscapePsSingleQuote(WideToUtf8(extract_dir.wstring())) << "'\n"
            << "$dst = '" << EscapePsSingleQuote(WideToUtf8(exe_dir.wstring())) << "'\n"
            << "$exe = '" << EscapePsSingleQuote(WideToUtf8(exe_path.wstring())) << "'\n"
-           << "for ($i = 0; $i -lt 6; $i++) {\n"
-           << "  Start-Sleep -Milliseconds 500\n"
+           << "$log = '" << EscapePsSingleQuote(WideToUtf8(log_path.wstring())) << "'\n"
+           << "try { Wait-Process -Id $pidToWait -Timeout 15 -ErrorAction SilentlyContinue } catch {}\n"
+           << "Start-Sleep -Milliseconds 400\n"
+           << "if (Test-Path -LiteralPath $ext) { Remove-Item -LiteralPath $ext -Recurse -Force -ErrorAction SilentlyContinue }\n"
+           << "Expand-Archive -LiteralPath $zip -DestinationPath $ext -Force\n"
+           << "$applied = $false\n"
+           << "$lastErr = ''\n"
+           << "for ($i = 0; $i -lt 15; $i++) {\n"
            << "  try {\n"
-           << "    Expand-Archive -LiteralPath $zip -DestinationPath $dst -Force -ErrorAction Stop\n"
+           << "    Get-ChildItem -LiteralPath $ext -Force | ForEach-Object {\n"
+           << "      Copy-Item -LiteralPath $_.FullName -Destination $dst -Recurse -Force\n"
+           << "    }\n"
+           << "    $applied = $true\n"
            << "    break\n"
-           << "  } catch {}\n"
+           << "  } catch {\n"
+           << "    $lastErr = $_.Exception.Message\n"
+           << "    Start-Sleep -Milliseconds 400\n"
+           << "  }\n"
            << "}\n"
+           << "if (-not $applied) { Set-Content -LiteralPath $log -Value $lastErr -ErrorAction SilentlyContinue }\n"
+           << "Remove-Item -LiteralPath $ext -Recurse -Force -ErrorAction SilentlyContinue\n"
            << "Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue\n"
-           << "Start-Process -FilePath $exe\n";
+           << "Start-Process -FilePath $exe -WorkingDirectory $dst\n";
     }
 
     std::wstring cmd = L"powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" +
@@ -376,7 +393,15 @@ bool DownloadAndApplyUpdate(const UpdateCheckResult& info,
     STARTUPINFOW si{};
     si.cb = sizeof(si);
     PROCESS_INFORMATION pi{};
-    if (!CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
+    const DWORD breakaway_flags = CREATE_NO_WINDOW | CREATE_BREAKAWAY_FROM_JOB | DETACHED_PROCESS;
+    BOOL launched = CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, breakaway_flags, nullptr, nullptr, &si, &pi);
+    if (!launched) {
+        // Fallback if an external parent job object disallows breakaway
+        std::wstring cmd_retry = cmd;
+        launched = CreateProcessW(nullptr, cmd_retry.data(), nullptr, nullptr, FALSE,
+                                  CREATE_NO_WINDOW | DETACHED_PROCESS, nullptr, nullptr, &si, &pi);
+    }
+    if (!launched) {
         status_out = L"Verified SHA-256, but failed to launch updater helper.";
         report(0, 0, 0, status_out, true, false);
         return false;

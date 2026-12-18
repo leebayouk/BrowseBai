@@ -413,9 +413,21 @@ bool DecodeImageFileToPbgra(const std::filesystem::path& file_path,
     UINT w = 0, h = 0;
     if (FAILED(frame->GetSize(&w, &h)) || w == 0 || h == 0 || w > 512 || h > 512) return false;
 
+    const auto scaled = ComputeScaledIconSize(w, h, 32);
+    Microsoft::WRL::ComPtr<IWICBitmapSource> src_bmp = frame;
+    if (scaled.width != w || scaled.height != h) {
+        Microsoft::WRL::ComPtr<IWICBitmapScaler> scaler;
+        if (SUCCEEDED(wic->CreateBitmapScaler(&scaler)) && scaler &&
+            SUCCEEDED(scaler->Initialize(frame.Get(), scaled.width, scaled.height, WICBitmapInterpolationModeFant))) {
+            src_bmp = scaler;
+            w = scaled.width;
+            h = scaled.height;
+        }
+    }
+
     Microsoft::WRL::ComPtr<IWICFormatConverter> conv;
     if (FAILED(wic->CreateFormatConverter(&conv)) || !conv) return false;
-    if (FAILED(conv->Initialize(frame.Get(), GUID_WICPixelFormat32bppPBGRA,
+    if (FAILED(conv->Initialize(src_bmp.Get(), GUID_WICPixelFormat32bppPBGRA,
                                 WICBitmapDitherTypeNone, nullptr, 0.0, WICBitmapPaletteTypeCustom))) {
         return false;
     }

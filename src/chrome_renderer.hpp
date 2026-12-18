@@ -151,6 +151,7 @@ public:
     void SetDpi(UINT dpi);
     void SetAccentRgb(uint32_t rgb);
     void ReleaseResources();
+    void ReleaseOffscreenStrips();
 
     const ChromeLayoutMetrics& Metrics() const { return m_metrics; }
     int TopChromeTotalHeight(bool is_fullscreen, bool show_bm, bool has_update, bool has_perm, bool has_prompt, bool find_visible) const;
