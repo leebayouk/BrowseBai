@@ -96,6 +96,7 @@ void ChromeRenderer::SetAccentRgb(uint32_t rgb) {
     if (m_brAccent) {
         m_brAccent->SetColor(D2D1::ColorF(rgb));
     }
+    m_brStartGlow.Reset();
 }
 
 void ChromeRenderer::SetDpi(UINT dpi) {
@@ -255,6 +256,7 @@ void ChromeRenderer::ReleaseResources() {
     m_brPromptBg.Reset();
     m_brUpdateBg.Reset();
     m_brDynamic.Reset();
+    m_brStartGlow.Reset();
     m_rt.Reset();
     m_hwndTarget.Reset();
     m_dcTarget.Reset();
@@ -308,11 +310,11 @@ bool ChromeRenderer::EnsureRenderTarget(int w, int h) {
         m_rt = m_dcTarget;
     }
 
-    m_rt->CreateSolidColorBrush(D2D1::ColorF(0x121824), m_brNav.GetAddressOf());
-    m_rt->CreateSolidColorBrush(D2D1::ColorF(0x182030), m_brTabActive.GetAddressOf());
-    m_rt->CreateSolidColorBrush(D2D1::ColorF(0x141B29), m_brTabHover.GetAddressOf());
-    m_rt->CreateSolidColorBrush(D2D1::ColorF(0x171F2E), m_brPill.GetAddressOf());
-    m_rt->CreateSolidColorBrush(D2D1::ColorF(0x243044), m_brPillBorder.GetAddressOf());
+    m_rt->CreateSolidColorBrush(D2D1::ColorF(0x1B2434), m_brNav.GetAddressOf());
+    m_rt->CreateSolidColorBrush(D2D1::ColorF(0x263348), m_brTabActive.GetAddressOf());
+    m_rt->CreateSolidColorBrush(D2D1::ColorF(0x182131), m_brTabHover.GetAddressOf());
+    m_rt->CreateSolidColorBrush(D2D1::ColorF(0x232F44), m_brPill.GetAddressOf());
+    m_rt->CreateSolidColorBrush(D2D1::ColorF(0x364761), m_brPillBorder.GetAddressOf());
     m_rt->CreateSolidColorBrush(D2D1::ColorF(m_accentRgb), m_brAccent.GetAddressOf());
     m_rt->CreateSolidColorBrush(D2D1::ColorF(0xA855F7), m_brPrivate.GetAddressOf());
     m_rt->CreateSolidColorBrush(D2D1::ColorF(0xE2E8F0), m_brText.GetAddressOf());
@@ -549,7 +551,7 @@ void ChromeRenderer::RebuildHitRegions(const ChromeRenderState& state) {
         auto anim_it = m_tabAnimX.find(tab->id);
         const float draw_x = (anim_it != m_tabAnimX.end()) ? anim_it->second : x;
         if (anim_it == m_tabAnimX.end()) m_tabAnimX[tab->id] = x;
-        D2D1_RECT_F tr = D2D1::RectF(draw_x, 5.0f * s, draw_x + tw - 6.0f * s, tab_h - 5.0f * s);
+        D2D1_RECT_F tr = D2D1::RectF(draw_x, 5.0f * s, draw_x + tw - 5.0f * s, tab_h);
         if (tr.right > 4.0f * s && tr.left < strip_right_limit) {
             D2D1_RECT_F clipped_tr = tr;
             clipped_tr.left = std::max<float>(clipped_tr.left, 4.0f * s);
@@ -678,24 +680,24 @@ void ChromeRenderer::RebuildHitRegions(const ChromeRenderState& state) {
                                                state.has_perm_banner, state.has_prompt_bar, state.find_visible);
         const int bot_h = BottomChromeHeight(false, state.has_download_bar);
         const float area_h = std::max<float>(240.0f, static_cast<float>(h - top_y - bot_h));
-        const float max_cw = std::min<float>(620.0f * s, static_cast<float>(w) - 48.0f * s);
+        const float max_cw = std::min<float>(660.0f * s, static_cast<float>(w) - 48.0f * s);
         const float cx_mid = static_cast<float>(w) * 0.5f;
         const float left_x = cx_mid - max_cw * 0.5f;
-        const float content_h = 372.0f * s;
-        const float base_y = static_cast<float>(top_y) + std::max<float>(24.0f * s, (area_h - content_h) * 0.40f);
+        const float content_h = 310.0f * s;
+        const float base_y = static_cast<float>(top_y) + std::max<float>(34.0f * s, (area_h - content_h) * 0.42f);
 
-        // Floating rounded search pill
-        const float sb_w = std::min<float>(560.0f * s, max_cw);
+        // Design 3: Wide frosted rounded search bar with soft accent glow
+        const float sb_w = std::min<float>(580.0f * s, max_cw);
         const float sb_x = cx_mid - sb_w * 0.5f;
-        const float sb_y = base_y + 114.0f * s;
-        m_hits.push_back({HitKind::StartSearch, -1, D2D1::RectF(sb_x, sb_y, sb_x + sb_w, sb_y + 46.0f * s)});
+        const float sb_y = base_y + 68.0f * s;
+        m_hits.push_back({HitKind::StartSearch, -1, D2D1::RectF(sb_x, sb_y, sb_x + sb_w, sb_y + 50.0f * s)});
 
-        // Design 1: 2x4 Modern Floating Shortcut Card Grid (up to 7 quick links + "+ Add shortcut")
-        const float grid_y = sb_y + 70.0f * s;
+        // Design 3: 2x4 Horizontal Frosted Shortcut Pills (icon left + label right)
+        const float grid_y = sb_y + 82.0f * s;
         const float gap = 14.0f * s;
         const int cols = 4;
         const float card_w = (max_cw - gap * static_cast<float>(cols - 1)) / static_cast<float>(cols);
-        const float card_h = 84.0f * s;
+        const float card_h = 54.0f * s;
         const int ql_n = state.quick_links ? std::min<int>(7, static_cast<int>(state.quick_links->size())) : 0;
         for (int i = 0; i < ql_n; ++i) {
             const int row = i / cols;
@@ -1104,12 +1106,16 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
 
     auto draw_top = [&]() {
         if (m_brDynamic) {
-            m_brDynamic->SetColor(D2D1::ColorF(0x0B0F17));
+            m_brDynamic->SetColor(D2D1::ColorF(0x121826));
             m_rt->FillRectangle(D2D1::RectF(0.0f, 0.0f, wf, static_cast<float>(top_h)), m_brDynamic.Get());
         }
 
-        // Nav bar background
+        // Design 3: Frosted elevated nav bar with subtle top glass highlight
         m_rt->FillRectangle(D2D1::RectF(0, tab_h, wf, chrome_h), m_brNav.Get());
+        if (m_brDynamic) {
+            m_brDynamic->SetColor(D2D1::ColorF(0xFFFFFFu, 0.08f));
+            m_rt->DrawLine({0, tab_h + 0.5f}, {wf, tab_h + 0.5f}, m_brDynamic.Get(), 1.0f);
+        }
         m_rt->DrawLine({0, chrome_h - 0.5f}, {wf, chrome_h - 0.5f}, m_brPillBorder.Get(), 1.0f);
 
         // Smooth 60fps eased navigation progress bar along bottom of nav bar
@@ -1267,29 +1273,42 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
                     ((state.hover.kind == HitKind::TabClose || state.hover.kind == HitKind::TabMute) &&
                      state.hover.index == hreg.index);
                 if (active) {
-                    // Design 1: Modern Floating Pill active tab with crisp accent border & bottom glow bar
-                    const D2D1_ROUNDED_RECT trr = D2D1::RoundedRect(hreg.rect, 9.0f * s, 9.0f * s);
+                    // Design 3: Elevated Frosted Glass active tab merging into the nav bar with subtle glass rim & accent dot
+                    const D2D1_ROUNDED_RECT trr = D2D1::RoundedRect(hreg.rect, 10.0f * s, 10.0f * s);
                     m_rt->FillRoundedRectangle(trr, m_brTabActive.Get());
-                    m_rt->DrawRoundedRectangle(trr, tab->is_private ? m_brPrivate.Get() : m_brAccent.Get(), 1.2f);
-                    m_rt->FillRoundedRectangle(
-                        D2D1::RoundedRect(
-                            D2D1::RectF(hreg.rect.left + 14.0f * s, hreg.rect.bottom - 2.2f * s,
-                                        hreg.rect.right - 14.0f * s, hreg.rect.bottom),
-                            1.1f * s, 1.1f * s),
-                        tab->is_private ? m_brPrivate.Get() : m_brAccent.Get());
-                } else if (tab_hovered) {
-                    const D2D1_ROUNDED_RECT hr = D2D1::RoundedRect(hreg.rect, 9.0f * s, 9.0f * s);
+                    m_rt->DrawRoundedRectangle(trr, m_brPillBorder.Get(), 1.1f);
+                    m_rt->FillRectangle(
+                        D2D1::RectF(hreg.rect.left + 0.5f, hreg.rect.bottom - 8.0f * s, hreg.rect.right - 0.5f, hreg.rect.bottom + 1.5f),
+                        m_brNav.Get());
                     if (m_brDynamic) {
-                        m_brDynamic->SetColor(D2D1::ColorF(0x182234u, std::clamp(0.45f + 0.55f * m_hoverAlpha, 0.35f, 1.0f)));
-                        m_rt->FillRoundedRectangle(hr, m_brDynamic.Get());
-                        m_brDynamic->SetColor(D2D1::ColorF(0x2D3C55u, std::clamp(m_hoverAlpha, 0.25f, 1.0f)));
-                        m_rt->DrawRoundedRectangle(hr, m_brDynamic.Get(), 1.0f);
-                    } else {
-                        m_rt->FillRoundedRectangle(hr, m_brTabHover.Get());
+                        m_brDynamic->SetColor(D2D1::ColorF(0xFFFFFFu, 0.11f));
+                        m_rt->DrawLine({hreg.rect.left + 10.0f * s, hreg.rect.top + 0.8f},
+                                       {hreg.rect.right - 10.0f * s, hreg.rect.top + 0.8f}, m_brDynamic.Get(), 1.0f);
+                    }
+                    if (!tab->is_pinned) {
+                        const float dot_x = hreg.rect.right - ((tab->is_playing_audio || tab->is_muted) ? 46.0f : 26.0f) * s;
+                        const float dot_y = (hreg.rect.top + hreg.rect.bottom) * 0.5f;
+                        if (dot_x > hreg.rect.left + 36.0f * s) {
+                            m_rt->FillEllipse(D2D1::Ellipse({dot_x, dot_y}, 3.2f * s, 3.2f * s),
+                                              tab->is_private ? m_brPrivate.Get() : m_brAccent.Get());
+                        }
                     }
                 } else {
-                    const D2D1_ROUNDED_RECT ir = D2D1::RoundedRect(hreg.rect, 9.0f * s, 9.0f * s);
-                    m_rt->FillRoundedRectangle(ir, m_brTabHover.Get());
+                    D2D1_RECT_F ir = hreg.rect;
+                    ir.bottom -= 4.0f * s;
+                    const D2D1_ROUNDED_RECT rr = D2D1::RoundedRect(ir, 8.0f * s, 8.0f * s);
+                    if (tab_hovered && m_brDynamic) {
+                        m_brDynamic->SetColor(D2D1::ColorF(0x233046u, std::clamp(0.55f + 0.45f * m_hoverAlpha, 0.45f, 1.0f)));
+                        m_rt->FillRoundedRectangle(rr, m_brDynamic.Get());
+                        m_brDynamic->SetColor(D2D1::ColorF(0x455B7Au, std::clamp(0.45f + 0.55f * m_hoverAlpha, 0.35f, 1.0f)));
+                        m_rt->DrawRoundedRectangle(rr, m_brDynamic.Get(), 1.0f);
+                    } else {
+                        m_rt->FillRoundedRectangle(rr, m_brTabHover.Get());
+                        if (m_brDynamic) {
+                            m_brDynamic->SetColor(D2D1::ColorF(0x2B3A52u, 0.65f));
+                            m_rt->DrawRoundedRectangle(rr, m_brDynamic.Get(), 1.0f);
+                        }
+                    }
                 }
 
                 // Favicon (if decoded)
@@ -1349,12 +1368,15 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
                     (hreg.kind == HitKind::Downloads && state.active_ext_popup_id == L"__flyout:downloads") ||
                     (hreg.kind == HitKind::Extensions && state.active_ext_popup_id == L"__flyout:extensions") ||
                     (hreg.kind == HitKind::HistoryBtn && state.active_ext_popup_id == L"__flyout:history");
+                const D2D1_ROUNDED_RECT bpill = D2D1::RoundedRect(hreg.rect, 8.0f * s, 8.0f * s);
                 if ((hovered && enabled) || flyout_open) {
-                    const D2D1_ROUNDED_RECT bpill = D2D1::RoundedRect(hreg.rect, 7.0f * s, 7.0f * s);
                     m_rt->FillRoundedRectangle(bpill, hreg.kind == HitKind::FindClose ? m_brDanger.Get() : m_brTabActive.Get());
                     if (hreg.kind != HitKind::FindClose) {
                         m_rt->DrawRoundedRectangle(bpill, flyout_open ? m_brAccent.Get() : m_brPillBorder.Get(), flyout_open ? 1.25f : 1.0f);
                     }
+                } else if (enabled && hreg.kind != HitKind::FindClose && hreg.kind != HitKind::FindPrev && hreg.kind != HitKind::FindNext && m_brDynamic) {
+                    m_brDynamic->SetColor(D2D1::ColorF(0x243146u, 0.45f));
+                    m_rt->FillRoundedRectangle(bpill, m_brDynamic.Get());
                 }
                 bool flag = false;
                 if (hreg.kind == HitKind::Bookmark) flag = state.active_bookmarked;
@@ -1485,54 +1507,70 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
     const int start_h = std::max<int>(1, h - top_h - bot_h_for_start);
     auto draw_start = [&]() {
             if (m_brDynamic) {
-                m_brDynamic->SetColor(D2D1::ColorF(0x0B0F17));
+                m_brDynamic->SetColor(D2D1::ColorF(0x111826));
                 m_rt->FillRectangle(D2D1::RectF(0.0f, 0.0f, wf, static_cast<float>(start_h)), m_brDynamic.Get());
             }
 
-            const float max_cw = std::min<float>(620.0f * s, wf - 48.0f * s);
+            const float max_cw = std::min<float>(660.0f * s, wf - 48.0f * s);
             const float cx_mid = wf * 0.5f;
             const float left_x = cx_mid - max_cw * 0.5f;
-            const float content_h = 372.0f * s;
-            const float base_y = std::max<float>(24.0f * s, (static_cast<float>(start_h) - content_h) * 0.40f);
+            const float content_h = 310.0f * s;
+            const float base_y = std::max<float>(34.0f * s, (static_cast<float>(start_h) - content_h) * 0.42f);
+            const float sb_y = base_y + 68.0f * s;
 
-            // Time-of-day greeting ("Good morning/afternoon/evening, let's explore")
-            SYSTEMTIME st_now{};
-            GetLocalTime(&st_now);
-            const std::wstring greet = Utf8ToWide(std::string(GetTimeOfDayGreeting(st_now.wHour)));
-            if (m_brandFormat) {
-                m_rt->DrawTextW(greet.c_str(), static_cast<UINT32>(greet.size()), m_brandFormat.Get(),
-                                D2D1::RectF(left_x, base_y + 12.0f * s, left_x + max_cw, base_y + 56.0f * s), m_brText.Get());
+            // Design 3: Soft ambient radial accent glow behind the search bar
+            if (!m_brStartGlow && m_rt) {
+                D2D1_GRADIENT_STOP stops[3]{};
+                stops[0].position = 0.0f;
+                stops[0].color = D2D1::ColorF(m_accentRgb, 0.16f);
+                stops[1].position = 0.48f;
+                stops[1].color = D2D1::ColorF(m_accentRgb, 0.05f);
+                stops[2].position = 1.0f;
+                stops[2].color = D2D1::ColorF(0x111826u, 0.0f);
+                Microsoft::WRL::ComPtr<ID2D1GradientStopCollection> stop_col;
+                if (SUCCEEDED(m_rt->CreateGradientStopCollection(stops, 3, stop_col.GetAddressOf())) && stop_col) {
+                    m_rt->CreateRadialGradientBrush(
+                        D2D1::RadialGradientBrushProperties(D2D1::Point2F(cx_mid, sb_y + 25.0f * s), D2D1::Point2F(0, 0), 380.0f * s, 210.0f * s),
+                        stop_col.Get(), m_brStartGlow.GetAddressOf());
+                }
+            }
+            if (m_brStartGlow) {
+                m_brStartGlow->SetCenter(D2D1::Point2F(cx_mid, sb_y + 25.0f * s));
+                m_brStartGlow->SetRadiusX(390.0f * s);
+                m_brStartGlow->SetRadiusY(210.0f * s);
+                m_rt->FillRectangle(D2D1::RectF(0.0f, 0.0f, wf, static_cast<float>(start_h)), m_brStartGlow.Get());
             }
 
-            // Compact floating status pill beneath greeting
+            // Design 3: Top-right frosted date & time pill
             {
-                const size_t open_n = state.tabs ? state.tabs->Tabs().size() : 1;
-                const size_t sleep_n = state.tabs ? state.tabs->SuspendedTabCount() : 0;
-                const std::wstring eng = state.search_engine_name.empty() ? L"Google" : state.search_engine_name;
-                m_scratchSub.clear();
-                m_scratchSub.append(L"BrowseBai  \u2022  ");
-                m_scratchSub.append(eng);
-                m_scratchSub.append(L"  \u2022  ");
-                m_scratchSub.append(std::to_wstring(open_n));
-                m_scratchSub.append(open_n == 1 ? L" tab" : L" tabs");
-                if (sleep_n > 0) {
-                    m_scratchSub.append(L" (");
-                    m_scratchSub.append(std::to_wstring(sleep_n));
-                    m_scratchSub.append(L" sleeping)");
+                SYSTEMTIME st_now{};
+                GetLocalTime(&st_now);
+                m_scratchSub = Utf8ToWide(FormatStartDatePill(st_now.wDayOfWeek, st_now.wMonth, st_now.wDay, st_now.wHour, st_now.wMinute));
+                const float dp_w = 236.0f * s;
+                const float dp_h = 30.0f * s;
+                const D2D1_ROUNDED_RECT dp = D2D1::RoundedRect(
+                    D2D1::RectF(wf - dp_w - 22.0f * s, 18.0f * s, wf - 22.0f * s, 18.0f * s + dp_h),
+                    9.0f * s, 9.0f * s);
+                if (m_brDynamic) {
+                    m_brDynamic->SetColor(D2D1::ColorF(0x1F2B3Eu, 0.78f));
+                    m_rt->FillRoundedRectangle(dp, m_brDynamic.Get());
+                    m_brDynamic->SetColor(D2D1::ColorF(0x3D516Eu, 0.85f));
+                    m_rt->DrawRoundedRectangle(dp, m_brDynamic.Get(), 1.0f);
                 }
-                const float pill_w = std::min<float>(340.0f * s, max_cw);
-                const D2D1_ROUNDED_RECT sp = D2D1::RoundedRect(
-                    D2D1::RectF(cx_mid - pill_w * 0.5f, base_y + 64.0f * s, cx_mid + pill_w * 0.5f, base_y + 90.0f * s),
-                    13.0f * s, 13.0f * s);
-                m_rt->FillRoundedRectangle(sp, m_brNav.Get());
-                m_rt->DrawRoundedRectangle(sp, m_brPillBorder.Get(), 1.0f);
                 if (m_subFormat) {
                     m_rt->DrawTextW(m_scratchSub.c_str(), static_cast<UINT32>(m_scratchSub.size()),
-                                    m_subFormat.Get(), sp.rect, m_brMuted.Get());
+                                    m_subFormat.Get(), dp.rect, m_brText.Get());
                 }
             }
 
-            // Paint Floating Search Pill & 2x4 Shortcut Cards
+            // Centered bold greeting ("Welcome to BrowseBai")
+            if (m_brandFormat) {
+                static constexpr const wchar_t* kWelcome = L"Welcome to BrowseBai";
+                m_rt->DrawTextW(kWelcome, 20, m_brandFormat.Get(),
+                                D2D1::RectF(left_x, base_y, left_x + max_cw, base_y + 46.0f * s), m_brText.Get());
+            }
+
+            // Paint Glowing Frosted Search Bar & 2x4 Horizontal Frosted Shortcut Pills
             for (const auto& hreg : m_hits) {
                 if (hreg.kind != HitKind::StartSearch &&
                     hreg.kind != HitKind::StartQuickLink && hreg.kind != HitKind::StartAddQuickLink) {
@@ -1544,28 +1582,65 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
                 const bool hovered = (hreg.kind == state.hover.kind && hreg.index == state.hover.index);
 
                 if (hreg.kind == HitKind::StartSearch) {
-                    const float pr = (local.bottom - local.top) * 0.5f;
-                    const D2D1_ROUNDED_RECT sr = D2D1::RoundedRect(local, pr, pr);
-                    m_rt->FillRoundedRectangle(sr, m_brNav.Get());
-                    m_rt->DrawRoundedRectangle(sr, m_brAccent.Get(), hovered ? 1.8f : 1.15f);
-                    DrawSecurityIcon(UrlSecurityKind::Internal, D2D1::RectF(local.left + 14.0f * s, local.top, local.left + 36.0f * s, local.bottom));
+                    // Multi-layer soft outer accent glow
+                    if (m_brDynamic) {
+                        const float g1 = hovered ? 6.0f * s : 4.5f * s;
+                        m_brDynamic->SetColor(D2D1::ColorF(m_accentRgb, hovered ? 0.14f : 0.09f));
+                        m_rt->DrawRoundedRectangle(
+                            D2D1::RoundedRect(D2D1::RectF(local.left - g1, local.top - g1, local.right + g1, local.bottom + g1),
+                                              15.0f * s, 15.0f * s),
+                            m_brDynamic.Get(), 5.0f * s);
+                        m_brDynamic->SetColor(D2D1::ColorF(m_accentRgb, hovered ? 0.24f : 0.16f));
+                        m_rt->DrawRoundedRectangle(
+                            D2D1::RoundedRect(D2D1::RectF(local.left - 2.0f * s, local.top - 2.0f * s, local.right + 2.0f * s, local.bottom + 2.0f * s),
+                                              13.0f * s, 13.0f * s),
+                            m_brDynamic.Get(), 2.5f * s);
+                    }
+                    const D2D1_ROUNDED_RECT sr = D2D1::RoundedRect(local, 12.0f * s, 12.0f * s);
+                    if (m_brDynamic) {
+                        m_brDynamic->SetColor(D2D1::ColorF(0x212E43u, 0.88f));
+                        m_rt->FillRoundedRectangle(sr, m_brDynamic.Get());
+                    } else {
+                        m_rt->FillRoundedRectangle(sr, m_brPill.Get());
+                    }
+                    m_rt->DrawRoundedRectangle(sr, m_brAccent.Get(), hovered ? 1.7f : 1.25f);
+                    // Inner search badge
+                    const D2D1_ROUNDED_RECT sico_pill = D2D1::RoundedRect(
+                        D2D1::RectF(local.left + 8.0f * s, local.top + 7.0f * s, local.left + 44.0f * s, local.bottom - 7.0f * s),
+                        8.0f * s, 8.0f * s);
+                    if (m_brDynamic) {
+                        m_brDynamic->SetColor(D2D1::ColorF(0x2C3B54u, 0.85f));
+                        m_rt->FillRoundedRectangle(sico_pill, m_brDynamic.Get());
+                    }
+                    DrawSecurityIcon(UrlSecurityKind::Internal, sico_pill.rect);
                     m_scratchLabel.clear();
                     m_scratchLabel.append(L"Search or type URL...");
                     if (m_textFormat) {
                         m_rt->DrawTextW(m_scratchLabel.c_str(), static_cast<UINT32>(m_scratchLabel.size()), m_textFormat.Get(),
-                                        D2D1::RectF(local.left + 42.0f * s, local.top, local.right - 20.0f * s, local.bottom),
+                                        D2D1::RectF(local.left + 54.0f * s, local.top, local.right - 20.0f * s, local.bottom),
                                         m_brMuted.Get());
                     }
                 } else if (hreg.kind == HitKind::StartQuickLink && state.quick_links &&
                            hreg.index >= 0 && hreg.index < static_cast<int>(state.quick_links->size())) {
                     const auto& ql = (*state.quick_links)[static_cast<size_t>(hreg.index)];
-                    const D2D1_ROUNDED_RECT qr = D2D1::RoundedRect(local, 14.0f * s, 14.0f * s);
-                    m_rt->FillRoundedRectangle(qr, hovered ? m_brTabActive.Get() : m_brNav.Get());
+                    const D2D1_ROUNDED_RECT qr = D2D1::RoundedRect(local, 12.0f * s, 12.0f * s);
+                    if (m_brDynamic) {
+                        m_brDynamic->SetColor(D2D1::ColorF(hovered ? 0x28374Fu : 0x1E2A3Du, hovered ? 0.92f : 0.78f));
+                        m_rt->FillRoundedRectangle(qr, m_brDynamic.Get());
+                    } else {
+                        m_rt->FillRoundedRectangle(qr, hovered ? m_brTabActive.Get() : m_brNav.Get());
+                    }
                     m_rt->DrawRoundedRectangle(qr, hovered ? m_brAccent.Get() : m_brPillBorder.Get(), hovered ? 1.3f : 1.0f);
+                    if (m_brDynamic) {
+                        m_brDynamic->SetColor(D2D1::ColorF(0xFFFFFFu, hovered ? 0.12f : 0.06f));
+                        m_rt->DrawLine({local.left + 12.0f * s, local.top + 0.8f},
+                                       {local.right - 12.0f * s, local.top + 0.8f}, m_brDynamic.Get(), 1.0f);
+                    }
 
-                    const float isz = 26.0f * s;
-                    const float ix = (local.left + local.right - isz) * 0.5f;
-                    const float iy = local.top + 16.0f * s;
+                    // Horizontal frosted layout: icon on the left, label on the right
+                    const float isz = 24.0f * s;
+                    const float ix = local.left + 14.0f * s;
+                    const float iy = (local.top + local.bottom - isz) * 0.5f;
                     ID2D1Bitmap* ql_bmp = nullptr;
                     if (state.quick_link_icons && hreg.index < static_cast<int>(state.quick_link_icons->size())) {
                         ql_bmp = GetOrUploadQuickLinkIcon((*state.quick_link_icons)[static_cast<size_t>(hreg.index)]);
@@ -1584,36 +1659,50 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
                     }
 
                     const std::wstring& lbl = ql.title.empty() ? ql.url : ql.title;
-                    if (m_badgeFormat) {
-                        m_rt->DrawTextW(lbl.c_str(), static_cast<UINT32>(lbl.size()), m_badgeFormat.Get(),
-                                        D2D1::RectF(local.left + 8.0f * s, local.bottom - 30.0f * s, local.right - 8.0f * s, local.bottom - 8.0f * s),
+                    if (m_textFormat) {
+                        m_rt->DrawTextW(lbl.c_str(), static_cast<UINT32>(lbl.size()), m_textFormat.Get(),
+                                        D2D1::RectF(ix + isz + 10.0f * s, local.top, local.right - 10.0f * s, local.bottom),
                                         m_brText.Get());
                     }
                 } else if (hreg.kind == HitKind::StartAddQuickLink) {
-                    const D2D1_ROUNDED_RECT ar = D2D1::RoundedRect(local, 14.0f * s, 14.0f * s);
-                    m_rt->FillRoundedRectangle(ar, hovered ? m_brTabActive.Get() : m_brPill.Get());
+                    const D2D1_ROUNDED_RECT ar = D2D1::RoundedRect(local, 12.0f * s, 12.0f * s);
+                    if (m_brDynamic) {
+                        m_brDynamic->SetColor(D2D1::ColorF(hovered ? 0x28374Fu : 0x1A2536u, hovered ? 0.90f : 0.72f));
+                        m_rt->FillRoundedRectangle(ar, m_brDynamic.Get());
+                    } else {
+                        m_rt->FillRoundedRectangle(ar, hovered ? m_brTabActive.Get() : m_brPill.Get());
+                    }
                     m_rt->DrawRoundedRectangle(ar, hovered ? m_brAccent.Get() : m_brPillBorder.Get(), hovered ? 1.3f : 1.0f);
-                    const float cx = (local.left + local.right) * 0.5f;
-                    const float cy = local.top + 29.0f * s;
-                    m_rt->DrawEllipse(D2D1::Ellipse({cx, cy}, 12.0f * s, 12.0f * s), m_brMuted.Get(), 1.2f * s);
-                    m_rt->DrawLine({cx - 5.0f * s, cy}, {cx + 5.0f * s, cy}, m_brAccent.Get(), 1.5f * s);
-                    m_rt->DrawLine({cx, cy - 5.0f * s}, {cx, cy + 5.0f * s}, m_brAccent.Get(), 1.5f * s);
-                    if (m_badgeFormat) {
-                        m_rt->DrawTextW(L"Add shortcut", 12, m_badgeFormat.Get(),
-                                        D2D1::RectF(local.left + 6.0f * s, local.bottom - 30.0f * s, local.right - 6.0f * s, local.bottom - 8.0f * s),
+                    const float cx = local.left + 26.0f * s;
+                    const float cy = (local.top + local.bottom) * 0.5f;
+                    m_rt->DrawEllipse(D2D1::Ellipse({cx, cy}, 11.0f * s, 11.0f * s), m_brMuted.Get(), 1.2f * s);
+                    m_rt->DrawLine({cx - 4.8f * s, cy}, {cx + 4.8f * s, cy}, m_brAccent.Get(), 1.5f * s);
+                    m_rt->DrawLine({cx, cy - 4.8f * s}, {cx, cy + 4.8f * s}, m_brAccent.Get(), 1.5f * s);
+                    if (m_textFormat) {
+                        m_rt->DrawTextW(L"Add shortcut", 12, m_textFormat.Get(),
+                                        D2D1::RectF(local.left + 46.0f * s, local.top, local.right - 10.0f * s, local.bottom),
                                         m_brMuted.Get());
                     }
                 }
             }
 
-            // Subtle Design 1 footer line
+            // Design 3: Bottom centered frosted status capsule
             if (m_subFormat) {
                 const wchar_t* foot = state.shield_enabled
-                    ? L"BrowseBai v1.8.2  \u2022  Ad Shield Active  \u2022  Right-click any shortcut to remove"
-                    : L"BrowseBai v1.8.2  \u2022  Ad Shield Paused  \u2022  Right-click any shortcut to remove";
-                m_rt->DrawTextW(foot, static_cast<UINT32>(wcslen(foot)), m_subFormat.Get(),
-                                D2D1::RectF(left_x, static_cast<float>(start_h) - 34.0f * s, left_x + max_cw, static_cast<float>(start_h) - 10.0f * s),
-                                m_brMuted.Get());
+                    ? L"BrowseBai v1.8.3  \u2022  Auto Gaming Mode Ready  \u2022  Shield Active"
+                    : L"BrowseBai v1.8.3  \u2022  Auto Gaming Mode Ready  \u2022  Shield Paused";
+                const float fw = std::min<float>(410.0f * s, max_cw);
+                const D2D1_ROUNDED_RECT fp = D2D1::RoundedRect(
+                    D2D1::RectF(cx_mid - fw * 0.5f, static_cast<float>(start_h) - 44.0f * s,
+                                cx_mid + fw * 0.5f, static_cast<float>(start_h) - 16.0f * s),
+                    9.0f * s, 9.0f * s);
+                if (m_brDynamic) {
+                    m_brDynamic->SetColor(D2D1::ColorF(0x1B2638u, 0.78f));
+                    m_rt->FillRoundedRectangle(fp, m_brDynamic.Get());
+                    m_brDynamic->SetColor(D2D1::ColorF(0x364966u, 0.85f));
+                    m_rt->DrawRoundedRectangle(fp, m_brDynamic.Get(), 1.0f);
+                }
+                m_rt->DrawTextW(foot, static_cast<UINT32>(wcslen(foot)), m_subFormat.Get(), fp.rect, m_brMuted.Get());
             }
     };
 

@@ -616,6 +616,15 @@ int main() {
     assert(fly182.find("let KIND='bookmarks';") != std::string::npos);
     assert(fly182.find("window.__bbSetFlyout=function(k,next)") != std::string::npos);
 
-    std::cout << "All BrowseBai v1.8.2 pure-logic tests passed (52 suites).\n";
+    
+    // 53. v1.8.3: Design 3 top-right frosted date/time pill formatter
+    const std::string dp1 = FormatStartDatePill(6, 12, 19, 0, 13);
+    assert(dp1.find("Saturday, December 19") != std::string::npos);
+    assert(dp1.find("12:13 AM") != std::string::npos);
+    const std::string dp2 = FormatStartDatePill(1, 3, 5, 15, 7);
+    assert(dp2.find("Monday, March 5") != std::string::npos);
+    assert(dp2.find("3:07 PM") != std::string::npos);
+
+    std::cout << "All BrowseBai v1.8.3 pure-logic tests passed (53 suites).\n";
     return 0;
 }

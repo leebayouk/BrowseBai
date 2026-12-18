@@ -264,6 +264,7 @@ private:
     Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> m_brPromptBg;
     Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> m_brUpdateBg;
     Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> m_brDynamic;
+    Microsoft::WRL::ComPtr<ID2D1RadialGradientBrush> m_brStartGlow;
 
     std::unordered_map<int, CachedFaviconBitmap> m_faviconCache;
     std::unordered_map<std::wstring, CachedFaviconBitmap> m_extIconCache;

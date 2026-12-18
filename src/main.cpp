@@ -1151,7 +1151,7 @@ private:
     }
 
     void CreateChildControls() {
-        m_editBgBrush = CreateSolidBrush(RGB(23, 31, 46));
+        m_editBgBrush = CreateSolidBrush(RGB(35, 47, 68));
         m_hoverBgBrush = CreateSolidBrush(RGB(20, 26, 36));
         m_acSelBgBrush = CreateSolidBrush(RGB(30, 39, 56));
         m_acAccentBrush = CreateSolidBrush(RGB(56, 189, 248));
@@ -2897,7 +2897,7 @@ private:
             case WM_CTLCOLORLISTBOX: {
                 HDC hdc = reinterpret_cast<HDC>(wp);
                 SetTextColor(hdc, RGB(226, 232, 240));
-                SetBkColor(hdc, RGB(23, 31, 46));
+                SetBkColor(hdc, RGB(35, 47, 68));
                 return reinterpret_cast<LRESULT>(m_editBgBrush);
             }
 
@@ -3297,7 +3297,7 @@ private:
         if (msg == WM_CTLCOLOREDIT) {
             HDC dc = reinterpret_cast<HDC>(wp);
             SetTextColor(dc, RGB(226, 232, 240));
-            SetBkColor(dc, RGB(23, 31, 46));
+            SetBkColor(dc, RGB(35, 47, 68));
             return reinterpret_cast<LRESULT>(self->m_editBgBrush);
         }
         if (msg == WM_COMMAND && LOWORD(wp) == kQlSaveBtnId) {

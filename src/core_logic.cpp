@@ -1908,4 +1908,28 @@ bool ShouldThrottleSnapshotPush(uint64_t now_ms, uint64_t last_push_ms, bool for
     return (now_ms - last_push_ms) < 120ULL;
 }
 
+
+std::string FormatStartDatePill(int day_of_week, int month, int day, int hour_24, int minute) {
+    static constexpr const char* kDays[7] = {
+        "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"
+    };
+    static constexpr const char* kMonths[12] = {
+        "January", "February", "March", "April", "May", "June",
+        "July", "August", "September", "October", "November", "December"
+    };
+    const int d_idx = (day_of_week >= 0 && day_of_week < 7) ? day_of_week : 0;
+    const int m_idx = (month >= 1 && month <= 12) ? (month - 1) : 0;
+    const int h_clamped = std::clamp(hour_24, 0, 23);
+    const int min_clamped = std::clamp(minute, 0, 59);
+    const bool pm = (h_clamped >= 12);
+    int h12 = h_clamped % 12;
+    if (h12 == 0) h12 = 12;
+
+    char buf[96]{};
+    std::snprintf(buf, sizeof(buf), "%s, %s %d \xC2\xB7 %d:%02d %s",
+                  kDays[d_idx], kMonths[m_idx], std::clamp(day, 1, 31),
+                  h12, min_clamped, pm ? "PM" : "AM");
+    return std::string(buf);
+}
+
 } // namespace browsebai
