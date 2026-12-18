@@ -1,0 +1,13 @@
+build/
+out/
+dist/
+third_party/
+adblock_ffi/target/
+*.user
+*.suo
+*.aps
+*.pdb
+*.obj
+*.exe
+*.zip
+.vs/

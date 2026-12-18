@@ -1,0 +1,9 @@
+#pragma once
+
+namespace browsebai {
+inline constexpr wchar_t kAppName[] = L"BrowseBai";
+inline constexpr wchar_t kAppVersion[] = L"@PROJECT_VERSION@";
+inline constexpr char kAppVersionUtf8[] = "@PROJECT_VERSION@";
+inline constexpr wchar_t kGitHubOwner[] = L"leebayouk";
+inline constexpr wchar_t kGitHubRepo[] = L"BrowseBai";
+}
