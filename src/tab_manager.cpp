@@ -545,12 +545,6 @@ void TabManager::ApplyProfilePreferences() {
     for (auto& tab : m_tabs) {
         if (tab && tab->webview) {
             ApplyProfileSettingsToTab(tab->webview.Get());
-    if (ActiveTab() == tab) {
-        ComPtr<ICoreWebView2_19> wv19;
-        if (SUCCEEDED(tab->webview.As(&wv19)) && wv19) {
-            wv19->put_MemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL);
-        }
-    }
         }
     }
 }
