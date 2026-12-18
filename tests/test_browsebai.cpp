@@ -449,6 +449,13 @@ int main() {
     assert(fly_ext.find("open_ext_popup") != std::string::npos);
     assert(fly_ext.find("Manage Extensions") != std::string::npos);
 
-    std::cout << "All BrowseBai v1.6.11 pure-logic tests passed (32 suites).\n";
+    
+    // 33. v1.7.0: Expanded Ad & Tracker Shield coverage
+    assert(IsBlockedAdOrTrackerUrl("https://cdn.adsterra.com/banner.js", "example.com"));
+    assert(IsBlockedAdOrTrackerUrl("https://o123.ingest.sentry.io/api/1/envelope/", "github.com"));
+    assert(IsBlockedAdOrTrackerUrl("https://mc.yandex.ru/metrika/tag.js", "news.site"));
+    assert(!IsBlockedAdOrTrackerUrl("https://sentry.io/docs/", "sentry.io")); // 1st-party safe
+
+    std::cout << "All BrowseBai v1.7.0 pure-logic tests passed (33 suites).\n";
     return 0;
 }

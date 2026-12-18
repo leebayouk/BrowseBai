@@ -1011,7 +1011,12 @@ const std::unordered_set<std::string_view>& AdTrackerDomainSet() {
         "adform.net", "adroll.com", "mediavine.com", "adthrive.com", "media.net", "infolinks.com",
         "buysellads.com", "carbonads.net", "adsafeprotected.com", "doubleverify.com", "imrworldwide.com",
         "fullstory.com", "mouseflow.com", "crazyegg.com", "kissmetrics.com", "heapanalytics.com",
-        "amplitude.com", "pendo.io", "intercom.io", "drift.com", "onesignal.com", "pushengage.com"
+        "amplitude.com", "pendo.io", "intercom.io", "drift.com", "onesignal.com", "pushengage.com",
+        "adsterra.com", "highperformanceformat.com", "profitableratecpm.com", "effectivegatecpm.com",
+        "ads.reddit.com", "ads.linkedin.com", "ads.pinterest.com", "tr.snapchat.com",
+        "mc.yandex.ru", "browser-intake-datadoghq.com", "sentry.io", "logrocket.com",
+        "logr-ingest.com", "adcolony.com", "unityads.unity3d.com", "vungle.com",
+        "flurry.com", "kochava.com", "singular.net", "tenjin.com"
     };
     return kDomains;
 }

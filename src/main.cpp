@@ -1993,9 +1993,15 @@ private:
         if (vk == VK_F11) { SetFullscreenMode(!m_isFullscreen); return true; }
         if (vk == VK_F5 && m_tabs) { m_tabs->ReloadOrStop(); return true; }
         if (vk == VK_F12 && m_tabs) { m_tabs->OpenDevTools(); return true; }
+        if (vk == VK_F6 && !m_isFullscreen && m_urlEdit) {
+            SetFocus(m_urlEdit);
+            SendMessageW(m_urlEdit, EM_SETSEL, 0, -1);
+            return true;
+        }
         if (!ctrl && (GetKeyState(VK_MENU) & 0x8000) && m_tabs) {
             if (vk == VK_LEFT) { m_tabs->GoBack(); return true; }
             if (vk == VK_RIGHT) { m_tabs->GoForward(); return true; }
+            if (vk == VK_HOME) { m_tabs->NavigateActive(m_config.home_url); return true; }
         }
         if (vk == VK_ESCAPE && m_findVisible) { SetFindBarVisible(false); return true; }
         if (!ctrl || !m_tabs) return false;
@@ -2596,12 +2602,27 @@ private:
                 return 0;
             }
 
+            case WM_XBUTTONDOWN: {
+                if (m_tabs) {
+                    const WORD xbtn = GET_XBUTTON_WPARAM(wp);
+                    if (xbtn == XBUTTON1) { m_tabs->GoBack(); return TRUE; }
+                    if (xbtn == XBUTTON2) { m_tabs->GoForward(); return TRUE; }
+                }
+                break;
+            }
+
             case WM_MBUTTONUP: {
                 if (m_isFullscreen || !m_tabs) return 0;
                 const auto hit = m_renderer.HitTestPoint(static_cast<float>(GET_X_LPARAM(lp)),
                                                          static_cast<float>(GET_Y_LPARAM(lp)));
                 if (hit.kind == HitKind::Tab || hit.kind == HitKind::TabClose || hit.kind == HitKind::TabMute) {
                     m_tabs->CloseTab(hit.index);
+                } else if (hit.kind == HitKind::BookmarkBarItem && hit.index >= 0 &&
+                           hit.index < static_cast<int>(m_config.bookmarks.size())) {
+                    m_tabs->CreateTab(m_config.bookmarks[static_cast<size_t>(hit.index)].url, false, false);
+                } else if (hit.kind == HitKind::StartQuickLink && hit.index >= 0 &&
+                           hit.index < static_cast<int>(m_config.quick_links.size())) {
+                    m_tabs->CreateTab(m_config.quick_links[static_cast<size_t>(hit.index)].url, false, false);
                 }
                 return 0;
             }

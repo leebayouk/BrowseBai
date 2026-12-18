@@ -520,6 +520,9 @@ void TabManager::ActivateTab(int index) {
         }
     }
     LayoutVisibleControllers();
+    if (auto* act = ActiveTab(); act && act->controller && !act->is_native_start && !act->is_internal_page) {
+        act->controller->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+    }
     if (m_onHoverUrl) m_onHoverUrl(L"");
     if (m_onFullscreenChanged) {
         const auto* active = ActiveTab();
@@ -1743,10 +1746,20 @@ bool TabManager::IsExtensionPopupOpenFor(const std::wstring& ext_id) const {
 }
 
 void TabManager::CloseExtensionPopup() {
+    if (m_extPopupWebView) {
+        if (m_popupMsgTok.value) m_extPopupWebView->remove_WebMessageReceived(m_popupMsgTok);
+        if (m_popupNewWinTok.value) m_extPopupWebView->remove_NewWindowRequested(m_popupNewWinTok);
+        if (m_popupNavTok.value) m_extPopupWebView->remove_NavigationCompleted(m_popupNavTok);
+    }
     if (m_extPopupCtrl) {
+        if (m_popupAccelTok.value) m_extPopupCtrl->remove_AcceleratorKeyPressed(m_popupAccelTok);
         m_extPopupCtrl->Close();
         m_extPopupCtrl.Reset();
     }
+    m_popupMsgTok = {};
+    m_popupAccelTok = {};
+    m_popupNewWinTok = {};
+    m_popupNavTok = {};
     m_extPopupWebView.Reset();
     if (m_extPopupHwnd) {
         DestroyWindow(m_extPopupHwnd);
@@ -1946,7 +1959,7 @@ void TabManager::OpenToolbarFlyout(HINSTANCE hInst, int anchor_right_x, int anch
                                 }
                             }
                             return S_OK;
-                        }).Get(), nullptr);
+                        }).Get(), &m_popupMsgTok);
 
                 ctrl->add_AcceleratorKeyPressed(
                     Callback<ICoreWebView2AcceleratorKeyPressedEventHandler>(
@@ -1959,7 +1972,7 @@ void TabManager::OpenToolbarFlyout(HINSTANCE hInst, int anchor_right_x, int anch
                                 PostMessageW(m_extPopupHwnd, WM_CLOSE, 0, 0);
                             }
                             return S_OK;
-                        }).Get(), nullptr);
+                        }).Get(), &m_popupAccelTok);
 
                 m_extPopupWebView->add_NavigationCompleted(
                     Callback<ICoreWebView2NavigationCompletedEventHandler>(
@@ -1968,7 +1981,7 @@ void TabManager::OpenToolbarFlyout(HINSTANCE hInst, int anchor_right_x, int anch
                             ResizeExtPopupToContent();
                             if (m_extPopupHwnd) SetTimer(m_extPopupHwnd, 91, 140, nullptr);
                             return S_OK;
-                        }).Get(), nullptr);
+                        }).Get(), &m_popupNavTok);
 
                 m_extPopupWebView->NavigateToString(Utf8ToWide(html).c_str());
                 return S_OK;
@@ -2109,7 +2122,7 @@ void TabManager::OpenExtensionPopup(HINSTANCE hInst, int anchor_right_x, int anc
                                 }
                             }
                             return S_OK;
-                        }).Get(), nullptr);
+                        }).Get(), &m_popupMsgTok);
 
                 // Pressing Escape inside the extension popup closes it cleanly
                 ctrl->add_AcceleratorKeyPressed(
@@ -2123,7 +2136,7 @@ void TabManager::OpenExtensionPopup(HINSTANCE hInst, int anchor_right_x, int anc
                                 PostMessageW(m_extPopupHwnd, WM_CLOSE, 0, 0);
                             }
                             return S_OK;
-                        }).Get(), nullptr);
+                        }).Get(), &m_popupAccelTok);
 
                 // Links opened from inside the extension popup open in a new BrowseBai tab
                 m_extPopupWebView->add_NewWindowRequested(
@@ -2139,7 +2152,7 @@ void TabManager::OpenExtensionPopup(HINSTANCE hInst, int anchor_right_x, int anc
                                 CreateTab(target, true, false);
                             }
                             return S_OK;
-                        }).Get(), nullptr);
+                        }).Get(), &m_popupNewWinTok);
 
                 auto used_fallback = std::make_shared<bool>(url.empty());
                 m_extPopupWebView->add_NavigationCompleted(
@@ -2156,7 +2169,7 @@ void TabManager::OpenExtensionPopup(HINSTANCE hInst, int anchor_right_x, int anc
                             ResizeExtPopupToContent();
                             if (m_extPopupHwnd) SetTimer(m_extPopupHwnd, 91, 240, nullptr);
                             return S_OK;
-                        }).Get(), nullptr);
+                        }).Get(), &m_popupNavTok);
 
                 if (!url.empty()) {
                     m_extPopupWebView->Navigate(url.c_str());

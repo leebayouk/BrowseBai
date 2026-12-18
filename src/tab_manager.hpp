@@ -301,6 +301,10 @@ private:
     } m_pendingExtPopup;
     Microsoft::WRL::ComPtr<ICoreWebView2Controller> m_extPopupCtrl;
     Microsoft::WRL::ComPtr<ICoreWebView2> m_extPopupWebView;
+    EventRegistrationToken m_popupMsgTok{};
+    EventRegistrationToken m_popupAccelTok{};
+    EventRegistrationToken m_popupNewWinTok{};
+    EventRegistrationToken m_popupNavTok{};
     int m_activeIndex = -1;
     int m_nextTabId = 1;
     int m_nextDownloadId = 1;
