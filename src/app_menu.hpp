@@ -16,6 +16,7 @@ enum class AppMenuCommand {
     NewTab,
     NewWindow,
     NewPrivateTab,
+    ReopenClosedTab,
     ToggleBookmarksBarOn,
     ToggleBookmarksBarOff,
     History,
@@ -31,15 +32,20 @@ enum class AppMenuCommand {
     FindInPage,
     SavePage,
     TabSwitcher,
+    PictureInPicture,
+    ToggleMuteAll,
     DevTools,
     ViewSource,
     Settings,
+    CheckUpdates,
     Exit,
 };
 
 struct AppMenuState {
     bool bookmarks_bar_visible = false;
     bool update_available = false;
+    bool has_audible_tab = false;
+    bool all_audible_muted = false;
     int zoom_percent = 100;
     float dpi_scale = 1.0f;
 };
@@ -56,6 +62,8 @@ public:
 
 private:
     enum class RowKind {
+        QuickTiles,
+        SectionHeader,
         Action,
         Separator,
         BookmarksBarToggle,
@@ -68,6 +76,7 @@ private:
         NewTab,
         NewWindow,
         PrivateEye,
+        ReopenTab,
         BookmarksBar,
         HistoryClock,
         BookmarkRibbon,
@@ -79,10 +88,20 @@ private:
         FindPage,
         SavePage,
         TabStack,
+        PipWindow,
+        AudioMute,
         DevCode,
         ViewSource,
         SettingsGear,
+        UpdateSpark,
         ExitDoor,
+    };
+
+    struct QuickTile {
+        AppMenuCommand cmd = AppMenuCommand::None;
+        IconKind icon = IconKind::None;
+        std::wstring label;
+        D2D1_RECT_F rect{};
     };
 
     struct MenuRow {
@@ -101,12 +120,26 @@ private:
         bool close_on_click = true;
     };
 
+    struct CachedBuffer {
+        HDC dc = nullptr;
+        HBITMAP bmp = nullptr;
+        HGDIOBJ old_bmp = nullptr;
+        int w = 0;
+        int h = 0;
+
+        bool Ensure(HDC ref_dc, int nw, int nh);
+        void Release();
+        ~CachedBuffer() { Release(); }
+    };
+
     void BuildRows();
     void EnsureD2D();
     void ReleaseD2D();
     void Paint(HDC dc);
     void DrawOriginalIcon(IconKind icon, const D2D1_RECT_F& r, ID2D1Brush* brush, bool accent_dot = false);
     SubHit HitTest(float x, float y) const;
+    void StepKeyboardSelection(int delta);
+    void InvokeCommand(AppMenuCommand cmd, bool close_on_click);
 
     LRESULT HandleMessage(UINT msg, WPARAM wp, LPARAM lp);
     static LRESULT CALLBACK StaticWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
@@ -115,23 +148,30 @@ private:
     HWND m_owner = nullptr;
     AppMenuState m_state{};
     std::function<void(AppMenuCommand)> m_onCommand;
+    std::vector<QuickTile> m_quickTiles;
     std::vector<MenuRow> m_rows;
     std::vector<SubHit> m_subHits;
     AppMenuCommand m_hoverCmd = AppMenuCommand::None;
-    int m_width = 300;
-    int m_height = 560;
+    int m_width = 314;
+    int m_height = 610;
     bool m_tracking = false;
+    CachedBuffer m_buffer;
 
     Microsoft::WRL::ComPtr<ID2D1Factory> m_d2dFactory;
     Microsoft::WRL::ComPtr<ID2D1DCRenderTarget> m_dcTarget;
+    Microsoft::WRL::ComPtr<ID2D1StrokeStyle> m_roundStroke;
     Microsoft::WRL::ComPtr<IDWriteFactory> m_dwrite;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> m_labelFmt;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> m_shortcutFmt;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> m_centerFmt;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> m_sectionFmt;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> m_tileFmt;
 
     Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> m_brBg;
     Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> m_brBorder;
     Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> m_brHover;
+    Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> m_brDangerHover;
+    Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> m_brDanger;
     Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> m_brPill;
     Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> m_brAccent;
     Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> m_brOk;

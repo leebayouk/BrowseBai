@@ -154,6 +154,41 @@ void ChromeRenderer::BuildCachedGeometries() {
     };
     make_arc(m_speakerArc1, 3.0f, 3.2f, 2.4f, -2.7f, 2.7f);
     make_arc(m_speakerArc2, 5.2f, 5.4f, 4.4f, -4.7f, 4.7f);
+
+    // Smooth round stroke style for all vector chrome glyphs
+    m_roundStroke.Reset();
+    D2D1_STROKE_STYLE_PROPERTIES sprops = D2D1::StrokeStyleProperties(
+        D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND, D2D1_LINE_JOIN_ROUND);
+    m_d2dFactory->CreateStrokeStyle(sprops, nullptr, 0, m_roundStroke.GetAddressOf());
+
+    // Cached 270-degree circular reload arc centered at (0,0)
+    m_reloadArc.Reset();
+    if (SUCCEEDED(m_d2dFactory->CreatePathGeometry(&m_reloadArc)) && m_reloadArc) {
+        ComPtr<ID2D1GeometrySink> sink;
+        if (SUCCEEDED(m_reloadArc->Open(&sink)) && sink) {
+            sink->BeginFigure({5.0f, -2.0f}, D2D1_FIGURE_BEGIN_HOLLOW);
+            sink->AddArc(D2D1::ArcSegment(
+                {2.0f, -5.0f}, D2D1::SizeF(5.4f, 5.4f), 0.0f,
+                D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_LARGE));
+            sink->EndFigure(D2D1_FIGURE_END_OPEN);
+            sink->Close();
+        }
+    }
+
+    // Cached bookmark ribbon polygon centered at (0,0)
+    m_bookmarkGeom.Reset();
+    if (SUCCEEDED(m_d2dFactory->CreatePathGeometry(&m_bookmarkGeom)) && m_bookmarkGeom) {
+        ComPtr<ID2D1GeometrySink> sink;
+        if (SUCCEEDED(m_bookmarkGeom->Open(&sink)) && sink) {
+            sink->BeginFigure({-4.4f, -5.6f}, D2D1_FIGURE_BEGIN_FILLED);
+            sink->AddLine({4.4f, -5.6f});
+            sink->AddLine({4.4f, 5.6f});
+            sink->AddLine({0.0f, 2.2f});
+            sink->AddLine({-4.4f, 5.6f});
+            sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+            sink->Close();
+        }
+    }
 }
 
 void ChromeRenderer::PruneTab(int tab_id) {
@@ -205,8 +240,8 @@ bool ChromeRenderer::EnsureRenderTarget() {
     }
 
     m_dcTarget->CreateSolidColorBrush(D2D1::ColorF(0x141A24), m_brNav.GetAddressOf());
-    m_dcTarget->CreateSolidColorBrush(D2D1::ColorF(0x1E2738), m_brTabActive.GetAddressOf());
-    m_dcTarget->CreateSolidColorBrush(D2D1::ColorF(0x182030), m_brTabHover.GetAddressOf());
+    m_dcTarget->CreateSolidColorBrush(D2D1::ColorF(0x182030), m_brTabActive.GetAddressOf());
+    m_dcTarget->CreateSolidColorBrush(D2D1::ColorF(0x141B29), m_brTabHover.GetAddressOf());
     m_dcTarget->CreateSolidColorBrush(D2D1::ColorF(0x1C222E), m_brPill.GetAddressOf());
     m_dcTarget->CreateSolidColorBrush(D2D1::ColorF(0x2B3548), m_brPillBorder.GetAddressOf());
     m_dcTarget->CreateSolidColorBrush(D2D1::ColorF(0x38BDF8), m_brAccent.GetAddressOf());
@@ -585,90 +620,108 @@ void ChromeRenderer::DrawGlyph(HitKind kind, const D2D1_RECT_F& r, ID2D1Brush* b
     const float s = m_metrics.scale;
     const float cx = (r.left + r.right) * 0.5f;
     const float cy = (r.top + r.bottom) * 0.5f;
+    ID2D1StrokeStyle* st = m_roundStroke.Get();
 
-    if (kind == HitKind::Back || kind == HitKind::FindPrev) {
-        m_dcTarget->DrawLine({cx + 3.0f * s, cy - 5.0f * s}, {cx - 3.0f * s, cy}, brush, 1.6f * s);
-        m_dcTarget->DrawLine({cx - 3.0f * s, cy}, {cx + 3.0f * s, cy + 5.0f * s}, brush, 1.6f * s);
-    } else if (kind == HitKind::Forward || kind == HitKind::FindNext) {
-        m_dcTarget->DrawLine({cx - 3.0f * s, cy - 5.0f * s}, {cx + 3.0f * s, cy}, brush, 1.6f * s);
-        m_dcTarget->DrawLine({cx + 3.0f * s, cy}, {cx - 3.0f * s, cy + 5.0f * s}, brush, 1.6f * s);
+    if (kind == HitKind::Back) {
+        // Stemmed left arrow with rounded caps
+        m_dcTarget->DrawLine({cx - 5.2f * s, cy}, {cx + 5.2f * s, cy}, brush, 1.55f * s, st);
+        m_dcTarget->DrawLine({cx - 5.2f * s, cy}, {cx - 0.8f * s, cy - 4.4f * s}, brush, 1.55f * s, st);
+        m_dcTarget->DrawLine({cx - 5.2f * s, cy}, {cx - 0.8f * s, cy + 4.4f * s}, brush, 1.55f * s, st);
+    } else if (kind == HitKind::Forward) {
+        // Stemmed right arrow with rounded caps
+        m_dcTarget->DrawLine({cx - 5.2f * s, cy}, {cx + 5.2f * s, cy}, brush, 1.55f * s, st);
+        m_dcTarget->DrawLine({cx + 5.2f * s, cy}, {cx + 0.8f * s, cy - 4.4f * s}, brush, 1.55f * s, st);
+        m_dcTarget->DrawLine({cx + 5.2f * s, cy}, {cx + 0.8f * s, cy + 4.4f * s}, brush, 1.55f * s, st);
+    } else if (kind == HitKind::FindPrev) {
+        m_dcTarget->DrawLine({cx + 3.0f * s, cy - 4.5f * s}, {cx - 2.8f * s, cy}, brush, 1.55f * s, st);
+        m_dcTarget->DrawLine({cx - 2.8f * s, cy}, {cx + 3.0f * s, cy + 4.5f * s}, brush, 1.55f * s, st);
+    } else if (kind == HitKind::FindNext) {
+        m_dcTarget->DrawLine({cx - 3.0f * s, cy - 4.5f * s}, {cx + 2.8f * s, cy}, brush, 1.55f * s, st);
+        m_dcTarget->DrawLine({cx + 2.8f * s, cy}, {cx - 3.0f * s, cy + 4.5f * s}, brush, 1.55f * s, st);
     } else if (kind == HitKind::Reload) {
         if (state_flag) {
-            m_dcTarget->DrawLine({cx - 4.0f * s, cy - 4.0f * s}, {cx + 4.0f * s, cy + 4.0f * s}, brush, 1.6f * s);
-            m_dcTarget->DrawLine({cx + 4.0f * s, cy - 4.0f * s}, {cx - 4.0f * s, cy + 4.0f * s}, brush, 1.6f * s);
+            m_dcTarget->DrawLine({cx - 4.2f * s, cy - 4.2f * s}, {cx + 4.2f * s, cy + 4.2f * s}, brush, 1.6f * s, st);
+            m_dcTarget->DrawLine({cx + 4.2f * s, cy - 4.2f * s}, {cx - 4.2f * s, cy + 4.2f * s}, brush, 1.6f * s, st);
         } else {
-            m_dcTarget->DrawEllipse(D2D1::Ellipse({cx, cy}, 5.5f * s, 5.5f * s), brush, 1.5f * s);
-            m_dcTarget->DrawLine({cx + 3.0f * s, cy - 6.0f * s}, {cx + 6.0f * s, cy - 2.0f * s}, brush, 1.5f * s);
+            m_dcTarget->SetTransform(D2D1::Matrix3x2F::Scale(s, s) * D2D1::Matrix3x2F::Translation(cx, cy));
+            if (m_reloadArc) m_dcTarget->DrawGeometry(m_reloadArc.Get(), brush, 1.55f, st);
+            m_dcTarget->DrawLine({2.0f, -5.0f}, {5.6f, -5.6f}, brush, 1.55f, st);
+            m_dcTarget->DrawLine({5.6f, -5.6f}, {5.2f, -2.0f}, brush, 1.55f, st);
+            m_dcTarget->SetTransform(D2D1::Matrix3x2F::Identity());
         }
     } else if (kind == HitKind::Home) {
-        m_dcTarget->DrawLine({cx, cy - 6.0f * s}, {cx - 6.0f * s, cy - 1.0f * s}, brush, 1.5f * s);
-        m_dcTarget->DrawLine({cx, cy - 6.0f * s}, {cx + 6.0f * s, cy - 1.0f * s}, brush, 1.5f * s);
-        m_dcTarget->DrawRectangle(D2D1::RectF(cx - 4.5f * s, cy - 1.0f * s, cx + 4.5f * s, cy + 5.5f * s), brush, 1.4f * s);
+        m_dcTarget->DrawLine({cx, cy - 5.8f * s}, {cx - 6.2f * s, cy - 0.8f * s}, brush, 1.5f * s, st);
+        m_dcTarget->DrawLine({cx, cy - 5.8f * s}, {cx + 6.2f * s, cy - 0.8f * s}, brush, 1.5f * s, st);
+        m_dcTarget->DrawLine({cx - 4.5f * s, cy - 0.6f * s}, {cx - 4.5f * s, cy + 5.4f * s}, brush, 1.45f * s, st);
+        m_dcTarget->DrawLine({cx + 4.5f * s, cy - 0.6f * s}, {cx + 4.5f * s, cy + 5.4f * s}, brush, 1.45f * s, st);
+        m_dcTarget->DrawLine({cx - 4.5f * s, cy + 5.4f * s}, {cx + 4.5f * s, cy + 5.4f * s}, brush, 1.45f * s, st);
+        m_dcTarget->DrawLine({cx, cy + 2.0f * s}, {cx, cy + 5.2f * s}, m_brAccent.Get(), 1.5f * s, st);
     } else if (kind == HitKind::NewTab) {
-        m_dcTarget->DrawLine({cx - 5.0f * s, cy}, {cx + 5.0f * s, cy}, brush, 1.6f * s);
-        m_dcTarget->DrawLine({cx, cy - 5.0f * s}, {cx, cy + 5.0f * s}, brush, 1.6f * s);
+        m_dcTarget->DrawLine({cx - 4.8f * s, cy}, {cx + 4.8f * s, cy}, brush, 1.6f * s, st);
+        m_dcTarget->DrawLine({cx, cy - 4.8f * s}, {cx, cy + 4.8f * s}, brush, 1.6f * s, st);
     } else if (kind == HitKind::TabClose || kind == HitKind::FindClose || kind == HitKind::DlDismiss) {
-        m_dcTarget->DrawLine({cx - 3.5f * s, cy - 3.5f * s}, {cx + 3.5f * s, cy + 3.5f * s}, brush, 1.4f * s);
-        m_dcTarget->DrawLine({cx + 3.5f * s, cy - 3.5f * s}, {cx - 3.5f * s, cy + 3.5f * s}, brush, 1.4f * s);
+        m_dcTarget->DrawLine({cx - 3.4f * s, cy - 3.4f * s}, {cx + 3.4f * s, cy + 3.4f * s}, brush, 1.45f * s, st);
+        m_dcTarget->DrawLine({cx + 3.4f * s, cy - 3.4f * s}, {cx - 3.4f * s, cy + 3.4f * s}, brush, 1.45f * s, st);
     } else if (kind == HitKind::TabMute || kind == HitKind::MediaMuteAll) {
-        // Zero-allocation cached speaker cone + acoustic arcs via D2D transform
         ID2D1Brush* fg = state_flag ? m_brMuted.Get() : m_brAccent.Get();
         m_dcTarget->SetTransform(D2D1::Matrix3x2F::Scale(s, s) * D2D1::Matrix3x2F::Translation(cx, cy));
         if (m_speakerCone) m_dcTarget->FillGeometry(m_speakerCone.Get(), fg);
         if (!state_flag) {
-            if (m_speakerArc1) m_dcTarget->DrawGeometry(m_speakerArc1.Get(), fg, 1.5f);
-            if (m_speakerArc2) m_dcTarget->DrawGeometry(m_speakerArc2.Get(), fg, 1.5f);
+            if (m_speakerArc1) m_dcTarget->DrawGeometry(m_speakerArc1.Get(), fg, 1.5f, st);
+            if (m_speakerArc2) m_dcTarget->DrawGeometry(m_speakerArc2.Get(), fg, 1.5f, st);
         } else {
-            m_dcTarget->DrawLine({-6.5f, -5.5f}, {6.5f, 5.5f}, m_brDanger.Get(), 1.8f);
+            m_dcTarget->DrawLine({-6.5f, -5.5f}, {6.5f, 5.5f}, m_brDanger.Get(), 1.8f, st);
         }
         m_dcTarget->SetTransform(D2D1::Matrix3x2F::Identity());
     } else if (kind == HitKind::Minimize) {
-        m_dcTarget->DrawLine({cx - 5.0f * s, cy}, {cx + 5.0f * s, cy}, brush, 1.4f * s);
+        m_dcTarget->DrawLine({cx - 5.0f * s, cy}, {cx + 5.0f * s, cy}, brush, 1.4f * s, st);
     } else if (kind == HitKind::Maximize) {
-        m_dcTarget->DrawRectangle(D2D1::RectF(cx - 4.5f * s, cy - 4.5f * s, cx + 4.5f * s, cy + 4.5f * s), brush, 1.4f * s);
+        m_dcTarget->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(cx - 4.5f * s, cy - 4.5f * s, cx + 4.5f * s, cy + 4.5f * s), 1.0f * s, 1.0f * s), brush, 1.4f * s, st);
     } else if (kind == HitKind::Close) {
-        m_dcTarget->DrawLine({cx - 4.5f * s, cy - 4.5f * s}, {cx + 4.5f * s, cy + 4.5f * s}, brush, 1.5f * s);
-        m_dcTarget->DrawLine({cx + 4.5f * s, cy - 4.5f * s}, {cx - 4.5f * s, cy + 4.5f * s}, brush, 1.5f * s);
+        m_dcTarget->DrawLine({cx - 4.5f * s, cy - 4.5f * s}, {cx + 4.5f * s, cy + 4.5f * s}, brush, 1.5f * s, st);
+        m_dcTarget->DrawLine({cx + 4.5f * s, cy - 4.5f * s}, {cx - 4.5f * s, cy + 4.5f * s}, brush, 1.5f * s, st);
     } else if (kind == HitKind::Bookmark) {
-        if (state_flag) {
-            m_dcTarget->FillRectangle(D2D1::RectF(cx - 4.5f * s, cy - 5.5f * s, cx + 4.5f * s, cy + 5.0f * s), m_brAccent.Get());
-        } else {
-            m_dcTarget->DrawRectangle(D2D1::RectF(cx - 4.5f * s, cy - 5.5f * s, cx + 4.5f * s, cy + 5.5f * s), brush, 1.4f * s);
-            m_dcTarget->DrawLine({cx - 4.5f * s, cy + 5.5f * s}, {cx, cy + 2.0f * s}, brush, 1.4f * s);
-            m_dcTarget->DrawLine({cx, cy + 2.0f * s}, {cx + 4.5f * s, cy + 5.5f * s}, brush, 1.4f * s);
+        m_dcTarget->SetTransform(D2D1::Matrix3x2F::Scale(s, s) * D2D1::Matrix3x2F::Translation(cx, cy));
+        if (m_bookmarkGeom) {
+            if (state_flag) {
+                m_dcTarget->FillGeometry(m_bookmarkGeom.Get(), m_brAccent.Get());
+            } else {
+                m_dcTarget->DrawGeometry(m_bookmarkGeom.Get(), brush, 1.45f, st);
+            }
         }
+        m_dcTarget->SetTransform(D2D1::Matrix3x2F::Identity());
     } else if (kind == HitKind::HistoryBtn) {
-        m_dcTarget->DrawEllipse(D2D1::Ellipse({cx, cy}, 5.8f * s, 5.8f * s), brush, 1.4f * s);
-        m_dcTarget->DrawLine({cx, cy - 3.5f * s}, {cx, cy}, brush, 1.4f * s);
-        m_dcTarget->DrawLine({cx, cy}, {cx + 2.8f * s, cy + 2.0f * s}, brush, 1.4f * s);
+        m_dcTarget->DrawEllipse(D2D1::Ellipse({cx, cy}, 5.8f * s, 5.8f * s), brush, 1.4f * s, st);
+        m_dcTarget->DrawLine({cx, cy - 3.5f * s}, {cx, cy}, brush, 1.4f * s, st);
+        m_dcTarget->DrawLine({cx, cy}, {cx + 2.8f * s, cy + 2.0f * s}, brush, 1.4f * s, st);
     } else if (kind == HitKind::Downloads) {
-        m_dcTarget->DrawLine({cx, cy - 5.5f * s}, {cx, cy + 2.5f * s}, brush, 1.5f * s);
-        m_dcTarget->DrawLine({cx - 3.5f * s, cy - 0.5f * s}, {cx, cy + 3.0f * s}, brush, 1.5f * s);
-        m_dcTarget->DrawLine({cx + 3.5f * s, cy - 0.5f * s}, {cx, cy + 3.0f * s}, brush, 1.5f * s);
-        m_dcTarget->DrawLine({cx - 5.5f * s, cy + 5.5f * s}, {cx + 5.5f * s, cy + 5.5f * s}, brush, 1.5f * s);
+        m_dcTarget->DrawLine({cx, cy - 5.5f * s}, {cx, cy + 2.2f * s}, brush, 1.55f * s, st);
+        m_dcTarget->DrawLine({cx - 3.4f * s, cy - 0.8f * s}, {cx, cy + 2.6f * s}, brush, 1.55f * s, st);
+        m_dcTarget->DrawLine({cx + 3.4f * s, cy - 0.8f * s}, {cx, cy + 2.6f * s}, brush, 1.55f * s, st);
+        m_dcTarget->DrawLine({cx - 5.5f * s, cy + 5.4f * s}, {cx + 5.5f * s, cy + 5.4f * s}, brush, 1.55f * s, st);
     } else if (kind == HitKind::Extensions) {
-        m_dcTarget->DrawRectangle(D2D1::RectF(cx - 5.5f * s, cy - 5.5f * s, cx - 1.0f * s, cy - 1.0f * s), brush, 1.3f * s);
-        m_dcTarget->DrawRectangle(D2D1::RectF(cx + 1.0f * s, cy - 5.5f * s, cx + 5.5f * s, cy - 1.0f * s), brush, 1.3f * s);
-        m_dcTarget->DrawRectangle(D2D1::RectF(cx - 5.5f * s, cy + 1.0f * s, cx - 1.0f * s, cy + 5.5f * s), brush, 1.3f * s);
-        m_dcTarget->DrawRectangle(D2D1::RectF(cx + 1.0f * s, cy + 1.0f * s, cx + 5.5f * s, cy + 5.5f * s), brush, 1.3f * s);
+        m_dcTarget->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(cx - 5.5f * s, cy - 5.5f * s, cx - 1.0f * s, cy - 1.0f * s), 1.3f * s, 1.3f * s), brush, 1.35f * s, st);
+        m_dcTarget->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(cx + 1.0f * s, cy - 5.5f * s, cx + 5.5f * s, cy - 1.0f * s), 1.3f * s, 1.3f * s), m_brAccent.Get(), 1.35f * s, st);
+        m_dcTarget->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(cx - 5.5f * s, cy + 1.0f * s, cx - 1.0f * s, cy + 5.5f * s), 1.3f * s, 1.3f * s), brush, 1.35f * s, st);
+        m_dcTarget->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(cx + 1.0f * s, cy + 1.0f * s, cx + 5.5f * s, cy + 5.5f * s), 1.3f * s, 1.3f * s), brush, 1.35f * s, st);
         if (state_flag) {
-            m_dcTarget->FillEllipse(D2D1::Ellipse({r.right - 6.0f * s, r.top + 6.0f * s}, 3.5f * s, 3.5f * s), m_brAccent.Get());
+            m_dcTarget->FillEllipse(D2D1::Ellipse({r.right - 5.5f * s, r.top + 5.5f * s}, 3.4f * s, 3.4f * s), m_brAccent.Get());
         }
     } else if (kind == HitKind::AppMenu) {
-        // Original BrowseBai staggered 3-bar menu icon (clean, minimal, easy to recognize)
-        m_dcTarget->DrawLine({cx - 6.0f * s, cy - 4.2f * s}, {cx + 6.0f * s, cy - 4.2f * s}, brush, 1.6f * s);
-        m_dcTarget->DrawLine({cx - 3.5f * s, cy}, {cx + 6.0f * s, cy}, m_brAccent.Get(), 1.6f * s);
-        m_dcTarget->DrawLine({cx - 6.0f * s, cy + 4.2f * s}, {cx + 6.0f * s, cy + 4.2f * s}, brush, 1.6f * s);
+        // Original BrowseBai staggered 3-bar menu icon with round caps
+        m_dcTarget->DrawLine({cx - 6.0f * s, cy - 4.2f * s}, {cx + 6.0f * s, cy - 4.2f * s}, brush, 1.65f * s, st);
+        m_dcTarget->DrawLine({cx - 3.2f * s, cy}, {cx + 6.0f * s, cy}, m_brAccent.Get(), 1.65f * s, st);
+        m_dcTarget->DrawLine({cx - 6.0f * s, cy + 4.2f * s}, {cx + 6.0f * s, cy + 4.2f * s}, brush, 1.65f * s, st);
         if (state_flag) {
             m_dcTarget->FillEllipse(D2D1::Ellipse({r.right - 5.5f * s, r.top + 5.5f * s}, 3.4f * s, 3.4f * s), m_brOk.Get());
         }
     } else if (kind == HitKind::Settings) {
-        m_dcTarget->DrawEllipse(D2D1::Ellipse({cx, cy}, 3.2f * s, 3.2f * s), brush, 1.4f * s);
-        m_dcTarget->DrawEllipse(D2D1::Ellipse({cx, cy}, 6.0f * s, 6.0f * s), brush, 1.2f * s);
-        m_dcTarget->DrawLine({cx, cy - 7.5f * s}, {cx, cy - 5.5f * s}, brush, 1.8f * s);
-        m_dcTarget->DrawLine({cx, cy + 5.5f * s}, {cx, cy + 7.5f * s}, brush, 1.8f * s);
-        m_dcTarget->DrawLine({cx - 7.5f * s, cy}, {cx - 5.5f * s, cy}, brush, 1.8f * s);
-        m_dcTarget->DrawLine({cx + 5.5f * s, cy}, {cx + 7.5f * s, cy}, brush, 1.8f * s);
+        m_dcTarget->DrawEllipse(D2D1::Ellipse({cx, cy}, 3.0f * s, 3.0f * s), brush, 1.4f * s, st);
+        m_dcTarget->DrawEllipse(D2D1::Ellipse({cx, cy}, 5.8f * s, 5.8f * s), brush, 1.2f * s, st);
+        m_dcTarget->DrawLine({cx, cy - 7.3f * s}, {cx, cy - 5.3f * s}, brush, 1.7f * s, st);
+        m_dcTarget->DrawLine({cx, cy + 5.3f * s}, {cx, cy + 7.3f * s}, brush, 1.7f * s, st);
+        m_dcTarget->DrawLine({cx - 7.3f * s, cy}, {cx - 5.3f * s, cy}, brush, 1.7f * s, st);
+        m_dcTarget->DrawLine({cx + 5.3f * s, cy}, {cx + 7.3f * s, cy}, brush, 1.7f * s, st);
         if (state_flag) {
             m_dcTarget->FillEllipse(D2D1::Ellipse({r.right - 6.0f * s, r.top + 6.0f * s}, 3.5f * s, 3.5f * s), m_brOk.Get());
         }
@@ -729,11 +782,18 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
         const D2D1_ROUNDED_RECT pill = D2D1::RoundedRect(
             D2D1::RectF(pill_left, tab_h + 6.0f * s, pill_right, chrome_h - 6.0f * s), 14.0f * s, 14.0f * s);
         m_dcTarget->FillRoundedRectangle(pill, m_brPill.Get());
-        m_dcTarget->DrawRoundedRectangle(
-            pill, (active_tab && active_tab->is_private) ? m_brPrivate.Get() : m_brPillBorder.Get(), 1.0f);
+        ID2D1Brush* pill_border = (active_tab && active_tab->is_private)
+            ? m_brPrivate.Get()
+            : (state.url_focused ? m_brAccent.Get() : m_brPillBorder.Get());
+        m_dcTarget->DrawRoundedRectangle(pill, pill_border, state.url_focused ? 1.4f : 1.0f);
 
         DrawSecurityIcon(state.url_security,
                          D2D1::RectF(pill_left + 8.0f * s, tab_h + 6.0f * s, pill_left + 28.0f * s, chrome_h - 6.0f * s));
+
+        if (pinned_n > 0) {
+            const float div_x = wf - 150.0f * s;
+            m_dcTarget->DrawLine({div_x, tab_h + 11.0f * s}, {div_x, chrome_h - 11.0f * s}, m_brPillBorder.Get(), 1.0f);
+        }
 
         // Bookmarks Bar strip
         if (state.show_bookmarks_bar) {
@@ -848,14 +908,26 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
                 const bool tab_hovered = hovered ||
                     ((state.hover.kind == HitKind::TabClose || state.hover.kind == HitKind::TabMute) &&
                      state.hover.index == hreg.index);
-                if (active || tab_hovered) {
-                    m_dcTarget->FillRoundedRectangle(D2D1::RoundedRect(hreg.rect, 8.0f * s, 8.0f * s),
-                                                     active ? m_brTabActive.Get() : m_brTabHover.Get());
-                }
                 if (active) {
+                    // Seamless active tab merging smoothly into the nav bar
+                    m_dcTarget->FillRoundedRectangle(D2D1::RoundedRect(hreg.rect, 8.0f * s, 8.0f * s), m_brNav.Get());
                     m_dcTarget->FillRectangle(
-                        D2D1::RectF(hreg.rect.left + 8.0f * s, hreg.rect.top, hreg.rect.right - 8.0f * s, hreg.rect.top + 2.0f * s),
+                        D2D1::RectF(hreg.rect.left, hreg.rect.bottom - 8.0f * s, hreg.rect.right, hreg.rect.bottom + 1.0f),
+                        m_brNav.Get());
+                    m_dcTarget->FillRoundedRectangle(
+                        D2D1::RoundedRect(
+                            D2D1::RectF(hreg.rect.left + 10.0f * s, hreg.rect.top, hreg.rect.right - 10.0f * s, hreg.rect.top + 2.2f * s),
+                            1.1f * s, 1.1f * s),
                         tab->is_private ? m_brPrivate.Get() : m_brAccent.Get());
+                } else if (tab_hovered) {
+                    D2D1_RECT_F hr = hreg.rect;
+                    hr.bottom -= 3.0f * s;
+                    m_dcTarget->FillRoundedRectangle(D2D1::RoundedRect(hr, 7.0f * s, 7.0f * s), m_brTabHover.Get());
+                } else if (hreg.index + 1 != active_idx && hreg.index + 1 < static_cast<int>(state.tabs->Tabs().size())) {
+                    m_dcTarget->DrawLine(
+                        {hreg.rect.right + 1.5f * s, hreg.rect.top + 8.0f * s},
+                        {hreg.rect.right + 1.5f * s, hreg.rect.bottom - 8.0f * s},
+                        m_brPillBorder.Get(), 1.0f);
                 }
 
                 // Favicon (if decoded)
@@ -905,8 +977,11 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
                                    : (hreg.kind == HitKind::Forward) ? (active_tab && active_tab->can_go_forward)
                                    : true;
                 if (hovered && enabled) {
-                    m_dcTarget->FillRoundedRectangle(D2D1::RoundedRect(hreg.rect, 6.0f * s, 6.0f * s),
-                                                     hreg.kind == HitKind::FindClose ? m_brDanger.Get() : m_brTabActive.Get());
+                    const D2D1_ROUNDED_RECT bpill = D2D1::RoundedRect(hreg.rect, 7.0f * s, 7.0f * s);
+                    m_dcTarget->FillRoundedRectangle(bpill, hreg.kind == HitKind::FindClose ? m_brDanger.Get() : m_brTabActive.Get());
+                    if (hreg.kind != HitKind::FindClose) {
+                        m_dcTarget->DrawRoundedRectangle(bpill, m_brPillBorder.Get(), 1.0f);
+                    }
                 }
                 bool flag = false;
                 if (hreg.kind == HitKind::Bookmark) flag = state.active_bookmarked;

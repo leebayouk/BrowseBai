@@ -2,6 +2,7 @@
 #include <windowsx.h>
 #include <commctrl.h>
 #include <dwmapi.h>
+#include <shellapi.h>
 #include <shobjidl.h>
 #include <wrl/client.h>
 
@@ -434,6 +435,7 @@ private:
         st.update_available = m_lastUpdate.update_available;
         st.active_bookmarked = (m_tabs && m_tabs->IsActiveTabBookmarked());
         st.show_zoom_pill = ShowZoomPill();
+        st.url_focused = (m_urlEdit && GetFocus() == m_urlEdit);
         st.active_zoom = m_tabs ? m_tabs->ActiveZoomFactor() : 1.0;
         st.tab_scroll_x = m_tabScrollX;
         st.load_anim_phase = m_loadAnimPhase;
@@ -499,6 +501,8 @@ private:
         AppMenuState st;
         st.bookmarks_bar_visible = m_config.show_bookmarks_bar;
         st.update_available = m_lastUpdate.update_available;
+        st.has_audible_tab = (m_tabs && m_tabs->HasAnyAudibleTab());
+        st.all_audible_muted = (m_tabs && m_tabs->AreAllAudibleMuted());
         st.zoom_percent = static_cast<int>(std::lround((m_tabs ? m_tabs->ActiveZoomFactor() : 1.0) * 100.0));
         st.dpi_scale = m_renderer.Metrics().scale;
 
@@ -522,6 +526,9 @@ private:
                 break;
             case AppMenuCommand::NewPrivateTab:
                 m_tabs->CreateTab(m_config.home_url, true, true);
+                break;
+            case AppMenuCommand::ReopenClosedTab:
+                m_tabs->ReopenClosedTab();
                 break;
             case AppMenuCommand::ToggleBookmarksBarOn:
                 m_config.show_bookmarks_bar = true;
@@ -584,6 +591,16 @@ private:
             case AppMenuCommand::TabSwitcher:
                 ShowTabSwitcher();
                 break;
+            case AppMenuCommand::PictureInPicture:
+                m_tabs->TriggerActivePictureInPicture();
+                break;
+            case AppMenuCommand::ToggleMuteAll:
+                m_tabs->ToggleMuteAllAudibleTabs();
+                break;
+            case AppMenuCommand::CheckUpdates:
+                m_tabs->OpenOrFocusInternalTab(kSettingsUrlW);
+                StartUpdateCheckAsync(true);
+                break;
             case AppMenuCommand::DevTools:
                 m_tabs->OpenDevTools();
                 break;
@@ -624,7 +641,7 @@ private:
                 continue;
             }
             m_tabSwitchIndices.push_back(i);
-            std::wstring row = (t->is_suspended ? L"[zZ] " : L"") + t->title + L"  —  " + t->url;
+            std::wstring row = (t->is_suspended ? L"[zZ] " : L"") + t->title + L"  \u2014  " + t->url;
             SendMessageW(m_tabSwitchList, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(row.c_str()));
         }
         if (!m_tabSwitchIndices.empty()) {
@@ -709,6 +726,8 @@ private:
     void CreateChildControls() {
         m_editBgBrush = CreateSolidBrush(RGB(28, 34, 46));
         m_hoverBgBrush = CreateSolidBrush(RGB(20, 26, 36));
+        m_acSelBgBrush = CreateSolidBrush(RGB(30, 39, 56));
+        m_acAccentBrush = CreateSolidBrush(RGB(56, 189, 248));
         RecreateEditFonts();
 
         m_urlEdit = CreateWindowExW(
@@ -1737,7 +1756,7 @@ private:
                         const auto& t = m_tabs->Tabs()[static_cast<size_t>(hit.index)];
                         const std::string host = ExtractHost(WideToUtf8(t->url));
                         std::wstring tip = t->title;
-                        if (!host.empty()) tip += L" — " + Utf8ToWide(host);
+                        if (!host.empty()) tip += L" \u2014 " + Utf8ToWide(host);
                         UpdateTooltipText(tip.c_str());
                     } else if (hit.kind == HitKind::BookmarkBarItem && hit.index >= 0 && hit.index < static_cast<int>(m_config.bookmarks.size())) {
                         const auto& bm = m_config.bookmarks[static_cast<size_t>(hit.index)];
@@ -1933,7 +1952,8 @@ private:
                 const int code = HIWORD(wp);
                 if (cid == kUrlEditId) {
                     if (code == EN_CHANGE) UpdateAutocomplete();
-                    else if (code == EN_KILLFOCUS) HideAutocomplete();
+                    else if (code == EN_SETFOCUS) InvalidateAllChrome();
+                    else if (code == EN_KILLFOCUS) { HideAutocomplete(); InvalidateAllChrome(); }
                 } else if (cid == kAutoCompleteId && (code == LBN_SELCHANGE || code == LBN_DBLCLK)) {
                     AcceptAutocompleteSelection();
                 }
@@ -1981,21 +2001,17 @@ private:
                     const bool selected = (dis->itemState & ODS_SELECTED) != 0;
                     HDC dc = dis->hDC;
                     RECT r = dis->rcItem;
-                    HBRUSH bg = CreateSolidBrush(selected ? RGB(30, 39, 56) : RGB(20, 26, 36));
-                    FillRect(dc, &r, bg);
-                    DeleteObject(bg);
+                    FillRect(dc, &r, selected ? m_acSelBgBrush : m_hoverBgBrush);
                     if (selected) {
                         RECT bar{r.left, r.top + 4, r.left + 3, r.bottom - 4};
-                        HBRUSH acc = CreateSolidBrush(RGB(56, 189, 248));
-                        FillRect(dc, &bar, acc);
-                        DeleteObject(acc);
+                        FillRect(dc, &bar, m_acAccentBrush);
                     }
                     SetBkMode(dc, TRANSPARENT);
                     HGDIOBJ old_f = SelectObject(dc, m_editFont);
                     const int pad_x = static_cast<int>(12.0f * m_renderer.Metrics().scale);
                     const int mid_y = (r.top + r.bottom) / 2;
                     std::wstring title = Utf8ToWide(item.title.empty() ? item.url : item.title);
-                    if (item.is_bookmark) title = L"★  " + title;
+                    title = (item.is_bookmark ? L"\u2605  " : L"\u25F7  ") + title;
                     std::wstring url = Utf8ToWide(item.url);
 
                     RECT tr{r.left + pad_x, r.top + 2, r.right - pad_x, mid_y + 1};
@@ -2161,6 +2177,8 @@ private:
                 FlushConfigSave();
                 if (m_editBgBrush) DeleteObject(m_editBgBrush);
                 if (m_hoverBgBrush) DeleteObject(m_hoverBgBrush);
+                if (m_acSelBgBrush) DeleteObject(m_acSelBgBrush);
+                if (m_acAccentBrush) DeleteObject(m_acAccentBrush);
                 if (m_editFont) DeleteObject(m_editFont);
                 PostQuitMessage(0);
                 return 0;
@@ -2379,6 +2397,8 @@ private:
     WNDPROC m_origFindProc = nullptr;
     HBRUSH m_editBgBrush = nullptr;
     HBRUSH m_hoverBgBrush = nullptr;
+    HBRUSH m_acSelBgBrush = nullptr;
+    HBRUSH m_acAccentBrush = nullptr;
     HFONT m_editFont = nullptr;
     UINT m_dpi = 96;
 

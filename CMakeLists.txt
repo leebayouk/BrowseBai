@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(BrowseBai VERSION 1.5.0 LANGUAGES CXX)
+project(BrowseBai VERSION 1.5.1 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -42,6 +42,10 @@ if(WIN32)
     )
 
     target_compile_definitions(BrowseBai PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
+    if(MSVC)
+        target_compile_options(BrowseBai PRIVATE /utf-8)
+        target_compile_options(BrowseBaiTests PRIVATE /utf-8)
+    endif()
 
     target_link_libraries(BrowseBai PRIVATE
         "${WEBVIEW2_DIR}/build/native/x64/WebView2Loader.dll.lib"

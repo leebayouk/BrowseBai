@@ -112,6 +112,7 @@ struct ChromeRenderState {
     bool update_available = false;
     bool active_bookmarked = false;
     bool show_zoom_pill = false;
+    bool url_focused = false;
     double active_zoom = 1.0;
     float tab_scroll_x = 0.0f;
     float load_anim_phase = 0.0f;
@@ -201,6 +202,9 @@ private:
     Microsoft::WRL::ComPtr<ID2D1PathGeometry> m_speakerCone;
     Microsoft::WRL::ComPtr<ID2D1PathGeometry> m_speakerArc1;
     Microsoft::WRL::ComPtr<ID2D1PathGeometry> m_speakerArc2;
+    Microsoft::WRL::ComPtr<ID2D1PathGeometry> m_reloadArc;
+    Microsoft::WRL::ComPtr<ID2D1PathGeometry> m_bookmarkGeom;
+    Microsoft::WRL::ComPtr<ID2D1StrokeStyle> m_roundStroke;
 
     // Cached brushes
     Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> m_brNav;
