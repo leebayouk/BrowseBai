@@ -1907,6 +1907,10 @@ private:
             m_tabs->PushSnapshotToInternalTabs();
             return;
         }
+        if (action == "refresh_extensions_quiet") {
+            RefreshExtensionsAndMaybeDetect(false);
+            return;
+        }
         if (action == "scan_extensions") {
             m_bannerNotice = L"Scanning PC for extensions...";
             m_tabs->PushSnapshotToInternalTabs();
@@ -1921,8 +1925,10 @@ private:
             LayoutControls();
             InvalidateAllChrome();
             for (const auto& ext : all) {
-                m_tabs->InstallExtensionFromFolder(ext.folder_path, [this](bool, const std::wstring& msg) {
+                const auto folder = ext.folder_path;
+                m_tabs->InstallExtensionFromFolder(folder, [this, folder](bool ok, const std::wstring& msg) {
                     m_bannerNotice = msg;
+                    if (ok) RememberSavedExtensionFolder(folder);
                     RefreshExtensionsAndMaybeDetect(false);
                 });
             }
@@ -2001,9 +2007,7 @@ private:
                     m_config.pinned_extensions.erase(it);
                 }
                 ScheduleConfigSave();
-                SyncNativeMessagingHostsToEdge();
-        RebuildPinnedExtensionBadges();
-        RebuildQuickLinkIcons();
+                RebuildPinnedExtensionBadges();
                 LayoutControls();
                 InvalidateAllChrome();
                 m_tabs->PushSnapshotToInternalTabs();
@@ -2024,6 +2028,7 @@ private:
                     }
                     auto pit = std::find(m_config.pinned_extensions.begin(), m_config.pinned_extensions.end(), value);
                     if (pit != m_config.pinned_extensions.end()) m_config.pinned_extensions.erase(pit);
+                    ForgetSavedExtensionFolder(value, removed_name);
                     PurgeStagedExtensionFiles(value, removed_name);
                     m_renderer.PruneExtensionIcon(target_id_w);
                     ScheduleConfigSave();

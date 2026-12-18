@@ -12,8 +12,6 @@
 
 namespace browsebai {
 
-namespace {
-
 std::string Trim(std::string_view sv) {
     size_t start = 0;
     while (start < sv.size() && std::isspace(static_cast<unsigned char>(sv[start]))) {
@@ -25,6 +23,8 @@ std::string Trim(std::string_view sv) {
     }
     return std::string(sv.substr(start, end - start));
 }
+
+namespace {
 
 std::string ToLowerAscii(std::string_view sv) {
     std::string out(sv);

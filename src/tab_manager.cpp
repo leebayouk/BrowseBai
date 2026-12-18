@@ -2029,6 +2029,12 @@ void TabManager::OpenToolbarFlyout(HINSTANCE hInst, int anchor_right_x, int anch
                         }).Get(), &m_popupNavTok);
 
                 m_extPopupWebView->NavigateToString(Utf8ToWide(html).c_str());
+                if (!m_profileNotified) {
+                    m_profileNotified = true;
+                    if (m_onProfileReady) m_onProfileReady();
+                } else if (m_extPopupId == L"__flyout:extensions" && m_onInternalAction) {
+                    m_onInternalAction("refresh_extensions_quiet", "");
+                }
                 return S_OK;
             }).Get());
 }
@@ -2221,6 +2227,10 @@ void TabManager::OpenExtensionPopup(HINSTANCE hInst, int anchor_right_x, int anc
                     m_extPopupWebView->Navigate(url.c_str());
                 } else {
                     m_extPopupWebView->NavigateToString(Utf8ToWide(fallback_html).c_str());
+                }
+                if (!m_profileNotified) {
+                    m_profileNotified = true;
+                    if (m_onProfileReady) m_onProfileReady();
                 }
                 return S_OK;
             }).Get());
@@ -2763,6 +2773,9 @@ ComPtr<ICoreWebView2Profile> TabManager::GetActiveProfile() const {
     }
     if (m_pooledWebView) {
         if (auto p = extract_profile(m_pooledWebView.Get())) return p;
+    }
+    if (m_extPopupWebView) {
+        if (auto p = extract_profile(m_extPopupWebView.Get())) return p;
     }
     return nullptr;
 }
