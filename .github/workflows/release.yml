@@ -63,7 +63,7 @@ jobs:
       - name: Package release ZIP and SHA256SUMS.txt
         shell: pwsh
         run: |
-          $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } else { "v1.0.0-dev" }
+          $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } else { "v1.0.1-dev" }
           $stage = "dist/BrowseBai"
           New-Item -ItemType Directory -Force -Path "$stage/filters" | Out-Null
           Copy-Item "build/Release/BrowseBai.exe" "$stage/BrowseBai.exe"
@@ -79,7 +79,7 @@ jobs:
           Get-Content "dist/SHA256SUMS.txt"
 
       - name: Upload build artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: BrowseBai-win64
           path: |
@@ -88,7 +88,7 @@ jobs:
 
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           files: |
             dist/*.zip

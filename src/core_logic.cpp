@@ -47,6 +47,51 @@ std::string UrlEncode(std::string_view sv) {
     return out;
 }
 
+int HexVal(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
+std::vector<uint8_t> DecodeBase64(std::string_view input) {
+    static constexpr int8_t kTable[256] = {
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,62,-1,-1,-1,63,
+        52,53,54,55,56,57,58,59,60,61,-1,-1,-1,-1,-1,-1,
+        -1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9,10,11,12,13,14,
+        15,16,17,18,19,20,21,22,23,24,25,-1,-1,-1,-1,-1,
+        -1,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,
+        41,42,43,44,45,46,47,48,49,50,51,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1
+    };
+
+    std::vector<uint8_t> out;
+    out.reserve((input.size() * 3) / 4);
+    uint32_t val = 0;
+    int valb = -8;
+    for (unsigned char c : input) {
+        if (c == '=') break;
+        const int8_t d = kTable[c];
+        if (d == -1) continue;
+        val = (val << 6) | static_cast<uint32_t>(d);
+        valb += 6;
+        if (valb >= 0) {
+            out.push_back(static_cast<uint8_t>((val >> valb) & 0xFF));
+            valb -= 8;
+        }
+    }
+    return out;
+}
+
 bool HasScheme(std::string_view s) {
     const size_t pos = s.find("://");
     if (pos == std::string_view::npos || pos == 0) {
@@ -209,6 +254,55 @@ bool ShouldSuspendTab(const TabSuspendState& state, uint64_t now_ms, uint64_t id
         return false;
     }
     return (now_ms - state.last_active_ms) >= idle_threshold_ms;
+}
+
+std::optional<DecodedDataUri> DecodeDataUri(std::string_view uri) {
+    if (!uri.starts_with("data:")) return std::nullopt;
+    const size_t comma = uri.find(',');
+    if (comma == std::string_view::npos) return std::nullopt;
+
+    const std::string_view meta = uri.substr(5, comma - 5);
+    const std::string_view payload = uri.substr(comma + 1);
+
+    bool is_base64 = false;
+    std::string mime = "text/plain";
+    if (!meta.empty()) {
+        std::string meta_str(meta);
+        const std::string lower_meta = ToLowerAscii(meta);
+        const size_t b64_pos = lower_meta.rfind(";base64");
+        if (b64_pos != std::string::npos && b64_pos + 7 == lower_meta.size()) {
+            is_base64 = true;
+            meta_str.resize(b64_pos);
+        }
+        const size_t semi = meta_str.find(';');
+        if (semi != std::string::npos) {
+            meta_str.resize(semi);
+        }
+        if (!meta_str.empty()) {
+            mime = meta_str;
+        }
+    }
+
+    DecodedDataUri out;
+    out.mime_type = std::move(mime);
+    if (is_base64) {
+        out.bytes = DecodeBase64(payload);
+    } else {
+        out.bytes.reserve(payload.size());
+        for (size_t i = 0; i < payload.size(); ++i) {
+            if (payload[i] == '%' && i + 2 < payload.size()) {
+                const int hi = HexVal(payload[i + 1]);
+                const int lo = HexVal(payload[i + 2]);
+                if (hi >= 0 && lo >= 0) {
+                    out.bytes.push_back(static_cast<uint8_t>((hi << 4) | lo));
+                    i += 2;
+                    continue;
+                }
+            }
+            out.bytes.push_back(static_cast<uint8_t>(payload[i]));
+        }
+    }
+    return out;
 }
 
 } // namespace browsebai

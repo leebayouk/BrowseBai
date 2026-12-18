@@ -30,6 +30,8 @@ bool DownloadTextHttps(const std::wstring& host, const std::wstring& path, std::
                                             WINHTTP_FLAG_SECURE);
     bool ok = false;
     if (hRequest) {
+        DWORD redirect = WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS;
+        WinHttpSetOption(hRequest, WINHTTP_OPTION_REDIRECT_POLICY, &redirect, sizeof(redirect));
         DWORD timeout = 15000;
         WinHttpSetOption(hRequest, WINHTTP_OPTION_CONNECT_TIMEOUT, &timeout, sizeof(timeout));
         WinHttpSetOption(hRequest, WINHTTP_OPTION_RECEIVE_TIMEOUT, &timeout, sizeof(timeout));

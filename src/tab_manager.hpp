@@ -34,9 +34,9 @@ struct BrowserTab {
 class TabManager {
 public:
     TabManager(HWND parent_hwnd, AppConfig& config, AdblockEngine& adblock);
-    ~TabManager() = default;
+    ~TabManager();
 
-    void Initialize(std::function<void()> on_state_changed);
+    void Initialize(std::function<void(bool sync_url_bar)> on_state_changed);
     int CreateTab(const std::wstring& initial_url, bool activate = true);
     void CloseTab(int index);
     void ActivateTab(int index);
@@ -58,7 +58,7 @@ public:
 private:
     void AttachWebViewToTab(int tab_id);
     BrowserTab* FindTabById(int tab_id);
-    void NotifyChanged();
+    void NotifyChanged(bool sync_url_bar);
 
     HWND m_hwnd = nullptr;
     AppConfig& m_config;
@@ -69,7 +69,8 @@ private:
     int m_activeIndex = -1;
     int m_nextTabId = 1;
     bool m_envReady = false;
-    std::function<void()> m_onStateChanged;
+    std::shared_ptr<std::atomic<bool>> m_alive;
+    std::function<void(bool)> m_onStateChanged;
 };
 
 } // namespace browsebai

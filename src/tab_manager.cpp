@@ -43,12 +43,51 @@ std::wstring JsEscape(const std::string& s) {
     return out;
 }
 
+ComPtr<ICoreWebView2WebResourceResponse> BuildBlockedResponse(
+    ICoreWebView2Environment* env,
+    const std::string& redirect_data_uri) {
+    ComPtr<ICoreWebView2WebResourceResponse> resp;
+    if (!redirect_data_uri.empty()) {
+        if (const auto decoded = DecodeDataUri(redirect_data_uri)) {
+            ComPtr<IStream> stream;
+            stream.Attach(SHCreateMemStream(
+                decoded->bytes.empty() ? nullptr : decoded->bytes.data(),
+                static_cast<UINT>(decoded->bytes.size())));
+            if (stream) {
+                const std::wstring headers = L"Content-Type: " + Utf8ToWide(decoded->mime_type) +
+                                             L"\r\nAccess-Control-Allow-Origin: *";
+                if (SUCCEEDED(env->CreateWebResourceResponse(
+                        stream.Get(), 200, L"OK", headers.c_str(), &resp)) && resp) {
+                    return resp;
+                }
+            }
+        }
+    }
+    env->CreateWebResourceResponse(nullptr, 204, L"No Content", L"", &resp);
+    return resp;
+}
+
 } // namespace
 
 TabManager::TabManager(HWND parent_hwnd, AppConfig& config, AdblockEngine& adblock)
-    : m_hwnd(parent_hwnd), m_config(config), m_adblock(adblock) {}
+    : m_hwnd(parent_hwnd),
+      m_config(config),
+      m_adblock(adblock),
+      m_alive(std::make_shared<std::atomic<bool>>(true)) {}
 
-void TabManager::Initialize(std::function<void()> on_state_changed) {
+TabManager::~TabManager() {
+    if (m_alive) {
+        m_alive->store(false, std::memory_order_release);
+    }
+    for (auto& tab : m_tabs) {
+        if (tab && tab->controller) {
+            tab->controller->Close();
+        }
+    }
+    m_tabs.clear();
+}
+
+void TabManager::Initialize(std::function<void(bool sync_url_bar)> on_state_changed) {
     m_onStateChanged = std::move(on_state_changed);
 
     auto options = Microsoft::WRL::Make<CoreWebView2EnvironmentOptions>();
@@ -56,12 +95,14 @@ void TabManager::Initialize(std::function<void()> on_state_changed) {
         L"--disable-background-networking --disable-sync --disable-features=msEdgeSidebarV2");
 
     const auto profile_dir = GetAppDataDir() / L"Profile";
+    auto alive = m_alive;
     CreateCoreWebView2EnvironmentWithOptions(
         nullptr,
         profile_dir.c_str(),
         options.Get(),
         Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>(
-            [this](HRESULT result, ICoreWebView2Environment* env) -> HRESULT {
+            [this, alive](HRESULT result, ICoreWebView2Environment* env) -> HRESULT {
+                if (!alive->load(std::memory_order_acquire)) return S_OK;
                 if (FAILED(result) || !env) {
                     MessageBoxW(m_hwnd,
                                 L"Microsoft Edge WebView2 Runtime was not found. Please install the Evergreen WebView2 Runtime.",
@@ -98,7 +139,7 @@ int TabManager::CreateTab(const std::wstring& initial_url, bool activate) {
     if (m_envReady) {
         AttachWebViewToTab(tab_id);
     }
-    NotifyChanged();
+    NotifyChanged(true);
     return idx;
 }
 
@@ -143,15 +184,20 @@ void TabManager::ActivateTab(int index) {
             }
         }
     }
-    NotifyChanged();
+    NotifyChanged(true);
 }
 
 void TabManager::AttachWebViewToTab(int tab_id) {
     if (!m_env) return;
+    auto alive = m_alive;
     m_env->CreateCoreWebView2Controller(
         m_hwnd,
         Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
-            [this, tab_id](HRESULT result, ICoreWebView2Controller* controller) -> HRESULT {
+            [this, alive, tab_id](HRESULT result, ICoreWebView2Controller* controller) -> HRESULT {
+                if (!alive->load(std::memory_order_acquire)) {
+                    if (controller) controller->Close();
+                    return S_OK;
+                }
                 if (FAILED(result) || !controller) return result;
                 BrowserTab* tab = FindTabById(tab_id);
                 if (!tab) {
@@ -187,8 +233,8 @@ void TabManager::AttachWebViewToTab(int tab_id) {
                 EventRegistrationToken tok{};
                 tab->webview->add_WebResourceRequested(
                     Callback<ICoreWebView2WebResourceRequestedEventHandler>(
-                        [this, tab_id](ICoreWebView2*, ICoreWebView2WebResourceRequestedEventArgs* args) -> HRESULT {
-                            if (!m_config.adblock_enabled) return S_OK;
+                        [this, alive, tab_id](ICoreWebView2*, ICoreWebView2WebResourceRequestedEventArgs* args) -> HRESULT {
+                            if (!alive->load(std::memory_order_acquire) || !m_config.adblock_enabled) return S_OK;
                             BrowserTab* t = FindTabById(tab_id);
                             if (!t) return S_OK;
 
@@ -215,13 +261,12 @@ void TabManager::AttachWebViewToTab(int tab_id) {
                             const auto dec = m_adblock.CheckRequest(
                                 WideToUtf8(uri_w), page_utf8, MapResourceContext(ctx));
                             if (dec.blocked) {
-                                ComPtr<ICoreWebView2WebResourceResponse> resp;
-                                if (SUCCEEDED(m_env->CreateWebResourceResponse(
-                                        nullptr, 204, L"No Content", L"", &resp)) && resp) {
+                                auto resp = BuildBlockedResponse(m_env.Get(), dec.redirect_data_uri);
+                                if (resp) {
                                     args->put_Response(resp.Get());
                                     t->blocked_count.fetch_add(1, std::memory_order_relaxed);
                                     if (ActiveTab() == t) {
-                                        NotifyChanged();
+                                        NotifyChanged(false);
                                     }
                                 }
                             }
@@ -230,7 +275,8 @@ void TabManager::AttachWebViewToTab(int tab_id) {
 
                 tab->webview->add_NavigationStarting(
                     Callback<ICoreWebView2NavigationStartingEventHandler>(
-                        [this, tab_id](ICoreWebView2*, ICoreWebView2NavigationStartingEventArgs* args) -> HRESULT {
+                        [this, alive, tab_id](ICoreWebView2*, ICoreWebView2NavigationStartingEventArgs* args) -> HRESULT {
+                            if (!alive->load(std::memory_order_acquire)) return S_OK;
                             BrowserTab* t = FindTabById(tab_id);
                             if (!t) return S_OK;
                             LPWSTR uri_raw = nullptr;
@@ -240,13 +286,14 @@ void TabManager::AttachWebViewToTab(int tab_id) {
                             }
                             t->is_loading = true;
                             t->blocked_count.store(0, std::memory_order_relaxed);
-                            NotifyChanged();
+                            NotifyChanged(true);
                             return S_OK;
                         }).Get(), &tok);
 
                 tab->webview->add_NavigationCompleted(
                     Callback<ICoreWebView2NavigationCompletedEventHandler>(
-                        [this, tab_id](ICoreWebView2* sender, ICoreWebView2NavigationCompletedEventArgs*) -> HRESULT {
+                        [this, alive, tab_id](ICoreWebView2* sender, ICoreWebView2NavigationCompletedEventArgs*) -> HRESULT {
+                            if (!alive->load(std::memory_order_acquire)) return S_OK;
                             BrowserTab* t = FindTabById(tab_id);
                             if (!t) return S_OK;
                             t->is_loading = false;
@@ -286,27 +333,32 @@ void TabManager::AttachWebViewToTab(int tab_id) {
                                 }
                             }
 
-                            NotifyChanged();
+                            NotifyChanged(true);
                             return S_OK;
                         }).Get(), &tok);
 
                 tab->webview->add_DocumentTitleChanged(
                     Callback<ICoreWebView2DocumentTitleChangedEventHandler>(
-                        [this, tab_id](ICoreWebView2* sender, IUnknown*) -> HRESULT {
+                        [this, alive, tab_id](ICoreWebView2* sender, IUnknown*) -> HRESULT {
+                            if (!alive->load(std::memory_order_acquire)) return S_OK;
                             BrowserTab* t = FindTabById(tab_id);
                             if (!t) return S_OK;
                             LPWSTR title_raw = nullptr;
                             if (SUCCEEDED(sender->get_DocumentTitle(&title_raw)) && title_raw) {
                                 t->title = title_raw[0] ? title_raw : L"New Tab";
                                 CoTaskMemFree(title_raw);
-                                NotifyChanged();
+                                if (!m_config.history.empty() && m_config.history.back().url == t->url) {
+                                    m_config.history.back().title = t->title;
+                                }
+                                NotifyChanged(false);
                             }
                             return S_OK;
                         }).Get(), &tok);
 
                 tab->webview->add_NewWindowRequested(
                     Callback<ICoreWebView2NewWindowRequestedEventHandler>(
-                        [this](ICoreWebView2*, ICoreWebView2NewWindowRequestedEventArgs* args) -> HRESULT {
+                        [this, alive](ICoreWebView2*, ICoreWebView2NewWindowRequestedEventArgs* args) -> HRESULT {
+                            if (!alive->load(std::memory_order_acquire)) return S_OK;
                             LPWSTR uri_raw = nullptr;
                             if (SUCCEEDED(args->get_Uri(&uri_raw)) && uri_raw) {
                                 std::wstring target(uri_raw);
@@ -330,7 +382,7 @@ void TabManager::NavigateActive(const std::wstring& raw_input) {
     if (tab->webview) {
         tab->webview->Navigate(tab->url.c_str());
     }
-    NotifyChanged();
+    NotifyChanged(true);
 }
 
 void TabManager::GoBack() {
@@ -380,7 +432,7 @@ void TabManager::CheckIdleSuspension() {
         }
     }
     if (changed) {
-        NotifyChanged();
+        NotifyChanged(false);
     }
 }
 
@@ -399,7 +451,7 @@ bool TabManager::ToggleSiteShield() {
     if (tab->webview) {
         tab->webview->Reload();
     }
-    NotifyChanged();
+    NotifyChanged(false);
     return true;
 }
 
@@ -428,9 +480,9 @@ const BrowserTab* TabManager::ActiveTab() const {
     return m_tabs[m_activeIndex].get();
 }
 
-void TabManager::NotifyChanged() {
+void TabManager::NotifyChanged(bool sync_url_bar) {
     if (m_onStateChanged) {
-        m_onStateChanged();
+        m_onStateChanged(sync_url_bar);
     }
 }
 

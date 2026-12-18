@@ -24,6 +24,11 @@ struct TabSuspendState {
     uint64_t last_active_ms = 0;
 };
 
+struct DecodedDataUri {
+    std::string mime_type;
+    std::vector<uint8_t> bytes;
+};
+
 std::string NormalizeAddressInput(std::string_view raw_input,
                                   std::string_view search_template = "https://duckduckgo.com/?q=");
 
@@ -37,5 +42,7 @@ std::optional<std::string> ParseSha256SumsForFile(std::string_view sums_content,
                                                   std::string_view target_filename);
 
 bool ShouldSuspendTab(const TabSuspendState& state, uint64_t now_ms, uint64_t idle_threshold_ms);
+
+std::optional<DecodedDataUri> DecodeDataUri(std::string_view uri);
 
 } // namespace browsebai
