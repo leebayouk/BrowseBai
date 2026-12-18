@@ -533,18 +533,29 @@ private:
     void DeduplicateInstalledExtensions(const std::string& preferred_id = "") {
         if (!m_tabs || m_cachedExtensions.empty()) return;
 
-        // 1. Prune stale/missing IDs from pinned_extensions so uninstalled copies never linger
+        // 1. Collect identities with disk manifest "key" status so official Store copies always win over old unpacked copies
         std::unordered_set<std::string> valid_ids;
         std::vector<ExtensionIdentity> identities;
         identities.reserve(m_cachedExtensions.size());
         for (const auto& e : m_cachedExtensions) {
             const std::string eid = WideToUtf8(e.id);
             valid_ids.insert(eid);
-            identities.push_back({eid, WideToUtf8(e.name)});
+            const auto meta = ResolveExtensionDiskMetadata(e.id, e.name);
+            identities.push_back({eid, WideToUtf8(e.name), meta.has_key});
         }
 
         const auto dup_ids = FindDuplicateExtensionIds(identities, preferred_id);
         std::unordered_set<std::string> dup_set(dup_ids.begin(), dup_ids.end());
+
+        // 2. Prune stale, missing, or duplicate IDs from pinned_extensions and preserve pin on the surviving copy
+        std::unordered_set<std::string> pinned_dup_names;
+        for (const auto& e : m_cachedExtensions) {
+            const std::string eid = WideToUtf8(e.id);
+            if (dup_set.contains(eid) &&
+                std::find(m_config.pinned_extensions.begin(), m_config.pinned_extensions.end(), eid) != m_config.pinned_extensions.end()) {
+                pinned_dup_names.insert(ToLowerAsciiStr(WideToUtf8(e.name)));
+            }
+        }
 
         bool pins_changed = false;
         std::vector<std::string> clean_pins;
@@ -557,20 +568,34 @@ private:
             seen_pin_ids.insert(pid);
             clean_pins.push_back(pid);
         }
+        // If a duplicate copy was pinned and the surviving official copy wasn't pinned yet, pin the surviving copy
+        for (const auto& e : m_cachedExtensions) {
+            const std::string eid = WideToUtf8(e.id);
+            const std::string ename = ToLowerAsciiStr(WideToUtf8(e.name));
+            if (!dup_set.contains(eid) && pinned_dup_names.contains(ename) && !seen_pin_ids.contains(eid)) {
+                seen_pin_ids.insert(eid);
+                clean_pins.push_back(eid);
+                pins_changed = true;
+            }
+        }
         if (pins_changed) {
             m_config.pinned_extensions = std::move(clean_pins);
             ScheduleConfigSave();
         }
 
-        // 2. Automatically remove duplicate same-name copies from WebView2 (e.g. old unpacked MDM + official Store MDM)
+        // 3. Immediately strip duplicates from m_cachedExtensions and remove them from WebView2 profile
         if (!dup_ids.empty()) {
+            m_cachedExtensions.erase(
+                std::remove_if(m_cachedExtensions.begin(), m_cachedExtensions.end(),
+                               [&](const ExtensionInfo& e) { return dup_set.contains(WideToUtf8(e.id)); }),
+                m_cachedExtensions.end());
+
             for (const auto& dup_id : dup_ids) {
                 const std::wstring dup_w = Utf8ToWide(dup_id);
                 m_renderer.PruneExtensionIcon(dup_w);
                 m_tabs->RemoveExtensionById(dup_w, [this, dup_id](bool ok, const std::wstring&) {
                     if (ok) {
                         PurgeStagedExtensionFiles(dup_id, "");
-                        RefreshExtensionsAndMaybeDetect(false);
                     }
                 });
             }
@@ -598,9 +623,27 @@ private:
                 }
             }
             if (!matched && !m_cachedExtensions.empty()) continue;
-            if (!matched) label = pid_w;
+            bool disk_has_key = false;
+            if (!matched) {
+                const auto meta = ResolveExtensionDiskMetadata(pid_w);
+                label = !meta.display_name.empty() ? meta.display_name : pid_w;
+                disk_has_key = meta.has_key;
+            }
             const std::string name_key = ToLowerAsciiStr(WideToUtf8(label));
-            if (!name_key.empty() && seen_names.contains(name_key)) continue;
+            if (!name_key.empty() && seen_names.contains(name_key)) {
+                // On cold start, if this later entry is the official keyed copy, replace the earlier unkeyed badge
+                if (disk_has_key) {
+                    for (auto& existing : next) {
+                        if (ToLowerAsciiStr(WideToUtf8(existing.name)) == name_key) {
+                            existing.id = pid_w;
+                            existing.name = label;
+                            existing.monogram = MakeMonogram(label);
+                            break;
+                        }
+                    }
+                }
+                continue;
+            }
             if (!name_key.empty()) seen_names.insert(name_key);
 
             PinnedExtBadge badge{pid_w, label, MakeMonogram(label), enabled};
@@ -1386,8 +1429,8 @@ private:
         m_tabs->GetInstalledExtensions([this, run_detector](std::vector<ExtensionInfo> exts) {
             m_cachedExtensions = std::move(exts);
             SyncNativeMessagingHostsToEdge();
-        RebuildPinnedExtensionBadges();
-        RebuildQuickLinkIcons();
+            DeduplicateInstalledExtensions();
+            RebuildPinnedExtensionBadges();
             LayoutControls();
             InvalidateAllChrome();
             if (m_tabs) m_tabs->PushSnapshotToInternalTabs();

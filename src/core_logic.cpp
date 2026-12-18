@@ -1520,31 +1520,50 @@ bool IsValidPeHeader(const uint8_t* data, size_t size) {
 }
 
 
+bool ManifestHasPublicKey(std::string_view manifest_json) {
+    size_t next = 0;
+    auto k = FindJsonStringField(manifest_json, "key", 0, next);
+    return k.has_value() && !Trim(*k).empty();
+}
+
 std::vector<std::string> FindDuplicateExtensionIds(const std::vector<ExtensionIdentity>& extensions,
                                                    std::string_view preferred_id) {
-    std::unordered_map<std::string, std::vector<std::string>> by_name;
+    std::unordered_map<std::string, std::vector<ExtensionIdentity>> by_name;
     for (const auto& ext : extensions) {
         const std::string key = ToLowerAscii(Trim(ext.name));
         if (key.empty() || ext.id.empty()) continue;
-        by_name[key].push_back(ext.id);
+        by_name[key].push_back(ext);
     }
 
     const std::string pref_l = ToLowerAscii(Trim(preferred_id));
     std::vector<std::string> to_remove;
-    for (const auto& [name_key, ids] : by_name) {
-        if (ids.size() <= 1) continue;
-        std::string keep = ids.back();
+    for (const auto& [name_key, group] : by_name) {
+        if (group.size() <= 1) continue;
+
+        // Priority: 1) explicit preferred_id, 2) official keyed Store copy, 3) last installed copy
+        std::string keep = group.back().id;
+        bool picked = false;
         if (!pref_l.empty()) {
-            for (const auto& id : ids) {
-                if (ToLowerAscii(id) == pref_l) {
-                    keep = id;
+            for (const auto& item : group) {
+                if (ToLowerAscii(item.id) == pref_l) {
+                    keep = item.id;
+                    picked = true;
                     break;
                 }
             }
         }
-        for (const auto& id : ids) {
-            if (id != keep) {
-                to_remove.push_back(id);
+        if (!picked) {
+            for (const auto& item : group) {
+                if (item.has_manifest_key) {
+                    keep = item.id;
+                    picked = true;
+                    break;
+                }
+            }
+        }
+        for (const auto& item : group) {
+            if (item.id != keep) {
+                to_remove.push_back(item.id);
             }
         }
     }

@@ -33,6 +33,12 @@ StoreDownloadResult DownloadExtensionFromStore(const std::string& url_or_id,
 
 void PurgeStagedExtensionFiles(const std::string& ext_id, const std::string& ext_name);
 void SyncNativeMessagingHostsToEdge();
+struct ExtensionDiskMeta {
+    std::wstring display_name;
+    bool has_key = false;
+    bool found = false;
+};
+ExtensionDiskMeta ResolveExtensionDiskMetadata(const std::wstring& ext_id, const std::wstring& fallback_name = L"");
 struct ExtensionLaunchInfo {
     std::wstring url;
     bool is_popup = false;

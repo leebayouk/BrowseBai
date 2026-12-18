@@ -622,6 +622,21 @@ std::wstring FindExtensionLaunchUrl(const std::wstring& ext_id, const std::wstri
     return FindExtensionLaunchInfo(ext_id, ext_name).url;
 }
 
+ExtensionDiskMeta ResolveExtensionDiskMetadata(const std::wstring& ext_id, const std::wstring& fallback_name) {
+    ExtensionDiskMeta out;
+    const auto dir = LocateExtensionManifestDir(ext_id, fallback_name);
+    if (dir.empty()) return out;
+    const std::string json = ReadSmallFile(dir / L"manifest.json");
+    if (json.empty()) return out;
+    out.found = true;
+    out.has_key = ManifestHasPublicKey(json);
+    const std::string resolved = ResolveLocalizedExtensionName(dir, json);
+    if (!resolved.empty()) {
+        out.display_name = Utf8ToWide(resolved);
+    }
+    return out;
+}
+
 bool LoadExtensionIconPbgra(const std::wstring& ext_id, const std::wstring& ext_name,
                             uint32_t& out_w, uint32_t& out_h, std::vector<uint8_t>& out_bgra) {
     const auto dir = LocateExtensionManifestDir(ext_id, ext_name);

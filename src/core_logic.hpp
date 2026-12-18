@@ -199,7 +199,10 @@ std::string InjectManifestKey(std::string_view manifest_json, std::string_view k
 struct ExtensionIdentity {
     std::string id;
     std::string name;
+    bool has_manifest_key = false;
 };
+
+bool ManifestHasPublicKey(std::string_view manifest_json);
 
 std::vector<std::string> FindDuplicateExtensionIds(const std::vector<ExtensionIdentity>& extensions,
                                                    std::string_view preferred_id = {});

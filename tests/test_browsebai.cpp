@@ -390,16 +390,19 @@ int main() {
     assert(!IsValidPeHeader(pe_ok.data(), 16));
 
     
-    // 29. v1.6.9: Duplicate extension detection (fixes dual MDM icons)
+    // 29. v1.6.10: Duplicate extension detection prioritizes official keyed Store ID over unpacked copy
+    assert(ManifestHasPublicKey(R"({"manifest_version":3,"key":"MIIBIjANBgkq","name":"MDM"})"));
+    assert(!ManifestHasPublicKey(R"({"manifest_version":3,"name":"MDM"})"));
+    // Put the keyed official copy FIRST and unkeyed copy LAST to prove has_manifest_key wins regardless of order!
     std::vector<ExtensionIdentity> ext_list = {
-        {"oldunpackedrandomid0000000000000", "Mister Download Manager"},
-        {"ejoleppdfgjdndddcjoehopknmiglojp", "mister download manager"},
-        {"bgnkhhnnamicmpeenaelnjfhikgbkllg", "AdGuard AdBlocker"},
+        {"ejoleppdfgjdndddcjoehopknmiglojp", "Mister Download Manager", true},
+        {"oldunpackedrandomid0000000000000", "mister download manager", false},
+        {"bgnkhhnnamicmpeenaelnjfhikgbkllg", "AdGuard AdBlocker", true},
     };
+    auto dups_by_key = FindDuplicateExtensionIds(ext_list);
+    assert(dups_by_key.size() == 1 && dups_by_key[0] == "oldunpackedrandomid0000000000000");
     auto dups_pref = FindDuplicateExtensionIds(ext_list, "ejoleppdfgjdndddcjoehopknmiglojp");
     assert(dups_pref.size() == 1 && dups_pref[0] == "oldunpackedrandomid0000000000000");
-    auto dups_default = FindDuplicateExtensionIds(ext_list);
-    assert(dups_default.size() == 1 && dups_default[0] == "oldunpackedrandomid0000000000000");
 
     // 30. v1.6.9: Smooth 60fps QPC navigation progress & exponential smoothing math
     NavProgressState np{};
@@ -412,6 +415,6 @@ int main() {
     assert(!running && np.progress == 0.0f && np.alpha == 0.0f);
     assert(ComputeExpSmoothAlpha(0.016f, 18.0f) > 0.2f && ComputeExpSmoothAlpha(0.016f, 18.0f) < 0.35f);
 
-    std::cout << "All BrowseBai v1.6.9 pure-logic tests passed (30 suites).\n";
+    std::cout << "All BrowseBai v1.6.10 pure-logic tests passed (30 suites).\n";
     return 0;
 }
