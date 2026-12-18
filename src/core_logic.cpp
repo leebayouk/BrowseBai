@@ -560,4 +560,71 @@ std::string HtmlEscape(std::string_view s) {
     return out;
 }
 
+
+UrlSecurityKind ClassifyUrlSecurity(std::string_view url) {
+    const std::string lower = ToLowerAscii(Trim(url));
+    if (lower.empty() || IsInternalPageUrl(lower) || lower.starts_with("about:")) {
+        return UrlSecurityKind::Internal;
+    }
+    if (lower.starts_with("https://")) {
+        return UrlSecurityKind::SecureHttps;
+    }
+    if (lower.starts_with("http://")) {
+        return UrlSecurityKind::InsecureHttp;
+    }
+    return UrlSecurityKind::Neutral;
+}
+
+std::vector<AutocompleteCandidate> FilterAutocompleteSuggestions(
+    std::string_view query,
+    const std::vector<AutocompleteCandidate>& pool,
+    size_t max_results) {
+    const std::string q = ToLowerAscii(Trim(query));
+    if (q.empty() || max_results == 0) return {};
+
+    struct Scored {
+        int score = 0;
+        AutocompleteCandidate item;
+    };
+    std::vector<Scored> scored;
+    std::vector<std::string> seen_urls;
+
+    for (const auto& c : pool) {
+        if (c.url.empty()) continue;
+        const std::string url_l = ToLowerAscii(c.url);
+        const std::string title_l = ToLowerAscii(c.title);
+        const std::string host_l = ExtractHost(url_l);
+
+        int score = 0;
+        if (host_l.starts_with(q)) score = 100;
+        else if (url_l.starts_with(q)) score = 90;
+        else if (title_l.starts_with(q)) score = 80;
+        else if (host_l.find(q) != std::string::npos) score = 65;
+        else if (title_l.find(q) != std::string::npos) score = 50;
+        else if (url_l.find(q) != std::string::npos) score = 35;
+        else continue;
+
+        if (c.is_bookmark) score += 20;
+        if (std::find(seen_urls.begin(), seen_urls.end(), url_l) != seen_urls.end()) continue;
+        seen_urls.push_back(url_l);
+        scored.push_back({score, c});
+    }
+
+    std::stable_sort(scored.begin(), scored.end(), [](const Scored& a, const Scored& b) {
+        return a.score > b.score;
+    });
+
+    std::vector<AutocompleteCandidate> out;
+    const size_t n = std::min(max_results, scored.size());
+    out.reserve(n);
+    for (size_t i = 0; i < n; ++i) {
+        out.push_back(std::move(scored[i].item));
+    }
+    return out;
+}
+
+int NormalizeTrackingLevel(int level) {
+    return std::clamp(level, 0, 3);
+}
+
 } // namespace browsebai

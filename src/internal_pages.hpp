@@ -40,9 +40,11 @@ struct UiDownloadEntry {
 };
 
 struct UiPageSnapshot {
-    std::string app_version = "1.2.0";
+    std::string app_version = "1.3.0";
     std::string search_engine = "duckduckgo";
     uint64_t idle_suspend_minutes = 10;
+    int tracking_prevention_level = 2;
+    bool prefer_dark_web = true;
     bool restore_session = true;
     bool clear_on_exit = false;
     bool external_downloader_handoff = false;

@@ -122,6 +122,27 @@ int main() {
     assert(ex.find("Chrome Web Store") != std::string::npos && ex.find("Microsoft Edge Add-ons") != std::string::npos);
     assert(ex.find("uBlock Origin Lite") != std::string::npos && ex.find("Mister Download Manager") != std::string::npos);
 
-    std::cout << "All BrowseBai v1.2.1 pure-logic tests passed (9 suites, localized manifest names included).\n";
+    
+    // 10. URL security classification & Tracking Prevention clamping
+    assert(ClassifyUrlSecurity("https://github.com/leebayouk") == UrlSecurityKind::SecureHttps);
+    assert(ClassifyUrlSecurity("http://example.com") == UrlSecurityKind::InsecureHttp);
+    assert(ClassifyUrlSecurity("browsebai://settings") == UrlSecurityKind::Internal);
+    assert(NormalizeTrackingLevel(-5) == 0);
+    assert(NormalizeTrackingLevel(2) == 2);
+    assert(NormalizeTrackingLevel(99) == 3);
+
+    // 11. URL bar autocomplete ranking (bookmarks boosted, deduplicated)
+    std::vector<AutocompleteCandidate> pool = {
+        {"GitHub Home", "https://github.com/", false},
+        {"BrowseBai Repo", "https://github.com/leebayouk/BrowseBai", true},
+        {"BrowseBai Duplicate", "https://github.com/leebayouk/BrowseBai", false},
+        {"YouTube", "https://www.youtube.com/", false},
+    };
+    auto ac = FilterAutocompleteSuggestions("git", pool, 5);
+    assert(ac.size() == 2);
+    assert(ac[0].url == "https://github.com/leebayouk/BrowseBai"); // bookmark boost puts it first
+    assert(FilterAutocompleteSuggestions("   ", pool, 5).empty());
+
+    std::cout << "All BrowseBai v1.3.0 pure-logic tests passed (11 suites).\n";
     return 0;
 }

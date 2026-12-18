@@ -233,6 +233,22 @@ std::filesystem::path PrepareCleanExtensionFolder(const std::filesystem::path& s
     return staged;
 }
 
+
+StoreDownloadResult UnpackExtensionZipFile(const std::filesystem::path& zip_path) {
+    StoreDownloadResult res;
+    std::error_code ec;
+    const auto ext_root = GetAppDataDir() / L"Extensions" / zip_path.stem();
+    if (!ExtractZipArchive(zip_path, ext_root)) {
+        res.message = L"Failed to extract extension ZIP file.";
+        return res;
+    }
+    std::filesystem::remove_all(ext_root / L"_metadata", ec);
+    res.ok = true;
+    res.unpacked_dir = ext_root;
+    res.message = L"Extracted extension archive.";
+    return res;
+}
+
 StoreDownloadResult DownloadExtensionFromStore(const std::string& url_or_id,
                                                ExtensionStoreKind default_store) {
     StoreDownloadResult res;

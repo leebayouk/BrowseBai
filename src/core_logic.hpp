@@ -92,4 +92,25 @@ bool IsRestorableTabUrl(std::string_view url);
 std::string JsonEscape(std::string_view s);
 std::string HtmlEscape(std::string_view s);
 
+
+enum class UrlSecurityKind {
+    Internal,
+    SecureHttps,
+    InsecureHttp,
+    Neutral,
+};
+
+struct AutocompleteCandidate {
+    std::string title;
+    std::string url;
+    bool is_bookmark = false;
+};
+
+UrlSecurityKind ClassifyUrlSecurity(std::string_view url);
+std::vector<AutocompleteCandidate> FilterAutocompleteSuggestions(
+    std::string_view query,
+    const std::vector<AutocompleteCandidate>& pool,
+    size_t max_results = 6);
+int NormalizeTrackingLevel(int level); // 0=Off, 1=Basic, 2=Balanced, 3=Strict
+
 } // namespace browsebai

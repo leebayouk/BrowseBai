@@ -130,7 +130,7 @@ std::string BuildNewTabPage(const UiPageSnapshot& snap) {
       << "<button class='nav-tile' onclick=\"send('open_url','https://chromewebstore.google.com/')\"><svg viewBox='0 0 24 24'><circle cx='12' cy='12' r='9'/><circle cx='12' cy='12' r='3.5'/><line x1='12' y1='8.5' x2='20.5' y2='8.5'/><line x1='8.9' y1='13.8' x2='4.6' y2='6.4'/><line x1='15.1' y1='13.8' x2='10.8' y2='20.8'/></svg><span>Chrome Store</span><small>Add-ons</small></button>"
       << "<button class='nav-tile' onclick=\"send('open_url','https://microsoftedge.microsoft.com/addons/Microsoft-Edge-Extensions-Home')\"><svg viewBox='0 0 24 24'><path d='M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z'/><line x1='3' y1='6' x2='21' y2='6'/><path d='M16 10a4 4 0 0 1-8 0'/></svg><span>Edge Store</span><small>Add-ons</small></button>"
       << "<button class='nav-tile' onclick=\"send('nav','browsebai://settings');send('check_update')\"><svg viewBox='0 0 24 24'><polyline points='23 4 23 10 17 10'/><polyline points='1 20 1 14 7 14'/><path d='M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15'/></svg><span>Updates</span><small>v" << HtmlEscape(snap.app_version) << "</small></button>"
-      << "<button class='nav-tile' onclick=\"send('new_tab')\"><svg viewBox='0 0 24 24'><line x1='12' y1='5' x2='12' y2='19'/><line x1='5' y1='12' x2='19' y2='12'/></svg><span>New Tab</span><small>Ctrl+T</small></button>"
+      << "<button class='nav-tile' onclick=\"send('new_private_tab')\"><svg viewBox='0 0 24 24'><path d='M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z'/></svg><span>InPrivate</span><small>Ctrl+Shift+N</small></button>"
       << "</div>"
       << "<div class='section-lbl'>Quick Links</div>"
       << "<div class='dials'>"
@@ -175,6 +175,9 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
       << "<div class='row'><div><div class='row-title'>Auto-Suspend Idle Background Tabs</div><div class='row-desc'>Uses WebView2 TrySuspend() to drop memory usage while keeping scroll &amp; form state intact (skips audible tabs)</div></div><div id='ram-pills' class='pills'></div></div>"
       << "</section>"
       << "<section class='card'><h2>Privacy &amp; Downloads</h2>"
+      << "<div class='row'><div><div class='row-title'>Tracking Prevention</div><div class='row-desc'>Native Chromium tracker blocking level (applies immediately)</div></div><div id='track-pills' class='pills'></div></div>"
+      << "<div class='row'><div><div class='row-title'>Prefer Dark Theme on Websites</div><div class='row-desc'>Requests dark mode, scrollbars, and menus from sites that support it</div></div>"
+      << "<label class='switch'><input id='chk-darkweb' type='checkbox' onchange=\"send('toggle_darkweb',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
       << "<div class='row'><div><div class='row-title'>Clear Cache &amp; Cookies on Exit</div><div class='row-desc'>Wipes site cookies, disk cache, and storage when closing BrowseBai</div></div>"
       << "<label class='switch'><input id='chk-clear-exit' type='checkbox' onchange=\"send('toggle_clear_exit',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
       << "<div class='row'><div><div class='row-title'>Auto-Handoff Downloads to IDM</div><div class='row-desc'>Route file downloads to Internet Download Manager when installed</div></div>"
@@ -190,11 +193,14 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
       << R"JS(<script>
 const ENGINES=[['duckduckgo','DuckDuckGo'],['google','Google'],['brave','Brave Search'],['bing','Bing'],['startpage','Startpage']];
 const RAM_OPTS=[[5,'5 min'],[10,'10 min'],[30,'30 min'],[0,'Off']];
+const TRACK_OPTS=[[0,'Off'],[1,'Basic'],[2,'Balanced'],[3,'Strict']];
 function render(){
   const b=document.getElementById('banner');
   if(STATE.banner_notice){b.textContent=STATE.banner_notice;b.classList.add('show');}else{b.classList.remove('show');}
   document.getElementById('se-pills').innerHTML=ENGINES.map(([id,lbl])=>`<button class="pill ${STATE.search_engine===id?'active':''}" onclick="send('set_search','${id}')">${lbl}</button>`).join('');
   document.getElementById('ram-pills').innerHTML=RAM_OPTS.map(([m,lbl])=>`<button class="pill ${STATE.idle_suspend_minutes===m?'active':''}" onclick="send('set_suspend','${m}')">${lbl}</button>`).join('');
+  document.getElementById('track-pills').innerHTML=TRACK_OPTS.map(([lvl,lbl])=>`<button class="pill ${STATE.tracking_prevention_level===lvl?'active':''}" onclick="send('set_tracking','${lvl}')">${lbl}</button>`).join('');
+  document.getElementById('chk-darkweb').checked=!!STATE.prefer_dark_web;
   document.getElementById('chk-restore').checked=!!STATE.restore_session;
   document.getElementById('chk-autodetect').checked=!!STATE.auto_detect_extensions;
   document.getElementById('chk-clear-exit').checked=!!STATE.clear_on_exit;
@@ -376,6 +382,8 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
       << "\"app_version\":\"" << JsonEscape(snap.app_version) << "\","
       << "\"search_engine\":\"" << JsonEscape(snap.search_engine) << "\","
       << "\"idle_suspend_minutes\":" << snap.idle_suspend_minutes << ","
+      << "\"tracking_prevention_level\":" << snap.tracking_prevention_level << ","
+      << "\"prefer_dark_web\":" << (snap.prefer_dark_web ? "true" : "false") << ","
       << "\"restore_session\":" << (snap.restore_session ? "true" : "false") << ","
       << "\"clear_on_exit\":" << (snap.clear_on_exit ? "true" : "false") << ","
       << "\"external_downloader_handoff\":" << (snap.external_downloader_handoff ? "true" : "false") << ","

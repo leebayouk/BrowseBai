@@ -40,6 +40,15 @@ struct DownloadItem {
     int64_t total_bytes = 0;
     DownloadStatus status = DownloadStatus::InProgress;
     Microsoft::WRL::ComPtr<ICoreWebView2DownloadOperation> op;
+    EventRegistrationToken bytes_token{};
+    EventRegistrationToken state_token{};
+};
+
+struct TabFavicon {
+    uint32_t width = 0;
+    uint32_t height = 0;
+    uint64_t generation = 0;
+    std::vector<uint8_t> bgra; // 32bpp PBGRA for direct ID2D1Bitmap upload
 };
 
 struct TabTokens {
@@ -55,6 +64,8 @@ struct TabTokens {
     EventRegistrationToken title{};
     EventRegistrationToken new_win{};
     EventRegistrationToken proc_failed{};
+    EventRegistrationToken favicon{};
+    EventRegistrationToken status_bar{};
 };
 
 struct BrowserTab {
@@ -67,11 +78,13 @@ struct BrowserTab {
     bool is_suspended = false;
     bool is_internal_page = false;
     bool is_pinned = false;
+    bool is_private = false;
     bool contains_fullscreen = false;
     bool is_playing_audio = false;
     bool is_muted = false;
     double zoom_factor = 1.0;
     uint64_t last_active_ms = 0;
+    TabFavicon favicon{};
 
     Microsoft::WRL::ComPtr<ICoreWebView2Controller> controller;
     Microsoft::WRL::ComPtr<ICoreWebView2> webview;
@@ -88,22 +101,27 @@ public:
                     std::function<bool(UINT vk, bool ctrl, bool shift)> on_accelerator,
                     std::function<void(const std::string& action, const std::string& value)> on_internal_action,
                     std::function<UiPageSnapshot()> snapshot_provider,
-                    std::function<void()> on_profile_ready);
+                    std::function<void()> on_profile_ready,
+                    std::function<void(const std::wstring& status_url)> on_hover_url,
+                    std::function<void(int current, int total)> on_find_count);
 
-    int CreateTab(const std::wstring& initial_url, bool activate = true);
+    int CreateTab(const std::wstring& initial_url, bool activate = true, bool is_private = false);
     int OpenOrFocusInternalTab(const std::wstring& internal_url);
     void CloseTab(int index);
     bool ReopenClosedTab();
     void ActivateTab(int index);
+    void MoveTab(int from_index, int to_index);
     void NavigateActive(const std::wstring& raw_input);
     void GoBack();
     void GoForward();
     void ReloadOrStop();
     void ResizeViewport(const RECT& bounds);
     void CheckIdleSuspension();
+    void FlushDirtyConfig();
     void PushSnapshotToInternalTabs();
+    void ApplyProfilePreferences();
 
-    // Audio & Mute
+    // Audio, Pinning & Tab Actions
     void ToggleTabMute(int index);
     void ToggleTabPin(int index);
     void DuplicateTab(int index);
@@ -115,8 +133,9 @@ public:
     void ResetZoom();
     double ActiveZoomFactor() const;
 
-    // Find in Page
+    // Smarter Find in Page
     void FindInActivePage(const std::wstring& query, bool backwards);
+    void ClearFindInActivePage();
 
     // Bookmarks
     bool IsActiveTabBookmarked() const;
@@ -140,8 +159,6 @@ public:
     // Extensions
     void InstallExtensionFromFolder(const std::filesystem::path& folder_path,
                                     std::function<void(bool ok, const std::wstring& message)> on_done);
-    void InstallExtensionFromZip(const std::filesystem::path& zip_path,
-                                 std::function<void(bool ok, const std::wstring& message)> on_done);
     void GetInstalledExtensions(std::function<void(std::vector<ExtensionInfo>)> on_done);
     void SetExtensionEnabledById(const std::wstring& ext_id, bool enable,
                                  std::function<void(bool ok, const std::wstring& message)> on_done);
@@ -155,9 +172,13 @@ public:
     size_t SuspendedTabCount() const;
 
 private:
+    Microsoft::WRL::ComPtr<ICoreWebView2Profile> GetActiveProfile() const;
     Microsoft::WRL::ComPtr<ICoreWebView2Profile7> GetActiveProfile7() const;
     Microsoft::WRL::ComPtr<ICoreWebView2Profile2> GetActiveProfile2() const;
     void UnregisterTabTokens(BrowserTab& tab);
+    void UnregisterDownloadTokens(DownloadItem& item);
+    void ApplyProfileSettingsToTab(ICoreWebView2* webview);
+    void FetchFaviconForTab(int tab_id);
     void NavigateTabToCurrentUrl(BrowserTab* tab);
     void AttachWebViewToTab(int tab_id);
     BrowserTab* FindTabById(int tab_id);
@@ -174,8 +195,10 @@ private:
     int m_activeIndex = -1;
     int m_nextTabId = 1;
     int m_nextDownloadId = 1;
+    uint64_t m_faviconGen = 1;
     bool m_envReady = false;
     bool m_profileNotified = false;
+    bool m_historyDirty = false;
     std::shared_ptr<std::atomic<bool>> m_alive;
     std::function<void(bool)> m_onStateChanged;
     std::function<void(bool)> m_onFullscreenChanged;
@@ -183,6 +206,8 @@ private:
     std::function<void(const std::string&, const std::string&)> m_onInternalAction;
     std::function<UiPageSnapshot()> m_snapshotProvider;
     std::function<void()> m_onProfileReady;
+    std::function<void(const std::wstring&)> m_onHoverUrl;
+    std::function<void(int, int)> m_onFindCount;
 };
 
 } // namespace browsebai
