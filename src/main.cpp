@@ -1767,7 +1767,7 @@ private:
         if (action == "discard_all_bg") {
             const size_t n = m_tabs->DiscardAllBackgroundTabs();
             TrimHostWorkingSet();
-            m_cachedRamMb = static_cast<uint64_t>(std::max<int64_t>(0, QueryCombinedBrowserRamBytes() / (1024LL * 1024LL)));
+            m_cachedRamMb = static_cast<uint64_t>(std::max<int64_t>(0, QueryCombinedJobRamBytes() / (1024LL * 1024LL)));
             m_bannerNotice = n > 0
                 ? (L"Discarded " + std::to_wstring(n) + L" background tab(s) and trimmed host RAM.")
                 : L"No eligible background tabs to discard; trimmed host RAM.";
@@ -3003,7 +3003,7 @@ private:
                 if (wp == kSuspendTimerId && m_tabs) {
                     m_tabs->CheckIdleSuspension();
                     CheckAutoGamingMode();
-                    m_cachedRamMb = static_cast<uint64_t>(std::max<int64_t>(0, QueryCombinedBrowserRamBytes() / (1024LL * 1024LL)));
+                    m_cachedRamMb = static_cast<uint64_t>(std::max<int64_t>(0, QueryCombinedJobRamBytes() / (1024LL * 1024LL)));
                 } else if (wp == kLoadAnimTimerId) {
                     const double now_s = QueryNowSec();
                     const float dt = static_cast<float>(std::clamp(now_s - m_lastLoadAnimSec, 0.004, 0.05));
