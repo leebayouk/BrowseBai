@@ -1,5 +1,5 @@
 #pragma once
-// bb-internal-rev: 185-leebayouk
+// bb-internal-rev: 190-leebayouk
 
 #include <cstdint>
 #include <filesystem>
@@ -49,6 +49,7 @@ struct AppConfig {
     bool auto_gaming_mode = true;
     std::string search_engine = "google";
     std::string accent_color = "cyan";
+    std::string memory_mode = "balanced";
     std::string last_update_attempt_tag;
     std::wstring home_url = L"browsebai://newtab";
     std::unordered_set<std::string> dismissed_extensions;

@@ -70,6 +70,7 @@ std::string ToLowerAscii(std::string_view sv);
 bool ShouldShowCustomErrorPage(int http_status_code, bool non_catastrophic_error);
 bool ShouldRetryExtensionPopupLoad(std::string_view url, bool ext_enabled, bool already_retried, bool used_fallback);
 bool ShouldDeferExtensionNavigation(std::string_view url, bool extensions_waking);
+bool IsBenignPopupNavError(int web_error_status);
 std::string BuildExtensionLoadingPopupHtml(std::string_view ext_name, std::string_view accent_hex = "#38bdf8");
 std::string NormalizeBlockDomain(std::string_view raw_input);
 bool IsCustomBlockedUrl(std::string_view request_url, std::string_view page_host,
@@ -77,6 +78,9 @@ bool IsCustomBlockedUrl(std::string_view request_url, std::string_view page_host
 bool ShouldEngageGamingMode(int quns_state, bool auto_gaming_enabled);
 std::string_view GetTimeOfDayGreeting(int hour_24);
 std::string FormatStartDatePill(int day_of_week, int month, int day, int hour_24, int minute);
+std::string NormalizeMemoryMode(std::string_view raw_mode);
+bool ShouldEvictHiddenFlyout(uint64_t now_ms, uint64_t hidden_at_ms, bool is_ultralight);
+bool ShouldRecycleClosedTabController(bool is_private, bool has_pooled, bool is_ultralight);
 bool ShouldThrottleSnapshotPush(uint64_t now_ms, uint64_t last_push_ms, bool force);
 std::string NormalizeAddressInput(std::string_view raw_input,
                                   std::string_view search_template = "https://www.google.com/search?q=");

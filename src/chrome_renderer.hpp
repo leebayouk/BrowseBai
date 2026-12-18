@@ -144,6 +144,9 @@ struct ChromeRenderState {
     bool has_split_view = false;
     int split_divider_x = 0;
     bool show_native_start = false;
+    uint64_t total_ram_mb = 0;
+    bool is_dragging_tab = false;
+    int drag_tab_index = -1;
     std::wstring search_engine_name;
     const std::vector<QuickLinkItem>* quick_links = nullptr;
     const std::vector<QuickLinkIconBadge>* quick_link_icons = nullptr;

@@ -671,7 +671,7 @@ void TabManager::NavigateTabToCurrentUrl(BrowserTab* tab) {
         tab->webview->NavigateToString(Utf8ToWide(BuildInternalPageHtml(url_utf8, snap)).c_str());
     } else {
         tab->is_internal_page = false;
-        if (ShouldDeferExtensionNavigation(url_utf8, m_extensionsWaking)) {
+        if (ShouldDeferExtensionNavigation(url_utf8, IsExtensionsWaking())) {
             const int tid = tab->id;
             auto alive = m_alive;
             WhenExtensionsReady([this, alive, tid]() {
@@ -724,7 +724,8 @@ void TabManager::RecycleOrCloseController(BrowserTab& tab) {
         tab.webview.Reset();
         return;
     }
-    if (!tab.is_private && !m_pooledCtrl && tab.webview) {
+    const bool is_ultralight = (NormalizeMemoryMode(m_config.memory_mode) == "ultralight");
+    if (ShouldRecycleClosedTabController(tab.is_private, m_pooledCtrl != nullptr, is_ultralight) && tab.webview) {
         tab.controller->put_IsVisible(FALSE);
         ComPtr<ICoreWebView2_19> wv19;
         if (SUCCEEDED(tab.webview.As(&wv19)) && wv19) {
@@ -1668,6 +1669,16 @@ void TabManager::ReloadOrStop() {
     }
 }
 
+void TabManager::ForceReloadWebTabs() {
+    for (auto& tab : m_tabs) {
+        if (!tab || !tab->webview || tab->is_native_start || tab->is_internal_page || tab->is_suspended || tab->is_discarded) {
+            continue;
+        }
+        if (IsInternalPageUrl(WideToUtf8(tab->url))) continue;
+        tab->webview->Reload();
+    }
+}
+
 void TabManager::LayoutVisibleControllers() {
     const int active_id = (ActiveTab()) ? ActiveTab()->id : -1;
     const bool has_split = HasSplitView();
@@ -1705,54 +1716,14 @@ void TabManager::FlushDirtyConfig() {
     }
 }
 
-void TabManager::PrewarmPooledController() {
-    if (!m_envReady || !m_env || m_pooledCtrl || m_prewarmingPool || !m_hwnd) return;
-    if (IsIconic(m_hwnd)) return;
-    bool has_any_wv = false;
-    for (const auto& t : m_tabs) {
-        if (t && t->webview) { has_any_wv = true; break; }
-    }
-    if (!has_any_wv) return;
-
-    m_prewarmingPool = true;
-    auto alive = m_alive;
-    m_env->CreateCoreWebView2Controller(
-        m_hwnd,
-        Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
-            [this, alive](HRESULT hr, ICoreWebView2Controller* ctrl) -> HRESULT {
-                if (!alive->load(std::memory_order_acquire)) {
-                    if (ctrl) ctrl->Close();
-                    return S_OK;
-                }
-                m_prewarmingPool = false;
-                if (FAILED(hr) || !ctrl) return S_OK;
-                if (m_pooledCtrl || IsIconic(m_hwnd)) {
-                    ctrl->Close();
-                    return S_OK;
-                }
-                ctrl->put_IsVisible(FALSE);
-                ComPtr<ICoreWebView2> wv;
-                ctrl->get_CoreWebView2(&wv);
-                if (wv) {
-                    ComPtr<ICoreWebView2_19> wv19;
-                    if (SUCCEEDED(wv.As(&wv19)) && wv19) {
-                        wv19->put_MemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW);
-                    }
-                    m_pooledCtrl = ctrl;
-                    m_pooledWebView = wv;
-                    m_pooledAtMs = GetTickCount64();
-                } else {
-                    ctrl->Close();
-                }
-                return S_OK;
-            }).Get());
-}
-
 void TabManager::CheckIdleSuspension() {
     FlushDirtyConfig();
-    EvictStalePooledController(false);
-    PrewarmPooledController();
+    const bool is_ultralight = (NormalizeMemoryMode(m_config.memory_mode) == "ultralight");
+    EvictStalePooledController(is_ultralight);
     const uint64_t now = GetTickCount64();
+    if (m_extPopupIsFlyout && m_flyoutHidden && ShouldEvictHiddenFlyout(now, m_flyoutHiddenAtMs, is_ultralight)) {
+        DestroyPooledFlyout();
+    }
     const uint64_t suspend_ms = m_config.idle_suspend_minutes * 60ULL * 1000ULL;
     const uint64_t discard_ms = m_config.hard_discard_minutes * 60ULL * 1000ULL;
     auto alive = m_alive;
@@ -1781,13 +1752,8 @@ void TabManager::CheckIdleSuspension() {
             continue;
         }
 
-        // Stage 1: Soft Suspend via WebView2 TrySuspend()
+        // Stage 1: Soft Suspend via WebView2 TrySuspend() (automatically drops MemoryUsageTargetLevel to LOW)
         if (!ShouldSuspendTab(st, now, suspend_ms) || !tab->webview) continue;
-
-        ComPtr<ICoreWebView2_19> wv19;
-        if (SUCCEEDED(tab->webview.As(&wv19)) && wv19) {
-            wv19->put_MemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW);
-        }
 
         ComPtr<ICoreWebView2_3> wv3;
         if (SUCCEEDED(tab->webview.As(&wv3)) && wv3) {
@@ -1831,10 +1797,6 @@ size_t TabManager::SleepAllBackgroundTabs() {
         if (!tab || !tab->webview || tab->is_suspended) continue;
         if (i == m_activeIndex || tab->is_pinned || tab->is_playing_audio || tab->id == m_splitTabId) continue;
 
-        ComPtr<ICoreWebView2_19> wv19;
-        if (SUCCEEDED(tab->webview.As(&wv19)) && wv19) {
-            wv19->put_MemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW);
-        }
         ComPtr<ICoreWebView2_3> wv3;
         if (SUCCEEDED(tab->webview.As(&wv3)) && wv3) {
             const int tid = tab->id;
@@ -1852,6 +1814,33 @@ size_t TabManager::SleepAllBackgroundTabs() {
                     return S_OK;
                 }).Get());
         }
+    }
+    return count;
+}
+
+size_t TabManager::DiscardAllBackgroundTabs() {
+    size_t count = 0;
+    for (int i = 0; i < static_cast<int>(m_tabs.size()); ++i) {
+        auto& tab = m_tabs[i];
+        if (!tab || !tab->controller || tab->is_native_start) continue;
+        if (i == m_activeIndex || tab->is_pinned || tab->is_playing_audio || tab->id == m_splitTabId) continue;
+
+        ApplyAdShieldFilters(*tab, false);
+        UnregisterTabTokens(*tab);
+        tab->controller->Close();
+        tab->controller.Reset();
+        tab->webview.Reset();
+        tab->is_suspended = true;
+        tab->is_discarded = true;
+        ++count;
+    }
+    EvictStalePooledController(true);
+    if (m_extPopupIsFlyout && m_flyoutHidden) {
+        DestroyPooledFlyout();
+    }
+    if (count > 0) {
+        NotifyChanged(false);
+        PushSnapshotToInternalTabs();
     }
     return count;
 }
@@ -2004,9 +1993,11 @@ void TabManager::DestroyPooledFlyout() {
     }
     const bool had_popup = !m_extPopupId.empty();
     m_extPopupId.clear();
+    m_extPopupRetryUrl.clear();
     m_extPopupIsFlyout = false;
     m_flyoutHidden = false;
     m_flyoutLoaded = false;
+    m_flyoutHiddenAtMs = 0;
     if (had_popup) NotifyChanged(false);
 }
 
@@ -2015,8 +2006,15 @@ void TabManager::CloseExtensionPopup() {
     if (m_extPopupIsFlyout && m_extPopupHwnd && m_extPopupCtrl && m_flyoutLoaded) {
         if (!m_flyoutHidden) {
             m_flyoutHidden = true;
+            m_flyoutHiddenAtMs = GetTickCount64();
             m_extPopupCtrl->put_IsVisible(FALSE);
             ShowWindow(m_extPopupHwnd, SW_HIDE);
+            if (m_extPopupWebView) {
+                ComPtr<ICoreWebView2_3> wv3;
+                if (SUCCEEDED(m_extPopupWebView.As(&wv3)) && wv3) {
+                    wv3->TrySuspend(nullptr);
+                }
+            }
             const bool had_popup = !m_extPopupId.empty();
             m_extPopupId.clear();
             if (had_popup) NotifyChanged(false);
@@ -2107,6 +2105,13 @@ void TabManager::OpenToolbarFlyout(HINSTANCE hInst, int anchor_right_x, int anch
     if (m_extPopupIsFlyout && m_extPopupHwnd && m_extPopupCtrl && m_extPopupWebView && m_flyoutLoaded) {
         m_extPopupId = fly_id;
         m_flyoutHidden = false;
+        m_flyoutHiddenAtMs = 0;
+        {
+            ComPtr<ICoreWebView2_3> wv3;
+            if (SUCCEEDED(m_extPopupWebView.As(&wv3)) && wv3) {
+                wv3->Resume();
+            }
+        }
         m_extPopupAnchorX = anchor_right_x;
         m_extPopupAnchorY = anchor_top_y;
         m_extPopupScale = dpi_scale;
@@ -2483,6 +2488,11 @@ void TabManager::OpenExtensionPopup(HINSTANCE hInst, int anchor_right_x, int anc
                             BOOL ok = TRUE;
                             if (args) args->get_IsSuccess(&ok);
                             if (!ok && sender) {
+                                COREWEBVIEW2_WEB_ERROR_STATUS err_st{};
+                                if (args) args->get_WebErrorStatus(&err_st);
+                                if (IsBenignPopupNavError(static_cast<int>(err_st))) {
+                                    return S_OK;
+                                }
                                 if (ShouldRetryExtensionPopupLoad(WideToUtf8(url), ext_enabled, *retried_wake, *used_fallback)) {
                                     *retried_wake = true;
                                     SoftReloadExtensionById(ext_id, [this, alive, popup_hwnd, url, fallback_html, used_fallback](bool woke_ok) {
@@ -2490,7 +2500,8 @@ void TabManager::OpenExtensionPopup(HINSTANCE hInst, int anchor_right_x, int anc
                                             return;
                                         }
                                         if (woke_ok) {
-                                            m_extPopupWebView->Navigate(url.c_str());
+                                            m_extPopupRetryUrl = url;
+                                            SetTimer(popup_hwnd, 92, 180, nullptr);
                                         } else if (!(*used_fallback)) {
                                             *used_fallback = true;
                                             m_extPopupWebView->NavigateToString(Utf8ToWide(fallback_html).c_str());
@@ -2514,12 +2525,13 @@ void TabManager::OpenExtensionPopup(HINSTANCE hInst, int anchor_right_x, int anc
                     if (m_onProfileReady) m_onProfileReady();
                 }
                 if (!url.empty()) {
-                    if (ShouldDeferExtensionNavigation(WideToUtf8(url), m_extensionsWaking)) {
+                    if (ShouldDeferExtensionNavigation(WideToUtf8(url), IsExtensionsWaking())) {
                         const std::string loading_html = BuildExtensionLoadingPopupHtml(WideToUtf8(ext_name), accent_hex);
                         m_extPopupWebView->NavigateToString(Utf8ToWide(loading_html).c_str());
                         WhenExtensionsReady([this, alive, popup_hwnd, url]() {
                             if (!alive->load(std::memory_order_acquire) || m_extPopupHwnd != popup_hwnd || !m_extPopupWebView) return;
-                            m_extPopupWebView->Navigate(url.c_str());
+                            m_extPopupRetryUrl = url;
+                            SetTimer(popup_hwnd, 92, 180, nullptr);
                         });
                     } else {
                         m_extPopupWebView->Navigate(url.c_str());
@@ -2557,6 +2569,15 @@ LRESULT CALLBACK TabManager::ExtPopupWndProc(HWND hwnd, UINT msg, WPARAM wp, LPA
             if (wp == 91) {
                 KillTimer(hwnd, 91);
                 self->ResizeExtPopupToContent();
+                return 0;
+            }
+            if (wp == 92) {
+                KillTimer(hwnd, 92);
+                if (self->m_extPopupHwnd == hwnd && self->m_extPopupWebView && !self->m_extPopupRetryUrl.empty()) {
+                    const std::wstring target = std::move(self->m_extPopupRetryUrl);
+                    self->m_extPopupRetryUrl.clear();
+                    self->m_extPopupWebView->Navigate(target.c_str());
+                }
                 return 0;
             }
             break;
@@ -3218,9 +3239,21 @@ void TabManager::SetExtensionEnabledById(
             }).Get());
 }
 
+void TabManager::MarkExtensionsStartupComplete() {
+    if (m_extensionsStartupReady) return;
+    m_extensionsStartupReady = true;
+    if (!m_extensionsWaking) {
+        auto waiters = std::move(m_onExtensionsReady);
+        m_onExtensionsReady.clear();
+        for (auto& cb : waiters) {
+            if (cb) cb();
+        }
+    }
+}
+
 void TabManager::WhenExtensionsReady(std::function<void()> cb) {
     if (!cb) return;
-    if (!m_extensionsWaking) {
+    if (!IsExtensionsWaking()) {
         cb();
         return;
     }
@@ -3306,6 +3339,7 @@ void TabManager::WakeEnabledExtensions(std::function<void(int woke_count)> on_do
     m_extensionsWaking = true;
     auto finish_wake = [this, on_done](int woke) {
         m_extensionsWaking = false;
+        m_extensionsStartupReady = true;
         auto waiters = std::move(m_onExtensionsReady);
         m_onExtensionsReady.clear();
         for (auto& cb : waiters) {

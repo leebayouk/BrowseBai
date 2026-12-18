@@ -144,10 +144,12 @@ public:
     void GoBack();
     void GoForward();
     void ReloadOrStop();
+    void ForceReloadWebTabs();
     void ResizeViewport(const RECT& bounds);
     void CheckIdleSuspension();
     void SetWindowMinimized(bool minimized);
     size_t SleepAllBackgroundTabs();
+    size_t DiscardAllBackgroundTabs();
     void FlushDirtyConfig();
     void PushSnapshotToInternalTabs(bool force = true);
     void ApplyProfilePreferences();
@@ -244,7 +246,8 @@ public:
     void SoftReloadExtensionById(const std::wstring& ext_id,
                                  std::function<void(bool ok)> on_done);
     void WakeEnabledExtensions(std::function<void(int woke_count)> on_done);
-    bool IsExtensionsWaking() const { return m_extensionsWaking; }
+    bool IsExtensionsWaking() const { return m_extensionsWaking || !m_extensionsStartupReady; }
+    void MarkExtensionsStartupComplete();
     void WhenExtensionsReady(std::function<void()> cb);
     void RemoveExtensionById(const std::wstring& ext_id,
                              std::function<void(bool ok, const std::wstring& message)> on_done);
@@ -271,7 +274,6 @@ private:
     void ApplyAdShieldFilters(BrowserTab& tab, bool enable);
     void RecycleOrCloseController(BrowserTab& tab);
     void EvictStalePooledController(bool force);
-    void PrewarmPooledController();
     BrowserTab* FindTabById(int tab_id);
     DownloadItem* FindDownloadById(int dl_id);
     void NotifyChanged(bool sync_url_bar);
@@ -301,7 +303,7 @@ private:
     bool m_extPopupIsFlyout = false;
     bool m_flyoutHidden = false;
     bool m_flyoutLoaded = false;
-    bool m_prewarmingPool = false;
+    uint64_t m_flyoutHiddenAtMs = 0;
     uint64_t m_lastSnapshotPushMs = 0;
     struct PendingExtPopup {
         bool active = false;
@@ -333,6 +335,8 @@ private:
     UINT32 m_browserPid = 0;
     bool m_profileNotified = false;
     bool m_extensionsWaking = false;
+    bool m_extensionsStartupReady = false;
+    std::wstring m_extPopupRetryUrl;
     std::vector<std::function<void()>> m_onExtensionsReady;
     bool m_historyDirty = false;
     std::shared_ptr<std::atomic<bool>> m_alive;

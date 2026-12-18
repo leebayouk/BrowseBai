@@ -133,6 +133,8 @@ AppConfig LoadConfig() {
             if (!eng.empty()) cfg.search_engine = eng;
         } else if (line.starts_with("accent=")) {
             cfg.accent_color = NormalizeAccentId(line.substr(7));
+        } else if (line.starts_with("memory_mode=")) {
+            cfg.memory_mode = NormalizeMemoryMode(line.substr(12));
         } else if (line.starts_with("last_update_attempt=")) {
             cfg.last_update_attempt_tag = line.substr(20);
         } else if (line.starts_with("dismiss_ext=")) {
@@ -243,6 +245,7 @@ void SaveConfig(const AppConfig& cfg) {
         }
         out << "search_engine=" << cfg.search_engine << "\n";
         out << "accent=" << NormalizeAccentId(cfg.accent_color) << "\n";
+        out << "memory_mode=" << NormalizeMemoryMode(cfg.memory_mode) << "\n";
         if (!cfg.last_update_attempt_tag.empty()) {
             out << "last_update_attempt=" << cfg.last_update_attempt_tag << "\n";
         }

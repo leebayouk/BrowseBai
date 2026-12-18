@@ -1392,6 +1392,7 @@ private:
         s.app_version = kAppVersionUtf8;
         s.search_engine = m_config.search_engine;
         s.accent_color = m_config.accent_color;
+        s.memory_mode = NormalizeMemoryMode(m_config.memory_mode);
         s.idle_suspend_minutes = m_config.idle_suspend_minutes;
         s.hard_discard_minutes = m_config.hard_discard_minutes;
         s.tracking_prevention_level = m_config.tracking_prevention_level;
@@ -1526,11 +1527,9 @@ private:
                                 if (m_savedExtsRestoring == 0) {
                                     if (*any_ok) m_extensionsWokenOnStartup = true;
                                     RefreshExtensionsAndMaybeDetect(run_detector);
-                                    if (*any_ok && m_tabs) {
-                                        if (const auto* tab = m_tabs->ActiveTab();
-                                            tab && !tab->is_internal_page && !tab->is_native_start) {
-                                            m_tabs->ReloadOrStop();
-                                        }
+                                    if (m_tabs) {
+                                        m_tabs->MarkExtensionsStartupComplete();
+                                        if (*any_ok) m_tabs->ForceReloadWebTabs();
                                     }
                                 }
                             });
@@ -1544,12 +1543,11 @@ private:
                 m_extensionsWokenOnStartup = true;
                 m_tabs->WakeEnabledExtensions([this](int woke) {
                     if (woke > 0 && m_tabs) {
-                        if (const auto* tab = m_tabs->ActiveTab();
-                            tab && !tab->is_internal_page && !tab->is_native_start) {
-                            m_tabs->ReloadOrStop();
-                        }
+                        m_tabs->ForceReloadWebTabs();
                     }
                 });
+            } else if (m_tabs) {
+                m_tabs->MarkExtensionsStartupComplete();
             }
 
             DeduplicateInstalledExtensions();
@@ -1750,6 +1748,30 @@ private:
             try { m_config.tracking_prevention_level = NormalizeTrackingLevel(std::stoi(value)); } catch (...) {}
             ScheduleConfigSave();
             m_tabs->ApplyProfilePreferences();
+            m_tabs->PushSnapshotToInternalTabs();
+            return;
+        }
+        if (action == "set_memory_mode") {
+            m_config.memory_mode = NormalizeMemoryMode(value);
+            ScheduleConfigSave();
+            if (m_config.memory_mode == "ultralight") {
+                m_tabs->DestroyPooledFlyout();
+                TrimHostWorkingSet();
+                m_bannerNotice = L"Memory Mode set to Ultra-Light (standby pools disabled).";
+            } else {
+                m_bannerNotice = L"Memory Mode set to Balanced.";
+            }
+            m_tabs->PushSnapshotToInternalTabs();
+            return;
+        }
+        if (action == "discard_all_bg") {
+            const size_t n = m_tabs->DiscardAllBackgroundTabs();
+            TrimHostWorkingSet();
+            m_cachedRamMb = static_cast<uint64_t>(std::max<int64_t>(0, QueryCombinedBrowserRamBytes() / (1024LL * 1024LL)));
+            m_bannerNotice = n > 0
+                ? (L"Discarded " + std::to_wstring(n) + L" background tab(s) and trimmed host RAM.")
+                : L"No eligible background tabs to discard; trimmed host RAM.";
+            InvalidateAllChrome();
             m_tabs->PushSnapshotToInternalTabs();
             return;
         }
@@ -2981,6 +3003,7 @@ private:
                 if (wp == kSuspendTimerId && m_tabs) {
                     m_tabs->CheckIdleSuspension();
                     CheckAutoGamingMode();
+                    m_cachedRamMb = static_cast<uint64_t>(std::max<int64_t>(0, QueryCombinedBrowserRamBytes() / (1024LL * 1024LL)));
                 } else if (wp == kLoadAnimTimerId) {
                     const double now_s = QueryNowSec();
                     const float dt = static_cast<float>(std::clamp(now_s - m_lastLoadAnimSec, 0.004, 0.05));
@@ -3435,9 +3458,12 @@ private:
             HDC dc = BeginPaint(hwnd, &ps);
             RECT rc{};
             GetClientRect(hwnd, &rc);
-            FillRect(dc, &rc, self->m_hoverBgBrush ? self->m_hoverBgBrush : reinterpret_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+            SetDCBrushColor(dc, RGB(27, 36, 52));
+            FillRect(dc, &rc, reinterpret_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
+            SetDCBrushColor(dc, RGB(54, 71, 97));
+            FrameRect(dc, &rc, reinterpret_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
             HGDIOBJ old_f = SelectObject(dc, self->m_editFont);
-            SetTextColor(dc, RGB(148, 163, 184));
+            SetTextColor(dc, RGB(203, 213, 225));
             SetBkMode(dc, TRANSPARENT);
             RECT tr{rc.left + 8, rc.top, rc.right - 8, rc.bottom};
             DrawTextW(dc, self->m_hoverPreviewUrl.c_str(), -1, &tr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
@@ -3586,6 +3612,7 @@ private:
     int m_savedExtsRestoring = 0;
     bool m_extensionsWokenOnStartup = false;
     bool m_gamingModeActive = false;
+    mutable uint64_t m_cachedRamMb = 0;
     bool m_updateInProgress = false;
     int m_updatePercent = 0;
     std::wstring m_updateStageText;

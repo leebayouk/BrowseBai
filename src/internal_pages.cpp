@@ -279,11 +279,12 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
       << "<label class='switch'><input id='chk-autodetect' type='checkbox' onchange=\"send('toggle_autodetect',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
       << "</section>"
       << "<section class='card'><h2>Performance &amp; RAM Guard</h2>"
+      << "<div class='row'><div><div class='row-title'>Memory Mode</div><div class='row-desc'>Balanced keeps a short-lived flyout/tab pool for instant opens; Ultra-Light closes standby controllers immediately</div></div><div id='mem-mode-pills' class='pills'></div></div>"
       << "<div class='row'><div><div class='row-title'>Auto-Suspend Idle Background Tabs</div><div class='row-desc'>Stage 1: pauses scripts &amp; drops RAM via TrySuspend while preserving scroll state</div></div><div id='ram-pills' class='pills'></div></div>"
       << "<div class='row'><div><div class='row-title'>Hard Discard Sleeping Tabs</div><div class='row-desc'>Stage 2: fully closes long-sleeping background WebView2 controllers to reclaim 100% renderer RAM (reloads on click)</div></div><div id='discard-pills' class='pills'></div></div>"
       << "<div class='row'><div><div class='row-title'>Auto Gaming Mode</div><div class='row-desc' id='gaming-desc'>Automatically sleeps background tabs and enables EcoQoS while a fullscreen game is running</div></div>"
       << "<label class='switch'><input id='chk-gaming' type='checkbox' onchange=\"send('toggle_gaming',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
-      << "<div class='row'><div><div class='row-title'>Live Memory &amp; Tab State</div><div class='row-desc' id='ram-live-desc'>Calculating live RAM usage...</div></div><button class='btn primary' onclick=\"send('sleep_trim_ram')\">Sleep Background Tabs &amp; Trim RAM</button></div>"
+      << "<div class='row'><div><div class='row-title'>Live Memory &amp; Tab State</div><div class='row-desc' id='ram-live-desc'>Calculating live RAM usage...</div></div><div class='actions'><button class='btn primary' onclick=\"send('sleep_trim_ram')\">Sleep Tabs</button><button class='btn danger' onclick=\"send('discard_all_bg')\">Discard All Background</button></div></div>"
       << "</section>"
       << "<section class='card'><h2>Privacy &amp; Downloads</h2>"
       << "<div class='row'><div><div class='row-title'>Built-in Ad &amp; Tracker Shield</div><div class='row-desc'>Blocks third-party ad &amp; telemetry networks before requests leave BrowseBai (click the URL Shield to allow specific sites)</div></div>"
@@ -322,6 +323,7 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
       << SharedBridgeScript(snap)
       << R"JS(<script>
 const ENGINES=[['google','Google'],['duckduckgo','DuckDuckGo'],['brave','Brave Search'],['bing','Bing'],['startpage','Startpage']];
+const MEM_MODES=[['balanced','Balanced'],['ultralight','Ultra-Light']];
 const RAM_OPTS=[[5,'5 min'],[10,'10 min'],[30,'30 min'],[0,'Off']];
 const DISCARD_OPTS=[[15,'15 min'],[30,'30 min'],[60,'60 min'],[0,'Off']];
 const TRACK_OPTS=[[0,'Off'],[1,'Basic'],[2,'Balanced'],[3,'Strict']];
@@ -330,6 +332,7 @@ function render(){
   const b=document.getElementById('banner');
   if(STATE.banner_notice){b.textContent=STATE.banner_notice;b.classList.add('show');}else{b.classList.remove('show');}
   document.getElementById('se-pills').innerHTML=ENGINES.map(([id,lbl])=>`<button class="pill ${STATE.search_engine===id?'active':''}" onclick="send('set_search','${id}')">${lbl}</button>`).join('');
+  const mmEl=document.getElementById('mem-mode-pills'); if(mmEl) mmEl.innerHTML=MEM_MODES.map(([id,lbl])=>`<button class="pill ${(STATE.memory_mode||'balanced')===id?'active':''}" onclick="send('set_memory_mode','${id}')">${lbl}</button>`).join('');
   document.getElementById('ram-pills').innerHTML=RAM_OPTS.map(([m,lbl])=>`<button class="pill ${STATE.idle_suspend_minutes===m?'active':''}" onclick="send('set_suspend','${m}')">${lbl}</button>`).join('');
   document.getElementById('discard-pills').innerHTML=DISCARD_OPTS.map(([m,lbl])=>`<button class="pill ${STATE.hard_discard_minutes===m?'active':''}" onclick="send('set_discard','${m}')">${lbl}</button>`).join('');
   const activeTabs=Math.max(0,(STATE.open_tabs||0)-(STATE.suspended_tabs||0)-(STATE.discarded_tabs||0));
@@ -552,6 +555,7 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
     j.append("{\"app_version\":"); append_str(snap.app_version);
     j.append(",\"search_engine\":"); append_str(snap.search_engine);
     j.append(",\"accent_color\":"); append_str(snap.accent_color);
+    j.append(",\"memory_mode\":"); append_str(snap.memory_mode);
     j.append(",\"idle_suspend_minutes\":"); append_u64(snap.idle_suspend_minutes);
     j.append(",\"hard_discard_minutes\":"); append_u64(snap.hard_discard_minutes);
     j.append(",\"tracking_prevention_level\":"); j.append(std::to_string(snap.tracking_prevention_level));

@@ -1289,6 +1289,14 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
                                         hreg.rect.right - 14.0f * s, hreg.rect.bottom),
                             1.1f * s, 1.1f * s),
                         tab->is_private ? m_brPrivate.Get() : m_brAccent.Get());
+                    if (state.is_dragging_tab && state.drag_tab_index == hreg.index) {
+                        m_rt->FillRoundedRectangle(
+                            D2D1::RoundedRect(
+                                D2D1::RectF(hreg.rect.left - 3.0f * s, hreg.rect.top + 3.0f * s,
+                                            hreg.rect.left - 0.5f * s, hreg.rect.bottom - 3.0f * s),
+                                1.2f * s, 1.2f * s),
+                            m_brAccent.Get());
+                    }
                 } else {
                     const D2D1_ROUNDED_RECT rr = D2D1::RoundedRect(hreg.rect, 9.0f * s, 9.0f * s);
                     if (tab_hovered && m_brDynamic) {
@@ -1485,7 +1493,15 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
         for (const auto& hreg : m_hits) {
             const bool hovered = (hreg.kind == state.hover.kind && hreg.index == state.hover.index);
             if (hreg.kind == HitKind::TabClose) {
-                if (hovered) m_rt->FillRoundedRectangle(D2D1::RoundedRect(hreg.rect, 4.0f * s, 4.0f * s), m_brDanger.Get());
+                if (hovered) {
+                    const float cr = (hreg.rect.bottom - hreg.rect.top) * 0.5f;
+                    if (m_brDynamic) {
+                        m_brDynamic->SetColor(D2D1::ColorF(0xE11D48u, 0.85f));
+                        m_rt->FillRoundedRectangle(D2D1::RoundedRect(hreg.rect, cr, cr), m_brDynamic.Get());
+                    } else {
+                        m_rt->FillRoundedRectangle(D2D1::RoundedRect(hreg.rect, cr, cr), m_brDanger.Get());
+                    }
+                }
                 DrawGlyph(HitKind::TabClose, hreg.rect, hovered ? m_brText.Get() : m_brMuted.Get());
             } else if (hreg.kind == HitKind::TabMute && state.tabs && hreg.index >= 0 &&
                        hreg.index < static_cast<int>(state.tabs->Tabs().size())) {
@@ -1689,12 +1705,16 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
                 }
             }
 
-            // Design 3: Bottom centered frosted status capsule
+            // Design 3: Bottom centered frosted status capsule with live RAM readout
             if (m_subFormat) {
-                const wchar_t* foot = state.shield_enabled
-                    ? L"BrowseBai v1.8.5  \u2022  Auto Gaming Mode Ready  \u2022  Shield Active"
-                    : L"BrowseBai v1.8.5  \u2022  Auto Gaming Mode Ready  \u2022  Shield Paused";
-                const float fw = std::min<float>(410.0f * s, max_cw);
+                m_scratchSub.clear();
+                m_scratchSub.append(L"BrowseBai v1.9.0  \u2022  ");
+                if (state.total_ram_mb > 0) {
+                    m_scratchSub.append(std::to_wstring(state.total_ram_mb));
+                    m_scratchSub.append(L" MB RAM  \u2022  ");
+                }
+                m_scratchSub.append(state.shield_enabled ? L"Shield Active" : L"Shield Paused");
+                const float fw = std::min<float>(390.0f * s, max_cw);
                 const D2D1_ROUNDED_RECT fp = D2D1::RoundedRect(
                     D2D1::RectF(cx_mid - fw * 0.5f, static_cast<float>(start_h) - 44.0f * s,
                                 cx_mid + fw * 0.5f, static_cast<float>(start_h) - 16.0f * s),
@@ -1705,7 +1725,7 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
                     m_brDynamic->SetColor(D2D1::ColorF(0x364966u, 0.85f));
                     m_rt->DrawRoundedRectangle(fp, m_brDynamic.Get(), 1.0f);
                 }
-                m_rt->DrawTextW(foot, static_cast<UINT32>(wcslen(foot)), m_subFormat.Get(), fp.rect, m_brMuted.Get());
+                m_rt->DrawTextW(m_scratchSub.c_str(), static_cast<UINT32>(m_scratchSub.size()), m_subFormat.Get(), fp.rect, m_brMuted.Get());
             }
     };
 

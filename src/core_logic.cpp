@@ -32,6 +32,11 @@ std::string ToLowerAscii(std::string_view sv) {
     return out;
 }
 
+bool IsBenignPopupNavError(int web_error_status) {
+    // COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED (14) or CONNECTION_ABORTED (8)
+    return web_error_status == 14 || web_error_status == 8;
+}
+
 bool ShouldDeferExtensionNavigation(std::string_view url, bool extensions_waking) {
     if (!extensions_waking) return false;
     return url.starts_with("chrome-extension://") || url.starts_with("extension://");
@@ -1930,6 +1935,24 @@ std::string FormatStartDatePill(int day_of_week, int month, int day, int hour_24
                   kDays[d_idx], kMonths[m_idx], std::clamp(day, 1, 31),
                   h12, min_clamped, pm ? "PM" : "AM");
     return std::string(buf);
+}
+
+
+std::string NormalizeMemoryMode(std::string_view raw_mode) {
+    const std::string m = ToLowerAscii(Trim(raw_mode));
+    if (m == "ultralight" || m == "ultra-light" || m == "ultra") return "ultralight";
+    return "balanced";
+}
+
+bool ShouldEvictHiddenFlyout(uint64_t now_ms, uint64_t hidden_at_ms, bool is_ultralight) {
+    if (hidden_at_ms == 0 || now_ms < hidden_at_ms) return false;
+    const uint64_t threshold_ms = is_ultralight ? 30000ULL : 90000ULL;
+    return (now_ms - hidden_at_ms) >= threshold_ms;
+}
+
+bool ShouldRecycleClosedTabController(bool is_private, bool has_pooled, bool is_ultralight) {
+    if (is_private || has_pooled || is_ultralight) return false;
+    return true;
 }
 
 } // namespace browsebai

@@ -625,6 +625,39 @@ int main() {
     assert(dp2.find("Monday, March 5") != std::string::npos);
     assert(dp2.find("3:07 PM") != std::string::npos);
 
-    std::cout << "All BrowseBai v1.8.5 pure-logic tests passed (53 suites).\n";
+    
+    // 54. v1.9.0: NormalizeMemoryMode
+    assert(NormalizeMemoryMode("ultralight") == "ultralight");
+    assert(NormalizeMemoryMode("Ultra-Light") == "ultralight");
+    assert(NormalizeMemoryMode("balanced") == "balanced");
+    assert(NormalizeMemoryMode("anything-else") == "balanced");
+
+    // 55. v1.9.0: Flyout auto-eviction & closed-tab recycling policy
+    assert(!ShouldEvictHiddenFlyout(50000, 30000, true));   // 20s < 30s ultralight
+    assert(ShouldEvictHiddenFlyout(65000, 30000, true));    // 35s >= 30s ultralight
+    assert(!ShouldEvictHiddenFlyout(100000, 30000, false)); // 70s < 90s balanced
+    assert(ShouldEvictHiddenFlyout(125000, 30000, false));  // 95s >= 90s balanced
+    assert(ShouldRecycleClosedTabController(false, false, false));
+    assert(!ShouldRecycleClosedTabController(false, false, true)); // ultralight disables recycling
+    assert(!ShouldRecycleClosedTabController(true, false, false)); // private never recycled
+
+    // 56. v1.9.0: Settings UI includes Memory Mode pills & Discard All Background button
+    UiPageSnapshot s190;
+    s190.memory_mode = "ultralight";
+    const std::string j190 = SerializeSnapshotJson(s190);
+    assert(j190.find("\"memory_mode\":\"ultralight\"") != std::string::npos);
+    const std::string st190 = BuildInternalPageHtml(kSettingsUrl, s190);
+    assert(st190.find("Memory Mode") != std::string::npos);
+    assert(st190.find("discard_all_bg") != std::string::npos);
+
+    
+    // 57. v1.9.0: Benign popup navigation error filter (ignore OPERATION_CANCELED=14 and CONNECTION_ABORTED=8)
+    assert(IsBenignPopupNavError(14));
+    assert(IsBenignPopupNavError(8));
+    assert(!IsBenignPopupNavError(0));
+    assert(!IsBenignPopupNavError(15));
+    assert(!IsBenignPopupNavError(6));
+
+    std::cout << "All BrowseBai v1.9.0 pure-logic tests passed (57 suites).\n";
     return 0;
 }

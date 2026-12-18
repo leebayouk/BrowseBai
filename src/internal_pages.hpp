@@ -61,9 +61,10 @@ struct UiDownloadEntry {
 };
 
 struct UiPageSnapshot {
-    std::string app_version = "1.8.5";
+    std::string app_version = "1.9.0";
     std::string search_engine = "google";
     std::string accent_color = "cyan";
+    std::string memory_mode = "balanced";
     uint64_t idle_suspend_minutes = 10;
     uint64_t hard_discard_minutes = 30;
     int tracking_prevention_level = 2;
