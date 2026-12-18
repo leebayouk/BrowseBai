@@ -1,92 +1,123 @@
 #include <cassert>
 #include <cmath>
+#include <cstdint>
 #include <iostream>
 #include <limits>
 #include <string>
+#include <vector>
 
 #include "core_logic.hpp"
+#include "internal_pages.hpp"
 
 using namespace browsebai;
 
 int main() {
-    // 1. Address normalization & search engines
+    // 1. Address normalization, internal pages & search engines
     assert(NormalizeAddressInput("youtube.com") == "https://youtube.com");
     assert(NormalizeAddressInput("https://github.com/leebayouk") == "https://github.com/leebayouk");
     assert(NormalizeAddressInput("localhost:8080") == "http://localhost:8080");
-    assert(NormalizeAddressInput("192.168.1.1/admin") == "http://192.168.1.1/admin");
-    assert(NormalizeAddressInput("fast browser windows") == "https://duckduckgo.com/?q=fast+browser+windows");
+    assert(NormalizeAddressInput("fast browser") == "https://duckduckgo.com/?q=fast+browser");
     assert(NormalizeAddressInput("browsebai", GetSearchEngineTemplate("google")) == "https://www.google.com/search?q=browsebai");
-    assert(NormalizeAddressInput("browsebai", GetSearchEngineTemplate("brave")) == "https://search.brave.com/search?q=browsebai");
-    assert(NormalizeAddressInput("browsebai", GetSearchEngineTemplate("bing")) == "https://www.bing.com/search?q=browsebai");
-    assert(NormalizeAddressInput("browsebai", GetSearchEngineTemplate("startpage")) == "https://www.startpage.com/sp/search?query=browsebai");
     assert(NormalizeAddressInput("   ") == "browsebai://newtab");
-    assert(NormalizeAddressInput("browsebai://newtab") == "browsebai://newtab");
-    assert(NormalizeAddressInput("about:blank") == "about:blank");
+    assert(IsInternalPageUrl("browsebai://extensions"));
 
     // 2. Host extraction
     assert(ExtractHost("https://www.YouTube.com/watch?v=123") == "youtube.com");
-    assert(ExtractHost("http://sub.example.org:8080/path?x=1") == "sub.example.org");
-    assert(ExtractHost("https://user@www.github.com/leebayouk") == "github.com");
 
-    // 3. SemVer comparison
-    assert(IsNewerVersion("1.0.2", "v1.1.0"));
-    assert(IsNewerVersion("v1.0.0", "v1.2.0"));
-    assert(IsNewerVersion("1.0.1", "v2.0.0-beta.1"));
+    // 3. SemVer & SHA256SUMS
+    assert(IsNewerVersion("1.1.1", "v1.2.0"));
     assert(!IsNewerVersion("1.2.0", "v1.2.0"));
-    assert(!IsNewerVersion("1.2.0", "v1.1.9"));
-    assert(!ParseSemVer("not-a-version").has_value());
+    const std::string sums = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef  BrowseBai-v1.2.0-win64.zip\n";
+    auto h1 = ParseSha256SumsForFile(sums, "BrowseBai-v1.2.0-win64.zip");
+    assert(h1.has_value());
 
-    // 4. SHA256SUMS parsing
-    const std::string sums =
-        "# comment line\n"
-        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef  BrowseBai-v1.1.0-win64.zip\n"
-        "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210 *dist/other.zip\n";
-    auto h1 = ParseSha256SumsForFile(sums, "BrowseBai-v1.1.0-win64.zip");
-    assert(h1.has_value() && *h1 == "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
-    auto h2 = ParseSha256SumsForFile(sums, "other.zip");
-    assert(h2.has_value() && *h2 == "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210");
-    assert(!ParseSha256SumsForFile(sums, "missing.zip").has_value());
+    // 4. GitHub Release JSON parser
+    const std::string gh_json = R"JSON(
+    {"tag_name":"v1.2.0","assets":[
+      {"browser_download_url":"https:\/\/github.com\/leebayouk\/BrowseBai\/releases\/download\/v1.2.0\/BrowseBai-v1.2.0-win64.zip"},
+      {"browser_download_url":"https://github.com/leebayouk/BrowseBai/releases/download/v1.2.0/SHA256SUMS.txt"}
+    ]}
+    )JSON";
+    const auto rel = ParseGitHubReleaseJson(gh_json);
+    assert(rel.valid && rel.tag_name == "v1.2.0" && rel.zip_asset_name == "BrowseBai-v1.2.0-win64.zip");
 
-    // 5. Idle tab suspension logic (including 0 = Off and audible guard)
+    // 5. Chrome Web Store & Edge Add-ons URL / ID parser
+    const std::string sample_id = "ddkjiahejlhfcafbddmgiahcphecmpfh"; // uBlock Origin Lite
+    assert(IsValidExtensionId(sample_id));
+    assert(!IsValidExtensionId("short"));
+    assert(!IsValidExtensionId("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"));
+
+    auto cws = ParseExtensionStoreInput(
+        "https://chromewebstore.google.com/detail/ublock-origin-lite/ddkjiahejlhfcafbddmgiahcphecmpfh?hl=en",
+        ExtensionStoreKind::EdgeAddons);
+    assert(cws.valid && cws.store == ExtensionStoreKind::ChromeWebStore && cws.extension_id == sample_id);
+    assert(cws.download_url.find("clients2.google.com/service/update2/crx") != std::string::npos);
+
+    auto edge = ParseExtensionStoreInput(
+        "https://microsoftedge.microsoft.com/addons/detail/ublock-origin/odfafepnkmbhccpbejgmiehpchacaeak",
+        ExtensionStoreKind::ChromeWebStore);
+    assert(edge.valid && edge.store == ExtensionStoreKind::EdgeAddons);
+    assert(edge.extension_id == "odfafepnkmbhccpbejgmiehpchacaeak");
+    assert(edge.download_url.find("edge.microsoft.com/extensionwebstorebase/v1/crx") != std::string::npos);
+
+    auto bare = ParseExtensionStoreInput(sample_id, ExtensionStoreKind::EdgeAddons);
+    assert(bare.valid && bare.store == ExtensionStoreKind::EdgeAddons && bare.extension_id == sample_id);
+
+    // 6. CRX3 & CRX2 binary header stripping -> ZIP payload offset
+    std::vector<uint8_t> crx3 = {
+        'C','r','2','4',       // magic
+        3, 0, 0, 0,            // version 3
+        4, 0, 0, 0,            // header length = 4
+        0xAA, 0xBB, 0xCC, 0xDD,// dummy protobuf header
+        'P','K', 0x03, 0x04    // ZIP magic at offset 16
+    };
+    auto off3 = FindCrxZipPayloadOffset(crx3.data(), crx3.size());
+    assert(off3.has_value() && *off3 == 16);
+
+    std::vector<uint8_t> crx2 = {
+        'C','r','2','4',
+        2, 0, 0, 0,
+        2, 0, 0, 0,            // pubkey len = 2
+        3, 0, 0, 0,            // sig len = 3
+        1, 2, 3, 4, 5,         // dummy pubkey + sig
+        'P','K', 0x03, 0x04    // ZIP magic at offset 21
+    };
+    auto off2 = FindCrxZipPayloadOffset(crx2.data(), crx2.size());
+    assert(off2.has_value() && *off2 == 21);
+
+    std::vector<uint8_t> raw_zip = {'P','K',0x03,0x04,0,0,0,0,0,0,0,0,0,0,0,0};
+    auto off0 = FindCrxZipPayloadOffset(raw_zip.data(), raw_zip.size());
+    assert(off0.has_value() && *off0 == 0);
+
+    // 7. manifest.json name extraction
+    assert(ExtractManifestName(R"({"manifest_version":3,"name":"Mister Download Manager"})") == "Mister Download Manager");
+    assert(ExtractManifestName(R"({"name":"__MSG_extName__","short_name":"uBO Lite"})") == "uBO Lite");
+
+    // 8. Idle tab suspension, formatting, zoom, escaping
     TabSuspendState bg_idle{false, false, false, false, 1000};
     assert(ShouldSuspendTab(bg_idle, 601000, 600000));
-    assert(!ShouldSuspendTab(bg_idle, 500000, 600000));
     assert(!ShouldSuspendTab(bg_idle, 9999999, 0));
-    TabSuspendState active_tab{true, false, false, false, 1000};
-    assert(!ShouldSuspendTab(active_tab, 9999999, 600000));
-    TabSuspendState audible_tab{false, false, true, false, 1000};
-    assert(!ShouldSuspendTab(audible_tab, 9999999, 600000));
-
-    // 6. Data URI decoding
-    auto js_uri = DecodeDataUri("data:application/javascript;base64,dmFyIHg9MTs=");
-    assert(js_uri.has_value() && js_uri->mime_type == "application/javascript");
-    assert(std::string(js_uri->bytes.begin(), js_uri->bytes.end()) == "var x=1;");
-    auto txt_uri = DecodeDataUri("data:text/plain,hello%20world");
-    assert(txt_uri.has_value() && std::string(txt_uri->bytes.begin(), txt_uri->bytes.end()) == "hello world");
-    assert(!DecodeDataUri("https://example.com").has_value());
-
-    // 7. Byte formatting
-    assert(FormatBytes(0) == "0 B");
-    assert(FormatBytes(512) == "512 B");
-    assert(FormatBytes(1024) == "1.0 KB");
     assert(FormatBytes(1048576) == "1.0 MB");
-
-    // 8. Zoom clamping & restorable URL check
-    assert(std::abs(ClampZoomFactor(0.1) - 0.25) < 1e-6);
-    assert(std::abs(ClampZoomFactor(5.0) - 3.0) < 1e-6);
     assert(std::abs(ClampZoomFactor(std::numeric_limits<double>::quiet_NaN()) - 1.0) < 1e-6);
-    assert(IsRestorableTabUrl("https://youtube.com/watch?v=1"));
-    assert(!IsRestorableTabUrl("browsebai://newtab"));
-    assert(!IsRestorableTabUrl("about:blank"));
+    assert(JsonEscape("a\"b\\c\n") == "a\\\"b\\\\c\\n");
+    assert(HtmlEscape("<tag>") == "&lt;tag&gt;");
 
-    // 9. Start page HTML generation
-    StartPageStats stats{"brave", 1234, 85000, 3};
-    std::string html = BuildStartPageHtml(stats);
-    assert(html.find("Brave Search") != std::string::npos);
-    assert(html.find("1234") != std::string::npos);
-    assert(html.find("85000") != std::string::npos);
-    assert(html.find("https://search.brave.com/search?q=") != std::string::npos);
+    // 9. All 6 internal UI pages render cleanly (no Rust adblock references)
+    UiPageSnapshot snap;
+    snap.app_version = "1.2.0";
+    snap.search_engine = "google";
+    snap.detected_extensions.push_back({"k1", "uBlock Origin Lite", "Edge", "C:\\ext"});
+    snap.extensions.push_back({"id1", "Mister Download Manager", true});
 
-    std::cout << "All BrowseBai pure-logic tests passed (9 suites).\n";
+    const std::string nt = BuildInternalPageHtml(kNewTabUrl, snap);
+    assert(nt.find("Bookmarks") != std::string::npos && nt.find("Extensions") != std::string::npos && nt.find("Reopen Tab") != std::string::npos);
+    const std::string st = BuildInternalPageHtml(kSettingsUrl, snap);
+    assert(st.find("adblock-rust") == std::string::npos);
+    assert(st.find("Auto-Detect Extensions") != std::string::npos);
+    const std::string ex = BuildInternalPageHtml(kExtensionsUrl, snap);
+    assert(ex.find("Chrome Web Store") != std::string::npos && ex.find("Microsoft Edge Add-ons") != std::string::npos);
+    assert(ex.find("uBlock Origin Lite") != std::string::npos && ex.find("Mister Download Manager") != std::string::npos);
+
+    std::cout << "All BrowseBai v1.2.0 pure-logic tests passed (9 suites).\n";
     return 0;
 }

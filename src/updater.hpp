@@ -8,6 +8,7 @@ namespace browsebai {
 struct UpdateCheckResult {
     bool checked = false;
     bool update_available = false;
+    int http_status = 0;
     std::string latest_tag;
     std::string zip_asset_name;
     std::string zip_download_url;

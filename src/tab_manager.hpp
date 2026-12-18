@@ -12,8 +12,8 @@
 #include <string>
 #include <vector>
 
-#include "adblock_engine.hpp"
 #include "config.hpp"
+#include "internal_pages.hpp"
 
 namespace browsebai {
 
@@ -42,6 +42,21 @@ struct DownloadItem {
     Microsoft::WRL::ComPtr<ICoreWebView2DownloadOperation> op;
 };
 
+struct TabTokens {
+    EventRegistrationToken accel{};
+    EventRegistrationToken zoom{};
+    EventRegistrationToken web_msg{};
+    EventRegistrationToken audio{};
+    EventRegistrationToken muted{};
+    EventRegistrationToken download{};
+    EventRegistrationToken fullscreen{};
+    EventRegistrationToken nav_start{};
+    EventRegistrationToken nav_done{};
+    EventRegistrationToken title{};
+    EventRegistrationToken new_win{};
+    EventRegistrationToken proc_failed{};
+};
+
 struct BrowserTab {
     int id = 0;
     std::wstring title = L"New Tab";
@@ -55,22 +70,26 @@ struct BrowserTab {
     bool is_muted = false;
     double zoom_factor = 1.0;
     uint64_t last_active_ms = 0;
-    std::atomic<uint32_t> blocked_count{0};
 
     Microsoft::WRL::ComPtr<ICoreWebView2Controller> controller;
     Microsoft::WRL::ComPtr<ICoreWebView2> webview;
+    TabTokens tokens{};
 };
 
 class TabManager {
 public:
-    TabManager(HWND parent_hwnd, AppConfig& config, AdblockEngine& adblock);
+    TabManager(HWND parent_hwnd, AppConfig& config);
     ~TabManager();
 
     void Initialize(std::function<void(bool sync_url_bar)> on_state_changed,
                     std::function<void(bool is_fullscreen)> on_fullscreen_changed,
-                    std::function<bool(UINT vk, bool ctrl, bool shift)> on_accelerator);
+                    std::function<bool(UINT vk, bool ctrl, bool shift)> on_accelerator,
+                    std::function<void(const std::string& action, const std::string& value)> on_internal_action,
+                    std::function<UiPageSnapshot()> snapshot_provider,
+                    std::function<void()> on_profile_ready);
 
     int CreateTab(const std::wstring& initial_url, bool activate = true);
+    int OpenOrFocusInternalTab(const std::wstring& internal_url);
     void CloseTab(int index);
     bool ReopenClosedTab();
     void ActivateTab(int index);
@@ -80,6 +99,7 @@ public:
     void ReloadOrStop();
     void ResizeViewport(const RECT& bounds);
     void CheckIdleSuspension();
+    void PushSnapshotToInternalTabs();
 
     // Audio & Mute
     void ToggleTabMute(int index);
@@ -92,12 +112,16 @@ public:
     // Find in Page
     void FindInActivePage(const std::wstring& query, bool backwards);
 
-    // Shield
-    bool ToggleSiteShield();
-    bool IsCurrentSiteShielded() const;
+    // Bookmarks
+    bool IsActiveTabBookmarked() const;
+    bool ToggleActiveTabBookmark();
 
     // Downloads
+    const std::vector<std::unique_ptr<DownloadItem>>& Downloads() const { return m_downloads; }
     const DownloadItem* LatestDownload() const;
+    void ToggleDownloadPauseById(int dl_id);
+    void OpenDownloadFolderById(int dl_id);
+    void DismissDownloadById(int dl_id);
     void ToggleLatestDownloadPause();
     void CancelOrDismissLatestDownload();
     void OpenLatestDownloadFolder();
@@ -113,6 +137,8 @@ public:
     void InstallExtensionFromZip(const std::filesystem::path& zip_path,
                                  std::function<void(bool ok, const std::wstring& message)> on_done);
     void GetInstalledExtensions(std::function<void(std::vector<ExtensionInfo>)> on_done);
+    void SetExtensionEnabledById(const std::wstring& ext_id, bool enable,
+                                 std::function<void(bool ok, const std::wstring& message)> on_done);
     void RemoveExtensionById(const std::wstring& ext_id,
                              std::function<void(bool ok, const std::wstring& message)> on_done);
 
@@ -125,6 +151,7 @@ public:
 private:
     Microsoft::WRL::ComPtr<ICoreWebView2Profile7> GetActiveProfile7() const;
     Microsoft::WRL::ComPtr<ICoreWebView2Profile2> GetActiveProfile2() const;
+    void UnregisterTabTokens(BrowserTab& tab);
     void NavigateTabToCurrentUrl(BrowserTab* tab);
     void AttachWebViewToTab(int tab_id);
     BrowserTab* FindTabById(int tab_id);
@@ -133,7 +160,6 @@ private:
 
     HWND m_hwnd = nullptr;
     AppConfig& m_config;
-    AdblockEngine& m_adblock;
     RECT m_viewport{};
     Microsoft::WRL::ComPtr<ICoreWebView2Environment> m_env;
     std::vector<std::unique_ptr<BrowserTab>> m_tabs;
@@ -143,10 +169,14 @@ private:
     int m_nextTabId = 1;
     int m_nextDownloadId = 1;
     bool m_envReady = false;
+    bool m_profileNotified = false;
     std::shared_ptr<std::atomic<bool>> m_alive;
     std::function<void(bool)> m_onStateChanged;
     std::function<void(bool)> m_onFullscreenChanged;
     std::function<bool(UINT, bool, bool)> m_onAccelerator;
+    std::function<void(const std::string&, const std::string&)> m_onInternalAction;
+    std::function<UiPageSnapshot()> m_snapshotProvider;
+    std::function<void()> m_onProfileReady;
 };
 
 } // namespace browsebai

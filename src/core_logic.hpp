@@ -9,7 +9,18 @@
 namespace browsebai {
 
 inline constexpr std::string_view kNewTabUrl = "browsebai://newtab";
+inline constexpr std::string_view kSettingsUrl = "browsebai://settings";
+inline constexpr std::string_view kBookmarksUrl = "browsebai://bookmarks";
+inline constexpr std::string_view kHistoryUrl = "browsebai://history";
+inline constexpr std::string_view kExtensionsUrl = "browsebai://extensions";
+inline constexpr std::string_view kDownloadsUrl = "browsebai://downloads";
+
 inline constexpr wchar_t kNewTabUrlW[] = L"browsebai://newtab";
+inline constexpr wchar_t kSettingsUrlW[] = L"browsebai://settings";
+inline constexpr wchar_t kBookmarksUrlW[] = L"browsebai://bookmarks";
+inline constexpr wchar_t kHistoryUrlW[] = L"browsebai://history";
+inline constexpr wchar_t kExtensionsUrlW[] = L"browsebai://extensions";
+inline constexpr wchar_t kDownloadsUrlW[] = L"browsebai://downloads";
 
 struct SemVer {
     int major = 0;
@@ -27,44 +38,55 @@ struct TabSuspendState {
     uint64_t last_active_ms = 0;
 };
 
-struct DecodedDataUri {
-    std::string mime_type;
-    std::vector<uint8_t> bytes;
+struct ParsedGitHubRelease {
+    bool valid = false;
+    std::string tag_name;
+    std::string release_name;
+    std::string zip_asset_name;
+    std::string zip_download_url;
+    std::string sums_download_url;
 };
 
-struct StartPageStats {
-    std::string search_engine_id = "duckduckgo";
-    uint64_t total_ads_blocked = 0;
-    size_t active_filter_rules = 0;
-    size_t suspended_tabs = 0;
+enum class ExtensionStoreKind {
+    ChromeWebStore,
+    EdgeAddons,
+};
+
+struct ParsedStoreRequest {
+    bool valid = false;
+    ExtensionStoreKind store = ExtensionStoreKind::ChromeWebStore;
+    std::string extension_id;
+    std::string download_url;
 };
 
 std::string_view GetSearchEngineTemplate(std::string_view engine_id);
 std::string_view GetSearchEngineHomeUrl(std::string_view engine_id);
 std::string_view GetSearchEngineName(std::string_view engine_id);
 
+bool IsInternalPageUrl(std::string_view url);
 std::string NormalizeAddressInput(std::string_view raw_input,
                                   std::string_view search_template = "https://duckduckgo.com/?q=");
 
 std::string ExtractHost(std::string_view url);
 
 std::optional<SemVer> ParseSemVer(std::string_view text);
-
 bool IsNewerVersion(std::string_view current_ver, std::string_view candidate_ver);
 
 std::optional<std::string> ParseSha256SumsForFile(std::string_view sums_content,
                                                   std::string_view target_filename);
+ParsedGitHubRelease ParseGitHubReleaseJson(std::string_view json);
+
+// Extension Store URL/ID & CRX3/CRX2 binary header parser
+bool IsValidExtensionId(std::string_view id);
+ParsedStoreRequest ParseExtensionStoreInput(std::string_view input, ExtensionStoreKind default_store);
+std::optional<size_t> FindCrxZipPayloadOffset(const uint8_t* data, size_t size);
+std::string ExtractManifestName(std::string_view manifest_json);
 
 bool ShouldSuspendTab(const TabSuspendState& state, uint64_t now_ms, uint64_t idle_threshold_ms);
-
-std::optional<DecodedDataUri> DecodeDataUri(std::string_view uri);
-
 std::string FormatBytes(int64_t bytes);
-
 double ClampZoomFactor(double factor);
-
 bool IsRestorableTabUrl(std::string_view url);
-
-std::string BuildStartPageHtml(const StartPageStats& stats);
+std::string JsonEscape(std::string_view s);
+std::string HtmlEscape(std::string_view s);
 
 } // namespace browsebai

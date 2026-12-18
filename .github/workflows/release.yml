@@ -19,29 +19,6 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v6
 
-      - name: Setup Rust stable (MSVC)
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: x86_64-pc-windows-msvc
-
-      - name: Cache Cargo dependencies
-        uses: actions/cache@v5
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            adblock_ffi/target
-          key: ${{ runner.os }}-cargo-${{ hashFiles('adblock_ffi/Cargo.toml') }}
-          restore-keys: |
-            ${{ runner.os }}-cargo-
-
-      - name: Test and build Rust adblock_ffi static library
-        working-directory: adblock_ffi
-        shell: pwsh
-        run: |
-          cargo test
-          cargo build --release --target x86_64-pc-windows-msvc
-
       - name: Download Microsoft.Web.WebView2 SDK (1.0.4402.50)
         shell: pwsh
         run: |
@@ -63,12 +40,11 @@ jobs:
       - name: Package release ZIP and SHA256SUMS.txt
         shell: pwsh
         run: |
-          $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } else { "v1.1.0-dev" }
+          $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } else { "v1.2.0-dev" }
           $stage = "dist/BrowseBai"
-          New-Item -ItemType Directory -Force -Path "$stage/filters" | Out-Null
+          New-Item -ItemType Directory -Force -Path "$stage" | Out-Null
           Copy-Item "build/Release/BrowseBai.exe" "$stage/BrowseBai.exe"
           Copy-Item "build/Release/WebView2Loader.dll" "$stage/WebView2Loader.dll"
-          Copy-Item "filters/default_filters.txt" "$stage/filters/default_filters.txt"
           Copy-Item "README.md" "$stage/README.txt"
 
           $zipName = "BrowseBai-$tag-win64.zip"

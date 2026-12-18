@@ -1,0 +1,309 @@
+#include "extension_store.hpp"
+#include "config.hpp"
+
+#include <windows.h>
+#include <shlobj.h>
+#include <winhttp.h>
+
+#include <algorithm>
+#include <fstream>
+#include <sstream>
+#include <unordered_set>
+
+namespace browsebai {
+
+namespace {
+
+std::wstring EscapePsQuoteW(const std::wstring& s) {
+    std::wstring out;
+    out.reserve(s.size());
+    for (wchar_t c : s) {
+        if (c == L'\'') out += L"''";
+        else out.push_back(c);
+    }
+    return out;
+}
+
+bool DownloadBinaryHttps(const std::wstring& full_url, std::vector<uint8_t>& out_bytes, DWORD& http_status, DWORD& win_err) {
+    out_bytes.clear();
+    http_status = 0;
+    win_err = 0;
+
+    URL_COMPONENTS uc{};
+    uc.dwStructSize = sizeof(uc);
+    wchar_t host_buf[512]{};
+    wchar_t path_buf[4096]{};
+    wchar_t extra_buf[4096]{};
+    uc.lpszHostName = host_buf;
+    uc.dwHostNameLength = 512;
+    uc.lpszUrlPath = path_buf;
+    uc.dwUrlPathLength = 4096;
+    uc.lpszExtraInfo = extra_buf;
+    uc.dwExtraInfoLength = 4096;
+
+    if (!WinHttpCrackUrl(full_url.c_str(), 0, 0, &uc)) {
+        win_err = ERROR_WINHTTP_INVALID_URL;
+        return false;
+    }
+
+    std::wstring host(uc.lpszHostName, uc.dwHostNameLength);
+    std::wstring path(uc.lpszUrlPath, uc.dwUrlPathLength);
+    if (uc.dwExtraInfoLength > 0) path.append(uc.lpszExtraInfo, uc.dwExtraInfoLength);
+    if (path.empty()) path = L"/";
+
+    HINTERNET hSession = WinHttpOpen(
+        L"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    if (!hSession) {
+        hSession = WinHttpOpen(L"BrowseBai/1.2", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+                               WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    }
+    if (!hSession) {
+        win_err = GetLastError();
+        return false;
+    }
+
+    WinHttpSetTimeouts(hSession, 10000, 10000, 20000, 45000);
+
+    HINTERNET hConnect = WinHttpConnect(hSession, host.c_str(), uc.nPort, 0);
+    if (!hConnect) {
+        win_err = GetLastError();
+        WinHttpCloseHandle(hSession);
+        return false;
+    }
+
+    const DWORD flags = (uc.nScheme == INTERNET_SCHEME_HTTPS) ? WINHTTP_FLAG_SECURE : 0;
+    HINTERNET hRequest = WinHttpOpenRequest(hConnect, L"GET", path.c_str(), nullptr,
+                                            WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, flags);
+    bool ok = false;
+    if (hRequest) {
+        DWORD redirect = WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS;
+        WinHttpSetOption(hRequest, WINHTTP_OPTION_REDIRECT_POLICY, &redirect, sizeof(redirect));
+
+        if (WinHttpSendRequest(hRequest, WINHTTP_NO_ADDITIONAL_HEADERS, 0,
+                               WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
+            WinHttpReceiveResponse(hRequest, nullptr)) {
+            DWORD sz = sizeof(http_status);
+            WinHttpQueryHeaders(hRequest, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                                WINHTTP_HEADER_NAME_BY_INDEX, &http_status, &sz, WINHTTP_NO_HEADER_INDEX);
+            if (http_status == 200) {
+                DWORD avail = 0;
+                while (WinHttpQueryDataAvailable(hRequest, &avail) && avail > 0) {
+                    const size_t prev = out_bytes.size();
+                    out_bytes.resize(prev + avail);
+                    DWORD read = 0;
+                    if (!WinHttpReadData(hRequest, out_bytes.data() + prev, avail, &read)) {
+                        win_err = GetLastError();
+                        out_bytes.resize(prev);
+                        break;
+                    }
+                    out_bytes.resize(prev + read);
+                }
+                ok = !out_bytes.empty();
+            }
+        } else {
+            win_err = GetLastError();
+        }
+        WinHttpCloseHandle(hRequest);
+    } else {
+        win_err = GetLastError();
+    }
+
+    WinHttpCloseHandle(hConnect);
+    WinHttpCloseHandle(hSession);
+    return ok;
+}
+
+bool ExtractZipArchive(const std::filesystem::path& zip_path, const std::filesystem::path& dest_dir) {
+    std::error_code ec;
+    std::filesystem::remove_all(dest_dir, ec);
+    std::filesystem::create_directories(dest_dir, ec);
+
+    std::wstring cmd = L"powershell.exe -NoProfile -ExecutionPolicy Bypass -Command \"Expand-Archive -LiteralPath '" +
+                       EscapePsQuoteW(zip_path.wstring()) + L"' -DestinationPath '" +
+                       EscapePsQuoteW(dest_dir.wstring()) + L"' -Force\"";
+
+    STARTUPINFOW si{};
+    si.cb = sizeof(si);
+    PROCESS_INFORMATION pi{};
+    if (!CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
+        return false;
+    }
+    WaitForSingleObject(pi.hProcess, 25000);
+    DWORD exit_code = 1;
+    GetExitCodeProcess(pi.hProcess, &exit_code);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    return exit_code == 0;
+}
+
+std::string ReadSmallFile(const std::filesystem::path& p) {
+    std::ifstream in(p, std::ios::binary);
+    if (!in.is_open()) return {};
+    std::ostringstream ss;
+    ss << in.rdbuf();
+    return ss.str();
+}
+
+std::string ToLowerStr(std::string s) {
+    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) {
+        return static_cast<char>(std::tolower(c));
+    });
+    return s;
+}
+
+} // namespace
+
+StoreDownloadResult DownloadExtensionFromStore(const std::string& url_or_id,
+                                               ExtensionStoreKind default_store) {
+    StoreDownloadResult res;
+    const auto parsed = ParseExtensionStoreInput(url_or_id, default_store);
+    if (!parsed.valid) {
+        res.message = L"Invalid Chrome Web Store / Edge Add-ons URL or 32-character extension ID.";
+        return res;
+    }
+
+    res.extension_id = parsed.extension_id;
+    std::vector<uint8_t> crx_bytes;
+    DWORD http_status = 0, win_err = 0;
+
+    if (!DownloadBinaryHttps(Utf8ToWide(parsed.download_url), crx_bytes, http_status, win_err)) {
+        if (http_status == 204 || http_status == 404) {
+            res.message = L"Extension not found on that store (HTTP " + std::to_wstring(http_status) +
+                          L"). Try switching between Chrome Web Store and Edge Add-ons.";
+        } else if (http_status != 0) {
+            res.message = L"Store download failed with HTTP " + std::to_wstring(http_status) + L".";
+        } else {
+            res.message = L"Store download failed (WinHTTP error " + std::to_wstring(win_err) + L").";
+        }
+        return res;
+    }
+
+    const auto zip_offset = FindCrxZipPayloadOffset(crx_bytes.data(), crx_bytes.size());
+    if (!zip_offset) {
+        res.message = L"Downloaded file is not a valid CRX3/CRX2/ZIP extension package.";
+        return res;
+    }
+
+    const auto ext_base = GetAppDataDir() / L"Extensions";
+    std::error_code ec;
+    std::filesystem::create_directories(ext_base, ec);
+    const auto tmp_zip = ext_base / (Utf8ToWide(parsed.extension_id) + L".zip");
+    const auto target_dir = ext_base / Utf8ToWide(parsed.extension_id);
+
+    {
+        std::ofstream out(tmp_zip, std::ios::binary | std::ios::trunc);
+        if (!out.is_open()) {
+            res.message = L"Failed to write temporary extension archive.";
+            return res;
+        }
+        out.write(reinterpret_cast<const char*>(crx_bytes.data() + *zip_offset),
+                  static_cast<std::streamsize>(crx_bytes.size() - *zip_offset));
+    }
+
+    const bool extracted = ExtractZipArchive(tmp_zip, target_dir);
+    std::filesystem::remove(tmp_zip, ec);
+
+    if (!extracted || !std::filesystem::exists(target_dir / L"manifest.json", ec)) {
+        res.message = L"Failed to unpack extension archive or manifest.json is missing.";
+        return res;
+    }
+
+    res.ok = true;
+    res.unpacked_dir = target_dir;
+    res.message = L"Downloaded and unpacked extension " + Utf8ToWide(parsed.extension_id) + L".";
+    return res;
+}
+
+std::vector<DetectedExtension> ScanLocalExtensions(
+    const std::vector<std::wstring>& installed_names_or_ids,
+    const std::unordered_set<std::string>& dismissed_keys) {
+    std::vector<DetectedExtension> found;
+    std::unordered_set<std::string> installed_lower;
+    for (const auto& s : installed_names_or_ids) {
+        installed_lower.insert(ToLowerStr(WideToUtf8(s)));
+    }
+    std::unordered_set<std::string> seen_names;
+
+    auto try_register = [&](const std::filesystem::path& manifest_dir, const std::string& source, const std::string& fallback_id) {
+        std::error_code ec;
+        const auto manifest_path = manifest_dir / L"manifest.json";
+        if (!std::filesystem::exists(manifest_path, ec)) return;
+
+        const std::string key = ToLowerStr(WideToUtf8(manifest_dir.wstring()));
+        if (dismissed_keys.contains(key)) return;
+
+        std::string name = ExtractManifestName(ReadSmallFile(manifest_path));
+        if (name.empty()) name = fallback_id;
+        const std::string name_lower = ToLowerStr(name);
+        const std::string id_lower = ToLowerStr(fallback_id);
+
+        if (installed_lower.contains(name_lower) || installed_lower.contains(id_lower)) return;
+        if (seen_names.contains(name_lower)) return;
+        seen_names.insert(name_lower);
+
+        found.push_back({key, name, source, manifest_dir});
+    };
+
+    std::error_code ec;
+
+    // 1. Scan BrowseBai's own Extensions folder (one or two levels deep)
+    const auto bb_ext = GetAppDataDir() / L"Extensions";
+    if (std::filesystem::exists(bb_ext, ec)) {
+        for (const auto& entry : std::filesystem::directory_iterator(bb_ext, ec)) {
+            if (!entry.is_directory()) continue;
+            if (std::filesystem::exists(entry.path() / L"manifest.json", ec)) {
+                try_register(entry.path(), "BrowseBai", WideToUtf8(entry.path().filename().wstring()));
+            } else {
+                for (const auto& sub : std::filesystem::directory_iterator(entry.path(), ec)) {
+                    if (sub.is_directory() && std::filesystem::exists(sub.path() / L"manifest.json", ec)) {
+                        try_register(sub.path(), "BrowseBai", WideToUtf8(entry.path().filename().wstring()));
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    // 2. Scan local Chromium browsers (Edge, Chrome, Brave) Default\Extensions\<id>\<version>
+    PWSTR local_app = nullptr;
+    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &local_app)) && local_app) {
+        const std::filesystem::path base(local_app);
+        CoTaskMemFree(local_app);
+
+        struct BrowserExtDir {
+            const char* label;
+            std::filesystem::path dir;
+        };
+        const BrowserExtDir sources[] = {
+            {"Edge", base / L"Microsoft" / L"Edge" / L"User Data" / L"Default" / L"Extensions"},
+            {"Chrome", base / L"Google" / L"Chrome" / L"User Data" / L"Default" / L"Extensions"},
+            {"Brave", base / L"BraveSoftware" / L"Brave-Browser" / L"User Data" / L"Default" / L"Extensions"},
+        };
+
+        for (const auto& src : sources) {
+            if (!std::filesystem::exists(src.dir, ec)) continue;
+            for (const auto& id_dir : std::filesystem::directory_iterator(src.dir, ec)) {
+                if (!id_dir.is_directory()) continue;
+                const std::string ext_id = WideToUtf8(id_dir.path().filename().wstring());
+                if (!IsValidExtensionId(ext_id)) continue;
+                // Pick the lexicographically latest version folder inside <id>
+                std::filesystem::path best_ver;
+                for (const auto& ver_dir : std::filesystem::directory_iterator(id_dir.path(), ec)) {
+                    if (ver_dir.is_directory() && std::filesystem::exists(ver_dir.path() / L"manifest.json", ec)) {
+                        if (best_ver.empty() || ver_dir.path().filename() > best_ver.filename()) {
+                            best_ver = ver_dir.path();
+                        }
+                    }
+                }
+                if (!best_ver.empty()) {
+                    try_register(best_ver, src.label, ext_id);
+                }
+            }
+        }
+    }
+
+    return found;
+}
+
+} // namespace browsebai

@@ -49,69 +49,18 @@ std::string UrlEncode(std::string_view sv) {
     return out;
 }
 
-int HexVal(char c) {
-    if (c >= '0' && c <= '9') return c - '0';
-    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
-    return -1;
-}
-
-std::vector<uint8_t> DecodeBase64(std::string_view input) {
-    static constexpr int8_t kTable[256] = {
-        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
-        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
-        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,62,-1,-1,-1,63,
-        52,53,54,55,56,57,58,59,60,61,-1,-1,-1,-1,-1,-1,
-        -1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9,10,11,12,13,14,
-        15,16,17,18,19,20,21,22,23,24,25,-1,-1,-1,-1,-1,
-        -1,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,
-        41,42,43,44,45,46,47,48,49,50,51,-1,-1,-1,-1,-1,
-        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
-        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
-        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
-        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
-        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
-        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
-        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
-        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1
-    };
-
-    std::vector<uint8_t> out;
-    out.reserve((input.size() * 3) / 4);
-    uint32_t val = 0;
-    int valb = -8;
-    for (unsigned char c : input) {
-        if (c == '=') break;
-        const int8_t d = kTable[c];
-        if (d == -1) continue;
-        val = (val << 6) | static_cast<uint32_t>(d);
-        valb += 6;
-        if (valb >= 0) {
-            out.push_back(static_cast<uint8_t>((val >> valb) & 0xFF));
-            valb -= 8;
-        }
-    }
-    return out;
-}
-
 bool HasScheme(std::string_view s) {
     const size_t pos = s.find("://");
-    if (pos == std::string_view::npos || pos == 0) {
-        return false;
-    }
+    if (pos == std::string_view::npos || pos == 0) return false;
     for (size_t i = 0; i < pos; ++i) {
         const unsigned char c = static_cast<unsigned char>(s[i]);
-        if (!std::isalnum(c) && c != '+' && c != '-' && c != '.') {
-            return false;
-        }
+        if (!std::isalnum(c) && c != '+' && c != '-' && c != '.') return false;
     }
     return true;
 }
 
 bool LooksLikeHostOrIp(std::string_view s) {
-    if (s.empty() || s.find(' ') != std::string_view::npos) {
-        return false;
-    }
+    if (s.empty() || s.find(' ') != std::string_view::npos) return false;
     const std::string lower = ToLowerAscii(s);
     if (lower == "localhost" || lower.starts_with("localhost:") || lower.starts_with("localhost/")) {
         return true;
@@ -119,10 +68,64 @@ bool LooksLikeHostOrIp(std::string_view s) {
     const size_t slash = s.find('/');
     const std::string_view authority = (slash == std::string_view::npos) ? s : s.substr(0, slash);
     const size_t dot = authority.find('.');
-    if (dot == std::string_view::npos || dot == 0 || dot + 1 >= authority.size()) {
-        return false;
+    return dot != std::string_view::npos && dot > 0 && dot + 1 < authority.size();
+}
+
+std::optional<std::string> ReadJsonStringAt(std::string_view json, size_t open_quote, size_t& end_pos_out) {
+    if (open_quote >= json.size() || json[open_quote] != '"') return std::nullopt;
+    std::string out;
+    size_t i = open_quote + 1;
+    while (i < json.size()) {
+        char c = json[i++];
+        if (c == '"') {
+            end_pos_out = i;
+            return out;
+        }
+        if (c == '\\' && i < json.size()) {
+            char esc = json[i++];
+            switch (esc) {
+                case '"': out.push_back('"'); break;
+                case '\\': out.push_back('\\'); break;
+                case '/': out.push_back('/'); break;
+                case 'n': out.push_back('\n'); break;
+                case 'r': out.push_back('\r'); break;
+                case 't': out.push_back('\t'); break;
+                default: out.push_back(esc); break;
+            }
+        } else {
+            out.push_back(c);
+        }
     }
-    return true;
+    return std::nullopt;
+}
+
+std::optional<std::string> FindJsonStringField(std::string_view json, std::string_view key, size_t start_pos, size_t& next_pos_out) {
+    const std::string needle = "\"" + std::string(key) + "\"";
+    size_t pos = start_pos;
+    while (true) {
+        const size_t k = json.find(needle, pos);
+        if (k == std::string_view::npos) return std::nullopt;
+        size_t i = k + needle.size();
+        while (i < json.size() && std::isspace(static_cast<unsigned char>(json[i]))) ++i;
+        if (i >= json.size() || json[i] != ':') {
+            pos = k + needle.size();
+            continue;
+        }
+        ++i;
+        while (i < json.size() && std::isspace(static_cast<unsigned char>(json[i]))) ++i;
+        if (i >= json.size() || json[i] != '"') {
+            pos = i;
+            continue;
+        }
+        return ReadJsonStringAt(json, i, next_pos_out);
+    }
+}
+
+uint32_t ReadLe32(const uint8_t* p) {
+    return static_cast<uint32_t>(p[0]) |
+           (static_cast<uint32_t>(p[1]) << 8) |
+           (static_cast<uint32_t>(p[2]) << 16) |
+           (static_cast<uint32_t>(p[3]) << 24);
 }
 
 } // namespace
@@ -151,13 +154,18 @@ std::string_view GetSearchEngineName(std::string_view engine_id) {
     return "DuckDuckGo";
 }
 
+bool IsInternalPageUrl(std::string_view url) {
+    const std::string lower = ToLowerAscii(Trim(url));
+    return lower == kNewTabUrl || lower == kSettingsUrl || lower == kBookmarksUrl ||
+           lower == kHistoryUrl || lower == kExtensionsUrl || lower == kDownloadsUrl;
+}
+
 std::string NormalizeAddressInput(std::string_view raw_input, std::string_view search_template) {
     const std::string trimmed = Trim(raw_input);
-    if (trimmed.empty()) {
-        return std::string(kNewTabUrl);
-    }
+    if (trimmed.empty()) return std::string(kNewTabUrl);
     const std::string lower = ToLowerAscii(trimmed);
-    if (lower == kNewTabUrl || lower.starts_with("about:") || lower.starts_with("edge:") || HasScheme(trimmed)) {
+    if (IsInternalPageUrl(lower)) return lower;
+    if (lower.starts_with("about:") || lower.starts_with("edge:") || HasScheme(trimmed)) {
         return trimmed;
     }
     if (LooksLikeHostOrIp(trimmed)) {
@@ -172,37 +180,25 @@ std::string NormalizeAddressInput(std::string_view raw_input, std::string_view s
 std::string ExtractHost(std::string_view url) {
     const size_t scheme_pos = url.find("://");
     size_t start = (scheme_pos == std::string_view::npos) ? 0 : scheme_pos + 3;
-    if (start >= url.size()) {
-        return {};
-    }
+    if (start >= url.size()) return {};
     size_t end = url.find_first_of("/?#", start);
     std::string_view authority = (end == std::string_view::npos)
                                      ? url.substr(start)
                                      : url.substr(start, end - start);
     const size_t at = authority.rfind('@');
-    if (at != std::string_view::npos) {
-        authority = authority.substr(at + 1);
-    }
+    if (at != std::string_view::npos) authority = authority.substr(at + 1);
     const size_t colon = authority.find(':');
-    if (colon != std::string_view::npos) {
-        authority = authority.substr(0, colon);
-    }
+    if (colon != std::string_view::npos) authority = authority.substr(0, colon);
     std::string host = ToLowerAscii(authority);
-    if (host.starts_with("www.")) {
-        host.erase(0, 4);
-    }
+    if (host.starts_with("www.")) host.erase(0, 4);
     return host;
 }
 
 std::optional<SemVer> ParseSemVer(std::string_view text) {
     std::string s = Trim(text);
-    if (!s.empty() && (s[0] == 'v' || s[0] == 'V')) {
-        s.erase(0, 1);
-    }
+    if (!s.empty() && (s[0] == 'v' || s[0] == 'V')) s.erase(0, 1);
     const size_t dash = s.find('-');
-    if (dash != std::string::npos) {
-        s.resize(dash);
-    }
+    if (dash != std::string::npos) s.resize(dash);
 
     SemVer v{};
     size_t pos = 0;
@@ -215,9 +211,7 @@ std::optional<SemVer> ParseSemVer(std::string_view text) {
         if (token.empty()) return false;
         int val = 0;
         auto [ptr, ec] = std::from_chars(token.data(), token.data() + token.size(), val);
-        if (ec != std::errc{} || ptr != token.data() + token.size() || val < 0) {
-            return false;
-        }
+        if (ec != std::errc{} || ptr != token.data() + token.size() || val < 0) return false;
         out = val;
         pos = (dot == std::string::npos) ? s.size() + 1 : dot + 1;
         return true;
@@ -225,17 +219,14 @@ std::optional<SemVer> ParseSemVer(std::string_view text) {
 
     if (!parse_part(v.major)) return std::nullopt;
     if (!parse_part(v.minor)) return std::nullopt;
-    if (pos <= s.size()) {
-        if (!parse_part(v.patch)) return std::nullopt;
-    }
+    if (pos <= s.size() && !parse_part(v.patch)) return std::nullopt;
     return v;
 }
 
 bool IsNewerVersion(std::string_view current_ver, std::string_view candidate_ver) {
     const auto cur = ParseSemVer(current_ver);
     const auto cand = ParseSemVer(candidate_ver);
-    if (!cur || !cand) return false;
-    return *cand > *cur;
+    return cur && cand && (*cand > *cur);
 }
 
 std::optional<std::string> ParseSha256SumsForFile(std::string_view sums_content,
@@ -258,77 +249,185 @@ std::optional<std::string> ParseSha256SumsForFile(std::string_view sums_content,
         if (!hex_ok) continue;
 
         std::string fname = Trim(trimmed.substr(sep));
-        if (!fname.empty() && fname[0] == '*') {
-            fname.erase(0, 1);
-        }
+        if (!fname.empty() && fname[0] == '*') fname.erase(0, 1);
         const size_t slash = fname.find_last_of("/\\");
-        if (slash != std::string::npos) {
-            fname = fname.substr(slash + 1);
-        }
-        if (ToLowerAscii(fname) == target_lower) {
-            return hash;
-        }
+        if (slash != std::string::npos) fname = fname.substr(slash + 1);
+        if (ToLowerAscii(fname) == target_lower) return hash;
     }
     return std::nullopt;
+}
+
+ParsedGitHubRelease ParseGitHubReleaseJson(std::string_view json) {
+    ParsedGitHubRelease out;
+    size_t next = 0;
+    if (auto tag = FindJsonStringField(json, "tag_name", 0, next)) {
+        out.tag_name = *tag;
+    } else {
+        return out;
+    }
+
+    size_t name_next = 0;
+    if (auto rname = FindJsonStringField(json, "name", 0, name_next)) {
+        out.release_name = *rname;
+    }
+
+    size_t pos = 0;
+    std::string fallback_zip_url;
+    std::string fallback_zip_name;
+    while (true) {
+        size_t after = 0;
+        auto url = FindJsonStringField(json, "browser_download_url", pos, after);
+        if (!url) break;
+        pos = after;
+
+        const std::string lower = ToLowerAscii(*url);
+        const size_t slash = url->find_last_of('/');
+        const std::string fname = (slash != std::string::npos) ? url->substr(slash + 1) : *url;
+        const std::string fname_lower = ToLowerAscii(fname);
+
+        if (fname_lower == "sha256sums.txt" || lower.ends_with("/sha256sums.txt")) {
+            out.sums_download_url = *url;
+        } else if (fname_lower.ends_with(".zip")) {
+            if (fname_lower.find("win64") != std::string::npos || fname_lower.find("x64") != std::string::npos) {
+                out.zip_download_url = *url;
+                out.zip_asset_name = fname;
+            } else if (fallback_zip_url.empty() && fname_lower.find("source") == std::string::npos) {
+                fallback_zip_url = *url;
+                fallback_zip_name = fname;
+            }
+        }
+    }
+
+    if (out.zip_download_url.empty() && !fallback_zip_url.empty()) {
+        out.zip_download_url = fallback_zip_url;
+        out.zip_asset_name = fallback_zip_name;
+    }
+
+    out.valid = !out.tag_name.empty();
+    return out;
+}
+
+bool IsValidExtensionId(std::string_view id) {
+    if (id.size() != 32) return false;
+    return std::all_of(id.begin(), id.end(), [](unsigned char c) {
+        const char lc = static_cast<char>(std::tolower(c));
+        return lc >= 'a' && lc <= 'p';
+    });
+}
+
+ParsedStoreRequest ParseExtensionStoreInput(std::string_view input, ExtensionStoreKind default_store) {
+    ParsedStoreRequest out;
+    std::string s = Trim(input);
+    if (s.empty()) return out;
+
+    const std::string lower = ToLowerAscii(s);
+    ExtensionStoreKind store = default_store;
+    if (lower.find("microsoftedge.microsoft.com") != std::string::npos ||
+        lower.find("edge.microsoft.com") != std::string::npos) {
+        store = ExtensionStoreKind::EdgeAddons;
+    } else if (lower.find("chromewebstore.google.com") != std::string::npos ||
+               lower.find("chrome.google.com/webstore") != std::string::npos) {
+        store = ExtensionStoreKind::ChromeWebStore;
+    }
+
+    // Strip query string and fragment
+    const size_t qpos = s.find_first_of("?#");
+    if (qpos != std::string::npos) s.resize(qpos);
+    while (!s.empty() && s.back() == '/') s.pop_back();
+
+    std::string ext_id;
+    if (IsValidExtensionId(s)) {
+        ext_id = ToLowerAscii(s);
+    } else {
+        // Scan path segments right-to-left for a 32-char a-p extension ID
+        size_t end = s.size();
+        while (end > 0) {
+            const size_t slash = s.rfind('/', end - 1);
+            const size_t start = (slash == std::string::npos) ? 0 : slash + 1;
+            const std::string_view seg(s.data() + start, end - start);
+            if (IsValidExtensionId(seg)) {
+                ext_id = ToLowerAscii(seg);
+                break;
+            }
+            if (slash == std::string::npos) break;
+            end = slash;
+        }
+    }
+
+    if (ext_id.empty()) return out;
+
+    out.valid = true;
+    out.store = store;
+    out.extension_id = ext_id;
+    if (store == ExtensionStoreKind::EdgeAddons) {
+        out.download_url =
+            "https://edge.microsoft.com/extensionwebstorebase/v1/crx?response=redirect"
+            "&prod=chromiumcrx&prodchannel=&x=id%3D" + ext_id + "%26installsource%3Dondemand%26uc";
+    } else {
+        out.download_url =
+            "https://clients2.google.com/service/update2/crx?response=redirect"
+            "&prodversion=131.0.6778.109&acceptformat=crx2,crx3&x=id%3D" + ext_id + "%26uc";
+    }
+    return out;
+}
+
+std::optional<size_t> FindCrxZipPayloadOffset(const uint8_t* data, size_t size) {
+    if (!data || size < 16) return std::nullopt;
+    // Already a raw ZIP (PK\x03\x04)
+    if (data[0] == 'P' && data[1] == 'K' && data[2] == 0x03 && data[3] == 0x04) {
+        return 0;
+    }
+    // CRX magic "Cr24"
+    if (data[0] != 'C' || data[1] != 'r' || data[2] != '2' || data[3] != '4') {
+        return std::nullopt;
+    }
+    const uint32_t version = ReadLe32(data + 4);
+    if (version == 3) {
+        const uint32_t header_len = ReadLe32(data + 8);
+        const size_t offset = 12ULL + static_cast<size_t>(header_len);
+        if (offset + 4 <= size &&
+            data[offset] == 'P' && data[offset + 1] == 'K' &&
+            data[offset + 2] == 0x03 && data[offset + 3] == 0x04) {
+            return offset;
+        }
+        return std::nullopt;
+    }
+    if (version == 2) {
+        const uint32_t pub_len = ReadLe32(data + 8);
+        const uint32_t sig_len = ReadLe32(data + 12);
+        const size_t offset = 16ULL + static_cast<size_t>(pub_len) + static_cast<size_t>(sig_len);
+        if (offset + 4 <= size &&
+            data[offset] == 'P' && data[offset + 1] == 'K' &&
+            data[offset + 2] == 0x03 && data[offset + 3] == 0x04) {
+            return offset;
+        }
+        return std::nullopt;
+    }
+    return std::nullopt;
+}
+
+std::string ExtractManifestName(std::string_view manifest_json) {
+    size_t next = 0;
+    if (auto name = FindJsonStringField(manifest_json, "name", 0, next)) {
+        if (!name->empty() && !name->starts_with("__MSG_")) {
+            return *name;
+        }
+    }
+    size_t snext = 0;
+    if (auto sname = FindJsonStringField(manifest_json, "short_name", 0, snext)) {
+        if (!sname->empty() && !sname->starts_with("__MSG_")) {
+            return *sname;
+        }
+    }
+    return {};
 }
 
 bool ShouldSuspendTab(const TabSuspendState& state, uint64_t now_ms, uint64_t idle_threshold_ms) {
     if (idle_threshold_ms == 0 || state.is_active || state.is_pinned || state.is_audible || state.is_suspended) {
         return false;
     }
-    if (now_ms < state.last_active_ms) {
-        return false;
-    }
+    if (now_ms < state.last_active_ms) return false;
     return (now_ms - state.last_active_ms) >= idle_threshold_ms;
-}
-
-std::optional<DecodedDataUri> DecodeDataUri(std::string_view uri) {
-    if (!uri.starts_with("data:")) return std::nullopt;
-    const size_t comma = uri.find(',');
-    if (comma == std::string_view::npos) return std::nullopt;
-
-    const std::string_view meta = uri.substr(5, comma - 5);
-    const std::string_view payload = uri.substr(comma + 1);
-
-    bool is_base64 = false;
-    std::string mime = "text/plain";
-    if (!meta.empty()) {
-        std::string meta_str(meta);
-        const std::string lower_meta = ToLowerAscii(meta);
-        const size_t b64_pos = lower_meta.rfind(";base64");
-        if (b64_pos != std::string::npos && b64_pos + 7 == lower_meta.size()) {
-            is_base64 = true;
-            meta_str.resize(b64_pos);
-        }
-        const size_t semi = meta_str.find(';');
-        if (semi != std::string::npos) {
-            meta_str.resize(semi);
-        }
-        if (!meta_str.empty()) {
-            mime = meta_str;
-        }
-    }
-
-    DecodedDataUri out;
-    out.mime_type = std::move(mime);
-    if (is_base64) {
-        out.bytes = DecodeBase64(payload);
-    } else {
-        out.bytes.reserve(payload.size());
-        for (size_t i = 0; i < payload.size(); ++i) {
-            if (payload[i] == '%' && i + 2 < payload.size()) {
-                const int hi = HexVal(payload[i + 1]);
-                const int lo = HexVal(payload[i + 2]);
-                if (hi >= 0 && lo >= 0) {
-                    out.bytes.push_back(static_cast<uint8_t>((hi << 4) | lo));
-                    i += 2;
-                    continue;
-                }
-            }
-            out.bytes.push_back(static_cast<uint8_t>(payload[i]));
-        }
-    }
-    return out;
 }
 
 std::string FormatBytes(int64_t bytes) {
@@ -341,11 +440,8 @@ std::string FormatBytes(int64_t bytes) {
         ++unit;
     }
     char buf[32]{};
-    if (unit == 0) {
-        std::snprintf(buf, sizeof(buf), "%lld B", static_cast<long long>(bytes));
-    } else {
-        std::snprintf(buf, sizeof(buf), "%.1f %s", val, kUnits[unit]);
-    }
+    if (unit == 0) std::snprintf(buf, sizeof(buf), "%lld B", static_cast<long long>(bytes));
+    else std::snprintf(buf, sizeof(buf), "%.1f %s", val, kUnits[unit]);
     return buf;
 }
 
@@ -358,64 +454,50 @@ bool IsRestorableTabUrl(std::string_view url) {
     const std::string t = Trim(url);
     if (t.empty()) return false;
     const std::string lower = ToLowerAscii(t);
-    if (lower == "about:blank" || lower == kNewTabUrl) return false;
+    if (lower == "about:blank" || IsInternalPageUrl(lower)) return false;
     return lower.starts_with("http://") || lower.starts_with("https://");
 }
 
-std::string BuildStartPageHtml(const StartPageStats& stats) {
-    const std::string eng_name(GetSearchEngineName(stats.search_engine_id));
-    const std::string eng_tpl(GetSearchEngineTemplate(stats.search_engine_id));
+std::string JsonEscape(std::string_view s) {
+    std::string out;
+    out.reserve(s.size() + 8);
+    for (unsigned char c : s) {
+        switch (c) {
+            case '"': out += "\\\""; break;
+            case '\\': out += "\\\\"; break;
+            case '\b': out += "\\b"; break;
+            case '\f': out += "\\f"; break;
+            case '\n': out += "\\n"; break;
+            case '\r': out += "\\r"; break;
+            case '\t': out += "\\t"; break;
+            default:
+                if (c < 0x20) {
+                    char buf[8]{};
+                    std::snprintf(buf, sizeof(buf), "\\u%04x", c);
+                    out += buf;
+                } else {
+                    out.push_back(static_cast<char>(c));
+                }
+                break;
+        }
+    }
+    return out;
+}
 
-    std::ostringstream html;
-    html << "<!doctype html><html lang='en'><head><meta charset='utf-8'>"
-         << "<title>New Tab - BrowseBai</title>"
-         << "<style>"
-         << "*{box-sizing:border-box;margin:0;padding:0;font-family:'Segoe UI',system-ui,sans-serif}"
-         << "body{background:#0e121a;color:#e2e8f0;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:32px}"
-         << ".brand{font-size:34px;font-weight:700;letter-spacing:.5px;margin-bottom:6px;color:#f8fafc}"
-         << ".brand span{color:#38bdf8}"
-         << ".sub{color:#94a3b8;font-size:13px;margin-bottom:28px}"
-         << ".search-wrap{width:100%;max-width:580px;display:flex;background:#182030;border:1px solid #2b3548;border-radius:16px;padding:6px 10px;margin-bottom:28px}"
-         << ".search-wrap:focus-within{border-color:#38bdf8}"
-         << "input{flex:1;background:transparent;border:none;outline:none;color:#f8fafc;font-size:15px;padding:8px 10px}"
-         << "button{background:#38bdf8;color:#0e121a;border:none;border-radius:10px;padding:8px 18px;font-weight:600;cursor:pointer}"
-         << "button:hover{background:#7dd3fc}"
-         << ".stats{display:flex;gap:16px;flex-wrap:wrap;justify-content:center;margin-bottom:32px}"
-         << ".card{background:#141a24;border:1px solid #232d3f;border-radius:12px;padding:12px 20px;min-width:140px;text-align:center}"
-         << ".num{font-size:20px;font-weight:700;color:#38bdf8}"
-         << ".lbl{font-size:11px;color:#94a3b8;margin-top:4px;text-transform:uppercase;letter-spacing:.6px}"
-         << ".dials{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:12px;width:100%;max-width:580px}"
-         << ".dial{background:#141a24;border:1px solid #232d3f;border-radius:12px;padding:14px 10px;text-align:center;color:#e2e8f0;text-decoration:none;font-size:13px;font-weight:500;transition:border-color .15s,background .15s}"
-         << ".dial:hover{border-color:#38bdf8;background:#1c2433}"
-         << "</style></head><body>"
-         << "<div class='brand'>Browse<span>Bai</span></div>"
-         << "<div class='sub'>Ultra-light &bull; Shield Active &bull; " << eng_name << "</div>"
-         << "<form class='search-wrap' id='sf'>"
-         << "<input id='q' type='text' placeholder='Search with " << eng_name << " or enter URL...' autofocus>"
-         << "<button type='submit'>Go</button>"
-         << "</form>"
-         << "<div class='stats'>"
-         << "<div class='card'><div class='num'>" << stats.total_ads_blocked << "</div><div class='lbl'>Ads Blocked</div></div>"
-         << "<div class='card'><div class='num'>" << stats.active_filter_rules << "</div><div class='lbl'>Shield Rules</div></div>"
-         << "<div class='card'><div class='num'>" << stats.suspended_tabs << "</div><div class='lbl'>Sleeping Tabs</div></div>"
-         << "</div>"
-         << "<div class='dials'>"
-         << "<a class='dial' href='https://www.youtube.com/'>YouTube</a>"
-         << "<a class='dial' href='https://github.com/leebayouk'>GitHub</a>"
-         << "<a class='dial' href='https://www.reddit.com/'>Reddit</a>"
-         << "<a class='dial' href='https://www.twitch.tv/'>Twitch</a>"
-         << "<a class='dial' href='https://en.wikipedia.org/'>Wikipedia</a>"
-         << "</div>"
-         << "<script>"
-         << "const tpl='" << eng_tpl << "';"
-         << "document.getElementById('sf').addEventListener('submit',e=>{"
-         << "e.preventDefault();const v=document.getElementById('q').value.trim();if(!v)return;"
-         << "if(/^https?:\\/\\//i.test(v))location.href=v;"
-         << "else if(/^[^\\s]+\\.[^\\s]+$/.test(v))location.href='https://'+v;"
-         << "else location.href=tpl+encodeURIComponent(v);"
-         << "});"
-         << "</script></body></html>";
-    return html.str();
+std::string HtmlEscape(std::string_view s) {
+    std::string out;
+    out.reserve(s.size() + 8);
+    for (char c : s) {
+        switch (c) {
+            case '&': out += "&amp;"; break;
+            case '<': out += "&lt;"; break;
+            case '>': out += "&gt;"; break;
+            case '"': out += "&quot;"; break;
+            case '\'': out += "&#39;"; break;
+            default: out.push_back(c); break;
+        }
+    }
+    return out;
 }
 
 } // namespace browsebai

@@ -17,69 +17,104 @@ namespace {
 
 struct ParsedUrl {
     std::wstring host;
-    std::wstring path;
+    std::wstring path_and_query;
     INTERNET_PORT port = INTERNET_DEFAULT_HTTPS_PORT;
+    bool is_https = true;
     bool valid = false;
 };
 
-ParsedUrl CrackHttpsUrl(const std::wstring& url) {
+ParsedUrl CrackUrl(const std::wstring& url) {
     ParsedUrl out;
     URL_COMPONENTS uc{};
     uc.dwStructSize = sizeof(uc);
-    wchar_t host_buf[256]{};
-    wchar_t path_buf[2048]{};
+    wchar_t host_buf[512]{};
+    wchar_t path_buf[4096]{};
+    wchar_t extra_buf[4096]{};
     uc.lpszHostName = host_buf;
-    uc.dwHostNameLength = 256;
+    uc.dwHostNameLength = 512;
     uc.lpszUrlPath = path_buf;
-    uc.dwUrlPathLength = 2048;
+    uc.dwUrlPathLength = 4096;
+    uc.lpszExtraInfo = extra_buf;
+    uc.dwExtraInfoLength = 4096;
 
     if (WinHttpCrackUrl(url.c_str(), 0, 0, &uc)) {
         out.host.assign(uc.lpszHostName, uc.dwHostNameLength);
-        out.path.assign(uc.lpszUrlPath, uc.dwUrlPathLength);
+        out.path_and_query.assign(uc.lpszUrlPath, uc.dwUrlPathLength);
+        if (uc.dwExtraInfoLength > 0) {
+            out.path_and_query.append(uc.lpszExtraInfo, uc.dwExtraInfoLength);
+        }
+        if (out.path_and_query.empty()) {
+            out.path_and_query = L"/";
+        }
         out.port = uc.nPort;
+        out.is_https = (uc.nScheme == INTERNET_SCHEME_HTTPS);
         out.valid = true;
     }
     return out;
 }
 
-bool HttpGetUrl(const std::wstring& full_url, std::string& body_out) {
+bool HttpGetUrl(const std::wstring& full_url, bool is_github_api, std::string& body_out, DWORD& http_status_out, DWORD& win_err_out) {
     body_out.clear();
-    const auto parsed = CrackHttpsUrl(full_url);
-    if (!parsed.valid) return false;
+    http_status_out = 0;
+    win_err_out = 0;
 
-    HINTERNET hSession = WinHttpOpen(L"BrowseBai-Updater/1.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+    const auto parsed = CrackUrl(full_url);
+    if (!parsed.valid) {
+        win_err_out = ERROR_WINHTTP_INVALID_URL;
+        return false;
+    }
+
+    HINTERNET hSession = WinHttpOpen(L"BrowseBai-Updater/1.1", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
                                      WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
-    if (!hSession) return false;
+    if (!hSession) {
+        hSession = WinHttpOpen(L"BrowseBai-Updater/1.1", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+                               WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    }
+    if (!hSession) {
+        win_err_out = GetLastError();
+        return false;
+    }
+
+    WinHttpSetTimeouts(hSession, 10000, 10000, 15000, 30000);
 
     HINTERNET hConnect = WinHttpConnect(hSession, parsed.host.c_str(), parsed.port, 0);
     if (!hConnect) {
+        win_err_out = GetLastError();
         WinHttpCloseHandle(hSession);
         return false;
     }
 
-    HINTERNET hRequest = WinHttpOpenRequest(hConnect, L"GET", parsed.path.c_str(), nullptr,
-                                            WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
-                                            WINHTTP_FLAG_SECURE);
+    const DWORD flags = parsed.is_https ? WINHTTP_FLAG_SECURE : 0;
+    HINTERNET hRequest = WinHttpOpenRequest(hConnect, L"GET", parsed.path_and_query.c_str(), nullptr,
+                                            WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, flags);
     bool ok = false;
     if (hRequest) {
         DWORD redirect = WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS;
         WinHttpSetOption(hRequest, WINHTTP_OPTION_REDIRECT_POLICY, &redirect, sizeof(redirect));
-        WinHttpAddRequestHeaders(hRequest, L"Accept: application/vnd.github+json\r\n", -1L, WINHTTP_ADDREQ_FLAG_ADD);
+
+        if (is_github_api) {
+            WinHttpAddRequestHeaders(
+                hRequest,
+                L"Accept: application/vnd.github+json\r\nX-GitHub-Api-Version: 2022-11-28\r\n",
+                -1L, WINHTTP_ADDREQ_FLAG_ADD);
+        } else {
+            WinHttpAddRequestHeaders(hRequest, L"Accept: */*\r\n", -1L, WINHTTP_ADDREQ_FLAG_ADD);
+        }
 
         if (WinHttpSendRequest(hRequest, WINHTTP_NO_ADDITIONAL_HEADERS, 0,
                                WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
             WinHttpReceiveResponse(hRequest, nullptr)) {
-            DWORD status = 0;
-            DWORD sz = sizeof(status);
+            DWORD sz = sizeof(http_status_out);
             WinHttpQueryHeaders(hRequest, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
-                                WINHTTP_HEADER_NAME_BY_INDEX, &status, &sz, WINHTTP_NO_HEADER_INDEX);
-            if (status == 200) {
+                                WINHTTP_HEADER_NAME_BY_INDEX, &http_status_out, &sz, WINHTTP_NO_HEADER_INDEX);
+            if (http_status_out == 200) {
                 DWORD avail = 0;
                 while (WinHttpQueryDataAvailable(hRequest, &avail) && avail > 0) {
                     const size_t prev = body_out.size();
                     body_out.resize(prev + avail);
                     DWORD read = 0;
                     if (!WinHttpReadData(hRequest, body_out.data() + prev, avail, &read)) {
+                        win_err_out = GetLastError();
                         body_out.resize(prev);
                         break;
                     }
@@ -87,28 +122,18 @@ bool HttpGetUrl(const std::wstring& full_url, std::string& body_out) {
                 }
                 ok = !body_out.empty();
             }
+        } else {
+            win_err_out = GetLastError();
         }
         WinHttpCloseHandle(hRequest);
+    } else {
+        win_err_out = GetLastError();
     }
 
     WinHttpCloseHandle(hConnect);
     WinHttpCloseHandle(hSession);
     return ok;
 }
-
-std::string ExtractJsonStringField(const std::string& json, const std::string& key, size_t start_pos = 0) {
-    const std::string needle = "\"" + key + "\"";
-    const size_t k = json.find(needle, start_pos);
-    if (k == std::string::npos) return {};
-    const size_t colon = json.find(':', k + needle.size());
-    if (colon == std::string::npos) return {};
-    const size_t q1 = json.find('"', colon + 1);
-    if (q1 == std::string::npos) return {};
-    const size_t q2 = json.find('"', q1 + 1);
-    if (q2 == std::string::npos) return {};
-    return json.substr(q1 + 1, q2 - q1 - 1);
-}
-
 
 std::string EscapePsSingleQuote(const std::string& s) {
     std::string out;
@@ -173,66 +198,77 @@ bool ComputeFileSha256Hex(const std::filesystem::path& file_path, std::string& h
 
 UpdateCheckResult CheckForGitHubUpdate() {
     UpdateCheckResult res;
-    const std::wstring api_url = std::wstring(L"https://api.github.com/repos/") +
-                                 kGitHubOwner + L"/" + kGitHubRepo + L"/releases/latest";
+    const std::wstring base = std::wstring(L"https://api.github.com/repos/") + kGitHubOwner + L"/" + kGitHubRepo;
     std::string json;
-    if (!HttpGetUrl(api_url, json)) {
-        res.message = L"Could not reach GitHub Releases.";
+    DWORD status = 0;
+    DWORD win_err = 0;
+
+    bool fetched = HttpGetUrl(base + L"/releases/latest", true, json, status, win_err);
+    // Fallback to /releases?per_page=1 if /releases/latest returns 404 (e.g. only prereleases published)
+    if (!fetched && status == 404) {
+        fetched = HttpGetUrl(base + L"/releases?per_page=1", true, json, status, win_err);
+    }
+
+    res.http_status = static_cast<int>(status);
+    if (!fetched) {
+        if (status == 403) {
+            res.message = L"GitHub API rate limit reached (HTTP 403). Try again in a few minutes.";
+        } else if (status == 404) {
+            res.message = L"No published GitHub releases found yet (HTTP 404).";
+        } else if (status != 0) {
+            res.message = L"GitHub returned HTTP " + std::to_wstring(status) + L".";
+        } else {
+            res.message = L"Could not reach GitHub Releases (WinHTTP error " + std::to_wstring(win_err) + L").";
+        }
         return res;
     }
 
     res.checked = true;
-    res.latest_tag = ExtractJsonStringField(json, "tag_name");
-    if (res.latest_tag.empty()) {
-        res.message = L"No published release found yet.";
+    const auto parsed = ParseGitHubReleaseJson(json);
+    if (!parsed.valid) {
+        res.message = L"No published release tag found on GitHub yet.";
         return res;
     }
 
-    size_t pos = 0;
-    while (true) {
-        const size_t idx = json.find("\"browser_download_url\"", pos);
-        if (idx == std::string::npos) break;
-        const std::string url = ExtractJsonStringField(json, "browser_download_url", idx);
-        if (url.ends_with(".zip") && url.find("win64") != std::string::npos) {
-            res.zip_download_url = url;
-            const size_t slash = url.find_last_of('/');
-            res.zip_asset_name = (slash != std::string::npos) ? url.substr(slash + 1) : "BrowseBai-win64.zip";
-        } else if (url.ends_with("SHA256SUMS.txt")) {
-            res.sums_download_url = url;
-        }
-        pos = idx + 22;
-    }
-
+    res.latest_tag = parsed.tag_name;
+    res.zip_asset_name = parsed.zip_asset_name;
+    res.zip_download_url = parsed.zip_download_url;
+    res.sums_download_url = parsed.sums_download_url;
     res.update_available = IsNewerVersion(kAppVersionUtf8, res.latest_tag);
+
     if (res.update_available) {
-        res.message = L"Update available: " + Utf8ToWide(res.latest_tag) + L" (current v" + kAppVersion + L").";
+        res.message = L"Update available: " + Utf8ToWide(res.latest_tag) + L" (installed: v" + kAppVersion + L").";
     } else {
-        res.message = L"BrowseBai v" + std::wstring(kAppVersion) + L" is up to date.";
+        res.message = L"BrowseBai v" + std::wstring(kAppVersion) + L" is up to date (latest: " +
+                      Utf8ToWide(res.latest_tag) + L").";
     }
     return res;
 }
 
 bool DownloadAndApplyUpdate(const UpdateCheckResult& info, std::wstring& status_out) {
     if (info.zip_download_url.empty() || info.sums_download_url.empty()) {
-        status_out = L"Release is missing win64 zip or SHA256SUMS.txt.";
+        status_out = L"Release " + Utf8ToWide(info.latest_tag) + L" is missing the win64 .zip or SHA256SUMS.txt asset.";
         return false;
     }
 
+    DWORD status = 0, win_err = 0;
     std::string sums_text;
-    if (!HttpGetUrl(Utf8ToWide(info.sums_download_url), sums_text)) {
-        status_out = L"Failed to download SHA256SUMS.txt.";
+    if (!HttpGetUrl(Utf8ToWide(info.sums_download_url), false, sums_text, status, win_err)) {
+        status_out = L"Failed to download SHA256SUMS.txt (HTTP " + std::to_wstring(status) +
+                     L", err " + std::to_wstring(win_err) + L").";
         return false;
     }
 
     const auto expected_hash = ParseSha256SumsForFile(sums_text, info.zip_asset_name);
     if (!expected_hash) {
-        status_out = L"SHA256SUMS.txt does not contain an entry for this package.";
+        status_out = L"SHA256SUMS.txt does not contain an entry for " + Utf8ToWide(info.zip_asset_name) + L".";
         return false;
     }
 
     std::string zip_bytes;
-    if (!HttpGetUrl(Utf8ToWide(info.zip_download_url), zip_bytes)) {
-        status_out = L"Failed to download update package.";
+    if (!HttpGetUrl(Utf8ToWide(info.zip_download_url), false, zip_bytes, status, win_err)) {
+        status_out = L"Failed to download update package (HTTP " + std::to_wstring(status) +
+                     L", err " + std::to_wstring(win_err) + L").";
         return false;
     }
 
@@ -244,7 +280,7 @@ bool DownloadAndApplyUpdate(const UpdateCheckResult& info, std::wstring& status_
     {
         std::ofstream out(zip_path, std::ios::binary | std::ios::trunc);
         if (!out.is_open()) {
-            status_out = L"Failed to write downloaded update zip.";
+            status_out = L"Failed to write downloaded update zip to staging folder.";
             return false;
         }
         out.write(zip_bytes.data(), static_cast<std::streamsize>(zip_bytes.size()));
@@ -257,6 +293,7 @@ bool DownloadAndApplyUpdate(const UpdateCheckResult& info, std::wstring& status_
         return false;
     }
 
+    // Retry-safe PowerShell updater helper (handles WebView2Loader.dll release delay)
     const auto exe_dir = GetExeDir();
     const auto exe_path = exe_dir / L"BrowseBai.exe";
     const auto ps_path = stage_dir / L"apply_update.ps1";
@@ -264,10 +301,18 @@ bool DownloadAndApplyUpdate(const UpdateCheckResult& info, std::wstring& status_
         std::ofstream ps(ps_path, std::ios::trunc);
         ps << "$pidToWait = " << GetCurrentProcessId() << "\n"
            << "Wait-Process -Id $pidToWait -ErrorAction SilentlyContinue\n"
-           << "Start-Sleep -Milliseconds 400\n"
-           << "Expand-Archive -Path '" << EscapePsSingleQuote(WideToUtf8(zip_path.wstring())) << "' -DestinationPath '"
-           << EscapePsSingleQuote(WideToUtf8(exe_dir.wstring())) << "' -Force\n"
-           << "Start-Process -FilePath '" << EscapePsSingleQuote(WideToUtf8(exe_path.wstring())) << "'\n";
+           << "$zip = '" << EscapePsSingleQuote(WideToUtf8(zip_path.wstring())) << "'\n"
+           << "$dst = '" << EscapePsSingleQuote(WideToUtf8(exe_dir.wstring())) << "'\n"
+           << "$exe = '" << EscapePsSingleQuote(WideToUtf8(exe_path.wstring())) << "'\n"
+           << "for ($i = 0; $i -lt 6; $i++) {\n"
+           << "  Start-Sleep -Milliseconds 500\n"
+           << "  try {\n"
+           << "    Expand-Archive -LiteralPath $zip -DestinationPath $dst -Force -ErrorAction Stop\n"
+           << "    break\n"
+           << "  } catch {}\n"
+           << "}\n"
+           << "Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue\n"
+           << "Start-Process -FilePath $exe\n";
     }
 
     std::wstring cmd = L"powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" +
@@ -282,7 +327,7 @@ bool DownloadAndApplyUpdate(const UpdateCheckResult& info, std::wstring& status_
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);
 
-    status_out = L"SHA-256 verified. Restarting to apply update...";
+    status_out = L"SHA-256 verified. Restarting to install " + Utf8ToWide(info.latest_tag) + L"...";
     return true;
 }
 

@@ -1,0 +1,66 @@
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace browsebai {
+
+struct UiBookmarkEntry {
+    std::string title;
+    std::string url;
+};
+
+struct UiHistoryEntry {
+    std::string title;
+    std::string url;
+};
+
+struct UiExtensionEntry {
+    std::string id;
+    std::string name;
+    bool enabled = true;
+};
+
+struct UiDetectedExtensionEntry {
+    std::string key;
+    std::string name;
+    std::string source;
+    std::string folder_path;
+};
+
+struct UiDownloadEntry {
+    int id = 0;
+    std::string filename;
+    std::string url;
+    int64_t bytes_received = 0;
+    int64_t total_bytes = 0;
+    std::string status;
+};
+
+struct UiPageSnapshot {
+    std::string app_version = "1.2.0";
+    std::string search_engine = "duckduckgo";
+    uint64_t idle_suspend_minutes = 10;
+    bool restore_session = true;
+    bool clear_on_exit = false;
+    bool external_downloader_handoff = false;
+    bool auto_detect_extensions = true;
+    size_t open_tabs = 1;
+    size_t suspended_tabs = 0;
+    std::vector<UiBookmarkEntry> bookmarks;
+    std::vector<UiHistoryEntry> history;
+    std::vector<UiExtensionEntry> extensions;
+    std::vector<UiDetectedExtensionEntry> detected_extensions;
+    std::vector<UiDownloadEntry> downloads;
+    std::string update_status;
+    bool update_available = false;
+    std::string latest_tag;
+    std::string banner_notice;
+};
+
+std::string SerializeSnapshotJson(const UiPageSnapshot& snap);
+std::string BuildInternalPageHtml(std::string_view internal_url, const UiPageSnapshot& snap);
+
+} // namespace browsebai

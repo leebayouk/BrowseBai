@@ -14,9 +14,10 @@
 #include <thread>
 #include <vector>
 
-#include "adblock_engine.hpp"
 #include "config.hpp"
 #include "core_logic.hpp"
+#include "extension_store.hpp"
+#include "internal_pages.hpp"
 #include "tab_manager.hpp"
 #include "updater.hpp"
 #include "version.hpp"
@@ -30,16 +31,18 @@ namespace {
 constexpr int kTabBarHeight = 38;
 constexpr int kNavBarHeight = 42;
 constexpr int kChromeHeight = kTabBarHeight + kNavBarHeight;
+constexpr int kPromptBarHeight = 36;
 constexpr int kFindBarHeight = 36;
 constexpr int kDownloadBarHeight = 38;
 constexpr int kWinBtnWidth = 46;
 constexpr int kTabMaxWidth = 220;
-constexpr int kTabMinWidth = 100;
+constexpr int kTabMinWidth = 104;
 constexpr UINT_PTR kSuspendTimerId = 1;
 constexpr int kUrlEditId = 2001;
 constexpr int kFindEditId = 2002;
 constexpr UINT WM_APP_UPDATE_RESULT = WM_APP + 10;
-constexpr UINT WM_APP_FILTER_RESULT = WM_APP + 11;
+constexpr UINT WM_APP_STORE_RESULT = WM_APP + 12;
+constexpr UINT WM_APP_DETECT_RESULT = WM_APP + 13;
 
 enum class HitKind {
     None,
@@ -53,10 +56,16 @@ enum class HitKind {
     Back,
     Forward,
     Reload,
+    Home,
     ZoomReset,
-    Shield,
     Bookmark,
-    Menu,
+    HistoryBtn,
+    Downloads,
+    Extensions,
+    Settings,
+    PromptEnable,
+    PromptDisable,
+    PromptReview,
     FindPrev,
     FindNext,
     FindClose,
@@ -69,6 +78,55 @@ struct HitRegion {
     HitKind kind = HitKind::None;
     int index = -1;
     D2D1_RECT_F rect{};
+};
+
+struct OffscreenStrip {
+    HDC dc = nullptr;
+    HBITMAP bmp = nullptr;
+    HGDIOBJ old_bmp = nullptr;
+    int width = 0;
+    int height = 0;
+
+    bool Ensure(HDC ref_dc, int w, int h) {
+        if (w <= 0 || h <= 0) return false;
+        if (dc && bmp && width == w && height == h) return true;
+        Release();
+        dc = CreateCompatibleDC(ref_dc);
+        if (!dc) return false;
+        BITMAPINFO bmi{};
+        bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+        bmi.bmiHeader.biWidth = w;
+        bmi.bmiHeader.biHeight = -h;
+        bmi.bmiHeader.biPlanes = 1;
+        bmi.bmiHeader.biBitCount = 32;
+        bmi.bmiHeader.biCompression = BI_RGB;
+        void* bits = nullptr;
+        bmp = CreateDIBSection(ref_dc, &bmi, DIB_RGB_COLORS, &bits, nullptr, 0);
+        if (!bmp) {
+            DeleteDC(dc);
+            dc = nullptr;
+            return false;
+        }
+        old_bmp = SelectObject(dc, bmp);
+        width = w;
+        height = h;
+        return true;
+    }
+
+    void Release() {
+        if (dc) {
+            if (old_bmp) SelectObject(dc, old_bmp);
+            if (bmp) DeleteObject(bmp);
+            DeleteDC(dc);
+        }
+        dc = nullptr;
+        bmp = nullptr;
+        old_bmp = nullptr;
+        width = 0;
+        height = 0;
+    }
+
+    ~OffscreenStrip() { Release(); }
 };
 
 std::filesystem::path BrowseForPath(HWND owner, bool pick_folder) {
@@ -108,8 +166,6 @@ public:
     bool Create(HINSTANCE hInst) {
         m_hInst = hInst;
         m_config = LoadConfig();
-        m_adblock = std::make_shared<AdblockEngine>();
-        m_adblock->LoadFromDisk();
 
         WNDCLASSEXW wc{};
         wc.cbSize = sizeof(wc);
@@ -141,7 +197,7 @@ public:
         InitD2D();
         CreateEditControls();
 
-        m_tabs = std::make_unique<TabManager>(m_hwnd, m_config, *m_adblock);
+        m_tabs = std::make_unique<TabManager>(m_hwnd, m_config);
         m_tabs->Initialize(
             [this](bool sync_url) {
                 const bool dl_now = m_tabs->HasActiveDownloadBar();
@@ -157,7 +213,18 @@ public:
             },
             [this](UINT vk, bool ctrl, bool shift) -> bool {
                 return HandleAccelerator(vk, ctrl, shift);
+            },
+            [this](const std::string& action, const std::string& value) {
+                HandleInternalUiAction(action, value);
+            },
+            [this]() -> UiPageSnapshot {
+                return BuildSnapshot();
+            },
+            [this]() {
+                RefreshExtensionsAndMaybeDetect(m_config.auto_detect_extensions);
             });
+
+        StartUpdateCheckAsync(false);
 
         SetTimer(m_hwnd, kSuspendTimerId, 30000, nullptr);
         ShowWindow(m_hwnd, SW_SHOW);
@@ -183,14 +250,314 @@ public:
     }
 
 private:
+    bool HasExtensionPromptBar() const {
+        return !m_isFullscreen && !m_detectedExtensions.empty();
+    }
+
     int TopChromeTotalHeight() const {
         if (m_isFullscreen) return 0;
-        return kChromeHeight + (m_findVisible ? kFindBarHeight : 0);
+        int h = kChromeHeight;
+        if (HasExtensionPromptBar()) h += kPromptBarHeight;
+        if (m_findVisible) h += kFindBarHeight;
+        return h;
+    }
+
+    int FindBarTopY() const {
+        return kChromeHeight + (HasExtensionPromptBar() ? kPromptBarHeight : 0);
     }
 
     int BottomChromeHeight() const {
         if (m_isFullscreen) return 0;
         return (m_tabs && m_tabs->HasActiveDownloadBar()) ? kDownloadBarHeight : 0;
+    }
+
+    UiPageSnapshot BuildSnapshot() const {
+        UiPageSnapshot s;
+        s.app_version = kAppVersionUtf8;
+        s.search_engine = m_config.search_engine;
+        s.idle_suspend_minutes = m_config.idle_suspend_minutes;
+        s.restore_session = m_config.restore_session;
+        s.clear_on_exit = m_config.clear_on_exit;
+        s.external_downloader_handoff = m_config.external_downloader_handoff;
+        s.auto_detect_extensions = m_config.auto_detect_extensions;
+        s.open_tabs = m_tabs ? m_tabs->Tabs().size() : 0;
+        s.suspended_tabs = m_tabs ? m_tabs->SuspendedTabCount() : 0;
+
+        for (const auto& bm : m_config.bookmarks) {
+            s.bookmarks.push_back({WideToUtf8(bm.title), WideToUtf8(bm.url)});
+        }
+        for (const auto& h : m_config.history) {
+            s.history.push_back({WideToUtf8(h.title), WideToUtf8(h.url)});
+        }
+        for (const auto& e : m_cachedExtensions) {
+            s.extensions.push_back({WideToUtf8(e.id), WideToUtf8(e.name), e.enabled});
+        }
+        for (const auto& d : m_detectedExtensions) {
+            s.detected_extensions.push_back({d.key, d.name, d.source, WideToUtf8(d.folder_path.wstring())});
+        }
+        if (m_tabs) {
+            for (const auto& d : m_tabs->Downloads()) {
+                std::string st = "in_progress";
+                if (d->status == DownloadStatus::Paused) st = "paused";
+                else if (d->status == DownloadStatus::Completed) st = "completed";
+                else if (d->status == DownloadStatus::Interrupted) st = "interrupted";
+                else if (d->status == DownloadStatus::HandedOff) st = "handed_off";
+                s.downloads.push_back({d->id, WideToUtf8(d->filename), WideToUtf8(d->url),
+                                       d->bytes_received, d->total_bytes, st});
+            }
+        }
+        s.update_status = WideToUtf8(m_lastUpdate.message);
+        s.update_available = m_lastUpdate.update_available;
+        s.latest_tag = m_lastUpdate.latest_tag;
+        s.banner_notice = WideToUtf8(m_bannerNotice);
+        return s;
+    }
+
+    void RefreshExtensionsAndMaybeDetect(bool run_detector) {
+        if (!m_tabs) return;
+        m_tabs->GetInstalledExtensions([this, run_detector](std::vector<ExtensionInfo> exts) {
+            m_cachedExtensions = std::move(exts);
+            if (m_tabs) m_tabs->PushSnapshotToInternalTabs();
+
+            if (!run_detector) return;
+            std::vector<std::wstring> installed_tokens;
+            for (const auto& e : m_cachedExtensions) {
+                if (!e.id.empty()) installed_tokens.push_back(e.id);
+                if (!e.name.empty()) installed_tokens.push_back(e.name);
+            }
+            auto dismissed = m_config.dismissed_extensions;
+            std::thread([hwnd = m_hwnd, installed_tokens = std::move(installed_tokens), dismissed = std::move(dismissed)]() {
+                auto* found = new std::vector<DetectedExtension>(ScanLocalExtensions(installed_tokens, dismissed));
+                if (!PostMessageW(hwnd, WM_APP_DETECT_RESULT, 0, reinterpret_cast<LPARAM>(found))) {
+                    delete found;
+                }
+            }).detach();
+        });
+    }
+
+    void EnableDetectedAt(size_t idx) {
+        if (!m_tabs || idx >= m_detectedExtensions.size()) return;
+        const auto target = m_detectedExtensions[idx];
+        m_detectedExtensions.erase(m_detectedExtensions.begin() + static_cast<ptrdiff_t>(idx));
+        LayoutControls();
+        InvalidateAllChrome();
+
+        m_tabs->InstallExtensionFromFolder(target.folder_path, [this](bool, const std::wstring& msg) {
+            m_bannerNotice = msg;
+            RefreshExtensionsAndMaybeDetect(false);
+        });
+    }
+
+    void DisableDetectedAt(size_t idx) {
+        if (idx >= m_detectedExtensions.size()) return;
+        m_config.dismissed_extensions.insert(m_detectedExtensions[idx].key);
+        m_bannerNotice = L"Disabled auto-detected extension: " + Utf8ToWide(m_detectedExtensions[idx].name);
+        m_detectedExtensions.erase(m_detectedExtensions.begin() + static_cast<ptrdiff_t>(idx));
+        SaveConfig(m_config);
+        LayoutControls();
+        InvalidateAllChrome();
+        if (m_tabs) m_tabs->PushSnapshotToInternalTabs();
+    }
+
+    void StartUpdateCheckAsync(bool show_checking_status) {
+        if (show_checking_status) {
+            m_lastUpdate.message = L"Checking GitHub Releases...";
+            m_bannerNotice.clear();
+            if (m_tabs) m_tabs->PushSnapshotToInternalTabs();
+        }
+        std::thread([hwnd = m_hwnd]() {
+            auto* res = new UpdateCheckResult(CheckForGitHubUpdate());
+            if (!PostMessageW(hwnd, WM_APP_UPDATE_RESULT, 0, reinterpret_cast<LPARAM>(res))) {
+                delete res;
+            }
+        }).detach();
+    }
+
+    void HandleInternalUiAction(const std::string& action, const std::string& value) {
+        if (!m_tabs) return;
+        m_bannerNotice.clear();
+
+        if (action == "nav") {
+            const std::wstring target = Utf8ToWide(value);
+            if (target == kExtensionsUrlW) RefreshExtensionsAndMaybeDetect(false);
+            m_tabs->NavigateActive(target);
+            return;
+        }
+        if (action == "open_url") {
+            m_tabs->CreateTab(Utf8ToWide(value), true);
+            return;
+        }
+        if (action == "reopen_tab") {
+            m_tabs->ReopenClosedTab();
+            return;
+        }
+        if (action == "set_search") {
+            m_config.search_engine = value;
+            SaveConfig(m_config);
+            m_bannerNotice = L"Search engine updated to " + Utf8ToWide(std::string(GetSearchEngineName(value))) + L".";
+            m_tabs->PushSnapshotToInternalTabs();
+            return;
+        }
+        if (action == "set_suspend") {
+            try { m_config.idle_suspend_minutes = std::stoull(value); } catch (...) {}
+            SaveConfig(m_config);
+            m_tabs->PushSnapshotToInternalTabs();
+            return;
+        }
+        if (action == "toggle_restore") {
+            m_config.restore_session = (value == "1");
+            SaveConfig(m_config);
+            m_tabs->PushSnapshotToInternalTabs();
+            return;
+        }
+        if (action == "toggle_autodetect") {
+            m_config.auto_detect_extensions = (value == "1");
+            SaveConfig(m_config);
+            m_tabs->PushSnapshotToInternalTabs();
+            return;
+        }
+        if (action == "toggle_clear_exit") {
+            m_config.clear_on_exit = (value == "1");
+            SaveConfig(m_config);
+            m_tabs->PushSnapshotToInternalTabs();
+            return;
+        }
+        if (action == "toggle_idm") {
+            m_config.external_downloader_handoff = (value == "1");
+            SaveConfig(m_config);
+            m_tabs->PushSnapshotToInternalTabs();
+            return;
+        }
+        if (action == "clear_data_now") {
+            m_tabs->ClearBrowsingDataNow([this](bool ok) {
+                m_bannerNotice = ok ? L"Cleared cookies, cache, DOM storage, and download history."
+                                    : L"Could not clear browsing data.";
+                if (m_tabs) m_tabs->PushSnapshotToInternalTabs();
+            });
+            return;
+        }
+        if (action == "check_update") {
+            StartUpdateCheckAsync(true);
+            return;
+        }
+        if (action == "apply_update") {
+            std::wstring status;
+            if (DownloadAndApplyUpdate(m_lastUpdate, status)) {
+                PostQuitMessage(0);
+            } else {
+                m_bannerNotice = status;
+                m_tabs->PushSnapshotToInternalTabs();
+            }
+            return;
+        }
+        if (action == "delete_bookmark") {
+            try {
+                const size_t idx = std::stoull(value);
+                if (idx < m_config.bookmarks.size()) {
+                    m_config.bookmarks.erase(m_config.bookmarks.begin() + static_cast<ptrdiff_t>(idx));
+                    SaveConfig(m_config);
+                    InvalidateAllChrome();
+                    m_tabs->PushSnapshotToInternalTabs();
+                }
+            } catch (...) {}
+            return;
+        }
+        if (action == "clear_history") {
+            m_config.history.clear();
+            SaveConfig(m_config);
+            m_tabs->PushSnapshotToInternalTabs();
+            return;
+        }
+        if (action == "scan_extensions") {
+            m_bannerNotice = L"Scanning PC for extensions...";
+            m_tabs->PushSnapshotToInternalTabs();
+            RefreshExtensionsAndMaybeDetect(true);
+            return;
+        }
+        if (action == "enable_detected") {
+            try { EnableDetectedAt(std::stoull(value)); } catch (...) {}
+            return;
+        }
+        if (action == "disable_detected") {
+            try { DisableDetectedAt(std::stoull(value)); } catch (...) {}
+            return;
+        }
+        if (action == "install_store") {
+            const size_t sep = value.find("::");
+            const std::string store_str = (sep == std::string::npos) ? "chrome" : value.substr(0, sep);
+            const std::string url_or_id = (sep == std::string::npos) ? value : value.substr(sep + 2);
+            const ExtensionStoreKind store = (store_str == "edge")
+                ? ExtensionStoreKind::EdgeAddons
+                : ExtensionStoreKind::ChromeWebStore;
+
+            m_bannerNotice = L"Downloading extension from " +
+                std::wstring(store == ExtensionStoreKind::EdgeAddons ? L"Microsoft Edge Add-ons..." : L"Chrome Web Store...");
+            m_tabs->PushSnapshotToInternalTabs();
+
+            std::thread([hwnd = m_hwnd, url_or_id, store]() {
+                auto* res = new StoreDownloadResult(DownloadExtensionFromStore(url_or_id, store));
+                if (!PostMessageW(hwnd, WM_APP_STORE_RESULT, 0, reinterpret_cast<LPARAM>(res))) {
+                    delete res;
+                }
+            }).detach();
+            return;
+        }
+        if (action == "install_ext_zip") {
+            const auto zip_path = BrowseForPath(m_hwnd, false);
+            if (!zip_path.empty()) {
+                m_tabs->InstallExtensionFromZip(zip_path, [this](bool, const std::wstring& msg) {
+                    m_bannerNotice = msg;
+                    RefreshExtensionsAndMaybeDetect(false);
+                });
+            }
+            return;
+        }
+        if (action == "install_ext_folder") {
+            const auto folder_path = BrowseForPath(m_hwnd, true);
+            if (!folder_path.empty()) {
+                m_tabs->InstallExtensionFromFolder(folder_path, [this](bool, const std::wstring& msg) {
+                    m_bannerNotice = msg;
+                    RefreshExtensionsAndMaybeDetect(false);
+                });
+            }
+            return;
+        }
+        if (action == "toggle_ext") {
+            const size_t sep = value.find("::");
+            if (sep != std::string::npos) {
+                const std::wstring id = Utf8ToWide(value.substr(0, sep));
+                const bool enable = (value.substr(sep + 2) == "1");
+                m_tabs->SetExtensionEnabledById(id, enable, [this](bool, const std::wstring& msg) {
+                    m_bannerNotice = msg;
+                    RefreshExtensionsAndMaybeDetect(false);
+                });
+            }
+            return;
+        }
+        if (action == "remove_ext") {
+            m_tabs->RemoveExtensionById(Utf8ToWide(value), [this](bool, const std::wstring& msg) {
+                m_bannerNotice = msg;
+                RefreshExtensionsAndMaybeDetect(false);
+            });
+            return;
+        }
+        if (action == "dl_pause") {
+            try { m_tabs->ToggleDownloadPauseById(std::stoi(value)); } catch (...) {}
+            return;
+        }
+        if (action == "dl_folder") {
+            try { m_tabs->OpenDownloadFolderById(std::stoi(value)); } catch (...) {}
+            return;
+        }
+        if (action == "dl_dismiss") {
+            try {
+                m_tabs->DismissDownloadById(std::stoi(value));
+                m_lastDownloadBarVisible = m_tabs->HasActiveDownloadBar();
+                LayoutControls();
+                InvalidateAllChrome();
+            } catch (...) {}
+            return;
+        }
     }
 
     bool HandleAccelerator(UINT vk, bool ctrl, bool shift) {
@@ -204,9 +571,7 @@ private:
         }
         if (!ctrl || !m_tabs) return false;
 
-        if (vk == 'T' && shift) {
-            return m_tabs->ReopenClosedTab();
-        }
+        if (vk == 'T' && shift) return m_tabs->ReopenClosedTab();
         if (vk == 'T' && !shift) {
             m_tabs->CreateTab(m_config.home_url, true);
             if (!m_isFullscreen && m_urlEdit) {
@@ -215,35 +580,21 @@ private:
             }
             return true;
         }
-        if (vk == 'W' && !shift) {
-            m_tabs->CloseTab(m_tabs->ActiveIndex());
-            return true;
-        }
+        if (vk == 'W' && !shift) { m_tabs->CloseTab(m_tabs->ActiveIndex()); return true; }
         if (vk == 'L' && !m_isFullscreen && m_urlEdit) {
             SetFocus(m_urlEdit);
             SendMessageW(m_urlEdit, EM_SETSEL, 0, -1);
             return true;
         }
-        if (vk == 'F' && !m_isFullscreen) {
-            SetFindBarVisible(true);
-            return true;
-        }
-        if (vk == 'R') {
-            m_tabs->ReloadOrStop();
-            return true;
-        }
-        if (vk == VK_OEM_PLUS || vk == VK_ADD) {
-            m_tabs->AdjustZoom(0.10);
-            return true;
-        }
-        if (vk == VK_OEM_MINUS || vk == VK_SUBTRACT) {
-            m_tabs->AdjustZoom(-0.10);
-            return true;
-        }
-        if (vk == '0' || vk == VK_NUMPAD0) {
-            m_tabs->ResetZoom();
-            return true;
-        }
+        if (vk == 'F' && !m_isFullscreen) { SetFindBarVisible(true); return true; }
+        if (vk == 'H' && !m_isFullscreen) { m_tabs->OpenOrFocusInternalTab(kHistoryUrlW); return true; }
+        if (vk == 'J' && !m_isFullscreen) { m_tabs->OpenOrFocusInternalTab(kDownloadsUrlW); return true; }
+        if (vk == 'B' && !m_isFullscreen) { m_tabs->OpenOrFocusInternalTab(kBookmarksUrlW); return true; }
+        if (vk == VK_OEM_COMMA && !m_isFullscreen) { m_tabs->OpenOrFocusInternalTab(kSettingsUrlW); return true; }
+        if (vk == 'R') { m_tabs->ReloadOrStop(); return true; }
+        if (vk == VK_OEM_PLUS || vk == VK_ADD) { m_tabs->AdjustZoom(0.10); LayoutControls(); return true; }
+        if (vk == VK_OEM_MINUS || vk == VK_SUBTRACT) { m_tabs->AdjustZoom(-0.10); LayoutControls(); return true; }
+        if (vk == '0' || vk == VK_NUMPAD0) { m_tabs->ResetZoom(); LayoutControls(); return true; }
         if (vk == VK_TAB && m_tabs->Tabs().size() > 1) {
             const int count = static_cast<int>(m_tabs->Tabs().size());
             int next = (m_tabs->ActiveIndex() + (shift ? count - 1 : 1)) % count;
@@ -370,6 +721,7 @@ private:
         m_brMuted.Reset();
         m_brDanger.Reset();
         m_brOk.Reset();
+        m_brPromptBg.Reset();
         m_dcTarget.Reset();
     }
 
@@ -398,6 +750,7 @@ private:
         m_dcTarget->CreateSolidColorBrush(D2D1::ColorF(0x94A3B8), m_brMuted.GetAddressOf());
         m_dcTarget->CreateSolidColorBrush(D2D1::ColorF(0xE11D48), m_brDanger.GetAddressOf());
         m_dcTarget->CreateSolidColorBrush(D2D1::ColorF(0x10B981), m_brOk.GetAddressOf());
+        m_dcTarget->CreateSolidColorBrush(D2D1::ColorF(0x122536), m_brPromptBg.GetAddressOf());
         return true;
     }
 
@@ -408,9 +761,9 @@ private:
                                  CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
 
         m_urlEdit = CreateWindowExW(
-            0, L"EDIT", m_config.home_url.c_str(),
+            0, L"EDIT", L"",
             WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL,
-            130, kTabBarHeight + 11, 600, 20,
+            160, kTabBarHeight + 11, 600, 20,
             m_hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kUrlEditId)), m_hInst, nullptr);
         SendMessageW(m_urlEdit, WM_SETFONT, reinterpret_cast<WPARAM>(m_editFont), TRUE);
         SetWindowLongPtrW(m_urlEdit, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
@@ -453,8 +806,8 @@ private:
             return;
         }
 
-        const int left_controls = 118;
-        const int right_controls = ShowZoomPill() ? 226 : 172;
+        const int left_controls = 152;
+        const int right_controls = ShowZoomPill() ? 242 : 188;
         const int edit_w = std::max<int>(120, w - left_controls - right_controls);
         if (m_urlEdit) {
             MoveWindow(m_urlEdit, left_controls + 14, kTabBarHeight + 11, edit_w - 28, 20, TRUE);
@@ -462,7 +815,7 @@ private:
 
         if (m_findEdit && m_findVisible) {
             const int fx = std::max<int>(16, w - 340);
-            MoveWindow(m_findEdit, fx + 10, kChromeHeight + 8, 210, 20, TRUE);
+            MoveWindow(m_findEdit, fx + 10, FindBarTopY() + 8, 210, 20, TRUE);
         }
 
         const int top_h = TopChromeTotalHeight();
@@ -496,7 +849,7 @@ private:
             D2D1_RECT_F cr = D2D1::RectF(tr.right - 22.0f, 13.0f, tr.right - 6.0f, 29.0f);
             m_hits.push_back({HitKind::TabClose, i, cr});
             if (tab->is_playing_audio || tab->is_muted) {
-                D2D1_RECT_F mr = D2D1::RectF(tr.right - 42.0f, 13.0f, tr.right - 24.0f, 29.0f);
+                D2D1_RECT_F mr = D2D1::RectF(tr.right - 48.0f, 11.0f, tr.right - 24.0f, 31.0f);
                 m_hits.push_back({HitKind::TabMute, i, mr});
             }
             m_hits.push_back({HitKind::Tab, i, tr});
@@ -504,24 +857,38 @@ private:
         }
         m_hits.push_back({HitKind::NewTab, -1, D2D1::RectF(x + 4.0f, 8.0f, x + 32.0f, 34.0f)});
 
-        // Nav controls
+        // Left nav controls
         const float ny1 = static_cast<float>(kTabBarHeight + 6);
         const float ny2 = static_cast<float>(kChromeHeight - 6);
         m_hits.push_back({HitKind::Back, -1, D2D1::RectF(10, ny1, 42, ny2)});
         m_hits.push_back({HitKind::Forward, -1, D2D1::RectF(44, ny1, 76, ny2)});
         m_hits.push_back({HitKind::Reload, -1, D2D1::RectF(78, ny1, 110, ny2)});
+        m_hits.push_back({HitKind::Home, -1, D2D1::RectF(112, ny1, 144, ny2)});
 
+        // Right toolbar controls: [Zoom] [Bookmark] [History] [Downloads] [Extensions] [Settings]
         if (ShowZoomPill()) {
-            m_hits.push_back({HitKind::ZoomReset, -1, D2D1::RectF(static_cast<float>(w - 218), ny1, static_cast<float>(w - 168), ny2)});
+            m_hits.push_back({HitKind::ZoomReset, -1, D2D1::RectF(static_cast<float>(w - 234), ny1, static_cast<float>(w - 186), ny2)});
         }
-        m_hits.push_back({HitKind::Shield, -1, D2D1::RectF(static_cast<float>(w - 162), ny1, static_cast<float>(w - 86), ny2)});
-        m_hits.push_back({HitKind::Bookmark, -1, D2D1::RectF(static_cast<float>(w - 80), ny1, static_cast<float>(w - 48), ny2)});
-        m_hits.push_back({HitKind::Menu, -1, D2D1::RectF(static_cast<float>(w - 42), ny1, static_cast<float>(w - 10), ny2)});
+        m_hits.push_back({HitKind::Bookmark, -1, D2D1::RectF(static_cast<float>(w - 182), ny1, static_cast<float>(w - 150), ny2)});
+        m_hits.push_back({HitKind::HistoryBtn, -1, D2D1::RectF(static_cast<float>(w - 146), ny1, static_cast<float>(w - 114), ny2)});
+        m_hits.push_back({HitKind::Downloads, -1, D2D1::RectF(static_cast<float>(w - 110), ny1, static_cast<float>(w - 78), ny2)});
+        m_hits.push_back({HitKind::Extensions, -1, D2D1::RectF(static_cast<float>(w - 74), ny1, static_cast<float>(w - 42), ny2)});
+        m_hits.push_back({HitKind::Settings, -1, D2D1::RectF(static_cast<float>(w - 38), ny1, static_cast<float>(w - 6), ny2)});
+
+        // Auto-Detected Extension Prompt Bar buttons
+        if (HasExtensionPromptBar()) {
+            const float py1 = static_cast<float>(kChromeHeight + 5);
+            const float py2 = static_cast<float>(kChromeHeight + kPromptBarHeight - 5);
+            m_hits.push_back({HitKind::PromptEnable, -1, D2D1::RectF(static_cast<float>(w - 236), py1, static_cast<float>(w - 166), py2)});
+            m_hits.push_back({HitKind::PromptDisable, -1, D2D1::RectF(static_cast<float>(w - 160), py1, static_cast<float>(w - 90), py2)});
+            m_hits.push_back({HitKind::PromptReview, -1, D2D1::RectF(static_cast<float>(w - 84), py1, static_cast<float>(w - 12), py2)});
+        }
 
         // Find bar buttons
         if (m_findVisible) {
-            const float fy1 = static_cast<float>(kChromeHeight + 5);
-            const float fy2 = static_cast<float>(kChromeHeight + kFindBarHeight - 5);
+            const int fy = FindBarTopY();
+            const float fy1 = static_cast<float>(fy + 5);
+            const float fy2 = static_cast<float>(fy + kFindBarHeight - 5);
             m_hits.push_back({HitKind::FindPrev, -1, D2D1::RectF(static_cast<float>(w - 110), fy1, static_cast<float>(w - 80), fy2)});
             m_hits.push_back({HitKind::FindNext, -1, D2D1::RectF(static_cast<float>(w - 76), fy1, static_cast<float>(w - 46), fy2)});
             m_hits.push_back({HitKind::FindClose, -1, D2D1::RectF(static_cast<float>(w - 40), fy1, static_cast<float>(w - 12), fy2)});
@@ -546,7 +913,7 @@ private:
         return {};
     }
 
-    void DrawGlyph(HitKind kind, const D2D1_RECT_F& r, ID2D1Brush* brush) {
+    void DrawGlyph(HitKind kind, const D2D1_RECT_F& r, ID2D1Brush* brush, bool state_flag = false) {
         const float cx = (r.left + r.right) * 0.5f;
         const float cy = (r.top + r.bottom) * 0.5f;
         if (kind == HitKind::Back || kind == HitKind::FindPrev) {
@@ -564,12 +931,34 @@ private:
                 m_dcTarget->DrawEllipse(D2D1::Ellipse({cx, cy}, 5.5f, 5.5f), brush, 1.5f);
                 m_dcTarget->DrawLine({cx + 3.0f, cy - 6.0f}, {cx + 6.0f, cy - 2.0f}, brush, 1.5f);
             }
+        } else if (kind == HitKind::Home) {
+            m_dcTarget->DrawLine({cx, cy - 6.0f}, {cx - 6.0f, cy - 1.0f}, brush, 1.5f);
+            m_dcTarget->DrawLine({cx, cy - 6.0f}, {cx + 6.0f, cy - 1.0f}, brush, 1.5f);
+            m_dcTarget->DrawRectangle(D2D1::RectF(cx - 4.5f, cy - 1.0f, cx + 4.5f, cy + 5.5f), brush, 1.4f);
         } else if (kind == HitKind::NewTab) {
             m_dcTarget->DrawLine({cx - 5.0f, cy}, {cx + 5.0f, cy}, brush, 1.6f);
             m_dcTarget->DrawLine({cx, cy - 5.0f}, {cx, cy + 5.0f}, brush, 1.6f);
         } else if (kind == HitKind::TabClose || kind == HitKind::FindClose || kind == HitKind::DlDismiss) {
             m_dcTarget->DrawLine({cx - 3.5f, cy - 3.5f}, {cx + 3.5f, cy + 3.5f}, brush, 1.4f);
             m_dcTarget->DrawLine({cx + 3.5f, cy - 3.5f}, {cx - 3.5f, cy + 3.5f}, brush, 1.4f);
+        } else if (kind == HitKind::TabMute) {
+            // Revised crisp sound badge: rounded pill + clean speaker body + dual sound waves (or red X when muted)
+            m_dcTarget->FillRoundedRectangle(D2D1::RoundedRect(r, 5.0f, 5.0f),
+                                             state_flag ? m_brDanger.Get() : m_brPromptBg.Get());
+            ID2D1Brush* fg = state_flag ? m_brText.Get() : m_brAccent.Get();
+            m_dcTarget->FillRectangle(D2D1::RectF(cx - 6.5f, cy - 2.2f, cx - 3.2f, cy + 2.2f), fg);
+            m_dcTarget->DrawLine({cx - 3.2f, cy - 2.2f}, {cx + 0.2f, cy - 5.2f}, fg, 1.6f);
+            m_dcTarget->DrawLine({cx + 0.2f, cy - 5.2f}, {cx + 0.2f, cy + 5.2f}, fg, 1.6f);
+            m_dcTarget->DrawLine({cx + 0.2f, cy + 5.2f}, {cx - 3.2f, cy + 2.2f}, fg, 1.6f);
+            if (state_flag) {
+                m_dcTarget->DrawLine({cx + 2.5f, cy - 3.0f}, {cx + 7.0f, cy + 3.0f}, fg, 1.5f);
+                m_dcTarget->DrawLine({cx + 7.0f, cy - 3.0f}, {cx + 2.5f, cy + 3.0f}, fg, 1.5f);
+            } else {
+                m_dcTarget->DrawLine({cx + 3.0f, cy - 2.6f}, {cx + 4.3f, cy}, fg, 1.4f);
+                m_dcTarget->DrawLine({cx + 4.3f, cy}, {cx + 3.0f, cy + 2.6f}, fg, 1.4f);
+                m_dcTarget->DrawLine({cx + 5.4f, cy - 4.4f}, {cx + 7.2f, cy}, fg, 1.4f);
+                m_dcTarget->DrawLine({cx + 7.2f, cy}, {cx + 5.4f, cy + 4.4f}, fg, 1.4f);
+            }
         } else if (kind == HitKind::Minimize) {
             m_dcTarget->DrawLine({cx - 5.0f, cy}, {cx + 5.0f, cy}, brush, 1.4f);
         } else if (kind == HitKind::Maximize) {
@@ -578,36 +967,49 @@ private:
             m_dcTarget->DrawLine({cx - 4.5f, cy - 4.5f}, {cx + 4.5f, cy + 4.5f}, brush, 1.5f);
             m_dcTarget->DrawLine({cx + 4.5f, cy - 4.5f}, {cx - 4.5f, cy + 4.5f}, brush, 1.5f);
         } else if (kind == HitKind::Bookmark) {
-            m_dcTarget->DrawRectangle(D2D1::RectF(cx - 4.5f, cy - 5.5f, cx + 4.5f, cy + 5.5f), brush, 1.4f);
-            m_dcTarget->DrawLine({cx - 4.5f, cy + 5.5f}, {cx, cy + 2.0f}, brush, 1.4f);
-            m_dcTarget->DrawLine({cx, cy + 2.0f}, {cx + 4.5f, cy + 5.5f}, brush, 1.4f);
-        } else if (kind == HitKind::Menu) {
-            m_dcTarget->DrawLine({cx - 6.0f, cy - 4.0f}, {cx + 6.0f, cy - 4.0f}, brush, 1.5f);
-            m_dcTarget->DrawLine({cx - 6.0f, cy}, {cx + 6.0f, cy}, brush, 1.5f);
-            m_dcTarget->DrawLine({cx - 6.0f, cy + 4.0f}, {cx + 6.0f, cy + 4.0f}, brush, 1.5f);
+            if (state_flag) {
+                m_dcTarget->FillRectangle(D2D1::RectF(cx - 4.5f, cy - 5.5f, cx + 4.5f, cy + 5.0f), m_brAccent.Get());
+            } else {
+                m_dcTarget->DrawRectangle(D2D1::RectF(cx - 4.5f, cy - 5.5f, cx + 4.5f, cy + 5.5f), brush, 1.4f);
+                m_dcTarget->DrawLine({cx - 4.5f, cy + 5.5f}, {cx, cy + 2.0f}, brush, 1.4f);
+                m_dcTarget->DrawLine({cx, cy + 2.0f}, {cx + 4.5f, cy + 5.5f}, brush, 1.4f);
+            }
+        } else if (kind == HitKind::HistoryBtn) {
+            m_dcTarget->DrawEllipse(D2D1::Ellipse({cx, cy}, 5.8f, 5.8f), brush, 1.4f);
+            m_dcTarget->DrawLine({cx, cy - 3.5f}, {cx, cy}, brush, 1.4f);
+            m_dcTarget->DrawLine({cx, cy}, {cx + 2.8f, cy + 2.0f}, brush, 1.4f);
+        } else if (kind == HitKind::Downloads) {
+            m_dcTarget->DrawLine({cx, cy - 5.5f}, {cx, cy + 2.5f}, brush, 1.5f);
+            m_dcTarget->DrawLine({cx - 3.5f, cy - 0.5f}, {cx, cy + 3.0f}, brush, 1.5f);
+            m_dcTarget->DrawLine({cx + 3.5f, cy - 0.5f}, {cx, cy + 3.0f}, brush, 1.5f);
+            m_dcTarget->DrawLine({cx - 5.5f, cy + 5.5f}, {cx + 5.5f, cy + 5.5f}, brush, 1.5f);
+        } else if (kind == HitKind::Extensions) {
+            m_dcTarget->DrawRectangle(D2D1::RectF(cx - 5.5f, cy - 5.5f, cx - 1.0f, cy - 1.0f), brush, 1.3f);
+            m_dcTarget->DrawRectangle(D2D1::RectF(cx + 1.0f, cy - 5.5f, cx + 5.5f, cy - 1.0f), brush, 1.3f);
+            m_dcTarget->DrawRectangle(D2D1::RectF(cx - 5.5f, cy + 1.0f, cx - 1.0f, cy + 5.5f), brush, 1.3f);
+            m_dcTarget->DrawRectangle(D2D1::RectF(cx + 1.0f, cy + 1.0f, cx + 5.5f, cy + 5.5f), brush, 1.3f);
+            if (!m_detectedExtensions.empty()) {
+                m_dcTarget->FillEllipse(D2D1::Ellipse({r.right - 6.0f, r.top + 6.0f}, 3.5f, 3.5f), m_brAccent.Get());
+            }
+        } else if (kind == HitKind::Settings) {
+            m_dcTarget->DrawEllipse(D2D1::Ellipse({cx, cy}, 3.2f, 3.2f), brush, 1.4f);
+            m_dcTarget->DrawEllipse(D2D1::Ellipse({cx, cy}, 6.0f, 6.0f), brush, 1.2f);
+            m_dcTarget->DrawLine({cx, cy - 7.5f}, {cx, cy - 5.5f}, brush, 1.8f);
+            m_dcTarget->DrawLine({cx, cy + 5.5f}, {cx, cy + 7.5f}, brush, 1.8f);
+            m_dcTarget->DrawLine({cx - 7.5f, cy}, {cx - 5.5f, cy}, brush, 1.8f);
+            m_dcTarget->DrawLine({cx + 5.5f, cy}, {cx + 7.5f, cy}, brush, 1.8f);
+            if (m_lastUpdate.update_available) {
+                m_dcTarget->FillEllipse(D2D1::Ellipse({r.right - 6.0f, r.top + 6.0f}, 3.5f, 3.5f), m_brOk.Get());
+            }
         }
     }
 
-    void PaintStrip(HDC paint_dc, int dest_y, int w, int strip_h, std::function<void()> draw_fn) {
+    void PaintStripCached(HDC paint_dc, OffscreenStrip& strip, int dest_y, int w, int strip_h, std::function<void()> draw_fn) {
         if (strip_h <= 0 || !EnsureDCRenderTarget()) return;
-        HDC mem_dc = CreateCompatibleDC(paint_dc);
-        BITMAPINFO bmi{};
-        bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-        bmi.bmiHeader.biWidth = w;
-        bmi.bmiHeader.biHeight = -strip_h;
-        bmi.bmiHeader.biPlanes = 1;
-        bmi.bmiHeader.biBitCount = 32;
-        bmi.bmiHeader.biCompression = BI_RGB;
-        void* bits = nullptr;
-        HBITMAP dib = CreateDIBSection(paint_dc, &bmi, DIB_RGB_COLORS, &bits, nullptr, 0);
-        if (!dib) {
-            DeleteDC(mem_dc);
-            return;
-        }
-        HGDIOBJ old_bmp = SelectObject(mem_dc, dib);
+        if (!strip.Ensure(paint_dc, w, strip_h)) return;
 
         RECT bind_rc{0, 0, w, strip_h};
-        if (SUCCEEDED(m_dcTarget->BindDC(mem_dc, &bind_rc))) {
+        if (SUCCEEDED(m_dcTarget->BindDC(strip.dc, &bind_rc))) {
             m_dcTarget->BeginDraw();
             draw_fn();
             const HRESULT hr = m_dcTarget->EndDraw();
@@ -615,10 +1017,7 @@ private:
                 ReleaseD2DResources();
             }
         }
-        BitBlt(paint_dc, 0, dest_y, w, strip_h, mem_dc, 0, 0, SRCCOPY);
-        SelectObject(mem_dc, old_bmp);
-        DeleteObject(dib);
-        DeleteDC(mem_dc);
+        BitBlt(paint_dc, 0, dest_y, w, strip_h, strip.dc, 0, 0, SRCCOPY);
     }
 
     void PaintAll(HDC paint_dc) {
@@ -631,7 +1030,7 @@ private:
         RebuildHitRegions(w, h);
 
         const int top_h = TopChromeTotalHeight();
-        PaintStrip(paint_dc, 0, w, top_h, [&]() {
+        PaintStripCached(paint_dc, m_topStrip, 0, w, top_h, [&]() {
             m_dcTarget->Clear(D2D1::ColorF(0x0E121A));
             const float wf = static_cast<float>(w);
 
@@ -643,29 +1042,44 @@ private:
                 {wf, static_cast<float>(kChromeHeight) - 0.5f},
                 m_brPillBorder.Get(), 1.0f);
 
-            const float pill_right = ShowZoomPill() ? (wf - 226.0f) : (wf - 172.0f);
+            const float pill_right = ShowZoomPill() ? (wf - 242.0f) : (wf - 188.0f);
             const D2D1_ROUNDED_RECT pill = D2D1::RoundedRect(
-                D2D1::RectF(118.0f, static_cast<float>(kTabBarHeight + 6), pill_right, static_cast<float>(kChromeHeight - 6)),
+                D2D1::RectF(152.0f, static_cast<float>(kTabBarHeight + 6), pill_right, static_cast<float>(kChromeHeight - 6)),
                 14.0f, 14.0f);
             m_dcTarget->FillRoundedRectangle(pill, m_brPill.Get());
             m_dcTarget->DrawRoundedRectangle(pill, m_brPillBorder.Get(), 1.0f);
 
+            // Auto-detected extension prompt banner
+            if (HasExtensionPromptBar()) {
+                const float py1 = static_cast<float>(kChromeHeight);
+                const float py2 = static_cast<float>(kChromeHeight + kPromptBarHeight);
+                m_dcTarget->FillRectangle(D2D1::RectF(0, py1, wf, py2), m_brPromptBg.Get());
+                m_dcTarget->DrawLine({0, py2 - 0.5f}, {wf, py2 - 0.5f}, m_brAccent.Get(), 1.0f);
+                const auto& first = m_detectedExtensions.front();
+                std::wstring msg = L"Extension detected (" + Utf8ToWide(first.source) + L"): " +
+                                   Utf8ToWide(first.name);
+                if (m_detectedExtensions.size() > 1) {
+                    msg += L"  (+" + std::to_wstring(m_detectedExtensions.size() - 1) + L" more)";
+                }
+                if (m_textFormat) {
+                    D2D1_RECT_F tr{14.0f, py1, wf - 246.0f, py2};
+                    m_dcTarget->DrawTextW(msg.c_str(), static_cast<UINT32>(msg.size()), m_textFormat.Get(), tr, m_brText.Get());
+                }
+            }
+
+            // Find bar
             if (m_findVisible) {
-                m_dcTarget->FillRectangle(
-                    D2D1::RectF(0, static_cast<float>(kChromeHeight), wf, static_cast<float>(top_h)),
-                    m_brNav.Get());
-                m_dcTarget->DrawLine(
-                    {0, static_cast<float>(top_h) - 0.5f},
-                    {wf, static_cast<float>(top_h) - 0.5f},
-                    m_brPillBorder.Get(), 1.0f);
+                const float fy1 = static_cast<float>(FindBarTopY());
+                const float fy2 = static_cast<float>(fy1 + kFindBarHeight);
+                m_dcTarget->FillRectangle(D2D1::RectF(0, fy1, wf, fy2), m_brNav.Get());
+                m_dcTarget->DrawLine({0, fy2 - 0.5f}, {wf, fy2 - 0.5f}, m_brPillBorder.Get(), 1.0f);
                 const float fx = static_cast<float>(std::max<int>(16, w - 340));
                 const D2D1_ROUNDED_RECT fpill = D2D1::RoundedRect(
-                    D2D1::RectF(fx, static_cast<float>(kChromeHeight + 5), static_cast<float>(w - 116), static_cast<float>(top_h - 5)),
-                    8.0f, 8.0f);
+                    D2D1::RectF(fx, fy1 + 5.0f, wf - 116.0f, fy2 - 5.0f), 8.0f, 8.0f);
                 m_dcTarget->FillRoundedRectangle(fpill, m_brPill.Get());
                 m_dcTarget->DrawRoundedRectangle(fpill, m_brAccent.Get(), 1.0f);
                 if (m_textFormat) {
-                    D2D1_RECT_F lbl{14.0f, static_cast<float>(kChromeHeight), fx - 12.0f, static_cast<float>(top_h)};
+                    D2D1_RECT_F lbl{14.0f, fy1, fx - 12.0f, fy2};
                     m_dcTarget->DrawTextW(L"Find in page (Enter: next, Shift+Enter: prev, Esc: close)", 55,
                                           m_textFormat.Get(), lbl, m_brMuted.Get());
                 }
@@ -674,7 +1088,7 @@ private:
             const int active_idx = m_tabs ? m_tabs->ActiveIndex() : -1;
             const auto* active_tab = m_tabs ? m_tabs->ActiveTab() : nullptr;
 
-            // Pass 1: tabs + toolbar + find bar
+            // Pass 1: tabs + toolbar + prompt + find controls
             for (const auto& hreg : m_hits) {
                 if (hreg.kind == HitKind::TabClose || hreg.kind == HitKind::TabMute ||
                     hreg.kind == HitKind::DlPauseResume || hreg.kind == HitKind::DlOpenFolder ||
@@ -696,7 +1110,7 @@ private:
                             D2D1::RectF(hreg.rect.left + 12.0f, hreg.rect.top, hreg.rect.right - 12.0f, hreg.rect.top + 2.0f),
                             m_brAccent.Get());
                     }
-                    const float right_pad = (tab->is_playing_audio || tab->is_muted) ? 46.0f : 26.0f;
+                    const float right_pad = (tab->is_playing_audio || tab->is_muted) ? 52.0f : 26.0f;
                     D2D1_RECT_F text_rc = D2D1::RectF(hreg.rect.left + 10.0f, hreg.rect.top, hreg.rect.right - right_pad, hreg.rect.bottom);
                     std::wstring label = tab->is_suspended ? (L"[zZ] " + tab->title) : tab->title;
                     if (m_textFormat) {
@@ -712,7 +1126,9 @@ private:
                     }
                     DrawGlyph(hreg.kind, hreg.rect, m_brText.Get());
                 } else if (hreg.kind == HitKind::Back || hreg.kind == HitKind::Forward || hreg.kind == HitKind::Reload ||
-                           hreg.kind == HitKind::Bookmark || hreg.kind == HitKind::Menu ||
+                           hreg.kind == HitKind::Home || hreg.kind == HitKind::Bookmark ||
+                           hreg.kind == HitKind::HistoryBtn || hreg.kind == HitKind::Downloads ||
+                           hreg.kind == HitKind::Extensions || hreg.kind == HitKind::Settings ||
                            hreg.kind == HitKind::FindPrev || hreg.kind == HitKind::FindNext || hreg.kind == HitKind::FindClose) {
                     const bool enabled = (hreg.kind == HitKind::Back) ? (active_tab && active_tab->can_go_back)
                                        : (hreg.kind == HitKind::Forward) ? (active_tab && active_tab->can_go_forward)
@@ -721,7 +1137,8 @@ private:
                         m_dcTarget->FillRoundedRectangle(D2D1::RoundedRect(hreg.rect, 6.0f, 6.0f),
                                                          hreg.kind == HitKind::FindClose ? m_brDanger.Get() : m_brTabActive.Get());
                     }
-                    DrawGlyph(hreg.kind, hreg.rect, enabled ? m_brText.Get() : m_brMuted.Get());
+                    const bool bm_filled = (hreg.kind == HitKind::Bookmark && m_tabs && m_tabs->IsActiveTabBookmarked());
+                    DrawGlyph(hreg.kind, hreg.rect, enabled ? m_brText.Get() : m_brMuted.Get(), bm_filled);
                 } else if (hreg.kind == HitKind::ZoomReset) {
                     m_dcTarget->FillRoundedRectangle(D2D1::RoundedRect(hreg.rect, 8.0f, 8.0f),
                                                      hovered ? m_brTabActive.Get() : m_brPill.Get());
@@ -732,22 +1149,22 @@ private:
                         m_dcTarget->DrawTextW(zlbl.c_str(), static_cast<UINT32>(zlbl.size()), m_badgeFormat.Get(),
                                               hreg.rect, m_brAccent.Get());
                     }
-                } else if (hreg.kind == HitKind::Shield) {
-                    const bool on = m_tabs ? m_tabs->IsCurrentSiteShielded() : true;
-                    m_dcTarget->FillRoundedRectangle(D2D1::RoundedRect(hreg.rect, 8.0f, 8.0f),
-                                                     hovered ? m_brTabActive.Get() : m_brPill.Get());
-                    m_dcTarget->DrawRoundedRectangle(D2D1::RoundedRect(hreg.rect, 8.0f, 8.0f),
-                                                     on ? m_brAccent.Get() : m_brPillBorder.Get(), 1.0f);
-                    uint32_t blocked = active_tab ? active_tab->blocked_count.load(std::memory_order_relaxed) : 0;
-                    std::wstring label = on ? (L"SHD " + std::to_wstring(blocked)) : L"OFF";
+                } else if (hreg.kind == HitKind::PromptEnable || hreg.kind == HitKind::PromptDisable || hreg.kind == HitKind::PromptReview) {
+                    ID2D1Brush* fill = (hreg.kind == HitKind::PromptEnable)
+                        ? m_brOk.Get()
+                        : (hovered ? m_brTabActive.Get() : m_brPill.Get());
+                    m_dcTarget->FillRoundedRectangle(D2D1::RoundedRect(hreg.rect, 6.0f, 6.0f), fill);
+                    const wchar_t* lbl = (hreg.kind == HitKind::PromptEnable)
+                        ? L"Enable"
+                        : (hreg.kind == HitKind::PromptDisable ? L"Disable" : L"Review");
                     if (m_badgeFormat) {
-                        m_dcTarget->DrawTextW(label.c_str(), static_cast<UINT32>(label.size()), m_badgeFormat.Get(),
-                                              hreg.rect, on ? m_brOk.Get() : m_brMuted.Get());
+                        m_dcTarget->DrawTextW(lbl, static_cast<UINT32>(wcslen(lbl)), m_badgeFormat.Get(),
+                                              hreg.rect, hreg.kind == HitKind::PromptEnable ? m_brNav.Get() : m_brText.Get());
                     }
                 }
             }
 
-            // Pass 2: Tab close and Tab mute overlays
+            // Pass 2: Tab close and revised speaker audio/mute badge
             for (const auto& hreg : m_hits) {
                 const bool hovered = (hreg.kind == m_hover.kind && hreg.index == m_hover.index);
                 if (hreg.kind == HitKind::TabClose) {
@@ -755,12 +1172,7 @@ private:
                     DrawGlyph(HitKind::TabClose, hreg.rect, hovered ? m_brText.Get() : m_brMuted.Get());
                 } else if (hreg.kind == HitKind::TabMute && m_tabs && hreg.index >= 0 && hreg.index < static_cast<int>(m_tabs->Tabs().size())) {
                     const auto& tab = m_tabs->Tabs()[hreg.index];
-                    if (hovered) m_dcTarget->FillRoundedRectangle(D2D1::RoundedRect(hreg.rect, 4.0f, 4.0f), m_brTabHover.Get());
-                    const wchar_t* lbl = tab->is_muted ? L"M" : L"A";
-                    if (m_badgeFormat) {
-                        m_dcTarget->DrawTextW(lbl, 1, m_badgeFormat.Get(), hreg.rect,
-                                              tab->is_muted ? m_brDanger.Get() : m_brAccent.Get());
-                    }
+                    DrawGlyph(HitKind::TabMute, hreg.rect, m_brAccent.Get(), tab->is_muted);
                 }
             }
         });
@@ -770,12 +1182,11 @@ private:
         if (bot_h > 0 && m_tabs && m_tabs->LatestDownload()) {
             const auto* dl = m_tabs->LatestDownload();
             const int bot_y = h - bot_h;
-            PaintStrip(paint_dc, bot_y, w, bot_h, [&]() {
+            PaintStripCached(paint_dc, m_botStrip, bot_y, w, bot_h, [&]() {
                 m_dcTarget->Clear(D2D1::ColorF(0x141A24));
                 const float wf = static_cast<float>(w);
                 m_dcTarget->DrawLine({0, 0.5f}, {wf, 0.5f}, m_brPillBorder.Get(), 1.0f);
 
-                // Progress bar background & fill
                 const float prog_w = std::max<float>(120.0f, wf - 230.0f);
                 const D2D1_ROUNDED_RECT track = D2D1::RoundedRect(
                     D2D1::RectF(12.0f, 6.0f, 12.0f + prog_w, static_cast<float>(bot_h - 6)), 6.0f, 6.0f);
@@ -835,188 +1246,6 @@ private:
                     }
                 }
             });
-        }
-    }
-
-    void ApplySearchEngine(const std::string& engine_id) {
-        m_config.search_engine = engine_id;
-        SaveConfig(m_config);
-        if (auto* tab = m_tabs ? m_tabs->ActiveTab() : nullptr; tab && tab->url == kNewTabUrlW) {
-            m_tabs->ReloadOrStop();
-        }
-        std::wstring msg = L"Default search engine set to " +
-                           Utf8ToWide(std::string(GetSearchEngineName(engine_id))) + L".";
-        MessageBoxW(m_hwnd, msg.c_str(), L"BrowseBai", MB_OK | MB_ICONINFORMATION);
-    }
-
-    void ShowBrowserMenu(int screen_x, int screen_y) {
-        HMENU menu = CreatePopupMenu();
-
-        // Search Engine submenu
-        HMENU search_sub = CreatePopupMenu();
-        auto add_se = [&](UINT id, const char* key, const wchar_t* label) {
-            UINT flags = MF_STRING | (m_config.search_engine == key ? MF_CHECKED : MF_UNCHECKED);
-            AppendMenuW(search_sub, flags, id, label);
-        };
-        add_se(301, "duckduckgo", L"DuckDuckGo");
-        add_se(302, "google", L"Google");
-        add_se(303, "brave", L"Brave Search");
-        add_se(304, "bing", L"Bing");
-        add_se(305, "startpage", L"Startpage");
-        AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(search_sub), L"Search Engine");
-
-        // Extensions submenu
-        HMENU ext_sub = CreatePopupMenu();
-        AppendMenuW(ext_sub, MF_STRING, 401, L"Install Extension from .zip (e.g. Mister Download Manager)...");
-        AppendMenuW(ext_sub, MF_STRING, 402, L"Install Unpacked Extension Folder...");
-        AppendMenuW(ext_sub, MF_STRING, 403, L"Manage / Remove Installed Extensions...");
-        AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(ext_sub), L"Extensions");
-
-        // Settings & Privacy submenu
-        HMENU set_sub = CreatePopupMenu();
-        AppendMenuW(set_sub, MF_STRING | (m_config.idle_suspend_minutes == 5 ? MF_CHECKED : MF_UNCHECKED), 601, L"RAM Guard: Sleep Tabs After 5 min");
-        AppendMenuW(set_sub, MF_STRING | (m_config.idle_suspend_minutes == 10 ? MF_CHECKED : MF_UNCHECKED), 602, L"RAM Guard: Sleep Tabs After 10 min");
-        AppendMenuW(set_sub, MF_STRING | (m_config.idle_suspend_minutes == 30 ? MF_CHECKED : MF_UNCHECKED), 603, L"RAM Guard: Sleep Tabs After 30 min");
-        AppendMenuW(set_sub, MF_STRING | (m_config.idle_suspend_minutes == 0 ? MF_CHECKED : MF_UNCHECKED), 604, L"RAM Guard: Off");
-        AppendMenuW(set_sub, MF_SEPARATOR, 0, nullptr);
-        AppendMenuW(set_sub, MF_STRING | (m_config.restore_session ? MF_CHECKED : MF_UNCHECKED), 605, L"Restore Open Tabs on Startup");
-        AppendMenuW(set_sub, MF_STRING | (m_config.clear_on_exit ? MF_CHECKED : MF_UNCHECKED), 606, L"Clear Cache & Cookies on Exit");
-        AppendMenuW(set_sub, MF_STRING | (m_config.external_downloader_handoff ? MF_CHECKED : MF_UNCHECKED), 607, L"Auto-Handoff Downloads to IDM");
-        AppendMenuW(set_sub, MF_SEPARATOR, 0, nullptr);
-        AppendMenuW(set_sub, MF_STRING, 608, L"Clear Browsing Data Now");
-        AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(set_sub), L"Settings & Privacy");
-
-        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-        AppendMenuW(menu, MF_STRING, 610, L"Find in Page (Ctrl+F)");
-        AppendMenuW(menu, MF_STRING, 611, L"Reopen Closed Tab (Ctrl+Shift+T)");
-        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-        AppendMenuW(menu, MF_STRING, 1, L"Update Adblock Filter Lists (EasyList + uBO)");
-        AppendMenuW(menu, MF_STRING, 2, L"Check for BrowseBai Update (GitHub SHA-256)");
-        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-        AppendMenuW(menu, MF_STRING, 3, L"View Bookmarks");
-        AppendMenuW(menu, MF_STRING, 4, L"View Recent History");
-        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-        std::wstring ver = L"About BrowseBai v" + std::wstring(kAppVersion);
-        AppendMenuW(menu, MF_STRING, 5, ver.c_str());
-
-        const int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTALIGN, screen_x, screen_y, 0, m_hwnd, nullptr);
-        DestroyMenu(menu);
-
-        if (cmd == 301) ApplySearchEngine("duckduckgo");
-        else if (cmd == 302) ApplySearchEngine("google");
-        else if (cmd == 303) ApplySearchEngine("brave");
-        else if (cmd == 304) ApplySearchEngine("bing");
-        else if (cmd == 305) ApplySearchEngine("startpage");
-        else if (cmd == 601) { m_config.idle_suspend_minutes = 5; SaveConfig(m_config); }
-        else if (cmd == 602) { m_config.idle_suspend_minutes = 10; SaveConfig(m_config); }
-        else if (cmd == 603) { m_config.idle_suspend_minutes = 30; SaveConfig(m_config); }
-        else if (cmd == 604) { m_config.idle_suspend_minutes = 0; SaveConfig(m_config); }
-        else if (cmd == 605) { m_config.restore_session = !m_config.restore_session; SaveConfig(m_config); }
-        else if (cmd == 606) { m_config.clear_on_exit = !m_config.clear_on_exit; SaveConfig(m_config); }
-        else if (cmd == 607) { m_config.external_downloader_handoff = !m_config.external_downloader_handoff; SaveConfig(m_config); }
-        else if (cmd == 608 && m_tabs) {
-            m_tabs->ClearBrowsingDataNow([hwnd = m_hwnd](bool ok) {
-                MessageBoxW(hwnd, ok ? L"Cookies, cache, and site storage cleared." : L"Could not clear browsing data.",
-                            L"BrowseBai Privacy", MB_OK | MB_ICONINFORMATION);
-            });
-        } else if (cmd == 610) {
-            SetFindBarVisible(true);
-        } else if (cmd == 611 && m_tabs) {
-            m_tabs->ReopenClosedTab();
-        } else if (cmd == 401 && m_tabs) {
-            const auto zip_path = BrowseForPath(m_hwnd, false);
-            if (!zip_path.empty()) {
-                m_tabs->InstallExtensionFromZip(zip_path, [hwnd = m_hwnd](bool ok, const std::wstring& msg) {
-                    MessageBoxW(hwnd, msg.c_str(), L"BrowseBai Extensions",
-                                MB_OK | (ok ? MB_ICONINFORMATION : MB_ICONWARNING));
-                });
-            }
-        } else if (cmd == 402 && m_tabs) {
-            const auto folder_path = BrowseForPath(m_hwnd, true);
-            if (!folder_path.empty()) {
-                m_tabs->InstallExtensionFromFolder(folder_path, [hwnd = m_hwnd](bool ok, const std::wstring& msg) {
-                    MessageBoxW(hwnd, msg.c_str(), L"BrowseBai Extensions",
-                                MB_OK | (ok ? MB_ICONINFORMATION : MB_ICONWARNING));
-                });
-            }
-        } else if (cmd == 403 && m_tabs) {
-            m_tabs->GetInstalledExtensions([this, screen_x, screen_y](std::vector<ExtensionInfo> exts) {
-                if (exts.empty()) {
-                    MessageBoxW(m_hwnd,
-                                L"No extensions installed yet.\nUse Extensions -> Install Extension from .zip or Folder.",
-                                L"BrowseBai Extensions", MB_OK | MB_ICONINFORMATION);
-                    return;
-                }
-                HMENU emenu = CreatePopupMenu();
-                for (size_t i = 0; i < exts.size(); ++i) {
-                    std::wstring item = L"Remove: " + (exts[i].name.empty() ? exts[i].id : exts[i].name);
-                    AppendMenuW(emenu, MF_STRING, 500 + i, item.c_str());
-                }
-                const int pick = TrackPopupMenu(emenu, TPM_RETURNCMD | TPM_RIGHTALIGN, screen_x, screen_y, 0, m_hwnd, nullptr);
-                DestroyMenu(emenu);
-                if (pick >= 500 && static_cast<size_t>(pick - 500) < exts.size()) {
-                    const auto& target = exts[static_cast<size_t>(pick - 500)];
-                    m_tabs->RemoveExtensionById(target.id, [hwnd = m_hwnd](bool ok, const std::wstring& msg) {
-                        MessageBoxW(hwnd, msg.c_str(), L"BrowseBai Extensions",
-                                    MB_OK | (ok ? MB_ICONINFORMATION : MB_ICONWARNING));
-                    });
-                }
-            });
-        } else if (cmd == 1) {
-            std::thread([hwnd = m_hwnd, adblock = m_adblock, custom_url = m_config.custom_filter_url]() {
-                auto* msg = new std::wstring();
-                adblock->SyncOnlineLists(*msg, custom_url);
-                if (!PostMessageW(hwnd, WM_APP_FILTER_RESULT, 0, reinterpret_cast<LPARAM>(msg))) {
-                    delete msg;
-                }
-            }).detach();
-        } else if (cmd == 2) {
-            std::thread([hwnd = m_hwnd]() {
-                auto* res = new UpdateCheckResult(CheckForGitHubUpdate());
-                if (!PostMessageW(hwnd, WM_APP_UPDATE_RESULT, 0, reinterpret_cast<LPARAM>(res))) {
-                    delete res;
-                }
-            }).detach();
-        } else if (cmd == 3) {
-            if (m_config.bookmarks.empty()) {
-                MessageBoxW(m_hwnd, L"No bookmarks yet. Click the bookmark icon next to the shield to save a page.", L"Bookmarks", MB_OK);
-            } else {
-                HMENU bm_menu = CreatePopupMenu();
-                for (size_t i = 0; i < m_config.bookmarks.size(); ++i) {
-                    AppendMenuW(bm_menu, MF_STRING, 100 + i, m_config.bookmarks[i].title.c_str());
-                }
-                const int pick = TrackPopupMenu(bm_menu, TPM_RETURNCMD | TPM_RIGHTALIGN, screen_x, screen_y, 0, m_hwnd, nullptr);
-                DestroyMenu(bm_menu);
-                if (pick >= 100 && static_cast<size_t>(pick - 100) < m_config.bookmarks.size()) {
-                    m_tabs->NavigateActive(m_config.bookmarks[pick - 100].url);
-                }
-            }
-        } else if (cmd == 4) {
-            if (m_config.history.empty()) {
-                MessageBoxW(m_hwnd, L"History is empty.", L"History", MB_OK);
-            } else {
-                HMENU h_menu = CreatePopupMenu();
-                const size_t n = std::min<size_t>(15, m_config.history.size());
-                for (size_t i = 0; i < n; ++i) {
-                    const size_t idx = m_config.history.size() - 1 - i;
-                    AppendMenuW(h_menu, MF_STRING, 200 + i, m_config.history[idx].url.c_str());
-                }
-                const int pick = TrackPopupMenu(h_menu, TPM_RETURNCMD | TPM_RIGHTALIGN, screen_x, screen_y, 0, m_hwnd, nullptr);
-                DestroyMenu(h_menu);
-                if (pick >= 200 && static_cast<size_t>(pick - 200) < n) {
-                    const size_t idx = m_config.history.size() - 1 - static_cast<size_t>(pick - 200);
-                    m_tabs->NavigateActive(m_config.history[idx].url);
-                }
-            }
-        } else if (cmd == 5) {
-            std::wstring info = L"BrowseBai v" + std::wstring(kAppVersion) +
-                                L"\nUltra-light Win32 + Direct2D + WebView2 browser" +
-                                L"\nSearch Engine: " + Utf8ToWide(std::string(GetSearchEngineName(m_config.search_engine))) +
-                                L"\nAdblock Core: Brave adblock-rust (" +
-                                std::to_wstring(m_adblock->LoadedRuleLines()) + L" rules, " +
-                                std::to_wstring(m_config.total_ads_blocked) + L" ads blocked)" +
-                                L"\nGitHub: https://github.com/leebayouk/BrowseBai";
-            MessageBoxW(m_hwnd, info.c_str(), L"About BrowseBai", MB_OK | MB_ICONINFORMATION);
         }
     }
 
@@ -1098,6 +1327,26 @@ private:
                 }
                 return 0;
 
+            case WM_MBUTTONUP: {
+                if (m_isFullscreen || !m_tabs) return 0;
+                const auto hit = HitTestPoint(static_cast<float>(GET_X_LPARAM(lp)),
+                                              static_cast<float>(GET_Y_LPARAM(lp)));
+                if (hit.kind == HitKind::Tab || hit.kind == HitKind::TabClose || hit.kind == HitKind::TabMute) {
+                    m_tabs->CloseTab(hit.index);
+                }
+                return 0;
+            }
+
+            case WM_LBUTTONDBLCLK: {
+                if (m_isFullscreen || !m_tabs) return 0;
+                const float py = static_cast<float>(GET_Y_LPARAM(lp));
+                const float px = static_cast<float>(GET_X_LPARAM(lp));
+                if (py < kTabBarHeight && HitTestPoint(px, py).kind == HitKind::None) {
+                    m_tabs->CreateTab(m_config.home_url, true);
+                }
+                return 0;
+            }
+
             case WM_LBUTTONUP: {
                 if (m_isFullscreen) return 0;
                 const auto hit = HitTestPoint(static_cast<float>(GET_X_LPARAM(lp)),
@@ -1112,9 +1361,28 @@ private:
                 else if (hit.kind == HitKind::Back && m_tabs) m_tabs->GoBack();
                 else if (hit.kind == HitKind::Forward && m_tabs) m_tabs->GoForward();
                 else if (hit.kind == HitKind::Reload && m_tabs) m_tabs->ReloadOrStop();
+                else if (hit.kind == HitKind::Home && m_tabs) m_tabs->NavigateActive(kNewTabUrlW);
                 else if (hit.kind == HitKind::ZoomReset && m_tabs) { m_tabs->ResetZoom(); LayoutControls(); }
-                else if (hit.kind == HitKind::Shield && m_tabs) m_tabs->ToggleSiteShield();
-                else if (hit.kind == HitKind::FindPrev) TriggerFind(true);
+                else if (hit.kind == HitKind::Bookmark && m_tabs) {
+                    if (!m_tabs->ToggleActiveTabBookmark()) {
+                        m_tabs->OpenOrFocusInternalTab(kBookmarksUrlW);
+                    }
+                } else if (hit.kind == HitKind::HistoryBtn && m_tabs) {
+                    m_tabs->OpenOrFocusInternalTab(kHistoryUrlW);
+                } else if (hit.kind == HitKind::Downloads && m_tabs) {
+                    m_tabs->OpenOrFocusInternalTab(kDownloadsUrlW);
+                } else if (hit.kind == HitKind::Extensions && m_tabs) {
+                    RefreshExtensionsAndMaybeDetect(false);
+                    m_tabs->OpenOrFocusInternalTab(kExtensionsUrlW);
+                } else if (hit.kind == HitKind::Settings && m_tabs) {
+                    m_tabs->OpenOrFocusInternalTab(kSettingsUrlW);
+                } else if (hit.kind == HitKind::PromptEnable) {
+                    EnableDetectedAt(0);
+                } else if (hit.kind == HitKind::PromptDisable) {
+                    DisableDetectedAt(0);
+                } else if (hit.kind == HitKind::PromptReview && m_tabs) {
+                    m_tabs->OpenOrFocusInternalTab(kExtensionsUrlW);
+                } else if (hit.kind == HitKind::FindPrev) TriggerFind(true);
                 else if (hit.kind == HitKind::FindNext) TriggerFind(false);
                 else if (hit.kind == HitKind::FindClose) SetFindBarVisible(false);
                 else if (hit.kind == HitKind::DlPauseResume && m_tabs) m_tabs->ToggleLatestDownloadPause();
@@ -1124,16 +1392,6 @@ private:
                     m_lastDownloadBarVisible = m_tabs->HasActiveDownloadBar();
                     LayoutControls();
                     InvalidateAllChrome();
-                } else if (hit.kind == HitKind::Bookmark && m_tabs) {
-                    if (const auto* tab = m_tabs->ActiveTab()) {
-                        m_config.bookmarks.push_back({tab->title, tab->url});
-                        SaveConfig(m_config);
-                        MessageBoxW(m_hwnd, (L"Bookmarked: " + tab->title).c_str(), L"BrowseBai", MB_OK);
-                    }
-                } else if (hit.kind == HitKind::Menu) {
-                    POINT pt{static_cast<LONG>(hit.rect.right), static_cast<LONG>(hit.rect.bottom)};
-                    ClientToScreen(m_hwnd, &pt);
-                    ShowBrowserMenu(pt.x, pt.y);
                 }
                 return 0;
             }
@@ -1151,33 +1409,42 @@ private:
                 }
                 return 0;
 
-            case WM_APP_FILTER_RESULT: {
-                std::unique_ptr<std::wstring> msg_ptr(reinterpret_cast<std::wstring*>(lp));
-                if (msg_ptr) {
-                    MessageBoxW(m_hwnd, msg_ptr->c_str(), L"BrowseBai Shield", MB_OK | MB_ICONINFORMATION);
+            case WM_APP_UPDATE_RESULT: {
+                std::unique_ptr<UpdateCheckResult> res(reinterpret_cast<UpdateCheckResult*>(lp));
+                if (res) {
+                    m_lastUpdate = *res;
+                    InvalidateAllChrome();
+                    if (m_tabs) m_tabs->PushSnapshotToInternalTabs();
                 }
                 return 0;
             }
 
-            case WM_APP_UPDATE_RESULT: {
-                std::unique_ptr<UpdateCheckResult> res(reinterpret_cast<UpdateCheckResult*>(lp));
-                if (res) {
-                    if (res->update_available) {
-                        const int ans = MessageBoxW(
-                            m_hwnd,
-                            (res->message + L"\n\nDownload, verify SHA-256, and update now?").c_str(),
-                            L"BrowseBai Updater", MB_YESNO | MB_ICONQUESTION);
-                        if (ans == IDYES) {
-                            std::wstring status;
-                            if (DownloadAndApplyUpdate(*res, status)) {
-                                PostQuitMessage(0);
-                            } else {
-                                MessageBoxW(m_hwnd, status.c_str(), L"BrowseBai Updater", MB_OK | MB_ICONWARNING);
-                            }
-                        }
+            case WM_APP_STORE_RESULT: {
+                std::unique_ptr<StoreDownloadResult> res(reinterpret_cast<StoreDownloadResult*>(lp));
+                if (res && m_tabs) {
+                    if (res->ok) {
+                        m_tabs->InstallExtensionFromFolder(res->unpacked_dir, [this](bool, const std::wstring& msg) {
+                            m_bannerNotice = msg;
+                            RefreshExtensionsAndMaybeDetect(false);
+                        });
                     } else {
-                        MessageBoxW(m_hwnd, res->message.c_str(), L"BrowseBai Updater", MB_OK | MB_ICONINFORMATION);
+                        m_bannerNotice = res->message;
+                        m_tabs->PushSnapshotToInternalTabs();
                     }
+                }
+                return 0;
+            }
+
+            case WM_APP_DETECT_RESULT: {
+                std::unique_ptr<std::vector<DetectedExtension>> found(reinterpret_cast<std::vector<DetectedExtension>*>(lp));
+                if (found) {
+                    m_detectedExtensions = std::move(*found);
+                    if (m_detectedExtensions.empty() && m_bannerNotice == L"Scanning PC for extensions...") {
+                        m_bannerNotice = L"No new extensions detected on this PC.";
+                    }
+                    LayoutControls();
+                    InvalidateAllChrome();
+                    if (m_tabs) m_tabs->PushSnapshotToInternalTabs();
                 }
                 return 0;
             }
@@ -1207,6 +1474,8 @@ private:
             case WM_DESTROY:
                 KillTimer(m_hwnd, kSuspendTimerId);
                 m_tabs.reset();
+                m_topStrip.Release();
+                m_botStrip.Release();
                 ReleaseD2DResources();
                 SaveConfig(m_config);
                 if (m_editBgBrush) DeleteObject(m_editBgBrush);
@@ -1220,11 +1489,22 @@ private:
     static LRESULT CALLBACK UrlEditProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         auto* self = reinterpret_cast<BrowserWindow*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
         if (!self) return DefWindowProcW(hwnd, msg, wp, lp);
+        // Suppress Windows single-line EDIT control ding/beep on Enter, Esc, Ctrl+A, and Tab
+        if (msg == WM_CHAR) {
+            if (wp == VK_RETURN || wp == VK_ESCAPE || wp == VK_TAB || wp == 1 /*Ctrl+A*/) {
+                return 0;
+            }
+        }
         if (msg == WM_KEYDOWN) {
             if (wp == VK_RETURN && self->m_tabs) {
                 wchar_t buf[2048]{};
                 GetWindowTextW(hwnd, buf, 2048);
                 self->m_tabs->NavigateActive(buf);
+                SetFocus(self->m_hwnd);
+                return 0;
+            }
+            if (wp == VK_ESCAPE) {
+                self->SyncUrlBarFromActiveTab();
                 SetFocus(self->m_hwnd);
                 return 0;
             }
@@ -1239,6 +1519,12 @@ private:
     static LRESULT CALLBACK FindEditProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         auto* self = reinterpret_cast<BrowserWindow*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
         if (!self) return DefWindowProcW(hwnd, msg, wp, lp);
+        // Suppress Windows EDIT beep on Enter, Esc, Ctrl+A, and Tab
+        if (msg == WM_CHAR) {
+            if (wp == VK_RETURN || wp == VK_ESCAPE || wp == VK_TAB || wp == 1 /*Ctrl+A*/) {
+                return 0;
+            }
+        }
         if (msg == WM_KEYDOWN) {
             if (wp == VK_RETURN) {
                 const bool shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
@@ -1286,6 +1572,9 @@ private:
     LONG m_savedStyle = 0;
     WINDOWPLACEMENT m_savedPlacement{sizeof(WINDOWPLACEMENT)};
 
+    OffscreenStrip m_topStrip;
+    OffscreenStrip m_botStrip;
+
     ComPtr<ID2D1Factory> m_d2dFactory;
     ComPtr<ID2D1DCRenderTarget> m_dcTarget;
     ComPtr<IDWriteFactory> m_dwrite;
@@ -1302,12 +1591,17 @@ private:
     ComPtr<ID2D1SolidColorBrush> m_brMuted;
     ComPtr<ID2D1SolidColorBrush> m_brDanger;
     ComPtr<ID2D1SolidColorBrush> m_brOk;
+    ComPtr<ID2D1SolidColorBrush> m_brPromptBg;
 
     AppConfig m_config;
-    std::shared_ptr<AdblockEngine> m_adblock;
     std::unique_ptr<TabManager> m_tabs;
     std::vector<HitRegion> m_hits;
     HitRegion m_hover{};
+
+    UpdateCheckResult m_lastUpdate;
+    std::wstring m_bannerNotice;
+    std::vector<ExtensionInfo> m_cachedExtensions;
+    std::vector<DetectedExtension> m_detectedExtensions;
 };
 
 } // namespace browsebai

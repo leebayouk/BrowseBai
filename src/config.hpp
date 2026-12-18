@@ -1,5 +1,5 @@
 #pragma once
-// bb-internal-rev: 100-leebayouk
+// bb-internal-rev: 120-leebayouk
 
 #include <cstdint>
 #include <filesystem>
@@ -20,16 +20,14 @@ struct HistoryItem {
 };
 
 struct AppConfig {
-    bool adblock_enabled = true;
-    uint64_t idle_suspend_minutes = 10; // 0 = never suspend
+    uint64_t idle_suspend_minutes = 10; // 0 = off
     bool restore_session = true;
     bool clear_on_exit = false;
     bool external_downloader_handoff = false;
-    uint64_t total_ads_blocked = 0;
+    bool auto_detect_extensions = true;
     std::string search_engine = "duckduckgo";
-    std::string custom_filter_url;
     std::wstring home_url = L"browsebai://newtab";
-    std::unordered_set<std::string> whitelisted_hosts;
+    std::unordered_set<std::string> dismissed_extensions; // paths/keys user chose to disable/ignore
     std::vector<BookmarkItem> bookmarks;
     std::vector<HistoryItem> history;
     std::vector<std::wstring> session_tabs;
