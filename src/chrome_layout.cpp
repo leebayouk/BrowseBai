@@ -92,7 +92,7 @@ ChromeLayoutResult ComputeChromeLayout(const ChromeLayoutInput& in) {
     }
     if (in.has_update_banner) {
         r.update_bar_y = y;
-        r.update_bar_h = ScaleLayoutPx(40, s);
+        r.update_bar_h = ScaleLayoutPx(32, s);
         y += r.update_bar_h;
     }
     if (in.has_perm_banner) {

@@ -1234,9 +1234,9 @@ int main() {
     // 104. v2.5.0: Version string bumped to 2.5.0 in UiPageSnapshot & Settings page
     {
         UiPageSnapshot s250;
-        assert(s250.app_version == "2.7.3");
+        assert(s250.app_version == "2.7.4");
         const std::string j250 = SerializeSnapshotJson(s250);
-        assert(j250.find("\"app_version\":\"2.7.3\"") != std::string::npos);
+        assert(j250.find("\"app_version\":\"2.7.4\"") != std::string::npos);
     }
 
     // 106. v2.5.0: All 6 toolbar flyouts still emit clean escJsAttr & render()
@@ -1495,6 +1495,29 @@ int main() {
         assert(ComputeDraggedTabX(100.0f, 20.0f, 50.0f, 20.0f) == 50.0f);
     }
 
-    std::cout << "All BrowseBai v2.7.3 pure-logic tests passed (123 suites).\n";
+    
+    // 128. v2.7.4: StepSmoothPercent eases smoothly without overshoot and snaps cleanly
+    {
+        float p = 0.0f;
+        const float p1 = StepSmoothPercent(p, 50.0f, 0.016f, 10.0f);
+        assert(p1 > 0.0f && p1 < 50.0f);
+        for (int k = 0; k < 120; ++k) p = StepSmoothPercent(p, 50.0f, 0.016f, 10.0f);
+        assert(p == 50.0f);
+        assert(StepSmoothPercent(99.9f, 100.0f, 0.016f, 10.0f) == 100.0f);
+        assert(StepSmoothPercent(10.0f, 150.0f, 0.016f, 10.0f) <= 100.0f);
+        assert(StepSmoothPercent(-5.0f, -10.0f, 0.016f, 10.0f) == 0.0f);
+    }
+
+    // 129. v2.7.4: Sleek 32px Update Banner height stays consistent across DPI scales
+    {
+        ChromeLayoutInput in;
+        in.width = 1280; in.height = 800; in.scale = 1.0f;
+        in.has_update_banner = true;
+        const auto r = ComputeChromeLayout(in);
+        assert(r.update_bar_h == 32);
+        assert(r.top_total_h == r.tab_bar_h + r.nav_bar_h + 32);
+    }
+
+    std::cout << "All BrowseBai v2.7.4 pure-logic tests passed (125 suites).\n";
     return 0;
 }

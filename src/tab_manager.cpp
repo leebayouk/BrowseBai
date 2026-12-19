@@ -470,7 +470,7 @@ bool TabManager::ReopenClosedTab() {
     return true;
 }
 
-void TabManager::MoveTab(int from_index, int to_index) {
+void TabManager::MoveTab(int from_index, int to_index, bool notify) {
     const int n = static_cast<int>(m_tabs.size());
     if (from_index < 0 || from_index >= n || to_index < 0 || to_index >= n || from_index == to_index) {
         return;
@@ -487,7 +487,7 @@ void TabManager::MoveTab(int from_index, int to_index) {
             }
         }
     }
-    NotifyChanged(false);
+    if (notify) NotifyChanged(false);
 }
 
 bool TabManager::CycleMruTab(bool reverse) {

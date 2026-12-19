@@ -24,7 +24,7 @@ ChromeLayoutMetrics ChromeLayoutMetrics::ForDpi(UINT dpi) {
     m.nav_bar_h = ScalePx(38, m.scale);
     m.chrome_h = m.tab_bar_h + m.nav_bar_h;
     m.bookmarks_bar_h = ScalePx(28, m.scale);
-    m.update_bar_h = ScalePx(40, m.scale);
+    m.update_bar_h = ScalePx(32, m.scale);
     m.perm_bar_h = ScalePx(36, m.scale);
     m.prompt_bar_h = ScalePx(36, m.scale);
     m.win_btn_w = ScalePx(46, m.scale);
@@ -993,6 +993,15 @@ int ChromeRenderer::TabDropIndexForPoint(const ChromeRenderState& state, float p
                      static_cast<float>(m_metrics.tab_max_w))
         : static_cast<float>(m_metrics.tab_max_w);
 
+    float probe_x = px;
+    if (state.is_dragging_tab && state.drag_tab_x >= 0.0f &&
+        state.drag_tab_index >= 0 && state.drag_tab_index < tab_count &&
+        state.tabs->Tabs()[static_cast<size_t>(state.drag_tab_index)]) {
+        const bool drag_pin = state.tabs->Tabs()[static_cast<size_t>(state.drag_tab_index)]->is_pinned;
+        const float drag_tw = drag_pin ? static_cast<float>(m_metrics.pinned_tab_w) : normal_w;
+        probe_x = state.drag_tab_x + drag_tw * 0.5f;
+    }
+
     float x = strip_left - state.tab_scroll_x;
     std::wstring prev_group;
     int last_visible = -1;
@@ -1008,7 +1017,7 @@ int ChromeRenderer::TabDropIndexForPoint(const ChromeRenderState& state, float p
                                (i != active_idx) && (i != split_idx);
         if (collapsed) continue;
         const float tw = tab->is_pinned ? static_cast<float>(m_metrics.pinned_tab_w) : normal_w;
-        if (px < x + tw) {
+        if (probe_x < x + tw) {
             if (state.drag_tab_index >= 0 && state.drag_tab_index < tab_count) {
                 const bool drag_pinned = state.tabs->Tabs()[static_cast<size_t>(state.drag_tab_index)]->is_pinned;
                 return ClampTabDragTargetIndex(state.drag_tab_index, i, tab_count, pinned_count, drag_pinned);
@@ -1481,33 +1490,67 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
             }
         }
 
-        // Update Available / Live Updating Progress Bar banner
+        // Update Available / Live Updating Progress Bar banner (v2.7.4: clean, minimalistic, smooth 60fps)
         if (state.has_update_banner) {
             const float uy1 = static_cast<float>(lay.update_bar_y);
             const float uy2 = uy1 + static_cast<float>(lay.update_bar_h);
-            m_rt->FillRectangle(D2D1::RectF(bar_l, uy1, wf, uy2), m_brUpdateBg.Get());
-            m_rt->DrawLine({bar_l, SnapHalfPx(uy2 - 1.0f)}, {wf, SnapHalfPx(uy2 - 1.0f)}, m_brOk.Get(), 1.0f);
+            const float ucy = (uy1 + uy2) * 0.5f;
+            if (state.update_in_progress && m_brDynamic) {
+                m_brDynamic->SetColor(D2D1::ColorF(0x141E2Eu));
+                m_rt->FillRectangle(D2D1::RectF(bar_l, uy1, wf, uy2), m_brDynamic.Get());
+                m_brDynamic->SetColor(D2D1::ColorF(0x243247u));
+                m_rt->DrawLine({bar_l, SnapHalfPx(uy2 - 1.0f)}, {wf, SnapHalfPx(uy2 - 1.0f)}, m_brDynamic.Get(), 1.0f);
+            } else {
+                m_rt->FillRectangle(D2D1::RectF(bar_l, uy1, wf, uy2), m_brUpdateBg.Get());
+                m_rt->DrawLine({bar_l, SnapHalfPx(uy2 - 1.0f)}, {wf, SnapHalfPx(uy2 - 1.0f)}, m_brOk.Get(), 1.0f);
+            }
 
             if (state.update_in_progress) {
-                const float frac = std::clamp(static_cast<float>(state.update_percent) / 100.0f, 0.0f, 1.0f);
-                const float tr_l = bar_l + 14.0f * s;
-                const float tr_w = std::max<float>(40.0f * s, wf - tr_l - 14.0f * s);
-                const D2D1_ROUNDED_RECT track = D2D1::RoundedRect(
-                    D2D1::RectF(tr_l, uy1 + 6.0f * s, tr_l + tr_w, uy2 - 6.0f * s), 7.0f * s, 7.0f * s);
-                m_rt->FillRoundedRectangle(track, m_brPill.Get());
-                if (frac > 0.0f) {
-                    const float fill_r = tr_l + tr_w * frac;
-                    const D2D1_ROUNDED_RECT fill = D2D1::RoundedRect(
-                        D2D1::RectF(tr_l, uy1 + 6.0f * s, std::max<float>(tr_l + 8.0f * s, fill_r), uy2 - 6.0f * s),
-                        7.0f * s, 7.0f * s);
-                    m_rt->FillRoundedRectangle(fill, m_brOk.Get());
-                }
+                const float smooth_pct = std::clamp(state.update_anim_percent, 0.0f, 100.0f);
+                const float frac = smooth_pct / 100.0f;
+                const float pct_w = 38.0f * s;
+                const float bar_w = std::min<float>(176.0f * s, std::max<float>(72.0f * s, (wf - bar_l) * 0.24f));
+                const float pct_r = wf - 14.0f * s;
+                const float pct_l = pct_r - pct_w;
+                const float tr_r = pct_l - 10.0f * s;
+                const float tr_l = tr_r - bar_w;
+                const float tr_h = 4.5f * s;
+                const float tr_t = ucy - tr_h * 0.5f;
+                const float tr_b = tr_t + tr_h;
+
+                // Subtle accent dot + clean status text on the left
+                m_rt->FillEllipse(D2D1::Ellipse({bar_l + 18.0f * s, ucy}, 3.0f * s, 3.0f * s), m_brAccent.Get());
                 const std::wstring umsg = state.update_stage_text.empty()
-                    ? (L"Updating BrowseBai " + state.update_tag + L"... " + std::to_wstring(state.update_percent) + L"%")
+                    ? (L"Updating BrowseBai " + state.update_tag + L"...")
                     : state.update_stage_text;
                 if (m_textFormat) {
-                    m_rt->DrawTextW(umsg.c_str(), static_cast<UINT32>(umsg.size()), m_textFormat.Get(),
-                                          D2D1::RectF(tr_l + 10.0f * s, uy1 + 6.0f * s, wf - 24.0f * s, uy2 - 6.0f * s), m_brText.Get());
+                    const float msg_l = bar_l + 28.0f * s;
+                    const float msg_w = std::max<float>(20.0f, tr_l - msg_l - 12.0f * s);
+                    if (IDWriteTextLayout* utl = GetOrCreateTextLayout(umsg, m_textFormat.Get(), msg_w, uy2 - uy1)) {
+                        m_rt->DrawTextLayout({msg_l, uy1}, utl, m_brText.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                    } else {
+                        m_rt->DrawTextW(umsg.c_str(), static_cast<UINT32>(umsg.size()), m_textFormat.Get(),
+                                        D2D1::RectF(msg_l, uy1, tr_l - 12.0f * s, uy2), m_brText.Get());
+                    }
+                }
+
+                // Minimalistic 4.5px rounded track + smooth interpolated fill
+                m_rt->FillRoundedRectangle(
+                    D2D1::RoundedRect(D2D1::RectF(tr_l, tr_t, tr_r, tr_b), tr_h * 0.5f, tr_h * 0.5f),
+                    m_brPill.Get());
+                if (frac > 0.002f) {
+                    const float fill_w = std::max<float>(tr_h, bar_w * frac);
+                    m_rt->FillRoundedRectangle(
+                        D2D1::RoundedRect(D2D1::RectF(tr_l, tr_t, std::min<float>(tr_r, tr_l + fill_w), tr_b), tr_h * 0.5f, tr_h * 0.5f),
+                        m_brAccent.Get());
+                }
+
+                // Crisp percentage readout
+                if (m_badgeFormat) {
+                    const int disp_pct = std::clamp(static_cast<int>(std::lround(smooth_pct)), 0, 100);
+                    const std::wstring plbl = std::to_wstring(disp_pct) + L"%";
+                    m_rt->DrawTextW(plbl.c_str(), static_cast<UINT32>(plbl.size()), m_badgeFormat.Get(),
+                                    D2D1::RectF(pct_l, uy1, pct_r, uy2), m_brMuted.Get());
                 }
             } else {
                 std::wstring umsg = !state.update_error_text.empty()
@@ -2245,7 +2288,7 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
             // Design 3: Bottom centered frosted status capsule with live RAM readout
             if (m_subFormat) {
                 m_scratchSub.clear();
-                m_scratchSub.append(L"BrowseBai v2.7.3  \u2022  ");
+                m_scratchSub.append(L"BrowseBai v2.7.4  \u2022  ");
                 if (state.total_ram_mb > 0) {
                     m_scratchSub.append(std::to_wstring(state.total_ram_mb));
                     m_scratchSub.append(L" MB RAM  \u2022  ");

@@ -114,6 +114,7 @@ struct ChromeRenderState {
     bool has_update_banner = false;
     bool update_in_progress = false;
     int update_percent = 0;
+    float update_anim_percent = 0.0f;
     bool has_perm_banner = false;
     bool has_prompt_bar = false;
     bool update_available = false;

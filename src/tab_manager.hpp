@@ -151,7 +151,7 @@ public:
     bool ReopenClosedTab();
     void ActivateTab(int index);
     bool CycleMruTab(bool reverse);
-    void MoveTab(int from_index, int to_index);
+    void MoveTab(int from_index, int to_index, bool notify = true);
     void NavigateActive(const std::wstring& raw_input);
     void GoBack();
     void GoForward();

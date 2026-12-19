@@ -586,6 +586,7 @@ private:
         m_updateErrorText.clear();
         m_hover = {};
         m_updatePercent = 1;
+        m_updateAnimPercent = 1.0f;
         m_updateStageText = L"Starting BrowseBai " + Utf8ToWide(m_lastUpdate.latest_tag) + L" update...";
         LayoutControls();
         InvalidateAllChrome();
@@ -945,6 +946,7 @@ private:
         st.has_update_banner = HasUpdateBanner();
         st.update_in_progress = m_updateInProgress;
         st.update_percent = m_updatePercent;
+        st.update_anim_percent = m_updateAnimPercent;
         st.update_tag = Utf8ToWide(m_lastUpdate.latest_tag);
         st.update_stage_text = m_updateStageText;
         st.update_error_text = m_updateErrorText;
@@ -2721,6 +2723,24 @@ private:
         }
     }
 
+    void InvalidateTabStrip() {
+        if (!m_hwnd || m_isFullscreen) return;
+        RECT rc{};
+        GetClientRect(m_hwnd, &rc);
+        if (m_config.vertical_tabs_enabled) {
+            const int left_w = static_cast<int>(std::lround(m_sidebarAnimW));
+            if (left_w > 0) {
+                const int rail_top = static_cast<int>(std::lround((m_config.compact_mode ? 36.0f : 40.0f) * m_renderer.Metrics().scale));
+                RECT rail_rc{0, rail_top, left_w, rc.bottom};
+                InvalidateRect(m_hwnd, &rail_rc, FALSE);
+            }
+        } else {
+            const int tab_h = static_cast<int>(std::lround((m_config.compact_mode ? 30.0f : 34.0f) * m_renderer.Metrics().scale)) + 2;
+            RECT strip_rc{0, 0, rc.right, tab_h};
+            InvalidateRect(m_hwnd, &strip_rc, FALSE);
+        }
+    }
+
     void SyncUrlBarFromActiveTab() {
         if (!m_tabs || !m_urlEdit || GetFocus() == m_urlEdit) return;
         if (const auto* tab = m_tabs->ActiveTab()) {
@@ -3071,16 +3091,22 @@ private:
                     }
                     if (m_isDraggingTab) {
                         m_dragPointerX = px;
-                        const auto rs = BuildRenderState();
+                        const double now_s = QueryNowSec();
+                        if ((now_s - m_lastDragPaintSec) < 0.0075) {
+                            return 0;
+                        }
+                        m_lastDragPaintSec = now_s;
+                        auto rs = BuildRenderState();
                         const int target_idx = m_renderer.TabDropIndexForPoint(rs, px, py);
                         if (target_idx >= 0 && target_idx < static_cast<int>(m_tabs->Tabs().size()) &&
                             target_idx != m_dragTabIndex) {
-                            m_tabs->MoveTab(m_dragTabIndex, target_idx);
+                            m_tabs->MoveTab(m_dragTabIndex, target_idx, false);
                             m_dragTabIndex = target_idx;
+                            rs.drag_tab_index = target_idx;
                             StartTabAnimTimer();
                         }
-                        m_renderer.RebuildHitRegions(BuildRenderState());
-                        InvalidateAllChrome();
+                        m_renderer.RebuildHitRegions(rs);
+                        InvalidateTabStrip();
                         return 0;
                     }
                     return 0;
@@ -3595,12 +3621,25 @@ private:
                     if (sw_changed) {
                         LayoutControls();
                     }
+                    bool update_moving = false;
+                    if (m_updateInProgress) {
+                        const float target_up = static_cast<float>(std::clamp(m_updatePercent, 0, 100));
+                        const float next_up = StepSmoothPercent(m_updateAnimPercent, target_up, dt, 10.0f);
+                        if (std::abs(next_up - m_updateAnimPercent) > 0.01f) {
+                            m_updateAnimPercent = next_up;
+                            update_moving = (std::abs(target_up - m_updateAnimPercent) > 0.15f);
+                        }
+                    }
                     const bool tabs_moving = m_renderer.StepTabAnimations(BuildRenderState(), dt);
-                    if (!tabs_moving && !sidebar_moving) {
+                    if (!tabs_moving && !sidebar_moving && !update_moving) {
                         KillTimer(m_hwnd, kTabAnimTimerId);
                         m_tabAnimActive = false;
                     }
-                    InvalidateAllChrome();
+                    if (sidebar_moving || update_moving) {
+                        InvalidateAllChrome();
+                    } else {
+                        InvalidateTabStrip();
+                    }
                 }
                 return 0;
 
@@ -3633,9 +3672,19 @@ private:
                         m_config.last_update_attempt_tag.clear();
                         ScheduleConfigSave();
                     }
-                    LayoutControls();
-                    InvalidateAllChrome();
-                    if (m_tabs) m_tabs->PushSnapshotToInternalTabs();
+                    if (info->finished) {
+                        LayoutControls();
+                        InvalidateAllChrome();
+                        if (m_tabs) m_tabs->PushSnapshotToInternalTabs();
+                    } else {
+                        StartTabAnimTimer();
+                        InvalidateAllChrome();
+                        const uint64_t now_ms = GetTickCount64();
+                        if (m_tabs && (now_ms - m_lastUpdatePushMs) >= 250ULL) {
+                            m_lastUpdatePushMs = now_ms;
+                            m_tabs->PushSnapshotToInternalTabs();
+                        }
+                    }
                 }
                 return 0;
             }
@@ -4182,6 +4231,8 @@ private:
     mutable uint64_t m_cachedRamMb = 0;
     bool m_updateInProgress = false;
     int m_updatePercent = 0;
+    float m_updateAnimPercent = 0.0f;
+    uint64_t m_lastUpdatePushMs = 0;
     std::wstring m_updateStageText;
     std::wstring m_updateErrorText;
     bool m_tabAnimActive = false;
@@ -4201,6 +4252,7 @@ private:
     float m_dragStartY = 0.0f;
     float m_dragPointerX = 0.0f;
     float m_dragGrabOffsetX = 0.0f;
+    double m_lastDragPaintSec = 0.0;
     float m_tabScrollX = 0.0f;
     float m_vertTabScrollY = 0.0f;
     float m_sidebarAnimW = 0.0f;

@@ -2572,4 +2572,13 @@ float ComputeDraggedTabX(float pointer_x, float grab_offset_x, float min_x, floa
     return std::clamp(pointer_x - grab_offset_x, min_x, max_x);
 }
 
+float StepSmoothPercent(float current, float target, float dt_sec, float rate) {
+    const float clamped_target = std::clamp(target, 0.0f, 100.0f);
+    const float clamped_cur = std::clamp(current, 0.0f, 100.0f);
+    if (std::abs(clamped_target - clamped_cur) <= 0.15f) return clamped_target;
+    const float alpha = ComputeExpSmoothAlpha(dt_sec, rate);
+    const float next = clamped_cur + (clamped_target - clamped_cur) * alpha;
+    return (std::abs(clamped_target - next) <= 0.15f) ? clamped_target : std::clamp(next, 0.0f, 100.0f);
+}
+
 } // namespace browsebai
