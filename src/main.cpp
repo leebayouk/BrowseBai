@@ -244,32 +244,53 @@ std::filesystem::path BrowseSaveHtml(HWND owner, const wchar_t* title, const wch
 }
 
 std::filesystem::path BrowseSaveBackup(HWND owner) {
-    wchar_t file_buf[MAX_PATH] = L"BrowseBai-Backup.bbbackup";
-    OPENFILENAMEW ofn{};
-    ofn.lStructSize = sizeof(ofn);
-    ofn.hwndOwner = owner;
-    ofn.lpstrFilter = L"BrowseBai Backup (*.bbbackup;*.ini)\0*.bbbackup;*.ini\0All Files (*.*)\0*.*\0";
-    ofn.lpstrFile = file_buf;
-    ofn.nMaxFile = MAX_PATH;
-    ofn.lpstrTitle = L"Export BrowseBai Settings Backup";
-    ofn.lpstrDefExt = L"bbbackup";
-    ofn.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
-    if (GetSaveFileNameW(&ofn)) return std::filesystem::path(file_buf);
-    return {};
+    ComPtr<IFileSaveDialog> dlg;
+    if (FAILED(CoCreateInstance(CLSID_FileSaveDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg))) || !dlg) {
+        return {};
+    }
+    DWORD opts = 0;
+    dlg->GetOptions(&opts);
+    dlg->SetOptions(opts | FOS_FORCEFILESYSTEM | FOS_OVERWRITEPROMPT | FOS_PATHMUSTEXIST);
+    dlg->SetTitle(L"Export BrowseBai Settings Backup");
+    dlg->SetFileName(L"BrowseBai-Backup.bbbackup");
+    dlg->SetDefaultExtension(L"bbbackup");
+    static constexpr COMDLG_FILTERSPEC kFilters[] = {
+        {L"BrowseBai Backup (*.bbbackup;*.ini)", L"*.bbbackup;*.ini"},
+        {L"All Files (*.*)", L"*.*"},
+    };
+    dlg->SetFileTypes(2, kFilters);
+    if (FAILED(dlg->Show(owner))) return {};
+    ComPtr<IShellItem> item;
+    if (FAILED(dlg->GetResult(&item)) || !item) return {};
+    PWSTR path_raw = nullptr;
+    if (FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &path_raw)) || !path_raw) return {};
+    std::filesystem::path result(path_raw);
+    CoTaskMemFree(path_raw);
+    return result;
 }
 
 std::filesystem::path BrowseOpenBackup(HWND owner) {
-    wchar_t file_buf[MAX_PATH]{};
-    OPENFILENAMEW ofn{};
-    ofn.lStructSize = sizeof(ofn);
-    ofn.hwndOwner = owner;
-    ofn.lpstrFilter = L"BrowseBai Backup (*.bbbackup;*.ini)\0*.bbbackup;*.ini\0All Files (*.*)\0*.*\0";
-    ofn.lpstrFile = file_buf;
-    ofn.nMaxFile = MAX_PATH;
-    ofn.lpstrTitle = L"Import BrowseBai Settings Backup";
-    ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
-    if (GetOpenFileNameW(&ofn)) return std::filesystem::path(file_buf);
-    return {};
+    ComPtr<IFileOpenDialog> dlg;
+    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg))) || !dlg) {
+        return {};
+    }
+    DWORD opts = 0;
+    dlg->GetOptions(&opts);
+    dlg->SetOptions(opts | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST | FOS_PATHMUSTEXIST);
+    dlg->SetTitle(L"Import BrowseBai Settings Backup");
+    static constexpr COMDLG_FILTERSPEC kFilters[] = {
+        {L"BrowseBai Backup (*.bbbackup;*.ini)", L"*.bbbackup;*.ini"},
+        {L"All Files (*.*)", L"*.*"},
+    };
+    dlg->SetFileTypes(2, kFilters);
+    if (FAILED(dlg->Show(owner))) return {};
+    ComPtr<IShellItem> item;
+    if (FAILED(dlg->GetResult(&item)) || !item) return {};
+    PWSTR path_raw = nullptr;
+    if (FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &path_raw)) || !path_raw) return {};
+    std::filesystem::path result(path_raw);
+    CoTaskMemFree(path_raw);
+    return result;
 }
 
 std::filesystem::path BrowseOpenHtml(HWND owner) {
