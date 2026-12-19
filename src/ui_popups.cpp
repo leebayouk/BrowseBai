@@ -1,4 +1,5 @@
 #include "ui_popups.hpp"
+#include "config.hpp"
 
 #include <windowsx.h>
 #include <dwmapi.h>
