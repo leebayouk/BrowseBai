@@ -952,6 +952,7 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
 
                         if (t->cached_page_host.empty() && !t->url.empty()) {
                             t->cached_page_host = ExtractHost(WideToUtf8(t->url));
+                            t->last_stripped_url.clear();
                         }
                         const std::string& page_host = t->cached_page_host;
                         if (!page_host.empty() && m_config.shield_whitelist.contains(page_host)) {
@@ -970,12 +971,10 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
                         }
 
                         if (IsBlockedAdOrTrackerUrl(req_url, page_host) || IsCustomBlockedUrl(req_url, page_host, m_config.custom_ad_domains)) {
-                            if (!m_cachedBlockedResp) {
-                                m_env->CreateWebResourceResponse(
-                                    nullptr, 204, L"Blocked", L"Content-Type: text/plain", m_cachedBlockedResp.GetAddressOf());
-                            }
-                            if (m_cachedBlockedResp) {
-                                args->put_Response(m_cachedBlockedResp.Get());
+                            ComPtr<ICoreWebView2WebResourceResponse> empty_resp;
+                            if (SUCCEEDED(m_env->CreateWebResourceResponse(
+                                    nullptr, 204, L"Blocked", L"Content-Type: text/plain", &empty_resp)) && empty_resp) {
+                                args->put_Response(empty_resp.Get());
                                 ++t->blocked_count;
                                 const std::string blk_host = ExtractHost(req_url);
                                 if (!blk_host.empty() && t->blocked_domains.size() < 20 &&
@@ -1477,7 +1476,9 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
                                 NotifyChanged(true);
                                 return S_OK;
                             }
-                            if (!is_synthetic && m_config.strip_tracking_params && sender &&
+                            BOOL is_redirected = FALSE;
+                            args->get_IsRedirected(&is_redirected);
+                            if (!is_synthetic && !is_redirected && m_config.strip_tracking_params && sender &&
                                 (u8.starts_with("http://") || u8.starts_with("https://"))) {
                                 const std::string host = ExtractHost(u8);
                                 if (!m_config.shield_whitelist.contains(host)) {

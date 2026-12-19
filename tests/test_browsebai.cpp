@@ -1234,9 +1234,9 @@ int main() {
     // 104. v2.5.0: Version string bumped to 2.5.0 in UiPageSnapshot & Settings page
     {
         UiPageSnapshot s250;
-        assert(s250.app_version == "2.7.0");
+        assert(s250.app_version == "2.7.1");
         const std::string j250 = SerializeSnapshotJson(s250);
-        assert(j250.find("\"app_version\":\"2.7.0\"") != std::string::npos);
+        assert(j250.find("\"app_version\":\"2.7.1\"") != std::string::npos);
     }
 
     // 106. v2.5.0: All 6 toolbar flyouts still emit clean escJsAttr & render()
@@ -1379,7 +1379,8 @@ int main() {
             {"GitHub", "https://github.com/leebayouk/BrowseBai", true, -1},
             {"YouTube", "https://www.youtube.com/", false, -1},
         };
-        assert(FindInlineAutocompleteUrl("git", cands) == "github.com/leebayouk/BrowseBai");
+        assert(FindInlineAutocompleteUrl("git", cands) == "github.com");
+        assert(FindInlineAutocompleteUrl("github.com/lee", cands) == "github.com/leebayouk/BrowseBai");
         assert(FindInlineAutocompleteUrl("you", cands) == "youtube.com");
         assert(FindInlineAutocompleteUrl("g", cands).empty());
         assert(FindInlineAutocompleteUrl("@yt", cands).empty());
@@ -1450,6 +1451,31 @@ int main() {
         assert(r.bookmark_btn.right <= r.url_pill.right);
     }
 
-    std::cout << "All BrowseBai v2.7.0 pure-logic tests passed (118 suites).\n";
+    
+    // 123. v2.7.1: FindInlineAutocompleteUrl never traps trailing spaces or multi-word searches
+    {
+        std::vector<AutocompleteCandidate> cands = {
+            {"GitHub", "https://github.com/leebayouk/BrowseBai", true, -1},
+        };
+        assert(FindInlineAutocompleteUrl("git ", cands).empty());
+        assert(FindInlineAutocompleteUrl("git\t", cands).empty());
+        assert(FindInlineAutocompleteUrl("git status", cands).empty());
+        assert(FindInlineAutocompleteUrl("github.com", cands).empty()); // exact match = no suffix
+    }
+
+    // 124. v2.7.1: StripTrackingParams preserves normal query params while removing trackers
+    {
+        assert(StripTrackingParams("https://example.com/watch?v=abc&utm_source=x&fbclid=123") == "https://example.com/watch?v=abc");
+        assert(StripTrackingParams("https://example.com/auth?code=999&state=xyz") == "https://example.com/auth?code=999&state=xyz");
+    }
+
+    // 125. v2.7.1: ClampReorderIndex stays strictly in-bounds during fast bookmark drags
+    {
+        assert(ClampReorderIndex(1, 0) == 0);
+        assert(ClampReorderIndex(1, 5) == 0);
+        assert(ClampReorderIndex(4, 3) == 3);
+    }
+
+    std::cout << "All BrowseBai v2.7.1 pure-logic tests passed (121 suites).\n";
     return 0;
 }

@@ -897,6 +897,99 @@ HitRegion ChromeRenderer::HitTestPoint(float px, float py) const {
     return {};
 }
 
+
+int ChromeRenderer::TabDropIndexForPoint(const ChromeRenderState& state, float px, float py) const {
+    if (!state.tabs) return -1;
+    const int tab_count = static_cast<int>(state.tabs->Tabs().size());
+    if (tab_count <= 1) return -1;
+    const float s = m_metrics.scale;
+    const int w = std::max<int>(320, state.width);
+    const int h = std::max<int>(200, state.height);
+    const ChromeLayoutResult lay = ComputeLayout(state);
+
+    if (state.vertical_tabs_enabled) {
+        const float lw = static_cast<float>(lay.left_rail_w);
+        const bool compact_rail = state.sidebar_collapsed || (lw < 140.0f * s);
+        const float hdr_y = static_cast<float>(lay.rail_top_y) + 8.0f * s;
+        const float hdr_h = 26.0f * s;
+        float list_top = compact_rail ? (hdr_y + hdr_h + 8.0f * s) : (hdr_y + hdr_h + 38.0f * s);
+        const std::string filter_u8 = Trim(WideToUtf8(state.vert_tab_filter));
+        if (!compact_rail && filter_u8.empty()) {
+            int pinned_cnt = 0;
+            for (const auto& t : state.tabs->Tabs()) {
+                if (t && t->is_pinned) ++pinned_cnt;
+            }
+            if (pinned_cnt > 0) {
+                const int rows = (pinned_cnt + 3) / 4;
+                list_top += static_cast<float>(rows) * (32.0f * s + 4.0f * s) + 6.0f * s;
+            }
+        }
+        float vy = list_top - state.vert_tab_scroll_y;
+        const float row_h = 34.0f * s;
+        const float row_gap = 4.0f * s;
+        int best = -1;
+        for (int i = 0; i < tab_count; ++i) {
+            const auto& tab = state.tabs->Tabs()[static_cast<size_t>(i)];
+            if (!tab) continue;
+            if (!compact_rail && filter_u8.empty() && tab->is_pinned) continue;
+            if (!filter_u8.empty() && !MatchesTabFilter(WideToUtf8(tab->title), WideToUtf8(tab->url), filter_u8)) continue;
+            const float top = vy;
+            const float bot = vy + row_h + row_gap;
+            vy = bot;
+            if (py >= top && py < bot) return i;
+            if (py < top && best == -1) return i;
+            best = i;
+        }
+        return best;
+    }
+
+    const float win_w = static_cast<float>(m_metrics.win_btn_w);
+    const float strip_left = 8.0f * s;
+    const float strip_right_limit = static_cast<float>(w) - win_w * 3.0f - 40.0f * s;
+    const float strip_avail = std::max<float>(120.0f, strip_right_limit - strip_left);
+    int pinned_count = 0, normal_count = 0;
+    const int active_idx = state.tabs->ActiveIndex();
+    const int split_idx = state.tabs->SplitTabIndex();
+    for (int i = 0; i < tab_count; ++i) {
+        const auto& t = state.tabs->Tabs()[static_cast<size_t>(i)];
+        if (!t) continue;
+        const bool collapsed = !t->group_name.empty() && state.tabs->IsGroupCollapsed(t->group_name) &&
+                               (i != active_idx) && (i != split_idx);
+        if (collapsed) continue;
+        if (t->is_pinned) ++pinned_count;
+        else ++normal_count;
+    }
+    const float pinned_total = static_cast<float>(pinned_count * m_metrics.pinned_tab_w);
+    const float normal_avail = std::max<float>(0.0f, strip_avail - pinned_total);
+    const float normal_w = normal_count > 0
+        ? std::clamp(normal_avail / static_cast<float>(normal_count),
+                     static_cast<float>(m_metrics.tab_min_w),
+                     static_cast<float>(m_metrics.tab_max_w))
+        : static_cast<float>(m_metrics.tab_max_w);
+
+    float x = strip_left - state.tab_scroll_x;
+    std::wstring prev_group;
+    int last_visible = -1;
+    for (int i = 0; i < tab_count; ++i) {
+        const auto& tab = state.tabs->Tabs()[static_cast<size_t>(i)];
+        if (!tab) continue;
+        if (!tab->group_name.empty() && tab->group_name != prev_group) {
+            const float gw = std::clamp(static_cast<float>(tab->group_name.size()) * 7.2f * s + 18.0f * s, 44.0f * s, 92.0f * s);
+            x += gw + 4.0f * s;
+        }
+        prev_group = tab->group_name;
+        const bool collapsed = !tab->group_name.empty() && state.tabs->IsGroupCollapsed(tab->group_name) &&
+                               (i != active_idx) && (i != split_idx);
+        if (collapsed) continue;
+        const float tw = tab->is_pinned ? static_cast<float>(m_metrics.pinned_tab_w) : normal_w;
+        if (px < x + tw) return i;
+        x += tw;
+        last_visible = i;
+    }
+    (void)h;
+    return last_visible;
+}
+
 const wchar_t* ChromeRenderer::TooltipForHit(HitKind kind) const {
     switch (kind) {
         case HitKind::Back: return L"Back (Alt+Left)";
@@ -1653,9 +1746,9 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
                     m_rt->DrawTextW(L"\u00BB", 1, m_badgeFormat.Get(), hreg.rect, hovered ? m_brAccent.Get() : m_brText.Get());
                 }
             } else if (hreg.kind == HitKind::ZoomReset) {
-                m_rt->FillRoundedRectangle(D2D1::RoundedRect(hreg.rect, 8.0f * s, 8.0f * s),
-                                                 hovered ? m_brTabActive.Get() : m_brPill.Get());
-                m_rt->DrawRoundedRectangle(D2D1::RoundedRect(hreg.rect, 8.0f * s, 8.0f * s), m_brPillBorder.Get(), 1.0f);
+                m_rt->FillRoundedRectangle(D2D1::RoundedRect(hreg.rect, 6.0f * s, 6.0f * s),
+                                                 hovered ? m_brTabActive.Get() : m_brNav.Get());
+                m_rt->DrawRoundedRectangle(D2D1::RoundedRect(hreg.rect, 6.0f * s, 6.0f * s), hovered ? m_brAccent.Get() : m_brPillBorder.Get(), 1.0f);
                 const int pct = static_cast<int>(std::lround(state.active_zoom * 100.0));
                 std::wstring zlbl = std::to_wstring(pct) + L"%";
                 if (m_badgeFormat) {
@@ -2100,7 +2193,7 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
             // Design 3: Bottom centered frosted status capsule with live RAM readout
             if (m_subFormat) {
                 m_scratchSub.clear();
-                m_scratchSub.append(L"BrowseBai v2.7.0  \u2022  ");
+                m_scratchSub.append(L"BrowseBai v2.7.1  \u2022  ");
                 if (state.total_ram_mb > 0) {
                     m_scratchSub.append(std::to_wstring(state.total_ram_mb));
                     m_scratchSub.append(L" MB RAM  \u2022  ");

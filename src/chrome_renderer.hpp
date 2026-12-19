@@ -202,6 +202,7 @@ public:
     bool StepTabAnimations(const ChromeRenderState& state, float dt_sec = 0.016f);
     void RebuildHitRegions(const ChromeRenderState& state);
     HitRegion HitTestPoint(float px, float py) const;
+    int TabDropIndexForPoint(const ChromeRenderState& state, float px, float py) const;
     const wchar_t* TooltipForHit(HitKind kind) const;
 
     void Paint(HDC paint_dc, const ChromeRenderState& state);

@@ -714,6 +714,7 @@ void ToastPopup::Paint(HDC paint_dc) {
 
     const HRESULT hr = m_dcTarget->EndDraw();
     if (hr == D2DERR_RECREATE_TARGET) ReleaseD2D();
+    BitBlt(paint_dc, 0, 0, m_width, m_height, m_buf.dc, 0, 0, SRCCOPY);
 }
 
 void ToastPopup::Show(HINSTANCE hInst, HWND owner, float dpi_scale, uint32_t accent_rgb,
@@ -822,6 +823,7 @@ void DarkContextMenuPopup::Hide() {
         ShowWindow(m_hwnd, SW_HIDE);
     }
     m_hoverRow = -1;
+    m_buf.Release();
 }
 
 bool DarkContextMenuPopup::EnsureD2D() {
@@ -979,10 +981,40 @@ void DarkContextMenuPopup::Show(HINSTANCE hInst, HWND owner, int screen_x, int s
     InvalidateRect(m_hwnd, nullptr, FALSE);
 }
 
+bool DarkContextMenuPopup::OffscreenBuf::Ensure(HDC ref_dc, int nw, int nh) {
+    if (nw <= 0 || nh <= 0) return false;
+    if (dc && bmp && w == nw && h == nh) return true;
+    Release();
+    dc = CreateCompatibleDC(ref_dc);
+    if (!dc) return false;
+    BITMAPINFO bmi{};
+    bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bmi.bmiHeader.biWidth = nw;
+    bmi.bmiHeader.biHeight = -nh;
+    bmi.bmiHeader.biPlanes = 1;
+    bmi.bmiHeader.biBitCount = 32;
+    bmi.bmiHeader.biCompression = BI_RGB;
+    void* bits = nullptr;
+    bmp = CreateDIBSection(dc, &bmi, DIB_RGB_COLORS, &bits, nullptr, 0);
+    if (!bmp) { DeleteDC(dc); dc = nullptr; return false; }
+    old_bmp = SelectObject(dc, bmp);
+    w = nw; h = nh;
+    return true;
+}
+
+void DarkContextMenuPopup::OffscreenBuf::Release() {
+    if (dc) {
+        if (old_bmp) SelectObject(dc, old_bmp);
+        if (bmp) DeleteObject(bmp);
+        DeleteDC(dc);
+    }
+    dc = nullptr; bmp = nullptr; old_bmp = nullptr; w = 0; h = 0;
+}
+
 void DarkContextMenuPopup::Paint(HDC paint_dc) {
-    if (!EnsureD2D()) return;
+    if (!EnsureD2D() || !m_buf.Ensure(paint_dc, m_width, m_height)) return;
     RECT rc{0, 0, m_width, m_height};
-    if (FAILED(m_dcTarget->BindDC(paint_dc, &rc))) return;
+    if (FAILED(m_dcTarget->BindDC(m_buf.dc, &rc))) return;
 
     const float s = m_scale;
     const float wf = static_cast<float>(m_width);

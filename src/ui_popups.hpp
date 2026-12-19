@@ -201,6 +201,17 @@ private:
         float bottom = 0.0f;
     };
 
+    struct OffscreenBuf {
+        HDC dc = nullptr;
+        HBITMAP bmp = nullptr;
+        HGDIOBJ old_bmp = nullptr;
+        int w = 0;
+        int h = 0;
+        bool Ensure(HDC ref_dc, int nw, int nh);
+        void Release();
+        ~OffscreenBuf() { Release(); }
+    };
+    OffscreenBuf m_buf;
     HWND m_hwnd = nullptr;
     float m_scale = 1.0f;
     uint32_t m_accentRgb = 0x38BDF8u;

@@ -296,7 +296,6 @@ private:
     AppConfig& m_config;
     RECT m_viewport{};
     Microsoft::WRL::ComPtr<ICoreWebView2Environment> m_env;
-    Microsoft::WRL::ComPtr<ICoreWebView2WebResourceResponse> m_cachedBlockedResp;
     std::vector<std::unique_ptr<BrowserTab>> m_tabs;
     std::vector<std::wstring> m_closedTabs;
     std::vector<int> m_mruTabIds;

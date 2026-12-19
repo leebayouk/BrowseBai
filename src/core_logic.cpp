@@ -2489,8 +2489,12 @@ std::string NormalizeAddressInputWithCustom(std::string_view raw_input,
 
 std::string FindInlineAutocompleteUrl(std::string_view typed,
                                       const std::vector<AutocompleteCandidate>& candidates) {
-    if (typed.size() < 2 || typed.find(' ') != std::string_view::npos || typed[0] == '@') return {};
+    if (typed.size() < 2 || typed[0] == '@') return {};
+    for (char ch : typed) {
+        if (ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n') return {};
+    }
     const std::string low_typed = ToLowerAscii(typed);
+    const bool typed_has_slash = (typed.find('/') != std::string_view::npos);
     for (const auto& c : candidates) {
         if (c.url.empty()) continue;
         std::string_view u = c.url;
@@ -2502,13 +2506,22 @@ std::string FindInlineAutocompleteUrl(std::string_view typed,
             low_u.erase(0, 4);
         }
         if (low_u.starts_with(low_typed) && u.size() > typed.size()) {
-            std::string_view rest = u.substr(typed.size());
-            std::string out(typed);
-            out.append(rest);
-            if (out.size() > typed.size() && out.back() == '/' && out.find('/', typed.size()) == out.size() - 1) {
-                out.pop_back();
+            // Complete to clean domain unless user explicitly typed a path slash
+            std::string_view candidate_u = u;
+            if (!typed_has_slash) {
+                const size_t sl = candidate_u.find('/');
+                if (sl != std::string_view::npos && sl >= typed.size()) {
+                    candidate_u = candidate_u.substr(0, sl);
+                }
             }
-            if (out.size() > typed.size()) return out;
+            if (candidate_u.size() > typed.size()) {
+                std::string out(typed);
+                out.append(candidate_u.substr(typed.size()));
+                if (out.size() > typed.size() && out.back() == '/' && out.find('/', typed.size()) == out.size() - 1) {
+                    out.pop_back();
+                }
+                if (out.size() > typed.size()) return out;
+            }
         }
     }
     return {};

@@ -1547,8 +1547,9 @@ private:
             DWORD sel_s = 0, sel_e = 0;
             SendMessageW(m_urlEdit, EM_GETSEL, reinterpret_cast<WPARAM>(&sel_s), reinterpret_cast<LPARAM>(&sel_e));
             const int cur_len = GetWindowTextLengthW(m_urlEdit);
+            const std::string raw_typed = WideToUtf8(buf);
             if (sel_s == sel_e && static_cast<int>(sel_e) == cur_len) {
-                const std::string inline_full = FindInlineAutocompleteUrl(query, m_autoItems);
+                const std::string inline_full = FindInlineAutocompleteUrl(raw_typed, m_autoItems);
                 if (!inline_full.empty()) {
                     const std::wstring full_w = Utf8ToWide(inline_full);
                     if (full_w.size() > static_cast<size_t>(cur_len)) {
@@ -2873,7 +2874,8 @@ private:
                 if (!IsZoomed(m_hwnd)) {
                     const bool left = pt.x < border;
                     const bool right = pt.x >= rc.right - border;
-                    const bool top = pt.y < border;
+                    const int top_border = std::max<int>(2, static_cast<int>(std::lround(3.0f * m_renderer.Metrics().scale)));
+                    const bool top = pt.y < top_border;
                     const bool bottom = pt.y >= rc.bottom - border;
                     if (top && left) return HTTOPLEFT;
                     if (top && right) return HTTOPRIGHT;
@@ -2961,6 +2963,7 @@ private:
 
             case WM_LBUTTONDOWN: {
                 m_tabHoverCard.Hide();
+                m_ctxMenu.Hide();
                 if (m_isFullscreen) return 0;
                 HideAutocomplete();
                 const float px = static_cast<float>(GET_X_LPARAM(lp));
@@ -3041,7 +3044,7 @@ private:
                             m_config.bookmarks.insert(m_config.bookmarks.begin() + dest, std::move(item));
                             m_dragBookmarkIndex = dest;
                             ScheduleConfigSave();
-                            m_renderer.MarkHitsDirty();
+                            m_renderer.RebuildHitRegions(BuildRenderState());
                             InvalidateAllChrome();
                             if (m_tabs) m_tabs->PushSnapshotToInternalTabs();
                         }
@@ -3050,19 +3053,18 @@ private:
                 }
                 if (m_dragTabIndex >= 0 && (wp & MK_LBUTTON) && m_tabs) {
                     const float drag_delta = m_config.vertical_tabs_enabled ? std::abs(py - m_dragStartY) : std::abs(px - m_dragStartX);
-                    if (!m_isDraggingTab && drag_delta > 6.0f * m_renderer.Metrics().scale) {
+                    if (!m_isDraggingTab && drag_delta > 5.0f * m_renderer.Metrics().scale) {
                         m_isDraggingTab = true;
                     }
                     if (m_isDraggingTab) {
                         m_tabHoverCard.Hide();
-                        const auto over = m_config.vertical_tabs_enabled
-                            ? m_renderer.HitTestPoint(std::max<float>(12.0f, m_sidebarAnimW * 0.5f), py)
-                            : m_renderer.HitTestPoint(px, (m_config.compact_mode ? 15.0f : 17.0f) * m_renderer.Metrics().scale);
-                        if ((over.kind == HitKind::Tab || over.kind == HitKind::TabClose || over.kind == HitKind::TabMute) &&
-                            over.index >= 0 && over.index != m_dragTabIndex) {
-                            m_tabs->MoveTab(m_dragTabIndex, over.index);
-                            m_dragTabIndex = over.index;
-                            m_renderer.MarkHitsDirty();
+                        const auto rs = BuildRenderState();
+                        const int target_idx = m_renderer.TabDropIndexForPoint(rs, px, py);
+                        if (target_idx >= 0 && target_idx < static_cast<int>(m_tabs->Tabs().size()) &&
+                            target_idx != m_dragTabIndex) {
+                            m_tabs->MoveTab(m_dragTabIndex, target_idx);
+                            m_dragTabIndex = target_idx;
+                            m_renderer.RebuildHitRegions(BuildRenderState());
                             StartTabAnimTimer();
                             InvalidateAllChrome();
                         }
@@ -3135,8 +3137,10 @@ private:
                 m_pressedKind = HitKind::None;
                 m_pressedIndex = -1;
                 m_dragTabIndex = -1;
+                m_dragBookmarkIndex = -1;
                 m_isDraggingTab = false;
                 m_isDraggingSplit = false;
+                m_isDraggingBookmark = false;
                 return 0;
 
             case WM_MOUSELEAVE:
@@ -4046,7 +4050,9 @@ private:
             }
         }
         if (msg == WM_KEYDOWN) {
-            if (wp == VK_BACK || wp == VK_DELETE) {
+            const bool ctrl_down = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
+            if (wp == VK_BACK || wp == VK_DELETE || wp == VK_LEFT || wp == VK_RIGHT ||
+                (ctrl_down && (wp == 'V' || wp == 'X' || wp == 'Z'))) {
                 self->m_urlSuppressInline = true;
             }
             if (self->m_autoPopup.IsVisible() && self->m_autoPopup.Count() > 0) {
