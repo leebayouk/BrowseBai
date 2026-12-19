@@ -21,7 +21,8 @@ add_executable(BrowseBaiTests
 )
 target_include_directories(BrowseBaiTests PRIVATE src)
 if(WIN32)
-    target_link_libraries(BrowseBaiTests PRIVATE winmm winhttp shell32 advapi32 ole32)
+    target_compile_definitions(BrowseBaiTests PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
+    target_link_libraries(BrowseBaiTests PRIVATE winmm winhttp shell32 advapi32 ole32 user32)
 endif()
 add_test(NAME BrowseBaiPureLogicTests COMMAND BrowseBaiTests)
 

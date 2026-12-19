@@ -60,6 +60,26 @@ std::string FormatMissingRuntimePrompt(const RuntimeScanReport& report) {
 #ifdef _WIN32
 namespace {
 
+std::string RtRtWideToUtf8(const std::wstring& w) {
+    if (w.empty()) return {};
+    const int needed = WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()),
+                                           nullptr, 0, nullptr, nullptr);
+    if (needed <= 0) return {};
+    std::string out(static_cast<size_t>(needed), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()),
+                        out.data(), needed, nullptr, nullptr);
+    return out;
+}
+
+std::wstring RtRtUtf8ToWide(const std::string& s) {
+    if (s.empty()) return {};
+    const int needed = MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0);
+    if (needed <= 0) return {};
+    std::wstring out(static_cast<size_t>(needed), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), out.data(), needed);
+    return out;
+}
+
 bool FileExistsInSearchPath(const wchar_t* filename) {
     wchar_t buf[MAX_PATH]{};
     return SearchPathW(nullptr, filename, nullptr, MAX_PATH, buf, nullptr) != 0;
@@ -233,7 +253,7 @@ RuntimeScanReport ScanPcRuntimeDependencies() {
         const std::wstring ver = DetectWebView2EvergreenVersion();
         if (!ver.empty()) {
             it.installed = true;
-            it.detail = "Installed (v" + WideToUtf8(ver) + ")";
+            it.detail = "Installed (v" + RtWideToUtf8(ver) + ")";
         } else {
             it.installed = false;
             it.detail = "Missing - required to render websites";
@@ -273,7 +293,7 @@ RuntimeScanReport ScanPcRuntimeDependencies() {
         const std::wstring reg_ver = ReadRegStringValue(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\VisualStudio\\14.0\\VC\\Runtimes\\x64", L"Version");
         it.installed = dlls_ok;
         if (dlls_ok) {
-            it.detail = !reg_ver.empty() ? ("Installed (" + WideToUtf8(reg_ver) + ")")
+            it.detail = !reg_ver.empty() ? ("Installed (" + RtWideToUtf8(reg_ver) + ")")
                                          : (reg_inst ? "Installed (x64)" : "Core DLLs found in System32");
         } else {
             it.detail = "Missing vcruntime140 / msvcp140 x64 DLLs";
@@ -317,24 +337,24 @@ bool InstallRuntimeDependencyById(const std::string& dep_id, HWND owner, std::ws
 
     if (dep_id == "webview2") {
         const auto installer = deps_dir / L"MicrosoftEdgeWebview2Setup.exe";
-        if (DownloadUrlToFile(Utf8ToWide(kWebView2BootstrapperUrl), installer) &&
+        if (DownloadUrlToFile(RtUtf8ToWide(kWebView2BootstrapperUrl), installer) &&
             LaunchInstallerElevated(installer, L"/install", owner)) {
             status_out = L"Ran Microsoft Edge WebView2 Evergreen installer. Re-scanning PC...";
             return true;
         }
-        ShellExecuteW(owner, L"open", Utf8ToWide(kWebView2DownloadPageUrl).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        ShellExecuteW(owner, L"open", RtUtf8ToWide(kWebView2DownloadPageUrl).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
         status_out = L"Opened Microsoft Edge WebView2 Standalone download page in your browser.";
         return false;
     }
 
     if (dep_id == "vcpp_x64") {
         const auto installer = deps_dir / L"vc_redist.x64.exe";
-        if (DownloadUrlToFile(Utf8ToWide(kVcRedistX64Url), installer) &&
+        if (DownloadUrlToFile(RtUtf8ToWide(kVcRedistX64Url), installer) &&
             LaunchInstallerElevated(installer, L"/install /passive /norestart", owner)) {
             status_out = L"Ran Visual C++ v14 Redistributable (x64) installer. Re-scanning PC...";
             return true;
         }
-        ShellExecuteW(owner, L"open", Utf8ToWide(kVcRedistX64Url).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        ShellExecuteW(owner, L"open", RtUtf8ToWide(kVcRedistX64Url).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
         status_out = L"Opened official Visual C++ x64 Redistributable download link.";
         return false;
     }
@@ -354,7 +374,7 @@ bool PromptAndInstallMissingRuntimes(const RuntimeScanReport& report, HWND owner
         summary_out = L"All required PC runtime files are installed.";
         return true;
     }
-    const std::wstring prompt = Utf8ToWide(FormatMissingRuntimePrompt(report));
+    const std::wstring prompt = RtUtf8ToWide(FormatMissingRuntimePrompt(report));
     const int choice = MessageBoxW(owner, prompt.c_str(), L"BrowseBai - Missing PC Runtime Files",
                                    MB_YESNO | MB_ICONWARNING | MB_SETFOREGROUND);
     if (choice != IDYES) {
@@ -372,7 +392,7 @@ bool PromptAndInstallMissingRuntimes(const RuntimeScanReport& report, HWND owner
         }
     }
     if (attempted == 0) {
-        ShellExecuteW(owner, L"open", Utf8ToWide(kWebView2DownloadPageUrl).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        ShellExecuteW(owner, L"open", RtUtf8ToWide(kWebView2DownloadPageUrl).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
         summary_out = L"Opened official Microsoft runtime download page.";
         return false;
     }
