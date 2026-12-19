@@ -503,9 +503,12 @@ bool ChromeRenderer::StepTabAnimations(const ChromeRenderState& state, float dt_
         } else {
             const float next_x = LerpTabX(it->second, target_x, alpha);
             if (std::abs(next_x - target_x) > 0.35f) {
+                it->second = next_x;
                 moving = true;
+            } else if (it->second != target_x) {
+                it->second = target_x;
+                m_hitsDirty = true;
             }
-            it->second = next_x;
         }
         target_x += tw;
     }
@@ -720,7 +723,7 @@ void ChromeRenderer::RebuildHitRegions(const ChromeRenderState& state) {
             auto anim_it = m_tabAnimX.find(tab->id);
             const float draw_x = (anim_it != m_tabAnimX.end()) ? anim_it->second : x;
             if (anim_it == m_tabAnimX.end()) m_tabAnimX[tab->id] = x;
-            D2D1_RECT_F tr = D2D1::RectF(draw_x, 5.0f * s, draw_x + tw - 6.0f * s, tab_h - 5.0f * s);
+            D2D1_RECT_F tr = D2D1::RectF(draw_x, 4.0f * s, draw_x + tw - 4.0f * s, tab_h - 3.0f * s);
             const float tab_cy = (tr.top + tr.bottom) * 0.5f;
             if (tr.right > strip_left && tr.left < strip_right_limit) {
                 D2D1_RECT_F clipped_tr = tr;
@@ -894,6 +897,15 @@ HitRegion ChromeRenderer::HitTestPoint(float px, float py) const {
             return h;
         }
     }
+    // Forgive tiny 4px gaps around tabs so clicks on tab edges never fall through to HTCAPTION
+    const float pad = 4.0f * m_metrics.scale;
+    for (const auto& h : m_hits) {
+        if (h.kind == HitKind::Tab &&
+            px >= h.rect.left - pad && px <= h.rect.right + pad &&
+            py >= h.rect.top - pad && py <= h.rect.bottom + pad) {
+            return h;
+        }
+    }
     return {};
 }
 
@@ -982,11 +994,21 @@ int ChromeRenderer::TabDropIndexForPoint(const ChromeRenderState& state, float p
                                (i != active_idx) && (i != split_idx);
         if (collapsed) continue;
         const float tw = tab->is_pinned ? static_cast<float>(m_metrics.pinned_tab_w) : normal_w;
-        if (px < x + tw) return i;
+        if (px < x + tw) {
+            if (state.drag_tab_index >= 0 && state.drag_tab_index < tab_count) {
+                const bool drag_pinned = state.tabs->Tabs()[static_cast<size_t>(state.drag_tab_index)]->is_pinned;
+                return ClampTabDragTargetIndex(state.drag_tab_index, i, tab_count, pinned_count, drag_pinned);
+            }
+            return i;
+        }
         x += tw;
         last_visible = i;
     }
     (void)h;
+    if (last_visible >= 0 && state.drag_tab_index >= 0 && state.drag_tab_index < tab_count) {
+        const bool drag_pinned = state.tabs->Tabs()[static_cast<size_t>(state.drag_tab_index)]->is_pinned;
+        return ClampTabDragTargetIndex(state.drag_tab_index, last_visible, tab_count, pinned_count, drag_pinned);
+    }
     return last_visible;
 }
 
@@ -2193,7 +2215,7 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
             // Design 3: Bottom centered frosted status capsule with live RAM readout
             if (m_subFormat) {
                 m_scratchSub.clear();
-                m_scratchSub.append(L"BrowseBai v2.7.1  \u2022  ");
+                m_scratchSub.append(L"BrowseBai v2.7.2  \u2022  ");
                 if (state.total_ram_mb > 0) {
                     m_scratchSub.append(std::to_wstring(state.total_ram_mb));
                     m_scratchSub.append(L" MB RAM  \u2022  ");

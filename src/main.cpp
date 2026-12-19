@@ -2888,6 +2888,7 @@ private:
                 }
                 const int cap_h = m_config.vertical_tabs_enabled ? static_cast<int>(std::lround((m_config.compact_mode ? 36.0f : 40.0f) * m_renderer.Metrics().scale)) : static_cast<int>(std::lround((m_config.compact_mode ? 30.0f : 34.0f) * m_renderer.Metrics().scale));
                 if (pt.y < cap_h) {
+                    m_renderer.EnsureHitsFresh(BuildRenderState());
                     const auto hit = m_renderer.HitTestPoint(static_cast<float>(pt.x), static_cast<float>(pt.y));
                     if (hit.kind == HitKind::None) return HTCAPTION;
                 }
@@ -2968,6 +2969,7 @@ private:
                 HideAutocomplete();
                 const float px = static_cast<float>(GET_X_LPARAM(lp));
                 const float py = static_cast<float>(GET_Y_LPARAM(lp));
+                m_renderer.EnsureHitsFresh(BuildRenderState());
                 const auto hit = m_renderer.HitTestPoint(px, py);
                 m_pressedKind = hit.kind;
                 m_pressedIndex = hit.index;
@@ -3050,6 +3052,7 @@ private:
                         }
                         return 0;
                     }
+                    return 0;
                 }
                 if (m_dragTabIndex >= 0 && (wp & MK_LBUTTON) && m_tabs) {
                     const float drag_delta = m_config.vertical_tabs_enabled ? std::abs(py - m_dragStartY) : std::abs(px - m_dragStartX);
@@ -3070,6 +3073,7 @@ private:
                         }
                         return 0;
                     }
+                    return 0;
                 }
 
                 if (!m_trackingMouse) {
@@ -3375,16 +3379,22 @@ private:
             }
 
             case WM_LBUTTONUP: {
-                if (GetCapture() == m_hwnd) ReleaseCapture();
+                const bool was_dragging = m_isDraggingTab || m_isDraggingSplit || m_isDraggingBookmark;
                 m_pressedKind = HitKind::None;
                 m_pressedIndex = -1;
-                const bool was_dragging = m_isDraggingTab || m_isDraggingSplit || m_isDraggingBookmark;
                 m_dragTabIndex = -1;
                 m_dragBookmarkIndex = -1;
                 m_isDraggingTab = false;
                 m_isDraggingSplit = false;
                 m_isDraggingBookmark = false;
-                if (m_isFullscreen || was_dragging) return 0;
+                if (GetCapture() == m_hwnd) ReleaseCapture();
+                if (was_dragging) {
+                    m_renderer.RebuildHitRegions(BuildRenderState());
+                    InvalidateAllChrome();
+                    return 0;
+                }
+                if (m_isFullscreen) return 0;
+                m_renderer.EnsureHitsFresh(BuildRenderState());
 
                 const auto hit = m_renderer.HitTestPoint(static_cast<float>(GET_X_LPARAM(lp)),
                                                          static_cast<float>(GET_Y_LPARAM(lp)));

@@ -1234,9 +1234,9 @@ int main() {
     // 104. v2.5.0: Version string bumped to 2.5.0 in UiPageSnapshot & Settings page
     {
         UiPageSnapshot s250;
-        assert(s250.app_version == "2.7.1");
+        assert(s250.app_version == "2.7.2");
         const std::string j250 = SerializeSnapshotJson(s250);
-        assert(j250.find("\"app_version\":\"2.7.1\"") != std::string::npos);
+        assert(j250.find("\"app_version\":\"2.7.2\"") != std::string::npos);
     }
 
     // 106. v2.5.0: All 6 toolbar flyouts still emit clean escJsAttr & render()
@@ -1476,6 +1476,16 @@ int main() {
         assert(ClampReorderIndex(4, 3) == 3);
     }
 
-    std::cout << "All BrowseBai v2.7.1 pure-logic tests passed (121 suites).\n";
+    
+    // 126. v2.7.2: ClampTabDragTargetIndex keeps pinned tabs in pinned range and normal tabs in normal range
+    {
+        assert(ClampTabDragTargetIndex(0, 3, 5, 2, true) == 1);   // pinned cannot cross into normal
+        assert(ClampTabDragTargetIndex(1, 0, 5, 2, true) == 0);   // pinned moves within pinned
+        assert(ClampTabDragTargetIndex(3, 0, 5, 2, false) == 2);  // normal cannot cross into pinned
+        assert(ClampTabDragTargetIndex(2, 4, 5, 2, false) == 4);  // normal moves within normal
+        assert(ClampTabDragTargetIndex(0, 0, 1, 0, false) == -1); // single tab cannot reorder
+    }
+
+    std::cout << "All BrowseBai v2.7.2 pure-logic tests passed (122 suites).\n";
     return 0;
 }

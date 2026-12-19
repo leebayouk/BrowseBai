@@ -338,5 +338,6 @@ std::string FindInlineAutocompleteUrl(std::string_view typed,
 bool IsValidBackupFileContent(std::string_view content);
 bool IsSameOriginHost(std::string_view url_a, std::string_view page_host);
 int ClampReorderIndex(size_t count, int target_idx);
+int ClampTabDragTargetIndex(int drag_index, int target_index, int tab_count, int pinned_count, bool dragged_is_pinned);
 
 } // namespace browsebai

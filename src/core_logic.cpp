@@ -2558,4 +2558,13 @@ int ClampReorderIndex(size_t count, int target_idx) {
     return std::clamp(target_idx, 0, static_cast<int>(count) - 1);
 }
 
+int ClampTabDragTargetIndex(int drag_index, int target_index, int tab_count, int pinned_count, bool dragged_is_pinned) {
+    if (tab_count <= 1 || drag_index < 0 || drag_index >= tab_count || target_index < 0) return -1;
+    const int clamped_pinned = std::clamp(pinned_count, 0, tab_count);
+    const int min_idx = dragged_is_pinned ? 0 : clamped_pinned;
+    const int max_idx = dragged_is_pinned ? std::max<int>(0, clamped_pinned - 1) : (tab_count - 1);
+    if (min_idx > max_idx) return drag_index;
+    return std::clamp(target_index, min_idx, max_idx);
+}
+
 } // namespace browsebai

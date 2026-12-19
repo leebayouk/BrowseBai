@@ -197,6 +197,7 @@ public:
     float MaxTabScrollX(int client_w, const TabManager* tabs) const;
 
     void MarkHitsDirty() { m_hitsDirty = true; }
+    void EnsureHitsFresh(const ChromeRenderState& state) { if (m_hitsDirty) RebuildHitRegions(state); }
     void PruneTab(int tab_id);
     void PruneExtensionIcon(const std::wstring& ext_id);
     bool StepTabAnimations(const ChromeRenderState& state, float dt_sec = 0.016f);
