@@ -60,7 +60,7 @@ std::string FormatMissingRuntimePrompt(const RuntimeScanReport& report) {
 #ifdef _WIN32
 namespace {
 
-std::string RtRtWideToUtf8(const std::wstring& w) {
+std::string RtWideToUtf8(const std::wstring& w) {
     if (w.empty()) return {};
     const int needed = WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()),
                                            nullptr, 0, nullptr, nullptr);
@@ -71,7 +71,7 @@ std::string RtRtWideToUtf8(const std::wstring& w) {
     return out;
 }
 
-std::wstring RtRtUtf8ToWide(const std::string& s) {
+std::wstring RtUtf8ToWide(const std::string& s) {
     if (s.empty()) return {};
     const int needed = MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0);
     if (needed <= 0) return {};
