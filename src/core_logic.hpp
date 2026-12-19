@@ -304,4 +304,10 @@ std::string FormatDownloadSpeed(double bytes_per_sec);
 std::string FormatEtaSeconds(int64_t seconds);
 int64_t ComputeDownloadEtaSeconds(int64_t bytes_received, int64_t total_bytes, double bytes_per_sec);
 
+
+int ComputeActiveIndexAfterClose(int active_index, int closed_index, int new_count);
+int ResolveBookmarkDeleteIndex(std::string_view value, const std::vector<std::string>& urls);
+float ComputeSplitRatioFromPointer(float pointer_x, float viewport_left, float viewport_width);
+bool ShouldShowZoomPill(double active_zoom, double baseline_zoom);
+
 } // namespace browsebai

@@ -868,6 +868,44 @@ int main() {
     assert(st220.find("pick_download_dir") != std::string::npos);
     assert(st220.find("reset_download_dir") != std::string::npos);
 
-    std::cout << "All BrowseBai v2.2.0 pure-logic tests passed (75 suites).\n";
+    
+    // 76. v2.2.1: ComputeActiveIndexAfterClose keeps focus on the active tab when closing background tabs
+    assert(ComputeActiveIndexAfterClose(2, 0, 3) == 1);
+    assert(ComputeActiveIndexAfterClose(2, 1, 3) == 1);
+    assert(ComputeActiveIndexAfterClose(2, 2, 3) == 2);
+    assert(ComputeActiveIndexAfterClose(3, 3, 3) == 2);
+    assert(ComputeActiveIndexAfterClose(1, 2, 3) == 1);
+    assert(ComputeActiveIndexAfterClose(0, 0, 0) == -1);
+
+    // 77. v2.2.1: ResolveBookmarkDeleteIndex supports both numeric indices and flyout URLs
+    const std::vector<std::string> bm_urls = {
+        "https://github.com/leebayouk/BrowseBai",
+        "https://example.com/it's-a-test",
+        "https://youtube.com/",
+    };
+    assert(ResolveBookmarkDeleteIndex("0", bm_urls) == 0);
+    assert(ResolveBookmarkDeleteIndex("2", bm_urls) == 2);
+    assert(ResolveBookmarkDeleteIndex("99", bm_urls) == -1);
+    assert(ResolveBookmarkDeleteIndex("https://example.com/it's-a-test", bm_urls) == 1);
+    assert(ResolveBookmarkDeleteIndex("HTTPS://YOUTUBE.COM/", bm_urls) == 2);
+    assert(ResolveBookmarkDeleteIndex("", bm_urls) == -1);
+
+    // 78. v2.2.1: ComputeSplitRatioFromPointer & ShouldShowZoomPill baseline logic
+    assert(std::abs(ComputeSplitRatioFromPointer(600.0f, 200.0f, 800.0f) - 0.5f) < 0.001f);
+    assert(ComputeSplitRatioFromPointer(100.0f, 200.0f, 800.0f) == ClampSplitRatio(-0.125f));
+    assert(!ShouldShowZoomPill(1.10, 1.10));
+    assert(ShouldShowZoomPill(1.20, 1.10));
+    assert(ShouldShowZoomPill(1.00, 1.10));
+
+    // 79. v2.2.1: Tasks page uses discard_all_bg and internal pages/flyouts define escJsAttr
+    const std::string tk221 = BuildInternalPageHtml(kTasksUrl, s220);
+    assert(tk221.find("send('discard_all_bg')") != std::string::npos);
+    assert(tk221.find("send('set_discard')") == std::string::npos);
+    assert(tk221.find("function escJsAttr(") != std::string::npos);
+    const std::string bm_fly221 = BuildToolbarFlyoutHtml("bookmarks", s220);
+    assert(bm_fly221.find("function escJsAttr(") != std::string::npos);
+    assert(bm_fly221.find("escJsAttr(b.url)") != std::string::npos);
+
+    std::cout << "All BrowseBai v2.2.1 pure-logic tests passed (79 suites).\n";
     return 0;
 }

@@ -373,7 +373,7 @@ void AppMenuPopup::InvokeCommand(AppMenuCommand cmd, bool close_on_click) {
     else if (cmd == AppMenuCommand::ToggleBookmarksBarOff) m_state.bookmarks_bar_visible = false;
     else if (cmd == AppMenuCommand::ZoomIn) m_state.zoom_percent = std::min(300, m_state.zoom_percent + 10);
     else if (cmd == AppMenuCommand::ZoomOut) m_state.zoom_percent = std::max(25, m_state.zoom_percent - 10);
-    else if (cmd == AppMenuCommand::ZoomReset) m_state.zoom_percent = 100;
+    else if (cmd == AppMenuCommand::ZoomReset) m_state.zoom_percent = std::clamp(m_state.default_zoom_percent, 50, 200);
 
     if (close_on_click) Hide();
     else InvalidateRect(m_hwnd, nullptr, FALSE);

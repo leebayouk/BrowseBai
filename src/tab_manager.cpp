@@ -448,9 +448,7 @@ void TabManager::CloseTab(int index) {
         CreateTab(m_config.home_url, true, false);
         return;
     }
-    if (m_activeIndex >= static_cast<int>(m_tabs.size())) {
-        m_activeIndex = static_cast<int>(m_tabs.size()) - 1;
-    }
+    m_activeIndex = ComputeActiveIndexAfterClose(m_activeIndex, index, static_cast<int>(m_tabs.size()));
     ActivateTab(m_activeIndex);
 }
 
@@ -2058,18 +2056,45 @@ void TabManager::ClearActiveSiteData(std::function<void(bool ok)> on_done) {
         if (on_done) on_done(false);
         return;
     }
+    const int tid = tab->id;
+    const std::wstring target_uri = tab->url;
+    auto finish_clear = [this, tid, on_done]() {
+        if (BrowserTab* t = FindTabById(tid); t && t->webview && !t->is_internal_page && !t->is_native_start) {
+            static constexpr const wchar_t* kClearStorageJs =
+                L"(() => { try { localStorage.clear(); sessionStorage.clear(); } catch(e) {} })();";
+            t->webview->ExecuteScript(kClearStorageJs, nullptr);
+            t->webview->Reload();
+        }
+        if (on_done) on_done(true);
+    };
+
     ComPtr<ICoreWebView2_2> wv2;
     if (SUCCEEDED(tab->webview.As(&wv2)) && wv2) {
         ComPtr<ICoreWebView2CookieManager> cm;
         if (SUCCEEDED(wv2->get_CookieManager(&cm)) && cm) {
-            cm->DeleteCookiesWithDomainAndPath(L"", Utf8ToWide(host).c_str(), L"/");
+            auto alive = m_alive;
+            const HRESULT hr = cm->GetCookies(
+                target_uri.c_str(),
+                Callback<ICoreWebView2GetCookiesCompletedHandler>(
+                    [alive, cm, finish_clear](HRESULT err, ICoreWebView2CookieList* list) -> HRESULT {
+                        if (!alive->load(std::memory_order_acquire)) return S_OK;
+                        if (SUCCEEDED(err) && list) {
+                            UINT count = 0;
+                            list->get_Count(&count);
+                            for (UINT i = 0; i < count; ++i) {
+                                ComPtr<ICoreWebView2Cookie> cookie;
+                                if (SUCCEEDED(list->GetValueAtIndex(i, &cookie)) && cookie) {
+                                    cm->DeleteCookie(cookie.Get());
+                                }
+                            }
+                        }
+                        finish_clear();
+                        return S_OK;
+                    }).Get());
+            if (SUCCEEDED(hr)) return;
         }
     }
-    static constexpr const wchar_t* kClearStorageJs =
-        L"(() => { try { localStorage.clear(); sessionStorage.clear(); } catch(e) {} })();";
-    tab->webview->ExecuteScript(kClearStorageJs, nullptr);
-    ReloadOrStop();
-    if (on_done) on_done(true);
+    finish_clear();
 }
 
 bool TabManager::IsActiveReaderModeEnabled() const {
@@ -2118,6 +2143,13 @@ void TabManager::SetTabAutoRefresh(int index, int seconds) {
     tab->next_refresh_ms = (tab->auto_refresh_sec > 0)
         ? (GetTickCount64() + static_cast<uint64_t>(tab->auto_refresh_sec) * 1000ULL)
         : 0;
+}
+
+bool TabManager::HasAutoRefreshTabs() const {
+    for (const auto& tab : m_tabs) {
+        if (tab && tab->auto_refresh_sec > 0) return true;
+    }
+    return false;
 }
 
 void TabManager::TickAutoRefresh() {

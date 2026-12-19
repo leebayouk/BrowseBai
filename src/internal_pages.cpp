@@ -88,6 +88,7 @@ std::string SharedBridgeScript(const UiPageSnapshot& snap) {
     return "<script>let STATE=" + SerializeSnapshotJson(snap) + ";"
            "function send(action,value=''){if(window.chrome&&window.chrome.webview){window.chrome.webview.postMessage(action+'|'+value);}}"
            "function esc(s){return String(s==null?'':s).replace(/[&<>\"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',\"'\":'&#39;'}[c]));}"
+           "function escJsAttr(s){return esc(String(s==null?'':s).replace(/\\/g,'\\\\').replace(/'/g,'\\\'').replace(/\r/g,'\\r').replace(/\n/g,'\\n'));}"
            "const ACCENTS={cyan:['#38bdf8','#7dd3fc'],neon:['#22d3ee','#c084fc'],indigo:['#818cf8','#a5b4fc'],emerald:['#34d399','#6ee7b7'],amber:['#fbbf24','#fde68a'],rose:['#fb7185','#fda4af']};function applyAccent(){const a=ACCENTS[STATE.accent_color]||ACCENTS.cyan;document.documentElement.style.setProperty('--accent',a[0]);document.documentElement.style.setProperty('--accent-hover',a[1]);}applyAccent();window.__bbUpdate=function(next){STATE=next;applyAccent();if(typeof render==='function')render();};"
            "</script>";
 }
@@ -362,10 +363,10 @@ function render(){
   document.getElementById('chk-shield').checked=!!STATE.ad_shield_enabled;
   const cbl=STATE.custom_ad_domains||[];
   const cblEl=document.getElementById('custom-block-list');
-  if(cblEl) cblEl.innerHTML=cbl.length?cbl.map(d=>`<div class='list-item' style='margin-bottom:6px'><div class='list-main'><div class='list-title'>${esc(d)}</div></div><button class='btn danger' onclick="send('remove_custom_block','${esc(d)}')">Remove</button></div>`).join(''):'<div class="sub">No custom blocked domains yet.</div>';
+  if(cblEl) cblEl.innerHTML=cbl.length?cbl.map(d=>`<div class='list-item' style='margin-bottom:6px'><div class='list-main'><div class='list-title'>${esc(d)}</div></div><button class='btn danger' onclick="send('remove_custom_block','${escJsAttr(d)}')">Remove</button></div>`).join(''):'<div class="sub">No custom blocked domains yet.</div>';
   const wl=STATE.shield_whitelist||[];
   const wlEl=document.getElementById('whitelist-list');
-  if(wlEl) wlEl.innerHTML=wl.length?wl.map(h=>`<div class='list-item' style='margin-bottom:6px'><div class='list-main'><div class='list-title'>${esc(h)}</div></div><button class='btn' onclick="send('unwhitelist_site','${esc(h)}')">Resume Shield</button></div>`).join(''):'<div class="sub">No paused sites. Shield is active on all websites.</div>';
+  if(wlEl) wlEl.innerHTML=wl.length?wl.map(h=>`<div class='list-item' style='margin-bottom:6px'><div class='list-main'><div class='list-title'>${esc(h)}</div></div><button class='btn' onclick="send('unwhitelist_site','${escJsAttr(h)}')">Resume Shield</button></div>`).join(''):'<div class="sub">No paused sites. Shield is active on all websites.</div>';
   document.getElementById('chk-darkweb').checked=!!STATE.prefer_dark_web;
   document.getElementById('chk-restore').checked=!!STATE.restore_session;
   document.getElementById('accent-pills').innerHTML=ACCENT_OPTS.map(([id,lbl,hex])=>`<button class="pill ${STATE.accent_color===id?'active':''}" onclick="send('set_accent','${id}')"><span style="display:inline-block;width:9px;height:9px;border-radius:999px;background:${hex};margin-right:6px;vertical-align:middle"></span>${lbl}</button>`).join('');
@@ -386,14 +387,14 @@ function render(){
     const miss=deps.filter(d=>!d.installed);
     if(rtSum) rtSum.textContent=miss.length?(miss.length+' missing file(s) detected on this PC'):('All '+deps.length+' required PC runtime files verified');
     if(rtBtn) rtBtn.style.display=miss.length?'inline-block':'none';
-    rtList.innerHTML=deps.map(d=>`<div class='row' style='padding:8px 0'><div><div class='row-title'>${esc(d.name)} <span class='badge ${d.installed?'ok':'warn'}'>${d.installed?'Installed':'Missing'}</span></div><div class='row-desc'>${esc(d.detail)}</div></div>${(!d.installed&&d.can_install)?`<button class='btn primary' onclick="send('install_runtime_dep','${esc(d.id)}')">Install</button>`:''}</div>`).join('');
+    rtList.innerHTML=deps.map(d=>`<div class='row' style='padding:8px 0'><div><div class='row-title'>${esc(d.name)} <span class='badge ${d.installed?'ok':'warn'}'>${d.installed?'Installed':'Missing'}</span></div><div class='row-desc'>${esc(d.detail)}</div></div>${(!d.installed&&d.can_install)?`<button class='btn primary' onclick="send('install_runtime_dep','${escJsAttr(d.id)}')">Install</button>`:''}</div>`).join('');
   }
   const wsCounts=STATE.workspace_counts||{};
   const wsEl=document.getElementById('ws-pills'); if(wsEl) wsEl.innerHTML=WORKSPACES.map(w=>{const c=wsCounts[w]||0;return `<button class="pill ${(STATE.active_workspace||'Daily')===w?'active':''}" onclick="send('switch_workspace','${w}')">${w}${c>0?' ('+c+')':''}</button>`;}).join('');
   const iszEl=document.getElementById('idm-size-pills'); if(iszEl) iszEl.innerHTML=IDM_SIZES.map(([mb,lbl])=>`<button class="pill ${(STATE.idm_min_size_mb??5)===mb?'active':''}" onclick="send('set_idm_min_mb','${mb}')">${lbl}</button>`).join('');
   const ieEl=document.getElementById('inp-idm-exts'); if(ieEl && document.activeElement!==ieEl) ieEl.value=STATE.idm_extensions||'';
   const dzEl=document.getElementById('def-zoom-pills'); if(dzEl) dzEl.innerHTML=ZOOM_OPTS.map(p=>`<button class="pill ${(STATE.default_zoom_pct||100)===p?'active':''}" onclick="send('set_default_zoom','${p}')">${p}%</button>`).join('');
-  const szEl=document.getElementById('site-zoom-list'); if(szEl){const sz=STATE.site_zooms||[]; szEl.innerHTML=sz.length?sz.map(z=>`<div class='row' style='padding:6px 0'><div><div class='row-title'>${esc(z.host)}</div><div class='row-desc'>Saved at ${z.pct}%</div></div><button class='btn' onclick="send('clear_site_zoom','${esc(z.host)}')">Reset</button></div>`).join(''):`<div class='row-desc'>No custom per-site zoom overrides saved yet.</div>`;}
+  const szEl=document.getElementById('site-zoom-list'); if(szEl){const sz=STATE.site_zooms||[]; szEl.innerHTML=sz.length?sz.map(z=>`<div class='row' style='padding:6px 0'><div><div class='row-title'>${esc(z.host)}</div><div class='row-desc'>Saved at ${z.pct}%</div></div><button class='btn' onclick="send('clear_site_zoom','${escJsAttr(z.host)}')">Reset</button></div>`).join(''):`<div class='row-desc'>No custom per-site zoom overrides saved yet.</div>`;}
   document.getElementById('chk-autodetect').checked=!!STATE.auto_detect_extensions;
   document.getElementById('chk-autoupd').checked=!!STATE.auto_install_updates;
   document.getElementById('chk-clear-exit').checked=!!STATE.clear_on_exit;
@@ -404,7 +405,7 @@ function render(){
   const pw=document.getElementById('upd-prog-wrap');
   if(STATE.update_in_progress){pw.style.display='block';document.getElementById('upd-prog-fill').style.width=(STATE.update_percent||0)+'%';}else{pw.style.display='none';}
   const perms=STATE.permissions||[];
-  document.getElementById('perm-list').innerHTML=perms.length?perms.map(p=>`<div class='list-item' style='margin-bottom:8px'><div class='list-main'><div class='list-title'>${esc(p.host)} <span class='badge ${p.allow?'ok':'muted'}'>${esc(p.kind)}: ${p.allow?'Allowed':'Blocked'}</span></div></div><button class='btn danger' onclick="send('revoke_perm','${esc(p.key)}')">Revoke</button></div>`).join(''):'<div class="sub">No saved site permissions yet. Camera, Microphone, Location, and Notification prompts will appear inline.</div>';
+  document.getElementById('perm-list').innerHTML=perms.length?perms.map(p=>`<div class='list-item' style='margin-bottom:8px'><div class='list-main'><div class='list-title'>${esc(p.host)} <span class='badge ${p.allow?'ok':'muted'}'>${esc(p.kind)}: ${p.allow?'Allowed':'Blocked'}</span></div></div><button class='btn danger' onclick="send('revoke_perm','${escJsAttr(p.key)}')">Revoke</button></div>`).join(''):'<div class="sub">No saved site permissions yet. Camera, Microphone, Location, and Notification prompts will appear inline.</div>';
 }
 render();
 </script></body></html>)JS";
@@ -431,7 +432,7 @@ function render(){
   const items=(STATE.bookmarks||[]).map((b,i)=>({...b,idx:i})).filter(b=>!q||b.title.toLowerCase().includes(q)||b.url.toLowerCase().includes(q));
   const el=document.getElementById('list');
   if(!items.length){el.innerHTML='<div class="empty">No bookmarks saved yet. Click the bookmark icon in the toolbar to save any page.</div>';return;}
-  el.innerHTML=items.map(b=>`<div class="list-item"><div class="list-main"><div class="list-title">${esc(b.title||b.url)}</div><div class="list-url">${esc(b.url)}</div></div><div class="actions"><button class="btn primary" onclick="send('open_url','${esc(b.url)}')">Open</button><button class="btn danger" onclick="send('delete_bookmark','${b.idx}')">Delete</button></div></div>`).join('');
+  el.innerHTML=items.map(b=>`<div class="list-item"><div class="list-main"><div class="list-title">${esc(b.title||b.url)}</div><div class="list-url">${esc(b.url)}</div></div><div class="actions"><button class="btn primary" onclick="send('open_url','${escJsAttr(b.url)}')">Open</button><button class="btn danger" onclick="send('delete_bookmark','${b.idx}')">Delete</button></div></div>`).join('');
 }
 render();
 </script></body></html>)JS";
@@ -455,7 +456,7 @@ function render(){
   const items=[...(STATE.history||[])].reverse().filter(h=>!q||h.title.toLowerCase().includes(q)||h.url.toLowerCase().includes(q));
   const el=document.getElementById('list');
   if(!items.length){el.innerHTML='<div class="empty">No browsing history yet.</div>';return;}
-  el.innerHTML=items.map(h=>`<div class="list-item"><div class="list-main"><div class="list-title">${esc(h.title||h.url)}</div><div class="list-url">${esc(h.url)}</div></div><div class="actions"><button class="btn" onclick="send('open_url','${esc(h.url)}')">Open</button></div></div>`).join('');
+  el.innerHTML=items.map(h=>`<div class="list-item"><div class="list-main"><div class="list-title">${esc(h.title||h.url)}</div><div class="list-url">${esc(h.url)}</div></div><div class="actions"><button class="btn" onclick="send('open_url','${escJsAttr(h.url)}')">Open</button></div></div>`).join('');
 }
 render();
 </script></body></html>)JS";
@@ -538,9 +539,9 @@ function render(){
       <div class="list-title">${esc(e.name||e.id)} <span class="badge ${e.enabled?'ok':'muted'}">${e.enabled?'Enabled':'Disabled'}</span></div>
       <div class="list-url">ID: ${esc(e.id)}</div>
     </div><div class="actions">
-      <button class="btn ${e.pinned?'primary':''}" onclick="send('pin_ext','${esc(e.id)}::${e.pinned?'0':'1'}')">${e.pinned?'Pinned':'Pin'}</button>
-      <button class="btn" onclick="send('toggle_ext','${esc(e.id)}::${e.enabled?'0':'1'}')">${e.enabled?'Disable':'Enable'}</button>
-      <button class="btn danger" onclick="send('remove_ext','${esc(e.id)}')">Remove</button>
+      <button class="btn ${e.pinned?'primary':''}" onclick="send('pin_ext','${escJsAttr(e.id)}::${e.pinned?'0':'1'}')">${e.pinned?'Pinned':'Pin'}</button>
+      <button class="btn" onclick="send('toggle_ext','${escJsAttr(e.id)}::${e.enabled?'0':'1'}')">${e.enabled?'Disable':'Enable'}</button>
+      <button class="btn danger" onclick="send('remove_ext','${escJsAttr(e.id)}')">Remove</button>
     </div></div>`).join('');
 }
 render();
@@ -593,7 +594,7 @@ std::string BuildTasksPage(const UiPageSnapshot& snap) {
       << "<main class='container'>"
       << "<div class='page-head'><div><h1>Tab Task Manager</h1><div class='sub'>Live tab states, memory actions, and blocked trackers</div></div>"
       << "<div class='actions'><button class='btn' onclick=\"send('sleep_trim_ram')\">Sleep Background</button>"
-      << "<button class='btn' onclick=\"send('set_discard')\">Discard Background</button></div></div>"
+      << "<button class='btn' onclick=\"send('discard_all_bg')\">Discard Background</button></div></div>"
       << "<div class='stats' id='task-stats'></div>"
       << "<div id='task-list'></div></main>"
       << SharedBridgeScript(snap)
@@ -905,7 +906,8 @@ std::string BuildToolbarFlyoutHtml(std::string_view kind, const UiPageSnapshot& 
       << "let KIND='" << kind_s << "';"
       << "let STATE=" << snap_json << ";"
       << "let FILTER='';"
-      << "function esc(s){return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\"/g,'&quot;');}"
+      << "function esc(s){return String(s==null?'':s).replace(/[&<>\"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',\"'\":'&#39;'}[c]));}"
+      << "function escJsAttr(s){return esc(String(s==null?'':s).replace(/\\/g,'\\\\').replace(/'/g,'\\\'').replace(/\r/g,'\\r').replace(/\n/g,'\\n'));}"
       << "function fmtB(b){if(!b||b<=0)return '0 B';const u=['B','KB','MB','GB'];let i=0,v=b;while(v>=1024&&i<3){v/=1024;i++;}return (i?v.toFixed(1):v)+' '+u[i];}"
       << "function send(act,val=''){window.chrome.webview.postMessage('flyout:'+act+'::'+val);}"
       << "function onFilter(el){FILTER=el.value.trim().toLowerCase();renderListOnly();}"
@@ -914,24 +916,24 @@ std::string BuildToolbarFlyoutHtml(std::string_view kind, const UiPageSnapshot& 
       << "  if(KIND==='bookmarks'){"
       << "    const bms=(STATE.bookmarks||[]).filter(b=>!FILTER||(b.title||'').toLowerCase().includes(FILTER)||(b.url||'').toLowerCase().includes(FILTER));"
       << "    listEl.innerHTML=bms.length?bms.slice(0,50).map(b=>`<div class='row'>"
-      << "      <div class='row-main' onclick=\"send('nav','${esc(b.url).replace(/'/g,\"\\\\'\")}')\"><div class='row-t'>${esc(b.title||b.url)}</div><div class='row-sub'>${esc(b.url)}</div></div>"
-      << "      <button class='ico-btn' title='Open in new tab' onclick=\"send('open_url','${esc(b.url).replace(/'/g,\"\\\\'\")}')\">+</button>"
-      << "      <button class='ico-btn' title='Delete' onclick=\"send('delete_bookmark','${esc(b.url).replace(/'/g,\"\\\\'\")}')\">&times;</button></div>`).join('')"
+      << "      <div class='row-main' onclick=\"send('nav','${escJsAttr(b.url)}')\"><div class='row-t'>${esc(b.title||b.url)}</div><div class='row-sub'>${esc(b.url)}</div></div>"
+      << "      <button class='ico-btn' title='Open in new tab' onclick=\"send('open_url','${escJsAttr(b.url)}')\">+</button>"
+      << "      <button class='ico-btn' title='Delete' onclick=\"send('delete_bookmark','${escJsAttr(b.url)}')\">&times;</button></div>`).join('')"
       << "      :`<div class='empty'>${FILTER?'No matching bookmarks.':'No bookmarks saved yet.'}</div>`;"
       << "  } else if(KIND==='history'){"
       << "    const hist=(STATE.history||[]).slice().reverse().filter(x=>!FILTER||(x.title||'').toLowerCase().includes(FILTER)||(x.url||'').toLowerCase().includes(FILTER));"
       << "    listEl.innerHTML=hist.length?hist.slice(0,50).map(x=>`<div class='row'>"
-      << "      <div class='row-main' onclick=\"send('nav','${esc(x.url).replace(/'/g,\"\\\\'\")}')\"><div class='row-t'>${esc(x.title||x.url)}</div><div class='row-sub'>${esc(x.url)}</div></div>"
-      << "      <button class='ico-btn' title='Open in new tab' onclick=\"send('open_url','${esc(x.url).replace(/'/g,\"\\\\'\")}')\">+</button></div>`).join('')"
+      << "      <div class='row-main' onclick=\"send('nav','${escJsAttr(x.url)}')\"><div class='row-t'>${esc(x.title||x.url)}</div><div class='row-sub'>${esc(x.url)}</div></div>"
+      << "      <button class='ico-btn' title='Open in new tab' onclick=\"send('open_url','${escJsAttr(x.url)}')\">+</button></div>`).join('')"
       << "      :`<div class='empty'>${FILTER?'No matching history.':'No browsing history yet.'}</div>`;"
       << "  } else if(KIND==='extensions'){"
       << "    const exts=(STATE.extensions||[]).filter(e=>!FILTER||(e.name||'').toLowerCase().includes(FILTER)||(e.id||'').toLowerCase().includes(FILTER));"
       << "    listEl.innerHTML=exts.length?exts.map(e=>`<div class='row'>"
       << "      <span class='dot ${e.enabled?'on':'off'}'></span>"
-      << "      <div class='row-main' onclick=\"send('open_ext_popup','${esc(e.id)}')\"><div class='row-t'>${esc(e.name||e.id)}</div>"
+      << "      <div class='row-main' onclick=\"send('open_ext_popup','${escJsAttr(e.id)}')\"><div class='row-t'>${esc(e.name||e.id)}</div>"
       << "        <div class='row-sub'>${e.enabled?'Active · Click to open UI':'Disabled'}</div></div>"
-      << "      <button class='ico-btn ${e.pinned?'on':''}' title='${e.pinned?'Unpin from toolbar':'Pin to toolbar'}' onclick=\"send('pin_ext','${esc(e.id)}::${e.pinned?'0':'1'}')\">&#128204;</button>"
-      << "      <button class='btn ${e.enabled?'':'pri'}' onclick=\"send('toggle_ext','${esc(e.id)}::${e.enabled?'0':'1'}')\">${e.enabled?'Off':'On'}</button></div>`).join('')"
+      << "      <button class='ico-btn ${e.pinned?'on':''}' title='${e.pinned?'Unpin from toolbar':'Pin to toolbar'}' onclick=\"send('pin_ext','${escJsAttr(e.id)}::${e.pinned?'0':'1'}')\">&#128204;</button>"
+      << "      <button class='btn ${e.enabled?'':'pri'}' onclick=\"send('toggle_ext','${escJsAttr(e.id)}::${e.enabled?'0':'1'}')\">${e.enabled?'Off':'On'}</button></div>`).join('')"
       << "      :`<div class='empty'>${FILTER?'No matching extensions.':'No extensions installed yet.'}</div>`;"
       << "  }"
       << "}"
@@ -996,7 +998,7 @@ std::string BuildToolbarFlyoutHtml(std::string_view kind, const UiPageSnapshot& 
       << "      <button class='btn ${STATE.active_site_dark_mode?'pri':''}' onclick=\"send('toggle_site_dark')\">${STATE.active_site_dark_mode?'On':'Off'}</button></div>"
       << "      <div class='row'><div class='row-main'><div class='row-t'>Native Reader Mode</div><div class='row-sub'>Clean distraction-free dark reading view</div></div>"
       << "      <button class='btn ${STATE.active_reader_mode?'pri':''}' onclick=\"send('toggle_reader_mode')\">${STATE.active_reader_mode?'On':'Off'}</button></div>"
-      << "      ${(STATE.active_blocked_domains||[]).slice(0,8).map(d=>`<div class='row'><div class='row-main'><div class='row-t'>${esc(d)}</div><div class='row-sub'>Blocked on this tab</div></div><button class='btn' onclick=\"send('add_custom_block','${esc(d)}')\">Pin Block</button></div>`).join('')}</div>"
+      << "      ${(STATE.active_blocked_domains||[]).slice(0,8).map(d=>`<div class='row'><div class='row-main'><div class='row-t'>${esc(d)}</div><div class='row-sub'>Blocked on this tab</div></div><button class='btn' onclick=\"send('add_custom_block','${escJsAttr(d)}')\">Pin Block</button></div>`).join('')}</div>"
       << "      <div class='ft'><button class='ft-link' onclick=\"send('clear_site_data')\">Clear Site Data</button>"
       << "      <button class='ft-link' onclick=\"send('open_internal','browsebai://settings')\">Shield Settings &rarr;</button></div>`;"
       << "  } else if(KIND==='media'){"

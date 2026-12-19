@@ -1796,8 +1796,6 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
             for (const auto& hreg : m_hits) {
                 if (hreg.kind != HitKind::TabClose && hreg.kind != HitKind::TabMute) continue;
                 D2D1_RECT_F local = hreg.rect;
-                local.left -= static_cast<float>(left_w);
-                local.right -= static_cast<float>(left_w);
                 local.top -= static_cast<float>(top_h);
                 local.bottom -= static_cast<float>(top_h);
                 const bool hovered = (hreg.kind == state.hover.kind && hreg.index == state.hover.index);
@@ -2030,7 +2028,7 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
             // Design 3: Bottom centered frosted status capsule with live RAM readout
             if (m_subFormat) {
                 m_scratchSub.clear();
-                m_scratchSub.append(L"BrowseBai v2.2.0  \u2022  ");
+                m_scratchSub.append(L"BrowseBai v2.2.1  \u2022  ");
                 if (state.total_ram_mb > 0) {
                     m_scratchSub.append(std::to_wstring(state.total_ram_mb));
                     m_scratchSub.append(L" MB RAM  \u2022  ");

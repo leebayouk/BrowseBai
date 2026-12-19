@@ -2226,4 +2226,43 @@ int64_t ComputeDownloadEtaSeconds(int64_t bytes_received, int64_t total_bytes, d
     return std::clamp<int64_t>(eta, 1, 86400 * 7);
 }
 
+
+int ComputeActiveIndexAfterClose(int active_index, int closed_index, int new_count) {
+    if (new_count <= 0) return -1;
+    if (closed_index < active_index) {
+        return std::clamp(active_index - 1, 0, new_count - 1);
+    }
+    return std::clamp(active_index, 0, new_count - 1);
+}
+
+int ResolveBookmarkDeleteIndex(std::string_view value, const std::vector<std::string>& urls) {
+    const std::string trimmed = Trim(value);
+    if (trimmed.empty()) return -1;
+    const bool all_digits = std::all_of(trimmed.begin(), trimmed.end(), [](unsigned char c) {
+        return std::isdigit(c) != 0;
+    });
+    if (all_digits) {
+        try {
+            const size_t idx = std::stoull(trimmed);
+            if (idx < urls.size()) return static_cast<int>(idx);
+        } catch (...) {}
+    }
+    const std::string target_low = ToLowerAscii(trimmed);
+    for (size_t i = 0; i < urls.size(); ++i) {
+        if (urls[i] == trimmed || ToLowerAscii(urls[i]) == target_low) {
+            return static_cast<int>(i);
+        }
+    }
+    return -1;
+}
+
+float ComputeSplitRatioFromPointer(float pointer_x, float viewport_left, float viewport_width) {
+    const float w = std::max<float>(1.0f, viewport_width);
+    return ClampSplitRatio((pointer_x - viewport_left) / w);
+}
+
+bool ShouldShowZoomPill(double active_zoom, double baseline_zoom) {
+    return std::abs(active_zoom - baseline_zoom) > 0.01;
+}
+
 } // namespace browsebai

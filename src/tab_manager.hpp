@@ -198,6 +198,7 @@ public:
     bool IsActiveReaderModeEnabled() const;
     void ToggleActiveReaderMode();
     void SetTabAutoRefresh(int index, int seconds);
+    bool HasAutoRefreshTabs() const;
     void TickAutoRefresh();
     void ToggleActiveSiteShield();
 

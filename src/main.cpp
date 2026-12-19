@@ -148,6 +148,7 @@ constexpr UINT_PTR kLoadAnimTimerId = 2;
 constexpr UINT_PTR kTabAnimTimerId = 3;
 constexpr UINT_PTR kConfigSaveTimerId = 4;
 constexpr UINT_PTR kSuggestTimerId = 5;
+constexpr UINT_PTR kAutoRefreshTimerId = 6;
 constexpr int kUrlEditId = 2001;
 constexpr int kFindEditId = 2002;
 constexpr int kVertFilterEditId = 2004;
@@ -435,6 +436,7 @@ public:
                     m_renderer.MarkHitsDirty();
                 }
                 UpdateLoadingTimer();
+                UpdateAutoRefreshTimer();
                 if (sync_url) SyncUrlBarFromActiveTab();
                 InvalidateAllChrome();
             },
@@ -845,8 +847,15 @@ private:
         if (!ext_name.empty()) m_config.dismissed_extensions.erase("name:" + ToLowerAscii(ext_name));
     }
 
+    double ActiveTabBaselineZoom() const {
+        if (!m_tabs) return 1.0;
+        const auto* tab = m_tabs->ActiveTab();
+        if (!tab || tab->is_internal_page || tab->is_native_start) return 1.0;
+        return ClampDefaultZoom(m_config.default_zoom);
+    }
+
     bool ShowZoomPill() const {
-        return m_tabs && std::abs(m_tabs->ActiveZoomFactor() - 1.0) > 0.01;
+        return m_tabs && ShouldShowZoomPill(m_tabs->ActiveZoomFactor(), ActiveTabBaselineZoom());
     }
 
     ChromeRenderState BuildRenderState() const {
@@ -1070,6 +1079,7 @@ private:
         st.split_view_active = (m_tabs && m_tabs->HasSplitView());
         st.combined_ram_bytes = QueryCombinedJobRamBytes();
         st.zoom_percent = static_cast<int>(std::lround((m_tabs ? m_tabs->ActiveZoomFactor() : 1.0) * 100.0));
+        st.default_zoom_percent = static_cast<int>(std::lround(ActiveTabBaselineZoom() * 100.0));
         st.dpi_scale = m_renderer.Metrics().scale;
         st.accent_rgb = GetAccentPalette(m_config.accent_color).rgb;
 
@@ -1321,6 +1331,18 @@ private:
             KillTimer(m_hwnd, kLoadAnimTimerId);
             m_loadTimerActive = false;
             m_navAnim = {};
+        }
+    }
+
+    void UpdateAutoRefreshTimer() {
+        if (!m_hwnd) return;
+        const bool need = (m_tabs && m_tabs->HasAutoRefreshTabs());
+        if (need && !m_autoRefreshTimerActive) {
+            m_autoRefreshTimerActive = true;
+            SetTimer(m_hwnd, kAutoRefreshTimerId, 1000, nullptr);
+        } else if (!need && m_autoRefreshTimerActive) {
+            m_autoRefreshTimerActive = false;
+            KillTimer(m_hwnd, kAutoRefreshTimerId);
         }
     }
 
@@ -2278,15 +2300,18 @@ private:
             return;
         }
         if (action == "delete_bookmark") {
-            try {
-                const size_t idx = std::stoull(value);
-                if (idx < m_config.bookmarks.size()) {
-                    m_config.bookmarks.erase(m_config.bookmarks.begin() + static_cast<ptrdiff_t>(idx));
-                    ScheduleConfigSave();
-                    InvalidateAllChrome();
-                    m_tabs->PushSnapshotToInternalTabs();
-                }
-            } catch (...) {}
+            std::vector<std::string> bm_urls;
+            bm_urls.reserve(m_config.bookmarks.size());
+            for (const auto& bm : m_config.bookmarks) {
+                bm_urls.push_back(WideToUtf8(bm.url));
+            }
+            const int idx = ResolveBookmarkDeleteIndex(value, bm_urls);
+            if (idx >= 0 && static_cast<size_t>(idx) < m_config.bookmarks.size()) {
+                m_config.bookmarks.erase(m_config.bookmarks.begin() + idx);
+                ScheduleConfigSave();
+                InvalidateAllChrome();
+                m_tabs->PushSnapshotToInternalTabs();
+            }
             return;
         }
         if (action == "clear_history") {
@@ -2990,6 +3015,7 @@ private:
                 } else if (hit.kind == HitKind::Tab && m_tabs) {
                     m_dragTabIndex = hit.index;
                     m_dragStartX = px;
+                    m_dragStartY = py;
                     m_isDraggingTab = false;
                     SetCapture(m_hwnd);
                 }
@@ -3004,20 +3030,22 @@ private:
                 if (m_isDraggingSplit && (wp & MK_LBUTTON) && m_tabs) {
                     RECT rc{};
                     GetClientRect(m_hwnd, &rc);
-                    const float cw = std::max<float>(1.0f, static_cast<float>(rc.right - rc.left));
-                    m_tabs->SetSplitRatio(px / cw);
+                    const float vp_left = std::max<float>(0.0f, m_sidebarAnimW);
+                    const float vp_w = std::max<float>(1.0f, static_cast<float>(rc.right - rc.left) - vp_left);
+                    m_tabs->SetSplitRatio(ComputeSplitRatioFromPointer(px, vp_left, vp_w));
                     m_renderer.MarkHitsDirty();
                     InvalidateAllChrome();
                     return 0;
                 }
                 if (m_dragTabIndex >= 0 && (wp & MK_LBUTTON) && m_tabs) {
-                    if (!m_isDraggingTab && std::abs(px - m_dragStartX) > 6.0f * m_renderer.Metrics().scale) {
+                    const float drag_delta = m_config.vertical_tabs_enabled ? std::abs(py - m_dragStartY) : std::abs(px - m_dragStartX);
+                    if (!m_isDraggingTab && drag_delta > 6.0f * m_renderer.Metrics().scale) {
                         m_isDraggingTab = true;
                     }
                     if (m_isDraggingTab) {
-                    m_tabHoverCard.Hide();
+                        m_tabHoverCard.Hide();
                         const auto over = m_config.vertical_tabs_enabled
-                            ? m_renderer.HitTestPoint(static_cast<float>(m_renderer.LeftChromeWidth(false, true, m_config.sidebar_collapsed)) * 0.5f, py)
+                            ? m_renderer.HitTestPoint(std::max<float>(12.0f, m_sidebarAnimW * 0.5f), py)
                             : m_renderer.HitTestPoint(px, static_cast<float>(m_renderer.Metrics().tab_bar_h) * 0.5f);
                         if ((over.kind == HitKind::Tab || over.kind == HitKind::TabClose || over.kind == HitKind::TabMute) &&
                             over.index >= 0 && over.index != m_dragTabIndex) {
@@ -3073,6 +3101,12 @@ private:
                     }
                     StartTabAnimTimer();
                     InvalidateAllChrome();
+                } else if (wp == kAutoRefreshTimerId) {
+                    if (m_tabs && m_tabs->HasAutoRefreshTabs()) {
+                        m_tabs->TickAutoRefresh();
+                    } else {
+                        UpdateAutoRefreshTimer();
+                    }
                 }
                 return 0;
             }
@@ -3259,11 +3293,11 @@ private:
                     else if (cmd == 6) m_tabs->CreateTab(m_config.home_url, true, true);
                     else if (cmd == 7) { m_tabs->ToggleSplitViewWithTab(hit.index); LayoutControls(); InvalidateAllChrome(); }
                     else if (cmd == 8) { CopyTextToClipboard(m_hwnd, tab->url); m_bannerNotice = L"Copied page link to clipboard."; ShowToast(m_bannerNotice); }
-                    else if (cmd == 20) m_tabs->SetTabAutoRefresh(hit.index, 0);
-                    else if (cmd == 21) m_tabs->SetTabAutoRefresh(hit.index, 30);
-                    else if (cmd == 22) m_tabs->SetTabAutoRefresh(hit.index, 60);
-                    else if (cmd == 23) m_tabs->SetTabAutoRefresh(hit.index, 300);
-                    else if (cmd == 24) m_tabs->SetTabAutoRefresh(hit.index, 900);
+                    else if (cmd == 20) { m_tabs->SetTabAutoRefresh(hit.index, 0); UpdateAutoRefreshTimer(); ShowToast(L"Auto-Refresh disabled."); }
+                    else if (cmd == 21) { m_tabs->SetTabAutoRefresh(hit.index, 30); UpdateAutoRefreshTimer(); ShowToast(L"Auto-Refresh set to 30 sec."); }
+                    else if (cmd == 22) { m_tabs->SetTabAutoRefresh(hit.index, 60); UpdateAutoRefreshTimer(); ShowToast(L"Auto-Refresh set to 1 min."); }
+                    else if (cmd == 23) { m_tabs->SetTabAutoRefresh(hit.index, 300); UpdateAutoRefreshTimer(); ShowToast(L"Auto-Refresh set to 5 min."); }
+                    else if (cmd == 24) { m_tabs->SetTabAutoRefresh(hit.index, 900); UpdateAutoRefreshTimer(); ShowToast(L"Auto-Refresh set to 15 min."); }
                     else if (cmd >= 30 && static_cast<size_t>(cmd - 30) < ws_all.size()) MoveTabToWorkspace(hit.index, ws_all[static_cast<size_t>(cmd - 30)]);
                     else if (cmd == 10) { m_tabs->SetTabGroup(hit.index, L"Work", 0x818CF8u); LayoutControls(); InvalidateAllChrome(); }
                     else if (cmd == 11) { m_tabs->SetTabGroup(hit.index, L"Media", 0xFB7185u); LayoutControls(); InvalidateAllChrome(); }
@@ -3770,9 +3804,14 @@ private:
                 KillTimer(m_hwnd, kSuggestTimerId);
                 if (m_loadTimerActive) KillTimer(m_hwnd, kLoadAnimTimerId);
                 if (m_tabAnimActive) KillTimer(m_hwnd, kTabAnimTimerId);
+                if (m_autoRefreshTimerActive) KillTimer(m_hwnd, kAutoRefreshTimerId);
                 if (m_hoverPreview) DestroyWindow(m_hoverPreview);
                 if (m_qlAddWnd) DestroyWindow(m_qlAddWnd);
                 m_appMenu.Hide();
+                m_autoPopup.Hide();
+                m_tabHoverCard.Hide();
+                m_quickNotes.Hide();
+                m_toast.Hide();
                 m_tabs.reset();
                 m_renderer.ReleaseResources();
                 ScheduleConfigSave();
@@ -3789,7 +3828,6 @@ private:
     static LRESULT CALLBACK QuickLinkEditProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         auto* self = reinterpret_cast<BrowserWindow*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
         if (!self) return DefWindowProcW(hwnd, msg, wp, lp);
-        if (msg == WM_CHAR && (wp == VK_RETURN || wp == VK_ESCAPE)) return 0;
         if (msg == WM_CHAR && (wp == VK_RETURN || wp == VK_ESCAPE || wp == VK_TAB)) return 0;
         if (msg == WM_KEYDOWN) {
             if (wp == VK_RETURN) { self->SaveQuickLinkFromPopup(); return 0; }
@@ -4127,6 +4165,7 @@ private:
     std::wstring m_updateStageText;
     std::wstring m_updateErrorText;
     bool m_tabAnimActive = false;
+    bool m_autoRefreshTimerActive = false;
     bool m_configDirty = false;
     bool m_lastPermBannerVisible = false;
     bool m_lastAudibleVisible = false;
@@ -4139,6 +4178,7 @@ private:
     bool m_lastBlockedBadge = false;
     int m_dragTabIndex = -1;
     float m_dragStartX = 0.0f;
+    float m_dragStartY = 0.0f;
     float m_tabScrollX = 0.0f;
     float m_vertTabScrollY = 0.0f;
     float m_sidebarAnimW = 0.0f;

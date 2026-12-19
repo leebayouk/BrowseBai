@@ -656,7 +656,7 @@ void QuickNotesPopup::Toggle(HINSTANCE hInst, HWND owner, float dpi_scale,
         wc.lpfnWndProc = WndProc;
         wc.hInstance = hInst;
         wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-        wc.hbrBackground = CreateSolidBrush(RGB(20, 28, 43));
+        wc.hbrBackground = nullptr;
         wc.lpszClassName = kNotesClassName;
         RegisterClassExW(&wc);
 
@@ -712,6 +712,15 @@ LRESULT CALLBACK QuickNotesPopup::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM
     if (!self) return DefWindowProcW(hwnd, msg, wp, lp);
 
     switch (msg) {
+        case WM_ERASEBKGND: {
+            if (self->m_bgBrush) {
+                RECT rc{};
+                GetClientRect(hwnd, &rc);
+                FillRect(reinterpret_cast<HDC>(wp), &rc, self->m_bgBrush);
+                return 1;
+            }
+            return 0;
+        }
         case WM_SIZE: {
             if (self->m_edit) {
                 RECT rc{};
@@ -864,7 +873,7 @@ void ToastPopup::Show(HINSTANCE hInst, HWND owner, float dpi_scale, uint32_t acc
         RegisterClassExW(&wc);
 
         m_hwnd = CreateWindowExW(
-            WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+            WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
             kToastClassName, L"",
             WS_POPUP,
             0, 0, m_width, m_height, owner, nullptr, hInst, this);
@@ -880,7 +889,7 @@ void ToastPopup::Show(HINSTANCE hInst, HWND owner, float dpi_scale, uint32_t acc
              rc.bottom - m_height - bottom_offset_px};
     ClientToScreen(owner, &br);
 
-    SetWindowPos(m_hwnd, HWND_TOPMOST, br.x, br.y, m_width, m_height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    SetWindowPos(m_hwnd, HWND_TOP, br.x, br.y, m_width, m_height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     InvalidateRect(m_hwnd, nullptr, FALSE);
     KillTimer(m_hwnd, kToastHideTimerId);
     SetTimer(m_hwnd, kToastHideTimerId, 2600, nullptr);

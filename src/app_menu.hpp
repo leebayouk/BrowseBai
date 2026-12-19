@@ -58,6 +58,7 @@ struct AppMenuState {
     std::wstring active_workspace;
     int64_t combined_ram_bytes = 0;
     int zoom_percent = 100;
+    int default_zoom_percent = 100;
     float dpi_scale = 1.0f;
     uint32_t accent_rgb = 0x38BDF8u;
 };
