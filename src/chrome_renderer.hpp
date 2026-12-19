@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "core_logic.hpp"
+#include "chrome_layout.hpp"
 #include "extension_store.hpp"
 #include "tab_manager.hpp"
 
@@ -43,6 +44,8 @@ enum class HitKind {
     Settings,
     AppMenu,
     PinnedExtension,
+    ExtensionsOverflow,
+    UrlBar,
     UpdateInstall,
     UpdateSettings,
     UpdateDismiss,
@@ -167,6 +170,9 @@ struct ChromeRenderState {
     std::wstring perm_prompt_text;
     std::wstring hover_url;
     HitRegion hover{};
+    HitKind pressed_kind = HitKind::None;
+    int pressed_index = -1;
+    std::wstring active_url_text;
     const TabManager* tabs = nullptr;
     const std::vector<DetectedExtension>* detected_extensions = nullptr;
     const std::vector<PinnedExtBadge>* pinned_extensions = nullptr;
@@ -197,7 +203,10 @@ public:
     void ReleaseOffscreenStrips();
 
     const ChromeLayoutMetrics& Metrics() const { return m_metrics; }
-    int TopChromeTotalHeight(bool is_fullscreen, bool show_bm, bool has_update, bool has_perm, bool has_prompt, bool find_visible) const;
+    int TopChromeTotalHeight(bool is_fullscreen, bool show_bm, bool has_update,
+                             bool has_perm, bool has_prompt, bool find_visible,
+                             bool vertical_tabs = false) const;
+    ChromeLayoutResult ComputeLayout(const ChromeRenderState& state, int edit_h_px = 20) const;
     int BookmarksBarTopY() const { return m_metrics.chrome_h; }
     int UpdateBarTopY(bool show_bm) const;
     int PermBarTopY(bool show_bm, bool has_update) const;
@@ -233,6 +242,7 @@ private:
     void PaintStripCached(HDC paint_dc, OffscreenStrip& strip, int dest_y, int w, int strip_h,
                           const std::function<void()>& draw_fn);
     void DrawGlyph(HitKind kind, const D2D1_RECT_F& r, ID2D1Brush* brush, bool state_flag = false);
+    IDWriteTextLayout* GetOrCreateTextLayout(const std::wstring& text, IDWriteTextFormat* fmt, float max_w, float max_h);
     void DrawSecurityIcon(UrlSecurityKind sec, const D2D1_RECT_F& r);
     void DrawShieldBadge(const D2D1_RECT_F& r, bool enabled, int blocked_count, bool hovered);
     void DrawStartTileIcon(int tile_idx, const D2D1_RECT_F& r, ID2D1Brush* brush);
@@ -295,6 +305,7 @@ private:
     bool m_wallpaperAttempted = false;
     bool m_brandLogoAttempted = false;
     std::unordered_map<int, float> m_tabAnimX;
+    std::unordered_map<std::wstring, Microsoft::WRL::ComPtr<IDWriteTextLayout>> m_textLayoutCache;
     HitKind m_lastHoverKind = HitKind::None;
     int m_lastHoverIdx = -1;
     float m_hoverAlpha = 0.0f;

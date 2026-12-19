@@ -854,6 +854,39 @@ private:
         return ClampDefaultZoom(m_config.default_zoom);
     }
 
+    int MeasureEditTextHeight() const {
+        const int fallback = static_cast<int>(std::lround(19.0f * m_renderer.Metrics().scale));
+        if (!m_hwnd || !m_editFont) return fallback;
+        HDC dc = GetDC(m_hwnd);
+        if (!dc) return fallback;
+        HGDIOBJ old_f = SelectObject(dc, m_editFont);
+        TEXTMETRICW tm{};
+        const BOOL ok = GetTextMetricsW(dc, &tm);
+        SelectObject(dc, old_f);
+        ReleaseDC(m_hwnd, dc);
+        return ok ? std::max<int>(14, static_cast<int>(tm.tmHeight) + 2) : fallback;
+    }
+
+    void FocusUrlEdit() {
+        if (m_isFullscreen || !m_urlEdit) return;
+        if (!IsWindowVisible(m_urlEdit)) ShowWindow(m_urlEdit, SW_SHOW);
+        SetFocus(m_urlEdit);
+        SendMessageW(m_urlEdit, EM_SETSEL, 0, -1);
+        InvalidateAllChrome();
+    }
+
+    void SyncUrlEditVisibility() {
+        if (!m_urlEdit || m_isFullscreen) return;
+        const bool focused = (GetFocus() == m_urlEdit);
+        const bool is_start = (m_tabs && m_tabs->ActiveTab() && m_tabs->ActiveTab()->is_native_start);
+        const bool want_show = focused || is_start;
+        if (want_show && !IsWindowVisible(m_urlEdit)) {
+            ShowWindow(m_urlEdit, SW_SHOW);
+        } else if (!want_show && IsWindowVisible(m_urlEdit)) {
+            ShowWindow(m_urlEdit, SW_HIDE);
+        }
+    }
+
     bool ShowZoomPill() const {
         return m_tabs && ShouldShowZoomPill(m_tabs->ActiveZoomFactor(), ActiveTabBaselineZoom());
     }
@@ -909,6 +942,9 @@ private:
         st.quick_link_icons = &m_quickLinkIcons;
         st.hover_url = m_hoverPreviewUrl;
         st.hover = m_hover;
+        st.pressed_kind = m_pressedKind;
+        st.pressed_index = m_pressedIndex;
+        st.active_url_text = (m_tabs && m_tabs->ActiveTab() && !m_tabs->ActiveTab()->is_native_start) ? m_tabs->ActiveTab()->url : L"";
         st.tabs = m_tabs.get();
         st.detected_extensions = &m_detectedExtensions;
         return st;
@@ -1347,7 +1383,8 @@ private:
     }
 
     void CreateChildControls() {
-        m_editBgBrush = CreateSolidBrush(RGB(35, 47, 68));
+        m_editBgBrush = CreateSolidBrush(RGB(34, 48, 71));
+        m_filterBgBrush = CreateSolidBrush(RGB(30, 41, 59));
         m_hoverBgBrush = CreateSolidBrush(RGB(20, 26, 36));
         RecreateEditFonts();
 
@@ -2573,11 +2610,7 @@ private:
             m_tabs->OpenOrFocusInternalTab(kTasksUrlW);
             return true;
         }
-        if (vk == VK_F6 && !m_isFullscreen && m_urlEdit) {
-            SetFocus(m_urlEdit);
-            SendMessageW(m_urlEdit, EM_SETSEL, 0, -1);
-            return true;
-        }
+        if (vk == VK_F6 && !m_isFullscreen && m_urlEdit) { FocusUrlEdit(); return true; }
         if (!ctrl && (GetKeyState(VK_MENU) & 0x8000) && m_tabs) {
             if (vk == VK_LEFT) { m_tabs->GoBack(); return true; }
             if (vk == VK_RIGHT) { m_tabs->GoForward(); return true; }
@@ -2623,11 +2656,7 @@ private:
             return true;
         }
         if (vk == 'W' && !shift) { m_tabs->CloseTab(m_tabs->ActiveIndex()); return true; }
-        if (vk == 'L' && !m_isFullscreen && m_urlEdit) {
-            SetFocus(m_urlEdit);
-            SendMessageW(m_urlEdit, EM_SETSEL, 0, -1);
-            return true;
-        }
+        if (vk == 'L' && !m_isFullscreen && m_urlEdit) { FocusUrlEdit(); return true; }
         if (vk == 'F' && !m_isFullscreen) { SetFindBarVisible(true); return true; }
         if (vk == 'H' && !m_isFullscreen) { m_tabs->OpenOrFocusInternalTab(kHistoryUrlW); return true; }
         if (vk == 'J' && !m_isFullscreen) { m_tabs->OpenOrFocusInternalTab(kDownloadsUrlW); return true; }
@@ -2764,6 +2793,7 @@ private:
         if (const auto* tab = m_tabs->ActiveTab()) {
             m_suppressAutoChange = true;
             SetWindowTextW(m_urlEdit, tab->url == kNewTabUrlW ? L"" : tab->url.c_str());
+        SyncUrlEditVisibility();
             m_suppressAutoChange = false;
         }
     }
@@ -2787,45 +2817,49 @@ private:
             return;
         }
 
-        const auto& m = m_renderer.Metrics();
-        const float s = m.scale;
-        const int left_controls = m.url_left;
-        const int right_controls = m_renderer.RightToolbarWidth(ShowZoomPill(), m_tabs && m_tabs->HasAnyAudibleTab(), m_pinnedBadges.size());
-        // Leave room on the left of the URL pill for the HTTPS lock + Ad Shield badge
-        const int blk_cnt = m_tabs ? m_tabs->ActiveTabBlockedCount() : 0;
-        const int edit_left = left_controls + m_renderer.UrlEditLeftInset(blk_cnt);
-        const int edit_w = std::max<int>(100, w - edit_left - right_controls - static_cast<int>(std::lround(12.0f * s)));
-        const int edit_h = static_cast<int>(std::lround(20.0f * s));
+        const float s = m_renderer.Metrics().scale;
+        const int edit_h = MeasureEditTextHeight();
+        const ChromeLayoutResult lay = m_renderer.ComputeLayout(BuildRenderState(), edit_h);
         if (m_urlEdit) {
-            MoveWindow(m_urlEdit, edit_left, m.tab_bar_h + (m.nav_bar_h - edit_h) / 2, edit_w, edit_h, TRUE);
+            MoveWindow(m_urlEdit,
+                       static_cast<int>(std::lround(lay.url_edit.left)),
+                       static_cast<int>(std::lround(lay.url_edit.top)),
+                       std::max<int>(60, static_cast<int>(std::lround(lay.url_edit.Width()))),
+                       std::max<int>(14, static_cast<int>(std::lround(lay.url_edit.Height()))),
+                       TRUE);
+            SyncUrlEditVisibility();
         }
-
         if (m_findEdit && m_findVisible) {
-            const int fx = std::max<int>(16, w - static_cast<int>(std::lround(340.0f * s)));
-            const int fy = m_renderer.FindBarTopY(m_config.show_bookmarks_bar, HasUpdateBanner(), HasPermissionBanner(), HasExtensionPromptBar());
-            MoveWindow(m_findEdit, fx + static_cast<int>(10.0f * s), fy + (m.find_bar_h - edit_h) / 2,
-                       static_cast<int>(std::lround(210.0f * s)), edit_h, TRUE);
+            MoveWindow(m_findEdit,
+                       static_cast<int>(std::lround(lay.find_edit.left)),
+                       static_cast<int>(std::lround(lay.find_edit.top)),
+                       std::max<int>(60, static_cast<int>(std::lround(lay.find_edit.Width()))),
+                       std::max<int>(14, static_cast<int>(std::lround(lay.find_edit.Height()))),
+                       TRUE);
         }
-
-        const int top_h = m_renderer.TopChromeTotalHeight(false, m_config.show_bookmarks_bar, HasUpdateBanner(), HasPermissionBanner(), HasExtensionPromptBar(), m_findVisible);
-        const int bot_h = m_renderer.BottomChromeHeight(false, m_tabs && m_tabs->HasActiveDownloadBar());
-        const int left_w = static_cast<int>(std::lround(m_sidebarAnimW));
+        const int left_w = lay.left_rail_w;
         if (m_vertFilterEdit) {
             const bool show_vf = m_config.vertical_tabs_enabled && !m_config.sidebar_collapsed &&
                                  left_w >= static_cast<int>(std::lround(140.0f * s));
             if (show_vf) {
-                const int vf_x = static_cast<int>(std::lround(14.0f * s));
-                const int vf_y = top_h + static_cast<int>(std::lround(45.0f * s));
-                const int vf_w = std::max<int>(40, left_w - static_cast<int>(std::lround(28.0f * s)));
-                const int vf_h = static_cast<int>(std::lround(20.0f * s));
-                MoveWindow(m_vertFilterEdit, vf_x, vf_y, vf_w, vf_h, TRUE);
+                MoveWindow(m_vertFilterEdit,
+                           static_cast<int>(std::lround(lay.vert_filter_edit.left)),
+                           static_cast<int>(std::lround(lay.vert_filter_edit.top)),
+                           std::max<int>(40, static_cast<int>(std::lround(lay.vert_filter_edit.Width()))),
+                           std::max<int>(14, static_cast<int>(std::lround(lay.vert_filter_edit.Height()))),
+                           TRUE);
                 if (!IsWindowVisible(m_vertFilterEdit)) ShowWindow(m_vertFilterEdit, SW_SHOW);
             } else if (IsWindowVisible(m_vertFilterEdit)) {
                 ShowWindow(m_vertFilterEdit, SW_HIDE);
             }
         }
         if (m_tabs) {
-            RECT vp{left_w, top_h, std::max<int>(left_w + 1, w), std::max<int>(top_h + 1, h - bot_h)};
+            RECT vp{
+                static_cast<LONG>(std::lround(lay.viewport.left)),
+                static_cast<LONG>(std::lround(lay.viewport.top)),
+                static_cast<LONG>(std::lround(lay.viewport.right)),
+                static_cast<LONG>(std::lround(lay.viewport.bottom))
+            };
             m_tabs->ResizeViewport(vp);
         }
         m_renderer.RebuildHitRegions(BuildRenderState());
@@ -2929,7 +2963,8 @@ private:
                     if (top) return HTTOP;
                     if (bottom) return HTBOTTOM;
                 }
-                if (pt.y < m_renderer.Metrics().tab_bar_h) {
+                const int cap_h = m_config.vertical_tabs_enabled ? static_cast<int>(std::lround(40.0f * m_renderer.Metrics().scale)) : m_renderer.Metrics().tab_bar_h;
+                if (pt.y < cap_h) {
                     const auto hit = m_renderer.HitTestPoint(static_cast<float>(pt.x), static_cast<float>(pt.y));
                     if (hit.kind == HitKind::None) return HTCAPTION;
                 }
@@ -3009,6 +3044,9 @@ private:
                 const float px = static_cast<float>(GET_X_LPARAM(lp));
                 const float py = static_cast<float>(GET_Y_LPARAM(lp));
                 const auto hit = m_renderer.HitTestPoint(px, py);
+                m_pressedKind = hit.kind;
+                m_pressedIndex = hit.index;
+                if (hit.kind != HitKind::None) InvalidateAllChrome();
                 if (hit.kind == HitKind::SplitDivider && m_tabs && m_tabs->HasSplitView()) {
                     m_isDraggingSplit = true;
                     SetCapture(m_hwnd);
@@ -3112,6 +3150,8 @@ private:
             }
 
             case WM_CAPTURECHANGED:
+                m_pressedKind = HitKind::None;
+                m_pressedIndex = -1;
                 m_dragTabIndex = -1;
                 m_isDraggingTab = false;
                 m_isDraggingSplit = false;
@@ -3349,6 +3389,8 @@ private:
 
             case WM_LBUTTONUP: {
                 if (GetCapture() == m_hwnd) ReleaseCapture();
+                m_pressedKind = HitKind::None;
+                m_pressedIndex = -1;
                 const bool was_dragging = m_isDraggingTab || m_isDraggingSplit;
                 m_dragTabIndex = -1;
                 m_isDraggingTab = false;
@@ -3391,9 +3433,8 @@ private:
                 } else if (hit.kind == HitKind::AppMenu) {
                     m_sounds.Play(UiSoundKind::Click);
                     ShowAppMenuAt(hit.rect);
-                } else if (hit.kind == HitKind::StartSearch && m_urlEdit) {
-                    SetFocus(m_urlEdit);
-                    SendMessageW(m_urlEdit, EM_SETSEL, 0, -1);
+                } else if ((hit.kind == HitKind::StartSearch || hit.kind == HitKind::UrlBar) && m_urlEdit) {
+                    FocusUrlEdit();
                 } else if (hit.kind == HitKind::StartNavTile && m_tabs) {
                     switch (hit.index) {
                         case 0: m_tabs->OpenOrFocusInternalTab(kBookmarksUrlW); break;
@@ -3471,8 +3512,8 @@ private:
                 const int code = HIWORD(wp);
                 if (cid == kUrlEditId) {
                     if (code == EN_CHANGE) UpdateAutocomplete();
-                    else if (code == EN_SETFOCUS) InvalidateAllChrome();
-                    else if (code == EN_KILLFOCUS) { HideAutocomplete(); InvalidateAllChrome(); }
+                    else if (code == EN_SETFOCUS) { SyncUrlEditVisibility(); InvalidateAllChrome(); }
+                    else if (code == EN_KILLFOCUS) { HideAutocomplete(); SyncUrlEditVisibility(); InvalidateAllChrome(); }
                 } else if (cid == kVertFilterEditId) {
                     if (code == EN_CHANGE && m_vertFilterEdit) {
                         wchar_t buf[256]{};
@@ -3491,8 +3532,13 @@ private:
             case WM_CTLCOLOREDIT:
             case WM_CTLCOLORLISTBOX: {
                 HDC hdc = reinterpret_cast<HDC>(wp);
+                HWND ctrl = reinterpret_cast<HWND>(lp);
                 SetTextColor(hdc, RGB(226, 232, 240));
-                SetBkColor(hdc, RGB(35, 47, 68));
+                if (ctrl == m_vertFilterEdit && m_filterBgBrush) {
+                    SetBkColor(hdc, RGB(30, 41, 59));
+                    return reinterpret_cast<LRESULT>(m_filterBgBrush);
+                }
+                SetBkColor(hdc, RGB(34, 48, 71));
                 return reinterpret_cast<LRESULT>(m_editBgBrush);
             }
 
@@ -3817,6 +3863,7 @@ private:
                 ScheduleConfigSave();
                 FlushConfigSave();
                 if (m_editBgBrush) DeleteObject(m_editBgBrush);
+                if (m_filterBgBrush) DeleteObject(m_filterBgBrush);
                 if (m_hoverBgBrush) DeleteObject(m_hoverBgBrush);
                 if (m_editFont) DeleteObject(m_editFont);
                 PostQuitMessage(0);
@@ -4143,6 +4190,7 @@ private:
     WNDPROC m_origFindProc = nullptr;
     WNDPROC m_origVertFilterProc = nullptr;
     HBRUSH m_editBgBrush = nullptr;
+    HBRUSH m_filterBgBrush = nullptr;
     HBRUSH m_hoverBgBrush = nullptr;
     HFONT m_editFont = nullptr;
     UINT m_dpi = 96;
@@ -4204,6 +4252,8 @@ private:
     AppConfig m_config;
     std::unique_ptr<TabManager> m_tabs;
     HitRegion m_hover{};
+    HitKind m_pressedKind = HitKind::None;
+    int m_pressedIndex = -1;
 
     UpdateCheckResult m_lastUpdate;
     std::wstring m_bannerNotice;

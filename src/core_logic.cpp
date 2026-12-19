@@ -2265,4 +2265,12 @@ bool ShouldShowZoomPill(double active_zoom, double baseline_zoom) {
     return std::abs(active_zoom - baseline_zoom) > 0.01;
 }
 
+
+bool ShouldPersistZoomEvent(bool is_navigating, bool is_loading, bool is_internal,
+                            uint64_t now_ms, uint64_t suppress_until_ms) {
+    if (is_navigating || is_loading || is_internal) return false;
+    if (suppress_until_ms > 0 && now_ms < suppress_until_ms) return false;
+    return true;
+}
+
 } // namespace browsebai

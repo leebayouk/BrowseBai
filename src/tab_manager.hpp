@@ -107,6 +107,8 @@ struct BrowserTab {
     bool is_playing_audio = false;
     bool is_muted = false;
     double zoom_factor = 1.0;
+    bool is_navigating = false;
+    uint64_t suppress_zoom_until_ms = 0;
     uint64_t last_active_ms = 0;
     int blocked_count = 0;
     std::vector<std::string> blocked_domains;

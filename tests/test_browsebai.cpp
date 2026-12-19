@@ -10,6 +10,7 @@
 #include "internal_pages.hpp"
 #include "ui_sounds.hpp"
 #include "runtime_check.hpp"
+#include "chrome_layout.hpp"
 
 using namespace browsebai;
 
@@ -906,6 +907,61 @@ int main() {
     assert(bm_fly221.find("function escJsAttr(") != std::string::npos);
     assert(bm_fly221.find("escJsAttr(b.url)") != std::string::npos);
 
-    std::cout << "All BrowseBai v2.2.1 pure-logic tests passed (79 suites).\n";
+    
+    // 80. v2.3.0: ShouldPersistZoomEvent blocks WebView2 reload/navigation resets & async put_ZoomFactor echoes
+    assert(!ShouldPersistZoomEvent(true, false, false, 1000, 0));
+    assert(!ShouldPersistZoomEvent(false, true, false, 1000, 0));
+    assert(!ShouldPersistZoomEvent(false, false, true, 1000, 0));
+    assert(!ShouldPersistZoomEvent(false, false, false, 1000, 1200));
+    assert(ShouldPersistZoomEvent(false, false, false, 1300, 1200));
+    assert(ShouldPersistZoomEvent(false, false, false, 1000, 0));
+
+    // 81. v2.3.0: SplitUrlForDomainHighlight & SnapHalfPx
+    assert(SnapHalfPx(38.0f) == 38.5f);
+    assert(SnapHalfPx(38.7f) == 38.5f);
+    const auto uh1 = SplitUrlForDomainHighlight("https://github.com/leebayouk/BrowseBai");
+    assert(uh1.prefix == "https://" && uh1.domain == "github.com" && uh1.suffix == "/leebayouk/BrowseBai");
+    const auto uh2 = SplitUrlForDomainHighlight("https://example.org");
+    assert(uh2.prefix == "https://" && uh2.domain == "example.org" && uh2.suffix.empty());
+
+    // 82. v2.3.0: ComputeChromeLayout at 100%, 125%, 150% DPI & single-row Vertical Tabs top bar
+    for (float sc : {1.0f, 1.25f, 1.5f}) {
+        ChromeLayoutInput li;
+        li.width = 1440; li.height = 900; li.scale = sc;
+        li.vertical_tabs_enabled = false;
+        const auto h_res = ComputeChromeLayout(li);
+        assert(h_res.tab_bar_h > 0 && h_res.nav_bar_y == h_res.tab_bar_h);
+        assert(h_res.url_pill.Width() >= 220.0f * sc);
+        assert(h_res.url_edit.left > h_res.url_pill.left && h_res.url_edit.right <= h_res.url_pill.right);
+
+        li.vertical_tabs_enabled = true;
+        li.sidebar_width_px = static_cast<int>(std::lround(224.0f * sc));
+        const auto v_res = ComputeChromeLayout(li);
+        assert(v_res.tab_bar_h == 0 && v_res.nav_bar_y == 0);
+        assert(v_res.top_total_h < h_res.top_total_h);
+        assert(v_res.rail_top_y == v_res.nav_bar_h);
+        assert(v_res.rail_workspace_pill.bottom < static_cast<float>(li.height));
+    }
+
+    // 83. v2.3.0: Responsive toolbar overflow on narrow windows protects URL bar width
+    {
+        ChromeLayoutInput narrow;
+        narrow.width = 640; narrow.height = 720; narrow.scale = 1.0f;
+        narrow.pinned_ext_count = 6;
+        narrow.show_zoom_pill = true;
+        narrow.has_audible_tab = true;
+        const auto nr = ComputeChromeLayout(narrow);
+        assert(nr.has_overflow_ext);
+        assert(nr.visible_pinned_ext_count < 6);
+        assert(nr.url_pill.Width() >= 120.0f);
+    }
+
+    // 84. v2.3.0: Unified ThemeTokens 4-tier dark slate elevation hierarchy
+    assert(kThemeTokens.base_bg == 0x0F172Au);
+    assert(kThemeTokens.rail_bg == 0x141C2Bu);
+    assert(kThemeTokens.bar_bg == 0x182234u);
+    assert(kThemeTokens.pill_bg == 0x223047u);
+
+    std::cout << "All BrowseBai v2.3.0 pure-logic tests passed (84 suites).\n";
     return 0;
 }

@@ -310,4 +310,8 @@ int ResolveBookmarkDeleteIndex(std::string_view value, const std::vector<std::st
 float ComputeSplitRatioFromPointer(float pointer_x, float viewport_left, float viewport_width);
 bool ShouldShowZoomPill(double active_zoom, double baseline_zoom);
 
+
+bool ShouldPersistZoomEvent(bool is_navigating, bool is_loading, bool is_internal,
+                            uint64_t now_ms, uint64_t suppress_until_ms);
+
 } // namespace browsebai

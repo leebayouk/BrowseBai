@@ -860,7 +860,7 @@ std::string BuildToolbarFlyoutHtml(std::string_view kind, const UiPageSnapshot& 
     std::ostringstream h;
     h << "<!doctype html><html lang='en'><head><meta charset='utf-8'>"
       << "<style>"
-      << ":root{--bg:#121824;--card:#171f2e;--card2:#1c2638;--bd:#243044;--tx:#e2e8f0;--mu:#94a3b8;--ac:" << acc << ";--ok:#34d399;--dg:#f43f5e}"
+      << ":root{--bg:#141c2b;--card:#182234;--card2:#223047;--bd:#293548;--tx:#e2e8f0;--mu:#94a3b8;--ac:" << acc << ";--ok:#34d399;--dg:#f43f5e}"
       << "*{box-sizing:border-box;margin:0;padding:0;font-family:'Segoe UI',system-ui,sans-serif}"
       << "body{background:var(--bg);color:var(--tx);width:100%;overflow-x:hidden;user-select:none}"
       << ".wrap{display:flex;flex-direction:column;min-height:130px;max-height:470px}"

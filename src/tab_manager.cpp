@@ -840,6 +840,7 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
                 const std::string init_host = tab->is_internal_page ? std::string{} : ExtractHost(WideToUtf8(tab->url));
                 tab->zoom_factor = tab->is_internal_page ? 1.0 : ResolveZoomForHost(init_host, m_config.default_zoom, m_config.zoom_by_host);
                 m_applyingZoom = true;
+                tab->suppress_zoom_until_ms = GetTickCount64() + 350;
                 controller->put_ZoomFactor(tab->zoom_factor);
                 m_applyingZoom = false;
             }
@@ -871,18 +872,37 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
                             double z = 1.0;
                             if (SUCCEEDED(sender->get_ZoomFactor(&z))) {
                                 const double rounded = ClampZoomFactor(std::round(z * 100.0) / 100.0);
-                                t->zoom_factor = rounded;
-                                if (!m_applyingZoom && !t->is_internal_page && !t->is_native_start) {
-                                    const std::string host = ExtractHost(WideToUtf8(t->url));
-                                    if (!host.empty()) {
-                                        const double def_z = ClampDefaultZoom(m_config.default_zoom);
-                                        if (std::abs(rounded - def_z) <= 0.005) {
-                                            m_config.zoom_by_host.erase(host);
-                                        } else {
-                                            m_config.zoom_by_host[host] = rounded;
+                                const uint64_t now_ms = GetTickCount64();
+                                const bool is_int = t->is_internal_page || t->is_native_start;
+                                if (m_applyingZoom || !ShouldPersistZoomEvent(t->is_navigating, t->is_loading, is_int, now_ms, t->suppress_zoom_until_ms)) {
+                                    // WebView2 resets ZoomFactor to 1.0 during reloads/navigations; immediately restore saved host zoom
+                                    if (!m_applyingZoom && !is_int && (t->is_navigating || t->is_loading)) {
+                                        const std::string host = ExtractHost(WideToUtf8(t->url));
+                                        const double target_z = ResolveZoomForHost(host, m_config.default_zoom, m_config.zoom_by_host);
+                                        if (std::abs(rounded - target_z) > 0.005) {
+                                            t->zoom_factor = target_z;
+                                            t->suppress_zoom_until_ms = now_ms + 350;
+                                            m_applyingZoom = true;
+                                            sender->put_ZoomFactor(target_z);
+                                            m_applyingZoom = false;
+                                            NotifyChanged(false);
+                                            return S_OK;
                                         }
-                                        if (m_onConfigDirty) m_onConfigDirty();
                                     }
+                                    t->zoom_factor = rounded;
+                                    NotifyChanged(false);
+                                    return S_OK;
+                                }
+                                t->zoom_factor = rounded;
+                                const std::string host = ExtractHost(WideToUtf8(t->url));
+                                if (!host.empty()) {
+                                    const double def_z = ClampDefaultZoom(m_config.default_zoom);
+                                    if (std::abs(rounded - def_z) <= 0.005) {
+                                        m_config.zoom_by_host.erase(host);
+                                    } else {
+                                        m_config.zoom_by_host[host] = rounded;
+                                    }
+                                    if (m_onConfigDirty) m_onConfigDirty();
                                 }
                                 NotifyChanged(false);
                             }
@@ -1378,6 +1398,7 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
                                 t->is_internal_page = false;
                             }
                         }
+                        t->is_navigating = true;
                         t->is_loading = true;
                         t->blocked_count = 0; t->blocked_domains.clear(); t->reader_mode = false;
                         NotifyChanged(true);
@@ -1469,13 +1490,17 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
                         if (!t->is_internal_page && t->controller) {
                             const std::string host = ExtractHost(WideToUtf8(t->url));
                             const double target_z = ResolveZoomForHost(host, m_config.default_zoom, m_config.zoom_by_host);
-                            if (std::abs(t->zoom_factor - target_z) > 0.005) {
+                            double actual_z = t->zoom_factor;
+                            t->controller->get_ZoomFactor(&actual_z);
+                            if (std::abs(actual_z - target_z) > 0.005 || std::abs(t->zoom_factor - target_z) > 0.005) {
                                 t->zoom_factor = target_z;
+                                t->suppress_zoom_until_ms = GetTickCount64() + 350;
                                 m_applyingZoom = true;
                                 t->controller->put_ZoomFactor(target_z);
                                 m_applyingZoom = false;
                             }
                         }
+                        t->is_navigating = false;
                         FetchFaviconForTab(tab_id);
                         NotifyChanged(true);
                         return S_OK;
@@ -1745,6 +1770,7 @@ void TabManager::ReloadOrStop() {
     } else if (tab->is_loading) {
         tab->webview->Stop();
     } else {
+        tab->is_navigating = true;
         tab->webview->Reload();
     }
 }
@@ -1778,6 +1804,7 @@ void TabManager::LayoutVisibleControllers() {
                 const double tz = ResolveZoomForHost(ExtractHost(WideToUtf8(tab->url)), m_config.default_zoom, m_config.zoom_by_host);
                 if (std::abs(tab->zoom_factor - tz) > 0.005) {
                     tab->zoom_factor = tz;
+                    tab->suppress_zoom_until_ms = GetTickCount64() + 350;
                     m_applyingZoom = true;
                     tab->controller->put_ZoomFactor(tz);
                     m_applyingZoom = false;
@@ -3071,6 +3098,7 @@ void TabManager::AdjustZoom(double delta) {
     if (!tab || !tab->controller) return;
     const double next_z = ClampZoomFactor(std::round((tab->zoom_factor + delta) * 100.0) / 100.0);
     tab->zoom_factor = next_z;
+    tab->suppress_zoom_until_ms = GetTickCount64() + 350;
     m_applyingZoom = true;
     tab->controller->put_ZoomFactor(next_z);
     m_applyingZoom = false;
@@ -3095,6 +3123,7 @@ void TabManager::ResetZoom() {
     if (!tab || !tab->controller) return;
     const double def_z = tab->is_internal_page ? 1.0 : ClampDefaultZoom(m_config.default_zoom);
     tab->zoom_factor = def_z;
+    tab->suppress_zoom_until_ms = GetTickCount64() + 350;
     m_applyingZoom = true;
     tab->controller->put_ZoomFactor(def_z);
     m_applyingZoom = false;
@@ -3116,6 +3145,7 @@ void TabManager::SetDefaultZoom(double factor) {
         const std::string host = ExtractHost(WideToUtf8(tab->url));
         if (!m_config.zoom_by_host.contains(host)) {
             tab->zoom_factor = m_config.default_zoom;
+            tab->suppress_zoom_until_ms = GetTickCount64() + 350;
             m_applyingZoom = true;
             tab->controller->put_ZoomFactor(tab->zoom_factor);
             m_applyingZoom = false;
@@ -3134,6 +3164,7 @@ void TabManager::ClearSiteZoom(const std::string& host) {
         if (!tab || !tab->controller || tab->is_internal_page || tab->is_native_start) continue;
         if (ExtractHost(WideToUtf8(tab->url)) == host) {
             tab->zoom_factor = def_z;
+            tab->suppress_zoom_until_ms = GetTickCount64() + 350;
             m_applyingZoom = true;
             tab->controller->put_ZoomFactor(def_z);
             m_applyingZoom = false;
