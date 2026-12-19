@@ -4282,7 +4282,7 @@ private:
     mutable std::string m_cachedSearchEngineId;
     mutable std::wstring m_cachedSearchEngineNameW;
     mutable std::wstring m_cachedSecUrlW;
-    mutable UrlSecurity m_cachedSecKind = UrlSecurity::Neutral;
+    mutable UrlSecurityKind m_cachedSecKind = UrlSecurityKind::Internal;
     float m_tabScrollX = 0.0f;
     float m_vertTabScrollY = 0.0f;
     float m_sidebarAnimW = 0.0f;
