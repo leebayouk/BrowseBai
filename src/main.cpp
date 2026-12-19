@@ -3672,19 +3672,9 @@ private:
                         m_config.last_update_attempt_tag.clear();
                         ScheduleConfigSave();
                     }
-                    if (info->finished) {
-                        LayoutControls();
-                        InvalidateAllChrome();
-                        if (m_tabs) m_tabs->PushSnapshotToInternalTabs();
-                    } else {
-                        StartTabAnimTimer();
-                        InvalidateAllChrome();
-                        const uint64_t now_ms = GetTickCount64();
-                        if (m_tabs && (now_ms - m_lastUpdatePushMs) >= 250ULL) {
-                            m_lastUpdatePushMs = now_ms;
-                            m_tabs->PushSnapshotToInternalTabs();
-                        }
-                    }
+                    LayoutControls();
+                    InvalidateAllChrome();
+                    if (m_tabs) m_tabs->PushSnapshotToInternalTabs();
                 }
                 return 0;
             }
@@ -3720,9 +3710,19 @@ private:
                         m_lastUpdate.message = info->stage_text;
                         m_bannerNotice = info->stage_text;
                     }
-                    LayoutControls();
-                    InvalidateAllChrome();
-                    if (m_tabs) m_tabs->PushSnapshotToInternalTabs();
+                    if (info->finished) {
+                        LayoutControls();
+                        InvalidateAllChrome();
+                        if (m_tabs) m_tabs->PushSnapshotToInternalTabs();
+                    } else {
+                        StartTabAnimTimer();
+                        InvalidateAllChrome();
+                        const uint64_t now_ms = GetTickCount64();
+                        if (m_tabs && (now_ms - m_lastUpdatePushMs) >= 250ULL) {
+                            m_lastUpdatePushMs = now_ms;
+                            m_tabs->PushSnapshotToInternalTabs();
+                        }
+                    }
                 }
                 return 0;
             }
