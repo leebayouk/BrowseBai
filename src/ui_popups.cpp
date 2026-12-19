@@ -714,7 +714,6 @@ void ToastPopup::Paint(HDC paint_dc) {
 
     const HRESULT hr = m_dcTarget->EndDraw();
     if (hr == D2DERR_RECREATE_TARGET) ReleaseD2D();
-    BitBlt(paint_dc, 0, 0, m_width, m_height, m_buf.dc, 0, 0, SRCCOPY);
 }
 
 void ToastPopup::Show(HINSTANCE hInst, HWND owner, float dpi_scale, uint32_t accent_rgb,
@@ -1076,6 +1075,7 @@ void DarkContextMenuPopup::Paint(HDC paint_dc) {
 
     const HRESULT hr = m_dcTarget->EndDraw();
     if (hr == D2DERR_RECREATE_TARGET) ReleaseD2D();
+    BitBlt(paint_dc, 0, 0, m_width, m_height, m_buf.dc, 0, 0, SRCCOPY);
 }
 
 LRESULT CALLBACK DarkContextMenuPopup::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
