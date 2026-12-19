@@ -77,6 +77,7 @@ struct HitRegion {
     int index = -1;
     D2D1_RECT_F rect{};
     std::wstring group_name;
+    std::wstring group_label;
     uint32_t color_rgb = 0;
 };
 
@@ -132,6 +133,7 @@ struct ChromeRenderState {
     bool app_menu_open = false;
     UrlSecurityKind url_security = UrlSecurityKind::Internal;
     bool shield_enabled = true;
+    bool active_site_has_permissions = false;
     int blocked_count = 0;
     bool has_split_view = false;
     int split_divider_x = 0;

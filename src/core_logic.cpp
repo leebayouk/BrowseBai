@@ -2683,4 +2683,89 @@ int ApplyDragSwapHysteresis(int current_idx, int candidate_idx, float probe_pos,
     return (probe_pos <= boundary_pos - dz) ? candidate_idx : current_idx;
 }
 
+
+bool ShouldDetachDraggedTab(float pointer_y, float tab_strip_bottom_y, float scale, int tab_count, bool vertical_tabs) {
+    if (vertical_tabs || tab_count <= 1) return false;
+    const float threshold = 42.0f * std::max<float>(1.0f, scale);
+    return pointer_y >= (tab_strip_bottom_y + threshold);
+}
+
+std::string BuildFileUrlFromPath(std::string_view local_path) {
+    std::string p = Trim(local_path);
+    if (p.empty()) return {};
+    if (p.size() >= 2 && p.front() == '"' && p.back() == '"') {
+        p = p.substr(1, p.size() - 2);
+    }
+    if (p.empty()) return {};
+    std::string out = "file:///";
+    out.reserve(p.size() + 16);
+    static constexpr char kHex[] = "0123456789ABCDEF";
+    for (size_t i = 0; i < p.size(); ++i) {
+        const unsigned char c = static_cast<unsigned char>(p[i]);
+        if (c == '\\') {
+            out.push_back('/');
+        } else if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+                   c == '-' || c == '_' || c == '.' || c == '~' || c == '/' || (c == ':' && i == 1)) {
+            out.push_back(static_cast<char>(c));
+        } else {
+            out.push_back('%');
+            out.push_back(kHex[(c >> 4) & 0x0Fu]);
+            out.push_back(kHex[c & 0x0Fu]);
+        }
+    }
+    return out;
+}
+
+std::string ParseInternetShortcutUrl(std::string_view ini_content) {
+    size_t pos = 0;
+    while (pos < ini_content.size()) {
+        size_t end = ini_content.find('\n', pos);
+        if (end == std::string_view::npos) end = ini_content.size();
+        std::string line = Trim(ini_content.substr(pos, end - pos));
+        if (line.size() > 4) {
+            const std::string pref = ToLowerAscii(std::string_view(line).substr(0, 4));
+            if (pref == "url=") {
+                std::string val = Trim(std::string_view(line).substr(4));
+                const std::string low = ToLowerAscii(val);
+                if (low.starts_with("http://") || low.starts_with("https://") || low.starts_with("file:///")) {
+                    return val;
+                }
+            }
+        }
+        pos = (end < ini_content.size()) ? (end + 1) : ini_content.size();
+    }
+    return {};
+}
+
+bool IsSupportedDroppedFileExt(std::string_view path) {
+    const size_t dot = path.rfind('.');
+    if (dot == std::string_view::npos || dot + 1 >= path.size()) return false;
+    const std::string ext = ToLowerAscii(path.substr(dot + 1));
+    static const std::unordered_set<std::string_view> kExts = {
+        "pdf", "html", "htm", "xhtml", "svg", "png", "jpg", "jpeg",
+        "webp", "gif", "bmp", "txt", "md", "json", "xml", "mp4",
+        "webm", "mp3", "wav", "url"
+    };
+    return kExts.contains(ext);
+}
+
+bool HasSavedPermissionsForHost(std::string_view host, const std::unordered_map<std::string, bool>& site_permissions) {
+    if (host.empty() || site_permissions.empty()) return false;
+    std::string h = ToLowerAscii(Trim(host));
+    if (h.empty()) return false;
+    const std::string prefix = h + "|";
+    for (const auto& kv : site_permissions) {
+        if (kv.first.size() > prefix.size() && ToLowerAscii(std::string_view(kv.first).substr(0, prefix.size())) == prefix) {
+            return true;
+        }
+    }
+    return false;
+}
+
+std::string NormalizeTabGroupName(std::string_view raw_name) {
+    std::string s = Trim(raw_name);
+    if (s.size() > 24) s.resize(24);
+    return Trim(s);
+}
+
 } // namespace browsebai

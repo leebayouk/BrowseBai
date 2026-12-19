@@ -457,6 +457,7 @@ public:
         DwmExtendFrameIntoClientArea(m_hwnd, &margins);
         SetWindowPos(m_hwnd, nullptr, 0, 0, 0, 0,
                      SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        DragAcceptFiles(m_hwnd, TRUE);
 
         m_renderer.Initialize(m_hwnd, m_dpi);
         m_sounds.SetEnabled(m_config.ui_sounds_enabled);
@@ -1000,6 +1001,14 @@ private:
             st.url_security = m_cachedSecKind;
         }
         st.shield_enabled = !m_tabs || m_tabs->IsActiveSiteShieldEnabled();
+        if (const auto* tab = m_tabs ? m_tabs->ActiveTab() : nullptr; tab && !tab->is_internal_page && !tab->is_native_start) {
+            if (m_cachedPermUrlW != tab->url || m_cachedPermCount != m_config.site_permissions.size()) {
+                m_cachedPermUrlW = tab->url;
+                m_cachedPermCount = m_config.site_permissions.size();
+                m_cachedSiteHasPerms = HasSavedPermissionsForHost(ExtractHost(WideToUtf8(tab->url)), m_config.site_permissions);
+            }
+            st.active_site_has_permissions = m_cachedSiteHasPerms;
+        }
         st.blocked_count = m_tabs ? m_tabs->ActiveTabBlockedCount() : 0;
         st.has_split_view = (m_tabs && m_tabs->HasSplitView());
         st.split_divider_x = m_tabs ? m_tabs->SplitDividerX() : 0;
@@ -1089,13 +1098,16 @@ private:
         }
     }
 
-    void LaunchNewWindow() {
+    void LaunchNewWindow(const std::wstring& initial_url = L"") {
         wchar_t exe_buf[MAX_PATH]{};
         if (GetModuleFileNameW(nullptr, exe_buf, MAX_PATH) > 0) {
             STARTUPINFOW si{};
             si.cb = sizeof(si);
             PROCESS_INFORMATION pi{};
             std::wstring cmd = L"\"" + std::wstring(exe_buf) + L"\" --new-window";
+            if (!initial_url.empty()) {
+                cmd += L" \"" + initial_url + L"\"";
+            }
             if (CreateProcessW(exe_buf, cmd.data(), nullptr, nullptr, FALSE,
                                CREATE_BREAKAWAY_FROM_JOB | DETACHED_PROCESS, nullptr, nullptr, &si, &pi)) {
                 CloseHandle(pi.hThread);
@@ -1312,12 +1324,22 @@ private:
         GetWindowRect(m_hwnd, &rc);
         const int x = rc.left + std::max<int>(12, ((rc.right - rc.left) - pw) / 2);
         const int y = rc.top + std::max<int>(90, ((rc.bottom - rc.top) - ph) / 2);
-        if (m_editingBookmarkIndex >= 0 && m_editingBookmarkIndex < static_cast<int>(m_config.bookmarks.size())) {
-            SetWindowTextW(m_qlTitleEdit, m_config.bookmarks[static_cast<size_t>(m_editingBookmarkIndex)].title.c_str());
-            SetWindowTextW(m_qlUrlEdit, m_config.bookmarks[static_cast<size_t>(m_editingBookmarkIndex)].url.c_str());
-        } else {
-            SetWindowTextW(m_qlTitleEdit, L"");
+        if (!m_renamingGroupName.empty()) {
+            SetWindowTextW(m_qlTitleEdit, m_renamingGroupName.c_str());
             SetWindowTextW(m_qlUrlEdit, L"");
+            ShowWindow(m_qlUrlEdit, SW_HIDE);
+        } else {
+            ShowWindow(m_qlUrlEdit, SW_SHOW);
+            if (m_editingBookmarkIndex >= 0 && m_editingBookmarkIndex < static_cast<int>(m_config.bookmarks.size())) {
+                SetWindowTextW(m_qlTitleEdit, m_config.bookmarks[static_cast<size_t>(m_editingBookmarkIndex)].title.c_str());
+                SetWindowTextW(m_qlUrlEdit, m_config.bookmarks[static_cast<size_t>(m_editingBookmarkIndex)].url.c_str());
+            } else if (m_editingQuickLinkIndex >= 0 && m_editingQuickLinkIndex < static_cast<int>(m_config.quick_links.size())) {
+                SetWindowTextW(m_qlTitleEdit, m_config.quick_links[static_cast<size_t>(m_editingQuickLinkIndex)].title.c_str());
+                SetWindowTextW(m_qlUrlEdit, m_config.quick_links[static_cast<size_t>(m_editingQuickLinkIndex)].url.c_str());
+            } else {
+                SetWindowTextW(m_qlTitleEdit, L"");
+                SetWindowTextW(m_qlUrlEdit, L"");
+            }
         }
         SetWindowPos(m_qlAddWnd, HWND_TOPMOST, x, y, pw, ph, SWP_SHOWWINDOW);
         InvalidateRect(m_qlAddWnd, nullptr, TRUE);
@@ -1330,6 +1352,18 @@ private:
         wchar_t tbuf[256]{}, ubuf[512]{};
         GetWindowTextW(m_qlTitleEdit, tbuf, 256);
         GetWindowTextW(m_qlUrlEdit, ubuf, 512);
+        if (!m_renamingGroupName.empty()) {
+            const std::string norm = NormalizeTabGroupName(WideToUtf8(tbuf));
+            if (!norm.empty() && m_tabs) {
+                m_tabs->RenameTabGroup(m_renamingGroupName, Utf8ToWide(norm));
+                ShowToast(L"Renamed tab group.");
+            }
+            m_renamingGroupName.clear();
+            HideAddQuickLinkPopup();
+            m_renderer.MarkHitsDirty();
+            InvalidateAllChrome();
+            return;
+        }
         const std::string raw_url = WideToUtf8(ubuf);
         if (raw_url.empty()) {
             HideAddQuickLinkPopup();
@@ -1340,9 +1374,18 @@ private:
         if (m_editingBookmarkIndex >= 0 && m_editingBookmarkIndex < static_cast<int>(m_config.bookmarks.size())) {
             m_config.bookmarks[static_cast<size_t>(m_editingBookmarkIndex)] = {title, Utf8ToWide(url)};
             m_editingBookmarkIndex = -1;
+        m_editingQuickLinkIndex = -1;
+        m_renamingGroupName.clear();
             ScheduleConfigSave();
             if (m_tabs) m_tabs->PushSnapshotToInternalTabs();
             ShowToast(L"Bookmark updated.");
+        } else if (m_editingQuickLinkIndex >= 0 && m_editingQuickLinkIndex < static_cast<int>(m_config.quick_links.size())) {
+            m_config.quick_links[static_cast<size_t>(m_editingQuickLinkIndex)] = {title, Utf8ToWide(url)};
+            m_editingQuickLinkIndex = -1;
+            m_config.quick_links_customized = true;
+            ScheduleConfigSave();
+            RebuildQuickLinkIcons();
+            ShowToast(L"Quick link updated.");
         } else {
             m_config.quick_links.push_back({title, Utf8ToWide(url)});
             m_config.quick_links_customized = true;
@@ -3227,6 +3270,12 @@ private:
                     m_dragStartX = px;
                     m_isDraggingBookmark = false;
                     SetCapture(m_hwnd);
+                } else if (hit.kind == HitKind::StartQuickLink && hit.index >= 0 && hit.index < static_cast<int>(m_config.quick_links.size())) {
+                    m_dragQuickLinkIndex = hit.index;
+                    m_dragStartX = px;
+                    m_dragStartY = py;
+                    m_isDraggingQuickLink = false;
+                    SetCapture(m_hwnd);
                 }
                 return 0;
             }
@@ -3270,6 +3319,32 @@ private:
                     }
                     return 0;
                 }
+                if (m_dragQuickLinkIndex >= 0 && (wp & MK_LBUTTON)) {
+                    const float qd = std::hypot(px - m_dragStartX, py - m_dragStartY);
+                    if (!m_isDraggingQuickLink && qd > 6.0f * m_renderer.Metrics().scale) {
+                        m_isDraggingQuickLink = true;
+                    }
+                    if (m_isDraggingQuickLink) {
+                        const auto over = m_renderer.HitTestPoint(px, py);
+                        if (over.kind == HitKind::StartQuickLink && over.index >= 0 &&
+                            over.index != m_dragQuickLinkIndex &&
+                            over.index < static_cast<int>(m_config.quick_links.size()) &&
+                            m_dragQuickLinkIndex < static_cast<int>(m_config.quick_links.size())) {
+                            auto item = std::move(m_config.quick_links[static_cast<size_t>(m_dragQuickLinkIndex)]);
+                            m_config.quick_links.erase(m_config.quick_links.begin() + m_dragQuickLinkIndex);
+                            const int dest = ClampReorderIndex(m_config.quick_links.size() + 1, over.index);
+                            m_config.quick_links.insert(m_config.quick_links.begin() + dest, std::move(item));
+                            m_dragQuickLinkIndex = dest;
+                            m_config.quick_links_customized = true;
+                            ScheduleConfigSave();
+                            RebuildQuickLinkIcons();
+                            m_renderer.RebuildHitRegions(BuildRenderState());
+                            InvalidateAllChrome();
+                        }
+                        return 0;
+                    }
+                    return 0;
+                }
                 if (m_dragTabIndex >= 0 && (wp & MK_LBUTTON) && m_tabs) {
                     const float drag_delta = m_config.vertical_tabs_enabled ? std::abs(py - m_dragStartY) : std::abs(px - m_dragStartX);
                     if (!m_isDraggingTab && drag_delta >= 2.0f * m_renderer.Metrics().scale) {
@@ -3283,6 +3358,26 @@ private:
                     if (m_isDraggingTab) {
                         m_dragPointerX = px;
                         m_dragPointerY = py;
+                        const float tab_strip_bot = (m_config.compact_mode ? 30.0f : 34.0f) * m_renderer.Metrics().scale;
+                        if (ShouldDetachDraggedTab(py, tab_strip_bot, m_renderer.Metrics().scale,
+                                                   static_cast<int>(m_tabs->Tabs().size()), m_config.vertical_tabs_enabled)) {
+                            const int detach_idx = m_dragTabIndex;
+                            const std::wstring detach_url = (detach_idx >= 0 && detach_idx < static_cast<int>(m_tabs->Tabs().size()) && m_tabs->Tabs()[static_cast<size_t>(detach_idx)])
+                                ? m_tabs->Tabs()[static_cast<size_t>(detach_idx)]->url : L"";
+                            m_dragTabIndex = -1;
+                            m_isDraggingTab = false;
+                            m_dragNeedsFlush = false;
+                            SetDragTimerPrecision(false);
+                            if (GetCapture() == m_hwnd) ReleaseCapture();
+                            if (!detach_url.empty()) {
+                                LaunchNewWindow(detach_url);
+                                m_tabs->CloseTab(detach_idx);
+                                ShowToast(L"Moved tab to a new window.");
+                            }
+                            m_renderer.RebuildHitRegions(BuildRenderState());
+                            InvalidateAllChrome();
+                            return 0;
+                        }
                         m_dragNeedsFlush = true;
                         const double now_s = QueryNowSec();
                         if (m_lastDragPaintSec > 0.0 && (now_s - m_lastDragPaintSec) < 0.008) {
@@ -3386,9 +3481,13 @@ private:
                 m_pressedIndex = -1;
                 m_dragTabIndex = -1;
                 m_dragBookmarkIndex = -1;
+                m_dragQuickLinkIndex = -1;
                 m_isDraggingTab = false;
                 m_isDraggingSplit = false;
                 m_isDraggingBookmark = false;
+                m_isDraggingQuickLink = false;
+                m_dragQuickLinkIndex = -1;
+                m_isDraggingQuickLink = false;
                 return 0;
 
             case WM_MOUSELEAVE:
@@ -3445,6 +3544,7 @@ private:
                     const int ql_idx = hit.index;
                     std::vector<DarkContextMenuItem> items = {
                         {1, L"Open in New Tab", L"", false, false, false, false},
+                        {4, L"Edit Quick Link...", L"", false, false, false, false},
                         {2, L"Remove Quick Link", L"", false, false, true, false},
                         {0, L"", L"", true, false, false, false},
                         {3, L"Reset Default Quick Links", L"", false, false, false, false},
@@ -3453,6 +3553,9 @@ private:
                         if (!m_tabs) return;
                         if (cmd == 1 && ql_idx >= 0 && ql_idx < static_cast<int>(m_config.quick_links.size())) {
                             m_tabs->CreateTab(m_config.quick_links[static_cast<size_t>(ql_idx)].url, true, false);
+                        } else if (cmd == 4 && ql_idx >= 0 && ql_idx < static_cast<int>(m_config.quick_links.size())) {
+                            m_editingQuickLinkIndex = ql_idx;
+                            ShowAddQuickLinkPopup();
                         } else if (cmd == 2 && ql_idx >= 0 && ql_idx < static_cast<int>(m_config.quick_links.size())) {
                             m_config.quick_links.erase(m_config.quick_links.begin() + ql_idx);
                             m_config.quick_links_customized = true;
@@ -3468,6 +3571,44 @@ private:
                             m_renderer.MarkHitsDirty();
                             InvalidateAllChrome();
                         }
+                    });
+                    return 0;
+                }
+                if (hit.kind == HitKind::TabGroupPill && !hit.group_name.empty()) {
+                    const std::wstring gname = hit.group_name;
+                    const uint32_t cur_col = hit.color_rgb ? hit.color_rgb : 0x818CF8u;
+                    std::vector<DarkContextMenuItem> items = {
+                        {1, L"Rename Group...", L"", false, false, false, false},
+                        {2, m_tabs->IsGroupCollapsed(gname) ? L"Expand Group" : L"Collapse Group", L"", false, false, false, false},
+                        {0, L"", L"", true, false, false, false},
+                        {0, L"GROUP COLOR", L"", false, false, false, true},
+                        {10, L"Cyan", L"", false, cur_col == 0x38BDF8u, false, false},
+                        {11, L"Indigo", L"", false, cur_col == 0x818CF8u, false, false},
+                        {12, L"Emerald", L"", false, cur_col == 0x34D399u, false, false},
+                        {13, L"Amber", L"", false, cur_col == 0xF59E0Bu, false, false},
+                        {14, L"Rose", L"", false, cur_col == 0xF43F5Eu, false, false},
+                        {15, L"Violet", L"", false, cur_col == 0xA855F7u, false, false},
+                        {0, L"", L"", true, false, false, false},
+                        {3, L"Ungroup Tabs", L"", false, false, false, false},
+                        {4, L"Close Group", L"", false, false, true, false},
+                    };
+                    m_ctxMenu.Show(m_hInst, m_hwnd, pt.x, pt.y, false, sc, acc, std::move(items), [this, gname](int cmd) {
+                        if (!m_tabs) return;
+                        if (cmd == 1) {
+                            m_renamingGroupName = gname;
+                            ShowAddQuickLinkPopup();
+                        } else if (cmd == 2) {
+                            m_tabs->ToggleGroupCollapse(gname);
+                            LayoutControls();
+                            InvalidateAllChrome();
+                        } else if (cmd == 10) m_tabs->SetTabGroupColor(gname, 0x38BDF8u);
+                        else if (cmd == 11) m_tabs->SetTabGroupColor(gname, 0x818CF8u);
+                        else if (cmd == 12) m_tabs->SetTabGroupColor(gname, 0x34D399u);
+                        else if (cmd == 13) m_tabs->SetTabGroupColor(gname, 0xF59E0Bu);
+                        else if (cmd == 14) m_tabs->SetTabGroupColor(gname, 0xF43F5Eu);
+                        else if (cmd == 15) m_tabs->SetTabGroupColor(gname, 0xA855F7u);
+                        else if (cmd == 3) { m_tabs->UngroupTabs(gname); LayoutControls(); InvalidateAllChrome(); }
+                        else if (cmd == 4) { m_tabs->CloseTabGroup(gname); LayoutControls(); InvalidateAllChrome(); }
                     });
                     return 0;
                 }
@@ -3629,7 +3770,7 @@ private:
             }
 
             case WM_LBUTTONUP: {
-                const bool was_dragging = m_isDraggingTab || m_isDraggingSplit || m_isDraggingBookmark;
+                const bool was_dragging = m_isDraggingTab || m_isDraggingSplit || m_isDraggingBookmark || m_isDraggingQuickLink;
                 m_pressedKind = HitKind::None;
                 m_pressedIndex = -1;
                 m_dragTabIndex = -1;
@@ -4098,6 +4239,41 @@ private:
                 return 0;
             }
 
+            case WM_DROPFILES: {
+                HDROP hDrop = reinterpret_cast<HDROP>(wp);
+                if (hDrop && m_tabs) {
+                    const UINT count = DragQueryFileW(hDrop, 0xFFFFFFFFu, nullptr, 0);
+                    int opened = 0;
+                    for (UINT i = 0; i < count && opened < 8; ++i) {
+                        const UINT len = DragQueryFileW(hDrop, i, nullptr, 0);
+                        if (len == 0) continue;
+                        std::wstring path(len, L'\0');
+                        DragQueryFileW(hDrop, i, path.data(), len + 1);
+                        const std::string path_u8 = WideToUtf8(path);
+                        if (!IsSupportedDroppedFileExt(path_u8)) continue;
+                        std::string target_url;
+                        if (ToLowerAscii(path_u8).ends_with(".url")) {
+                            std::ifstream in(std::filesystem::path(path), std::ios::binary);
+                            if (in) {
+                                std::string content((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+                                target_url = ParseInternetShortcutUrl(content);
+                            }
+                        } else {
+                            target_url = BuildFileUrlFromPath(path_u8);
+                        }
+                        if (!target_url.empty()) {
+                            m_tabs->CreateTab(Utf8ToWide(target_url), opened == 0, false);
+                            ++opened;
+                        }
+                    }
+                    if (opened > 0) {
+                        ShowToast(opened == 1 ? L"Opened dropped file in a new tab." : L"Opened dropped files in new tabs.");
+                    }
+                }
+                if (hDrop) DragFinish(hDrop);
+                return 0;
+            }
+
             case WM_PAINT: {
                 PAINTSTRUCT ps{};
                 HDC dc = BeginPaint(m_hwnd, &ps);
@@ -4205,7 +4381,7 @@ private:
             SelectObject(dc, field_bg);
             const int r_px = static_cast<int>(std::lround(10.0f * s));
             RoundRect(dc, static_cast<int>(18 * s), static_cast<int>(78 * s), rc.right - static_cast<int>(18 * s), static_cast<int>(112 * s), r_px, r_px);
-            RoundRect(dc, static_cast<int>(18 * s), static_cast<int>(136 * s), rc.right - static_cast<int>(18 * s), static_cast<int>(170 * s), r_px, r_px);
+            if (self->m_renamingGroupName.empty()) RoundRect(dc, static_cast<int>(18 * s), static_cast<int>(136 * s), rc.right - static_cast<int>(18 * s), static_cast<int>(170 * s), r_px, r_px);
             SelectObject(dc, old_br);
             SelectObject(dc, old_pen);
             DeleteObject(field_bg);
@@ -4220,19 +4396,24 @@ private:
             HGDIOBJ old_f = SelectObject(dc, title_font ? title_font : self->m_editFont);
             SetTextColor(dc, RGB(241, 245, 249));
             RECT tr{static_cast<int>(18 * s), static_cast<int>(14 * s), rc.right - static_cast<int>(18 * s), static_cast<int>(36 * s)};
-            DrawTextW(dc, self->m_editingBookmarkIndex >= 0 ? L"Edit Bookmark" : L"Add Start Page Shortcut", -1, &tr, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+            const wchar_t* hdr_t = !self->m_renamingGroupName.empty() ? L"Rename Tab Group"
+                : (self->m_editingBookmarkIndex >= 0 ? L"Edit Bookmark"
+                : (self->m_editingQuickLinkIndex >= 0 ? L"Edit Quick Link" : L"Add Start Page Shortcut"));
+            DrawTextW(dc, hdr_t, -1, &tr, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
 
             SelectObject(dc, lbl_font ? lbl_font : self->m_editFont);
             SetTextColor(dc, RGB(148, 163, 184));
             RECT subr{static_cast<int>(18 * s), static_cast<int>(36 * s), rc.right - static_cast<int>(18 * s), static_cast<int>(54 * s)};
-            DrawTextW(dc, L"Pin a website to your Start Page grid  (Enter to save)", -1, &subr, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+            DrawTextW(dc, !self->m_renamingGroupName.empty() ? L"Update the tab group label  (Enter to save)" : L"Enter details below  (Enter to save)", -1, &subr, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
 
             SetTextColor(dc, RGB(203, 213, 225));
             RECT l1{static_cast<int>(18 * s), static_cast<int>(58 * s), rc.right - static_cast<int>(18 * s), static_cast<int>(76 * s)};
-            DrawTextW(dc, L"Shortcut Name", -1, &l1, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+            DrawTextW(dc, !self->m_renamingGroupName.empty() ? L"Group Name" : L"Name", -1, &l1, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
 
-            RECT l2{static_cast<int>(18 * s), static_cast<int>(116 * s), rc.right - static_cast<int>(18 * s), static_cast<int>(134 * s)};
-            DrawTextW(dc, L"Website URL", -1, &l2, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+            if (self->m_renamingGroupName.empty()) {
+                RECT l2{static_cast<int>(18 * s), static_cast<int>(116 * s), rc.right - static_cast<int>(18 * s), static_cast<int>(134 * s)};
+                DrawTextW(dc, L"Website URL", -1, &l2, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+            }
 
             SelectObject(dc, old_f);
             if (title_font) DeleteObject(title_font);
@@ -4521,6 +4702,13 @@ private:
     int m_dragBookmarkIndex = -1;
     bool m_isDraggingBookmark = false;
     int m_editingBookmarkIndex = -1;
+    int m_editingQuickLinkIndex = -1;
+    std::wstring m_renamingGroupName;
+    int m_dragQuickLinkIndex = -1;
+    bool m_isDraggingQuickLink = false;
+    mutable std::wstring m_cachedPermUrlW;
+    mutable size_t m_cachedPermCount = 0;
+    mutable bool m_cachedSiteHasPerms = false;
     bool m_urlSuppressInline = false;
     bool m_lastShowZoomPill = false;
     UiSoundEngine m_sounds;

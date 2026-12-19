@@ -512,7 +512,9 @@ bool ChromeRenderer::StepTabAnimations(const ChromeRenderState& state, float dt_
         } else {
             auto it = m_tabAnimX.find(tab->id);
             if (it == m_tabAnimX.end()) {
-                m_tabAnimX[tab->id] = target_x;
+                const float spawn_x = (tab_count > 1 && i > 0) ? std::max<float>(8.0f * s, target_x - std::min<float>(tw * 0.30f, 36.0f * s)) : target_x;
+                m_tabAnimX[tab->id] = spawn_x;
+                if (std::abs(spawn_x - target_x) > 0.35f) moving = true;
             } else {
                 const float next_x = LerpTabX(it->second, target_x, alpha);
                 if (std::abs(next_x - target_x) > 0.35f) {
@@ -792,7 +794,8 @@ void ChromeRenderer::RebuildHitRegions(const ChromeRenderState& state) {
                     hr.kind = HitKind::TabGroupPill;
                     hr.index = i;
                     hr.rect = gr;
-                    hr.group_name = std::move(pill_lbl);
+                    hr.group_name = tab->group_name;
+                    hr.group_label = std::move(pill_lbl);
                     hr.color_rgb = tab->group_color;
                     m_hits.push_back(std::move(hr));
                 }
@@ -1707,6 +1710,15 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
                     const D2D1_ROUNDED_RECT trr = D2D1::RoundedRect(hreg.rect, 9.0f * s, 9.0f * s);
                     m_rt->FillRoundedRectangle(trr, m_brTabActive.Get());
                     const bool is_dragged = (state.is_dragging_tab && state.drag_tab_index == hreg.index);
+                    if (is_dragged && m_brDynamic) {
+                        m_brDynamic->SetColor(D2D1::ColorF(0x020617u, 0.42f));
+                        m_rt->FillRoundedRectangle(
+                            D2D1::RoundedRect(D2D1::RectF(hreg.rect.left - 1.5f * s, hreg.rect.top + 1.5f * s,
+                                                          hreg.rect.right + 1.5f * s, hreg.rect.bottom + 3.0f * s),
+                                              10.0f * s, 10.0f * s),
+                            m_brDynamic.Get());
+                        m_rt->FillRoundedRectangle(trr, m_brTabActive.Get());
+                    }
                     m_rt->DrawRoundedRectangle(trr, is_dragged ? m_brAccent.Get() : (tab->is_private ? m_brPrivate.Get() : m_brPillBorder.Get()), is_dragged ? 1.5f : 1.1f);
                     if (m_brDynamic) {
                         m_brDynamic->SetColor(D2D1::ColorF(0xFFFFFFu, 0.12f));
@@ -1962,12 +1974,16 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
                 }
             } else if (hreg.kind == HitKind::ShieldToggle) {
                 DrawShieldBadge(hreg.rect, state.shield_enabled, state.blocked_count, hovered);
+                if (state.active_site_has_permissions && m_brOk) {
+                    m_rt->FillEllipse(D2D1::Ellipse({hreg.rect.left + 19.0f * s, hreg.rect.top + 7.5f * s}, 2.6f * s, 2.6f * s), m_brOk.Get());
+                }
             } else if (hreg.kind == HitKind::TabGroupPill) {
                 if (m_brDynamic) {
                     m_brDynamic->SetColor(D2D1::ColorF(hreg.color_rgb ? hreg.color_rgb : 0x818CF8u));
                     m_rt->FillRoundedRectangle(D2D1::RoundedRect(hreg.rect, 6.0f * s, 6.0f * s), m_brDynamic.Get());
                     if (m_badgeFormat) {
-                        m_rt->DrawTextW(hreg.group_name.c_str(), static_cast<UINT32>(hreg.group_name.size()),
+                        const std::wstring& glbl = hreg.group_label.empty() ? hreg.group_name : hreg.group_label;
+                        m_rt->DrawTextW(glbl.c_str(), static_cast<UINT32>(glbl.size()),
                                               m_badgeFormat.Get(), hreg.rect, m_brNav.Get());
                     }
                 }
@@ -2412,7 +2428,7 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
             // Design 3: Bottom centered frosted status capsule with live RAM readout
             if (m_subFormat) {
                 m_scratchSub.clear();
-                m_scratchSub.append(L"BrowseBai v2.8.1  \u2022  ");
+                m_scratchSub.append(L"BrowseBai v2.9.0  \u2022  ");
                 if (state.total_ram_mb > 0) {
                     m_scratchSub.append(std::to_wstring(state.total_ram_mb));
                     m_scratchSub.append(L" MB RAM  \u2022  ");

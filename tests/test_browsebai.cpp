@@ -1234,9 +1234,9 @@ int main() {
     // 104. v2.5.0: Version string bumped to 2.5.0 in UiPageSnapshot & Settings page
     {
         UiPageSnapshot s250;
-        assert(s250.app_version == "2.8.1");
+        assert(s250.app_version == "2.9.0");
         const std::string j250 = SerializeSnapshotJson(s250);
-        assert(j250.find("\"app_version\":\"2.8.1\"") != std::string::npos);
+        assert(j250.find("\"app_version\":\"2.9.0\"") != std::string::npos);
     }
 
     // 106. v2.5.0: All 6 toolbar flyouts still emit clean escJsAttr & render()
@@ -1637,6 +1637,68 @@ int main() {
         assert(ApplyDragSwapHysteresis(0, 1, 200.0f, 200.0f, -5.0f) == 1);
     }
 
-    std::cout << "All BrowseBai v2.8.1 pure-logic tests passed (138 suites).\n";
+    
+    // 143. v2.9.0: ShouldDetachDraggedTab triggers only on horizontal multi-tab downward pull
+    {
+        assert(!ShouldDetachDraggedTab(60.0f, 34.0f, 1.0f, 3, false));  // 26px < 42px
+        assert(ShouldDetachDraggedTab(76.0f, 34.0f, 1.0f, 3, false));   // 42px >= 42px -> detach
+        assert(!ShouldDetachDraggedTab(90.0f, 34.0f, 1.0f, 1, false));  // single tab -> never detach
+        assert(!ShouldDetachDraggedTab(90.0f, 34.0f, 1.0f, 3, true));   // vertical tabs -> never detach
+        assert(!ShouldDetachDraggedTab(90.0f, 51.0f, 1.5f, 3, false));  // scaled threshold 63px
+        assert(ShouldDetachDraggedTab(115.0f, 51.0f, 1.5f, 3, false));
+    }
+
+    // 144. v2.9.0: BuildFileUrlFromPath encodes Windows paths cleanly to file:/// URLs
+    {
+        assert(BuildFileUrlFromPath("C:\\Users\\Lee\\My Report #1.pdf") == "file:///C:/Users/Lee/My%20Report%20%231.pdf");
+        assert(BuildFileUrlFromPath("\"D:\\docs\\index.html\"") == "file:///D:/docs/index.html");
+        assert(BuildFileUrlFromPath("   ").empty());
+    }
+
+    // 145. v2.9.0: ParseInternetShortcutUrl extracts URL= from Windows .url shortcut files
+    {
+        const std::string ini = "[InternetShortcut]\r\nURL=https://github.com/leebayouk/BrowseBai\r\nIconIndex=0\r\n";
+        assert(ParseInternetShortcutUrl(ini) == "https://github.com/leebayouk/BrowseBai");
+        assert(ParseInternetShortcutUrl("[InternetShortcut]\nurl=http://example.com\n") == "http://example.com");
+        assert(ParseInternetShortcutUrl("[InternetShortcut]\nURL=javascript:alert(1)\n").empty());
+    }
+
+    // 146. v2.9.0: IsSupportedDroppedFileExt allows web, media, docs, images, and .url only
+    {
+        assert(IsSupportedDroppedFileExt("C:\\test\\doc.PDF"));
+        assert(IsSupportedDroppedFileExt("C:\\test\\page.html"));
+        assert(IsSupportedDroppedFileExt("C:\\test\\link.url"));
+        assert(IsSupportedDroppedFileExt("C:\\test\\photo.webp"));
+        assert(!IsSupportedDroppedFileExt("C:\\test\\malware.exe"));
+        assert(!IsSupportedDroppedFileExt("C:\\test\\noext"));
+    }
+
+    // 147. v2.9.0: HasSavedPermissionsForHost matches case-insensitively on host|kind keys
+    {
+        const std::unordered_map<std::string, bool> perms = {
+            {"meet.google.com|camera", true},
+            {"discord.com|microphone", true},
+        };
+        assert(HasSavedPermissionsForHost("meet.google.com", perms));
+        assert(HasSavedPermissionsForHost("MEET.GOOGLE.COM", perms));
+        assert(!HasSavedPermissionsForHost("google.com", perms));
+        assert(!HasSavedPermissionsForHost("", perms));
+    }
+
+    // 148. v2.9.0: NormalizeTabGroupName trims whitespace and enforces 24-char cap
+    {
+        assert(NormalizeTabGroupName("  Work  ") == "Work");
+        assert(NormalizeTabGroupName("   ").empty());
+        assert(NormalizeTabGroupName("ABCDEFGHIJKLMNOPQRSTUVWXYZ012345").size() == 24);
+    }
+
+    // 149. v2.9.0: ClampReorderIndex works cleanly for Start Page Quick Link drag-to-reorder
+    {
+        assert(ClampReorderIndex(6, 0) == 0);
+        assert(ClampReorderIndex(6, 5) == 5);
+        assert(ClampReorderIndex(6, 9) == 5);
+    }
+
+    std::cout << "All BrowseBai v2.9.0 pure-logic tests passed (145 suites).\n";
     return 0;
 }

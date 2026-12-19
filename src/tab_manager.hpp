@@ -214,6 +214,10 @@ public:
     void ClearTabGroup(int index);
     void ToggleGroupCollapse(const std::wstring& group_name);
     bool IsGroupCollapsed(const std::wstring& group_name) const;
+    void RenameTabGroup(const std::wstring& old_name, const std::wstring& new_name);
+    void SetTabGroupColor(const std::wstring& group_name, uint32_t color_rgb);
+    void UngroupTabs(const std::wstring& group_name);
+    void CloseTabGroup(const std::wstring& group_name);
 
     // Floating Extension Popup UI
     void OpenExtensionPopup(HINSTANCE hInst, int anchor_right_x, int anchor_top_y,

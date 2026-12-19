@@ -2323,6 +2323,58 @@ bool TabManager::IsGroupCollapsed(const std::wstring& group_name) const {
     return !group_name.empty() && m_collapsedGroups.contains(group_name);
 }
 
+void TabManager::RenameTabGroup(const std::wstring& old_name, const std::wstring& new_name) {
+    if (old_name.empty() || new_name.empty() || old_name == new_name) return;
+    bool changed = false;
+    for (auto& t : m_tabs) {
+        if (t && t->group_name == old_name) {
+            t->group_name = new_name;
+            changed = true;
+        }
+    }
+    if (m_collapsedGroups.erase(old_name) > 0) {
+        m_collapsedGroups.insert(new_name);
+    }
+    if (changed) NotifyChanged(false);
+}
+
+void TabManager::SetTabGroupColor(const std::wstring& group_name, uint32_t color_rgb) {
+    if (group_name.empty()) return;
+    bool changed = false;
+    for (auto& t : m_tabs) {
+        if (t && t->group_name == group_name) {
+            t->group_color = color_rgb;
+            changed = true;
+        }
+    }
+    if (changed) NotifyChanged(false);
+}
+
+void TabManager::UngroupTabs(const std::wstring& group_name) {
+    if (group_name.empty()) return;
+    bool changed = false;
+    for (auto& t : m_tabs) {
+        if (t && t->group_name == group_name) {
+            t->group_name.clear();
+            t->group_color = 0;
+            changed = true;
+        }
+    }
+    m_collapsedGroups.erase(group_name);
+    if (changed) NotifyChanged(false);
+}
+
+void TabManager::CloseTabGroup(const std::wstring& group_name) {
+    if (group_name.empty()) return;
+    m_collapsedGroups.erase(group_name);
+    for (int i = static_cast<int>(m_tabs.size()) - 1; i >= 0; --i) {
+        if (m_tabs[static_cast<size_t>(i)] && m_tabs[static_cast<size_t>(i)]->group_name == group_name) {
+            CloseTab(i);
+        }
+    }
+}
+
+
 bool TabManager::IsExtensionPopupOpenFor(const std::wstring& ext_id) const {
     return m_extPopupHwnd && IsWindowVisible(m_extPopupHwnd) && m_extPopupId == ext_id;
 }

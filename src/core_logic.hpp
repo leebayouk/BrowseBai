@@ -349,5 +349,11 @@ int ComputeActiveIndexAfterCloseWithParent(int active_index, int closed_index, i
 std::string FormatCollapsedGroupLabel(std::string_view group_name, int hidden_count);
 int ScoreQuickSwitcherMatch(std::string_view query, std::string_view title, std::string_view subtitle);
 int ApplyDragSwapHysteresis(int current_idx, int candidate_idx, float probe_pos, float boundary_pos, float deadzone_px);
+bool ShouldDetachDraggedTab(float pointer_y, float tab_strip_bottom_y, float scale, int tab_count, bool vertical_tabs);
+std::string BuildFileUrlFromPath(std::string_view local_path);
+std::string ParseInternetShortcutUrl(std::string_view ini_content);
+bool IsSupportedDroppedFileExt(std::string_view path);
+bool HasSavedPermissionsForHost(std::string_view host, const std::unordered_map<std::string, bool>& site_permissions);
+std::string NormalizeTabGroupName(std::string_view raw_name);
 
 } // namespace browsebai
