@@ -177,6 +177,7 @@ public:
         DragAcceptFiles(m_hwnd, TRUE);
 
         m_renderer.Initialize(m_hwnd, m_dpi);
+        UpdateMonitorRefreshHz();
         m_sounds.SetEnabled(m_config.ui_sounds_enabled);
         m_runtimeReport = ScanPcRuntimeDependencies();
         m_sidebarAnimW = static_cast<float>(m_renderer.LeftChromeWidth(false, m_config.vertical_tabs_enabled, m_config.sidebar_collapsed, m_config.compact_mode));
@@ -289,20 +290,50 @@ private:
         return (s_freq.QuadPart > 0) ? (static_cast<double>(now.QuadPart) / static_cast<double>(s_freq.QuadPart)) : 0.0;
     }
 
-    void SetDragTimerPrecision(bool enable) {
-        if (enable == m_dragTimerPrecisionActive) return;
-        if (enable) timeBeginPeriod(1);
-        else timeEndPeriod(1);
-        m_dragTimerPrecisionActive = enable;
+    void UpdateMonitorRefreshHz() {
+        int hz = 60;
+        DWM_TIMING_INFO ti{};
+        ti.cbSize = sizeof(ti);
+        if (SUCCEEDED(DwmGetCompositionTimingInfo(nullptr, &ti)) &&
+            ti.rateCompose.uiDenominator > 0 && ti.rateCompose.uiNumerator > 0) {
+            const int dwm_hz = static_cast<int>(std::lround(
+                static_cast<double>(ti.rateCompose.uiNumerator) / static_cast<double>(ti.rateCompose.uiDenominator)));
+            if (dwm_hz >= 30 && dwm_hz <= 360) hz = dwm_hz;
+        }
+        m_monitorHz = hz;
     }
 
-    void StartTabAnimTimer(UINT interval_ms = 16) {
+    void SyncAnimTimerPrecision() {
+        const bool need = !m_isMinimized && (m_tabAnimActive || m_loadTimerActive || m_isDraggingTab || m_isDraggingQuickLink);
+        if (need == m_dragTimerPrecisionActive) return;
+        if (need) timeBeginPeriod(1);
+        else timeEndPeriod(1);
+        m_dragTimerPrecisionActive = need;
+    }
+
+    void SetDragTimerPrecision(bool enable) {
+        if (enable) {
+            if (!m_dragTimerPrecisionActive) {
+                timeBeginPeriod(1);
+                m_dragTimerPrecisionActive = true;
+            }
+        } else {
+            SyncAnimTimerPrecision();
+        }
+    }
+
+    void StartTabAnimTimer(UINT interval_ms = 0) {
         if (!m_isMinimized && m_hwnd) {
-            if (!m_tabAnimActive || m_tabAnimIntervalMs != interval_ms) {
+            const bool drag_hi = (interval_ms > 0 && interval_ms <= 10) || m_isDraggingTab || m_isDraggingQuickLink;
+            const UINT eff_ms = (interval_ms == 0 || interval_ms == 16)
+                ? static_cast<UINT>(ComputeAnimTimerIntervalMs(m_monitorHz, drag_hi))
+                : std::max<UINT>(10u, interval_ms);
+            if (!m_tabAnimActive || m_tabAnimIntervalMs != eff_ms) {
                 if (!m_tabAnimActive) m_lastTabAnimSec = QueryNowSec();
-                SetTimer(m_hwnd, kTabAnimTimerId, interval_ms, nullptr);
+                SetTimer(m_hwnd, kTabAnimTimerId, eff_ms, nullptr);
                 m_tabAnimActive = true;
-                m_tabAnimIntervalMs = interval_ms;
+                m_tabAnimIntervalMs = eff_ms;
+                SyncAnimTimerPrecision();
             }
         }
     }
@@ -1132,12 +1163,14 @@ private:
         const bool finishing = (!m_isMinimized && (m_navAnim.progress > 0.0f || m_navAnim.alpha > 0.0f));
         if ((loading || finishing) && !m_loadTimerActive && m_hwnd) {
             m_lastLoadAnimSec = QueryNowSec();
-            SetTimer(m_hwnd, kLoadAnimTimerId, 16, nullptr);
+            SetTimer(m_hwnd, kLoadAnimTimerId, static_cast<UINT>(ComputeAnimTimerIntervalMs(m_monitorHz, false)), nullptr);
             m_loadTimerActive = true;
+            SyncAnimTimerPrecision();
         } else if (!loading && !finishing && m_loadTimerActive && m_hwnd) {
             KillTimer(m_hwnd, kLoadAnimTimerId);
             m_loadTimerActive = false;
             m_navAnim = {};
+            SyncAnimTimerPrecision();
         }
     }
 
@@ -2086,6 +2119,7 @@ private:
     bool m_lastShowDetachCue = false;
     bool m_dragTimerPrecisionActive = false;
     UINT m_tabAnimIntervalMs = 0;
+    int m_monitorHz = 60;
     double m_lastHoverHitSec = 0.0;
     mutable std::string m_cachedUpdateTagSrc;
     mutable std::wstring m_cachedUpdateTagW;

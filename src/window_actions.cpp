@@ -605,6 +605,7 @@ void BrowserWindow::HandleInternalUiAction(const std::string& action, const std:
         try { m_config.start_grid_cols = NormalizeStartGridCols(std::stoi(value)); } catch (...) { m_config.start_grid_cols = 4; }
         ScheduleConfigSave();
         m_renderer.MarkHitsDirty();
+        StartTabAnimTimer();
         InvalidateAllChrome();
         m_tabs->PushSnapshotToInternalTabs();
         return;

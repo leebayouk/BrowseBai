@@ -759,10 +759,14 @@ bool ChromeRenderer::StepTabAnimations(const ChromeRenderState& state, float dt_
         m_hoverAlpha = (state.hover.kind == HitKind::None) ? 0.0f : 0.25f;
     }
     const float target_hover = (state.hover.kind == HitKind::None) ? 0.0f : 1.0f;
-    if (std::abs(m_hoverAlpha - target_hover) > 0.015f) {
-        const float ha = ComputeExpSmoothAlpha(dt_sec, 20.0f);
+    if (std::abs(m_hoverAlpha - target_hover) > 0.008f) {
+        const float ha = ComputeExpSmoothAlpha(dt_sec, 18.0f);
         m_hoverAlpha += (target_hover - m_hoverAlpha) * ha;
-        moving = true;
+        if (std::abs(m_hoverAlpha - target_hover) <= 0.008f) {
+            m_hoverAlpha = target_hover;
+        } else {
+            moving = true;
+        }
     } else {
         m_hoverAlpha = target_hover;
     }
@@ -1139,7 +1143,7 @@ void ChromeRenderer::RebuildHitRegions(const ChromeRenderState& state) {
         const float sb_y = base_y + 136.0f * s;
         m_hits.push_back({HitKind::StartSearch, -1, D2D1::RectF(sb_x, sb_y, sb_x + sb_w, sb_y + 50.0f * s)});
 
-        if (!state.is_dragging_ql && (m_lastQlLayoutW != w || m_lastQlLayoutH != h || m_lastQlGridCols != cols || m_qlAnimPos.size() > 32)) {
+        if (!state.is_dragging_ql && (m_lastQlLayoutW != w || m_lastQlLayoutH != h || m_qlAnimPos.size() > 32)) {
             m_qlAnimPos.clear();
             m_lastQlLayoutW = w;
             m_lastQlLayoutH = h;
@@ -2562,6 +2566,8 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state, const R
             auto draw_ql_card = [&](const HitRegion& hreg, bool is_dragged) {
                 if (!state.quick_links || hreg.index < 0 || hreg.index >= static_cast<int>(state.quick_links->size())) return;
                 D2D1_RECT_F local = hreg.rect;
+                local.left -= static_cast<float>(left_w);
+                local.right -= static_cast<float>(left_w);
                 local.top -= static_cast<float>(top_h);
                 local.bottom -= static_cast<float>(top_h);
                 if (is_dragged) {
@@ -2579,15 +2585,21 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state, const R
                                           13.0f * s, 13.0f * s),
                         m_brDynamic.Get());
                 }
+                const float ha = is_dragged ? 1.0f : (hovered ? std::clamp(m_hoverAlpha, 0.0f, 1.0f) : 0.0f);
                 if (m_brDynamic) {
                     const uint32_t bg_c = is_dragged ? 0x2B3B55u : (hovered ? 0x28374Fu : 0x1E2A3Du);
-                    const float bg_a = is_dragged ? 0.96f : (hovered ? 0.92f : 0.78f);
+                    const float bg_a = is_dragged ? 0.96f : (0.78f + 0.15f * ha);
                     m_brDynamic->SetColor(D2D1::ColorF(bg_c, bg_a));
                     m_rt->FillRoundedRectangle(qr, m_brDynamic.Get());
                 } else {
                     m_rt->FillRoundedRectangle(qr, hovered ? m_brTabActive.Get() : m_brNav.Get());
                 }
-                m_rt->DrawRoundedRectangle(qr, hovered ? m_brAccent.Get() : m_brPillBorder.Get(), is_dragged ? 1.65f : (hovered ? 1.3f : 1.0f));
+                if (hovered && !is_dragged && m_brDynamic) {
+                    m_brDynamic->SetColor(D2D1::ColorF(m_accentRgb, 0.35f + 0.65f * ha));
+                    m_rt->DrawRoundedRectangle(qr, m_brDynamic.Get(), 1.0f + 0.35f * ha);
+                } else {
+                    m_rt->DrawRoundedRectangle(qr, hovered ? m_brAccent.Get() : m_brPillBorder.Get(), is_dragged ? 1.65f : 1.0f);
+                }
                 if (m_brDynamic) {
                     m_brDynamic->SetColor(D2D1::ColorF(0xFFFFFFu, is_dragged ? 0.18f : (hovered ? 0.12f : 0.06f)));
                     m_rt->DrawLine({local.left + 12.0f * s, local.top + 0.8f},
@@ -2628,6 +2640,8 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state, const R
                     continue;
                 }
                 D2D1_RECT_F local = hreg.rect;
+                local.left -= static_cast<float>(left_w);
+                local.right -= static_cast<float>(left_w);
                 local.top -= static_cast<float>(top_h);
                 local.bottom -= static_cast<float>(top_h);
                 const bool hovered = (!state.is_dragging_ql && hreg.kind == state.hover.kind && hreg.index == state.hover.index);
@@ -2706,7 +2720,7 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state, const R
             // Design 3: Bottom centered frosted status capsule with live RAM readout
             if (m_subFormat) {
                 m_scratchSub.clear();
-                m_scratchSub.append(L"BrowseBai v3.2.0  \u2022  ");
+                m_scratchSub.append(L"BrowseBai v3.2.1  \u2022  ");
                 if (state.total_ram_mb > 0) {
                     wchar_t ram_buf[24];
                     const int ram_len = std::swprintf(ram_buf, 24, L"%llu", static_cast<unsigned long long>(state.total_ram_mb));
@@ -2822,7 +2836,7 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state, const R
             } else {
                 m_prevDirtyRect = {};
             }
-            const UINT sync_interval = state.is_dragging_tab ? 0u : 1u;
+            const UINT sync_interval = (state.is_dragging_tab || state.is_dragging_ql) ? 0u : 1u;
             const HRESULT phr = m_swapChain->Present1(sync_interval, 0, &pp);
             if (phr == DXGI_ERROR_DEVICE_REMOVED || phr == DXGI_ERROR_DEVICE_RESET) {
                 ReleaseResources();

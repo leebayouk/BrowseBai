@@ -1747,7 +1747,7 @@ bool StepNavProgress(NavProgressState& st, bool is_loading, float dt_sec) {
 
 float ComputeExpSmoothAlpha(float dt_sec, float rate) {
     const float dt = std::clamp(dt_sec, 0.001f, 0.05f);
-    return std::clamp(1.0f - std::exp(-dt * rate), 0.05f, 1.0f);
+    return std::clamp(1.0f - std::exp(-dt * rate), 0.001f, 1.0f);
 }
 
 
@@ -2135,13 +2135,13 @@ CoverCropRect ComputeCoverCropRect(float img_w, float img_h, float dest_w, float
 
 float StepSidebarAnimWidth(float current_w, float target_w, float dt_sec, bool& moving_out) {
     const float diff = target_w - current_w;
-    if (std::abs(diff) <= 0.6f) {
+    if (std::abs(diff) <= 0.25f) {
         moving_out = false;
         return target_w;
     }
-    const float alpha = ComputeExpSmoothAlpha(dt_sec, 18.0f);
+    const float alpha = ComputeExpSmoothAlpha(dt_sec, 20.0f);
     const float next_w = current_w + diff * alpha;
-    if (std::abs(target_w - next_w) <= 0.6f) {
+    if (std::abs(target_w - next_w) <= 0.25f) {
         moving_out = false;
         return target_w;
     }
@@ -2955,7 +2955,8 @@ float StepQuickLinkAnimPos(float current, float target, float dt_sec, float rate
 uint8_t ComputePopupFadeAlpha(uint64_t elapsed_ms, uint64_t duration_ms) {
     if (duration_ms == 0 || elapsed_ms >= duration_ms) return 255u;
     const float t = static_cast<float>(elapsed_ms) / static_cast<float>(duration_ms);
-    const float eased = 1.0f - (1.0f - t) * (1.0f - t);
+    const float inv = 1.0f - t;
+    const float eased = 1.0f - inv * inv * inv;
     const int a = static_cast<int>(std::lround(48.0f + eased * 207.0f));
     return static_cast<uint8_t>(std::clamp<int>(a, 48, 255));
 }
@@ -3021,6 +3022,14 @@ bool DeserializeFaviconBbic(const std::vector<uint8_t>& bytes, uint32_t& out_w, 
 
 bool ShouldPruneFaviconCache(size_t current_files, size_t max_files) {
     return max_files > 0 && current_files > max_files;
+}
+
+
+uint32_t ComputeAnimTimerIntervalMs(int monitor_hz, bool high_precision_drag) {
+    if (high_precision_drag) return 10u;
+    if (monitor_hz >= 90) return 10u;
+    if (monitor_hz >= 70) return 12u;
+    return 14u;
 }
 
 } // namespace browsebai

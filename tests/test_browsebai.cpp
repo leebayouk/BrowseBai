@@ -1247,9 +1247,9 @@ int main() {
     // 104. v2.5.0: Version string bumped to 2.5.0 in UiPageSnapshot & Settings page
     {
         UiPageSnapshot s250;
-        assert(s250.app_version == "3.2.0");
+        assert(s250.app_version == "3.2.1");
         const std::string j250 = SerializeSnapshotJson(s250);
-        assert(j250.find("\"app_version\":\"3.2.0\"") != std::string::npos);
+        assert(j250.find("\"app_version\":\"3.2.1\"") != std::string::npos);
     }
 
     // 106. v2.5.0: All 6 toolbar flyouts still emit clean escJsAttr & render()
@@ -1995,6 +1995,24 @@ int main() {
         assert(!ShouldPruneFaviconCache(10, 0));
     }
 
-    std::cout << "All BrowseBai v3.2.0 pure-logic tests passed (171 suites).\n";
+    
+    // 176. v3.2.1: ComputeAnimTimerIntervalMs adapts cleanly to 60Hz, 75Hz, 120Hz/144Hz, and drag mode
+    {
+        assert(ComputeAnimTimerIntervalMs(60, false) == 14u);
+        assert(ComputeAnimTimerIntervalMs(75, false) == 12u);
+        assert(ComputeAnimTimerIntervalMs(120, false) == 10u);
+        assert(ComputeAnimTimerIntervalMs(144, false) == 10u);
+        assert(ComputeAnimTimerIntervalMs(60, true) == 10u);
+    }
+
+    // 177. v3.2.1: ComputeExpSmoothAlpha stays frame-rate independent on fast 240Hz frames without 0.05 floor jump
+    {
+        const float a240 = ComputeExpSmoothAlpha(0.002f, 18.0f);
+        assert(a240 > 0.03f && a240 < 0.04f);
+        const float a60 = ComputeExpSmoothAlpha(0.016f, 18.0f);
+        assert(a60 > a240);
+    }
+
+    std::cout << "All BrowseBai v3.2.1 pure-logic tests passed (173 suites).\n";
     return 0;
 }

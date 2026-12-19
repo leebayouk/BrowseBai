@@ -130,6 +130,7 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
         case WM_DPICHANGED: {
             m_dpi = HIWORD(wp);
             m_renderer.SetDpi(m_dpi);
+            UpdateMonitorRefreshHz();
             RecreateEditFonts();
             m_appMenu.Hide();
             m_autoPopup.Hide();
@@ -1062,12 +1063,13 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                 m_cachedRamMb = static_cast<uint64_t>(std::max<int64_t>(0, QueryCombinedJobRamBytes() / (1024LL * 1024LL)));
             } else if (wp == kLoadAnimTimerId) {
                 const double now_s = QueryNowSec();
-                const float dt = static_cast<float>(std::clamp(now_s - m_lastLoadAnimSec, 0.004, 0.05));
+                const float dt = static_cast<float>(std::clamp(now_s - m_lastLoadAnimSec, 0.001, 0.05));
                 m_lastLoadAnimSec = now_s;
                 const bool loading = (m_tabs && m_tabs->ActiveTab() && m_tabs->ActiveTab()->is_loading);
                 if (!StepNavProgress(m_navAnim, loading, dt)) {
                     KillTimer(m_hwnd, kLoadAnimTimerId);
                     m_loadTimerActive = false;
+                    SyncAnimTimerPrecision();
                 }
                 InvalidateAllChrome();
             } else if (wp == kConfigSaveTimerId) {
@@ -1087,7 +1089,7 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                 }
             } else if (wp == kTabAnimTimerId) {
                 const double now_s = QueryNowSec();
-                const float dt = static_cast<float>(std::clamp(now_s - m_lastTabAnimSec, 0.004, 0.05));
+                const float dt = static_cast<float>(std::clamp(now_s - m_lastTabAnimSec, 0.001, 0.05));
                 m_lastTabAnimSec = now_s;
                 const float target_sw = static_cast<float>(m_renderer.LeftChromeWidth(m_isFullscreen, m_config.vertical_tabs_enabled, m_config.sidebar_collapsed, m_config.compact_mode));
                 bool sidebar_moving = false;
@@ -1142,6 +1144,7 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                     KillTimer(m_hwnd, kTabAnimTimerId);
                     m_tabAnimActive = false;
                     m_tabAnimIntervalMs = 0;
+                    SyncAnimTimerPrecision();
                 }
                 if (sidebar_moving || update_moving || m_isDraggingQuickLink || (tabs_moving && on_start_page) || (scroll_moving && m_config.vertical_tabs_enabled)) {
                     InvalidateAllChrome();
