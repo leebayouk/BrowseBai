@@ -1,5 +1,7 @@
 #include "tab_manager.hpp"
 #include "core_logic.hpp"
+#include "bg_worker.hpp"
+#include "extension_store.hpp"
 #include <psapi.h>
 #include <algorithm>
 #include <cmath>
@@ -601,6 +603,15 @@ int TabManager::AdoptTab(std::unique_ptr<BrowserTab> tab) {
 void TabManager::ApplyDecodedFavicon(int tab_id, uint32_t w, uint32_t h, std::vector<uint8_t>&& bgra) {
     BrowserTab* t = FindTabById(tab_id);
     if (!t || w == 0 || h == 0 || bgra.empty()) return;
+    const std::string host = (!t->is_internal_page && !t->is_native_start)
+        ? (!t->cached_page_host.empty() ? t->cached_page_host : ExtractHost(WideToUtf8(t->url)))
+        : std::string{};
+    if (!host.empty()) {
+        std::vector<uint8_t> disk_copy = bgra;
+        GlobalBgWorker().Enqueue([host, w, h, pixels = std::move(disk_copy)]() {
+            SaveCachedFaviconPbgra(host, w, h, pixels);
+        });
+    }
     t->favicon.width = w;
     t->favicon.height = h;
     t->favicon.bgra = std::move(bgra);

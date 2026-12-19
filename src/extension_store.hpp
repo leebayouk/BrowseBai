@@ -50,6 +50,10 @@ ExtensionLaunchInfo FindExtensionLaunchInfo(const std::wstring& ext_id, const st
 std::wstring FindExtensionLaunchUrl(const std::wstring& ext_id, const std::wstring& ext_name);
 bool LoadExtensionIconPbgra(const std::wstring& ext_id, const std::wstring& ext_name,
                             uint32_t& out_w, uint32_t& out_h, std::vector<uint8_t>& out_bgra);
+bool LoadCachedFaviconPbgra(const std::string& host,
+                            uint32_t& out_w, uint32_t& out_h, std::vector<uint8_t>& out_bgra);
+void SaveCachedFaviconPbgra(const std::string& host,
+                            uint32_t w, uint32_t h, const std::vector<uint8_t>& bgra);
 bool LoadQuickLinkFaviconPbgra(const std::string& host,
                                uint32_t& out_w, uint32_t& out_h, std::vector<uint8_t>& out_bgra);
 std::vector<std::string> FetchWebSearchSuggestions(const std::string& query, size_t max_results = 5);

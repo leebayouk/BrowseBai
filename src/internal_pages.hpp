@@ -85,13 +85,15 @@ struct UiProcessEntry {
 };
 
 struct UiPageSnapshot {
-    std::string app_version = "3.1.2";
+    std::string app_version = "3.2.0";
     std::string search_engine = "google";
     std::string custom_search_url;
     std::string accent_color = "cyan";
     std::string memory_mode = "balanced";
     std::string start_bg_preset = "slate";
     std::string start_wallpaper_path;
+    int start_grid_cols = 4;
+    std::string start_wallpaper_dim = "medium";
     std::string custom_download_dir;
     std::vector<RuntimeDependencyItem> runtime_deps;
     uint64_t idle_suspend_minutes = 10;

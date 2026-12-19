@@ -146,6 +146,10 @@ AppConfig LoadConfig() {
             cfg.start_bg_preset = NormalizeStartBgPreset(line.substr(9));
         } else if (line.starts_with("start_wallpaper=")) {
             cfg.start_wallpaper_path = Utf8ToWide(Trim(line.substr(16)));
+        } else if (line.starts_with("start_grid_cols=")) {
+            try { cfg.start_grid_cols = NormalizeStartGridCols(std::stoi(line.substr(16))); } catch (...) {}
+        } else if (line.starts_with("start_wallpaper_dim=")) {
+            cfg.start_wallpaper_dim = NormalizeWallpaperDim(line.substr(20));
         } else if (line.starts_with("download_dir=")) {
             cfg.custom_download_dir = Utf8ToWide(Trim(line.substr(13)));
         } else if (line.starts_with("custom_block=")) {
@@ -290,6 +294,8 @@ void SaveConfig(const AppConfig& cfg) {
         out << "compact_ui=" << (cfg.compact_mode ? "1" : "0") << "\n";
         out << "start_bg=" << NormalizeStartBgPreset(cfg.start_bg_preset) << "\n";
         out << "start_wallpaper=" << Trim(WideToUtf8(cfg.start_wallpaper_path)) << "\n";
+        out << "start_grid_cols=" << NormalizeStartGridCols(cfg.start_grid_cols) << "\n";
+        out << "start_wallpaper_dim=" << NormalizeWallpaperDim(cfg.start_wallpaper_dim) << "\n";
         out << "download_dir=" << Trim(WideToUtf8(cfg.custom_download_dir)) << "\n";
         for (const auto& h : cfg.shield_whitelist) {
             out << "shield_allow=" << h << "\n";

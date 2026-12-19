@@ -69,6 +69,7 @@ bool AppMenuPopup::WasHiddenRecently(uint64_t within_ms) const {
 }
 
 void AppMenuPopup::Hide() {
+    m_fade.Stop(m_hwnd);
     if (m_hwnd && IsWindowVisible(m_hwnd)) {
         m_lastHiddenMs = GetTickCount64();
         ShowWindow(m_hwnd, SW_HIDE);
@@ -239,6 +240,7 @@ void AppMenuPopup::Show(HINSTANCE hInst, HWND owner, int anchor_right_screen_x, 
     }
 
     SetWindowPos(m_hwnd, HWND_TOPMOST, left, top, m_width, m_height, SWP_SHOWWINDOW);
+    m_fade.Begin(m_hwnd, 90);
     SetForegroundWindow(m_hwnd);
     SetFocus(m_hwnd);
     InvalidateRect(m_hwnd, nullptr, FALSE);
@@ -687,6 +689,10 @@ void AppMenuPopup::Paint(HDC dc) {
 
 LRESULT AppMenuPopup::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
+        case WM_TIMER:
+            if (m_fade.HandleTimer(m_hwnd, wp)) return 0;
+            break;
+
         case WM_ERASEBKGND:
             return 1;
 

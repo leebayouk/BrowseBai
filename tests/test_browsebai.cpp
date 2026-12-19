@@ -1236,9 +1236,9 @@ int main() {
     // 104. v2.5.0: Version string bumped to 2.5.0 in UiPageSnapshot & Settings page
     {
         UiPageSnapshot s250;
-        assert(s250.app_version == "3.1.2");
+        assert(s250.app_version == "3.2.0");
         const std::string j250 = SerializeSnapshotJson(s250);
-        assert(j250.find("\"app_version\":\"3.1.2\"") != std::string::npos);
+        assert(j250.find("\"app_version\":\"3.2.0\"") != std::string::npos);
     }
 
     // 106. v2.5.0: All 6 toolbar flyouts still emit clean escJsAttr & render()
@@ -1866,6 +1866,71 @@ int main() {
         assert(StepQuickLinkAnimPos(163.8f, 164.0f, 0.016f, 22.0f) == 164.0f);
     }
 
-    std::cout << "All BrowseBai v3.1.2 pure-logic tests passed (162 suites).\n";
+    
+    // 167. v3.2.0: ComputePopupFadeAlpha eases monotonically from 48 to 255 over 90ms
+    {
+        const uint8_t a0 = ComputePopupFadeAlpha(0, 90);
+        const uint8_t a45 = ComputePopupFadeAlpha(45, 90);
+        const uint8_t a90 = ComputePopupFadeAlpha(90, 90);
+        assert(a0 == 48u);
+        assert(a45 > 160u && a45 < 235u);
+        assert(a90 == 255u);
+        assert(ComputePopupFadeAlpha(150, 90) == 255u);
+    }
+
+    // 168. v3.2.0: NormalizeStartGridCols & ComputeStartPageContentHeight support 4 and 5 columns
+    {
+        assert(NormalizeStartGridCols(4) == 4);
+        assert(NormalizeStartGridCols(5) == 5);
+        assert(NormalizeStartGridCols(3) == 4);
+        assert(NormalizeStartGridCols(9) == 4);
+        // 10 items + Add tile = 11 slots -> 3 rows in 4-col vs 3 rows in 5-col; 16 items -> 4 rows in 4-col vs 4 rows in 5-col
+        // 9 items + Add tile = 10 slots -> 3 rows in 4-col vs 2 rows in 5-col!
+        assert(ComputeStartPageContentHeight(9, true, 1.0f, 5) < ComputeStartPageContentHeight(9, true, 1.0f, 4));
+    }
+
+    // 169. v3.2.0: NormalizeWallpaperDim & ResolveWallpaperDimAlpha handle light/medium/deep cleanly
+    {
+        assert(NormalizeWallpaperDim("LIGHT") == "light");
+        assert(NormalizeWallpaperDim("deep") == "deep");
+        assert(NormalizeWallpaperDim("invalid") == "medium");
+        assert(ResolveWallpaperDimAlpha("light") < ResolveWallpaperDimAlpha("medium"));
+        assert(ResolveWallpaperDimAlpha("medium") < ResolveWallpaperDimAlpha("deep"));
+    }
+
+    // 170. v3.2.0: SerializeFaviconBbic / DeserializeFaviconBbic round-trip & reject corrupt inputs
+    {
+        std::vector<uint8_t> px(16u * 16u * 4u, 0xABu);
+        std::vector<uint8_t> blob;
+        assert(SerializeFaviconBbic(16, 16, px, blob));
+        assert(blob.size() == 12u + px.size());
+        uint32_t rw = 0, rh = 0;
+        std::vector<uint8_t> out_px;
+        assert(DeserializeFaviconBbic(blob, rw, rh, out_px));
+        assert(rw == 16 && rh == 16 && out_px == px);
+        // Reject corrupted magic & truncated buffers
+        blob[0] = 'X';
+        assert(!DeserializeFaviconBbic(blob, rw, rh, out_px));
+        blob[0] = 'B';
+        blob.pop_back();
+        assert(!DeserializeFaviconBbic(blob, rw, rh, out_px));
+        assert(!SerializeFaviconBbic(0, 16, px, blob));
+        assert(!SerializeFaviconBbic(128, 128, px, blob));
+    }
+
+    // 171. v3.2.0: Settings HTML & JSON serialize start_grid_cols and start_wallpaper_dim
+    {
+        UiPageSnapshot s320;
+        s320.start_grid_cols = 5;
+        s320.start_wallpaper_dim = "deep";
+        const std::string j320 = SerializeSnapshotJson(s320);
+        assert(j320.find("\"start_grid_cols\":5") != std::string::npos);
+        assert(j320.find("\"start_wallpaper_dim\":\"deep\"") != std::string::npos);
+        const std::string st320 = BuildInternalPageHtml(kSettingsUrl, s320);
+        assert(st320.find("set_start_grid_cols") != std::string::npos);
+        assert(st320.find("set_wallpaper_dim") != std::string::npos);
+    }
+
+    std::cout << "All BrowseBai v3.2.0 pure-logic tests passed (167 suites).\n";
     return 0;
 }

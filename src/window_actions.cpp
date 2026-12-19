@@ -1,0 +1,1059 @@
+#include "browser_window.hpp"
+
+namespace browsebai {
+
+UiPageSnapshot BrowserWindow::BuildSnapshot() const {
+    UiPageSnapshot s;
+    s.app_version = kAppVersionUtf8;
+    s.search_engine = m_config.search_engine;
+    s.custom_search_url = m_config.custom_search_url;
+    s.accent_color = m_config.accent_color;
+    s.memory_mode = NormalizeMemoryMode(m_config.memory_mode);
+    s.start_bg_preset = NormalizeStartBgPreset(m_config.start_bg_preset);
+    s.start_wallpaper_path = WideToUtf8(m_config.start_wallpaper_path);
+    s.start_grid_cols = NormalizeStartGridCols(m_config.start_grid_cols);
+    s.start_wallpaper_dim = NormalizeWallpaperDim(m_config.start_wallpaper_dim);
+    s.custom_download_dir = WideToUtf8(m_config.custom_download_dir);
+    s.runtime_deps = m_runtimeReport.items;
+    s.idle_suspend_minutes = m_config.idle_suspend_minutes;
+    s.hard_discard_minutes = m_config.hard_discard_minutes;
+    s.tracking_prevention_level = m_config.tracking_prevention_level;
+    s.prefer_dark_web = m_config.prefer_dark_web;
+    s.restore_session = m_config.restore_session;
+    s.clear_on_exit = m_config.clear_on_exit;
+    s.external_downloader_handoff = m_config.external_downloader_handoff;
+    s.idm_min_size_mb = m_config.idm_min_size_mb;
+    s.default_zoom = ClampDefaultZoom(m_config.default_zoom);
+    for (const auto& [zh, zf] : m_config.zoom_by_host) {
+        s.site_zooms.push_back({zh, zf});
+    }
+    std::sort(s.site_zooms.begin(), s.site_zooms.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    s.idm_extensions = NormalizeIdmExtensions(m_config.idm_extensions);
+    s.auto_detect_extensions = m_config.auto_detect_extensions;
+    s.show_bookmarks_bar = m_config.show_bookmarks_bar;
+    s.ui_sounds_enabled = m_config.ui_sounds_enabled;
+    s.vertical_tabs_enabled = m_config.vertical_tabs_enabled;
+    s.compact_mode = m_config.compact_mode;
+    s.auto_install_updates = m_config.auto_install_updates;
+    s.ad_shield_enabled = m_config.ad_shield_enabled;
+    s.strip_tracking_params = m_config.strip_tracking_params;
+    s.open_tabs = m_tabs ? m_tabs->Tabs().size() : 0;
+    s.suspended_tabs = m_tabs ? m_tabs->SuspendedTabCount() : 0;
+    s.open_windows = GetOpenWindowCount();
+    if (m_tabs) {
+        const auto& tabs = m_tabs->Tabs();
+        const int ai = m_tabs->ActiveIndex();
+        s.task_tabs.reserve(tabs.size());
+        for (int ti = 0; ti < static_cast<int>(tabs.size()); ++ti) {
+            const auto& t = tabs[static_cast<size_t>(ti)];
+            if (!t) continue;
+            UiTaskTabEntry te;
+            te.tab_index = ti;
+            te.tab_id = t->id;
+            te.title = WideToUtf8(t->title.empty() ? L"New Tab" : t->title);
+            te.host = (!t->is_internal_page && !t->is_native_start)
+                ? (!t->cached_page_host.empty() ? t->cached_page_host : ExtractHost(WideToUtf8(t->url)))
+                : std::string{};
+            te.active = (ti == ai);
+            te.is_protected = m_tabs->IsTabProtectedFromSleep(t.get());
+            te.suspended = t->is_suspended;
+            te.discarded = t->is_discarded;
+            te.is_private = t->is_private;
+            te.audible = t->is_playing_audio;
+            s.task_tabs.push_back(std::move(te));
+        }
+        const auto* active_t = m_tabs->ActiveTab();
+        if (active_t && active_t->url == kTasksUrlW) {
+            s.processes = m_tabs->CollectProcessList();
+        }
+    }
+
+    for (const auto& ql : m_config.quick_links) {
+        s.quick_links.push_back({WideToUtf8(ql.title), WideToUtf8(ql.url)});
+    }
+    for (const auto& bm : m_config.bookmarks) {
+        s.bookmarks.push_back({WideToUtf8(bm.title), WideToUtf8(bm.url)});
+    }
+    for (const auto& h : m_config.history) {
+        s.history.push_back({WideToUtf8(h.title), WideToUtf8(h.url)});
+    }
+    for (const auto& e : m_cachedExtensions) {
+        const std::string eid = WideToUtf8(e.id);
+        const bool is_pinned = std::find(m_config.pinned_extensions.begin(), m_config.pinned_extensions.end(), eid) != m_config.pinned_extensions.end();
+        s.extensions.push_back({eid, WideToUtf8(e.name), e.enabled, is_pinned});
+    }
+    for (const auto& d : m_detectedExtensions) {
+        s.detected_extensions.push_back({d.key, d.name, d.source, WideToUtf8(d.folder_path.wstring())});
+    }
+    if (m_tabs) {
+        for (const auto& d : m_tabs->Downloads()) {
+            std::string st = "in_progress";
+            if (d->status == DownloadStatus::Paused) st = "paused";
+            else if (d->status == DownloadStatus::Completed) st = "completed";
+            else if (d->status == DownloadStatus::Interrupted) st = "interrupted";
+            else if (d->status == DownloadStatus::HandedOff) st = "handed_off";
+            s.downloads.push_back({d->id, WideToUtf8(d->filename), WideToUtf8(d->url),
+                                   d->bytes_received, d->total_bytes, st, d->speed_bps, d->eta_seconds});
+        }
+    }
+    if (m_tabs) {
+        for (int ti = 0; ti < static_cast<int>(m_tabs->Tabs().size()); ++ti) {
+            const auto& t = m_tabs->Tabs()[static_cast<size_t>(ti)];
+            if (!t) continue;
+        }
+    }
+    s.update_status = m_updateInProgress ? WideToUtf8(m_updateStageText) : WideToUtf8(m_lastUpdate.message);
+    s.update_available = m_lastUpdate.update_available;
+    s.update_in_progress = m_updateInProgress;
+    s.update_percent = m_updatePercent;
+    for (const auto& [pkey, allow] : m_config.site_permissions) {
+        const size_t bar = pkey.find('|');
+        std::string host = (bar == std::string::npos) ? pkey : pkey.substr(0, bar);
+        std::string kind = (bar == std::string::npos) ? "" : std::string(PermissionKindDisplayName(pkey.substr(bar + 1)));
+        s.permissions.push_back({pkey, host, kind, allow});
+    }
+    s.latest_tag = m_lastUpdate.latest_tag;
+    s.banner_notice = WideToUtf8(m_bannerNotice);
+    if (const auto* tab = m_tabs ? m_tabs->ActiveTab() : nullptr) {
+        s.active_bookmarked = m_tabs->IsActiveTabBookmarked();
+        s.active_bookmarkable = (!tab->is_internal_page && !tab->is_native_start && !tab->url.empty());
+        s.active_title = WideToUtf8(tab->title);
+        s.active_url = WideToUtf8(tab->url);
+        s.active_host = ExtractHost(s.active_url);
+        s.active_site_shield_enabled = m_tabs->IsActiveSiteShieldEnabled();
+    s.active_site_dark_mode = m_tabs->IsActiveSiteDarkModeEnabled();
+    s.active_blocked_domains = m_tabs->ActiveTabBlockedDomains();
+        s.active_blocked_count = m_tabs->ActiveTabBlockedCount();
+    }
+    if (m_tabs) {
+        for (int i = 0; i < static_cast<int>(m_tabs->Tabs().size()); ++i) {
+            const auto& t = m_tabs->Tabs()[i];
+            if (t && (t->is_playing_audio || t->is_muted)) {
+                s.media_tabs.push_back({i, WideToUtf8(t->title), WideToUtf8(t->url), t->is_playing_audio, t->is_muted});
+            }
+        }
+    }
+    s.shield_whitelist.assign(m_config.shield_whitelist.begin(), m_config.shield_whitelist.end());
+    std::sort(s.shield_whitelist.begin(), s.shield_whitelist.end());
+    s.custom_ad_domains.assign(m_config.custom_ad_domains.begin(), m_config.custom_ad_domains.end());
+    s.never_sleep_sites.assign(m_config.never_sleep_sites.begin(), m_config.never_sleep_sites.end());
+    std::sort(s.never_sleep_sites.begin(), s.never_sleep_sites.end());
+    std::sort(s.custom_ad_domains.begin(), s.custom_ad_domains.end());
+    return s;
+}
+
+void BrowserWindow::HandleInternalUiAction(const std::string& action, const std::string& value) {
+    if (!m_tabs) return;
+    m_bannerNotice.clear();
+
+    if (action == "open_internal") {
+        const std::wstring target = Utf8ToWide(value);
+        if (target == kExtensionsUrlW) RefreshExtensionsAndMaybeDetect(false);
+        m_tabs->OpenOrFocusInternalTab(target);
+        return;
+    }
+    if (action == "toggle_active_bookmark") {
+        m_tabs->ToggleActiveTabBookmark();
+        LayoutControls();
+        InvalidateAllChrome();
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "open_ext_popup") {
+        const std::wstring eid = Utf8ToWide(value);
+        std::wstring ename = eid;
+        bool enabled = true;
+        for (const auto& e : m_cachedExtensions) {
+            if (e.id == eid) { ename = e.name; enabled = e.enabled; break; }
+        }
+        const auto info = FindExtensionLaunchInfo(eid, ename);
+        RECT rc{};
+        GetClientRect(m_hwnd, &rc);
+        const auto ext_lay = m_renderer.ComputeLayout(BuildRenderState(), MeasureEditTextHeight());
+        POINT anc{rc.right - static_cast<LONG>(std::lround(44.0f * m_renderer.Metrics().scale)),
+                  ext_lay.nav_bar_y + ext_lay.nav_bar_h + 4};
+        ClientToScreen(m_hwnd, &anc);
+        m_tabs->OpenExtensionPopup(m_hInst, anc.x, anc.y, eid, ename, enabled, info.url, m_renderer.Metrics().scale);
+        return;
+    }
+    if (action == "nav") {
+        const std::wstring target = Utf8ToWide(value);
+        if (target == kExtensionsUrlW) RefreshExtensionsAndMaybeDetect(false);
+        m_tabs->NavigateActive(target);
+        return;
+    }
+    if (action == "open_url") { m_tabs->CreateTab(Utf8ToWide(value), true, false); return; }
+    if (action == "reopen_tab") { m_tabs->ReopenClosedTab(); return; }
+    if (action == "new_tab") { m_tabs->CreateTab(m_config.home_url, true, false); return; }
+    if (action == "new_private_tab") { m_tabs->CreateTab(m_config.home_url, true, true); return; }
+    if (action == "open_updates") {
+        m_tabs->NavigateActive(kSettingsUrlW);
+        StartUpdateCheckAsync(true);
+        return;
+    }
+    if (action == "add_quick_link") {
+        const size_t tab = value.find('\t');
+        if (tab != std::string::npos) {
+            std::string title = value.substr(0, tab);
+            std::string raw_url = value.substr(tab + 1);
+            std::string url = NormalizeAddressInputWithCustom(raw_url, m_config.search_engine, m_config.custom_search_url);
+            m_config.quick_links.push_back({Utf8ToWide(title), Utf8ToWide(url)});
+            m_config.quick_links_customized = true;
+            ScheduleConfigSave();
+            m_tabs->PushSnapshotToInternalTabs();
+        }
+        return;
+    }
+    if (action == "edit_quick_link") {
+        const size_t t1 = value.find('\t');
+        const size_t t2 = (t1 == std::string::npos) ? std::string::npos : value.find('\t', t1 + 1);
+        if (t1 != std::string::npos && t2 != std::string::npos) {
+            try {
+                const size_t idx = std::stoull(value.substr(0, t1));
+                if (idx < m_config.quick_links.size()) {
+                    std::string title = value.substr(t1 + 1, t2 - t1 - 1);
+                    std::string raw_url = value.substr(t2 + 1);
+                    std::string url = NormalizeAddressInputWithCustom(raw_url, m_config.search_engine, m_config.custom_search_url);
+                    m_config.quick_links[idx] = {Utf8ToWide(title), Utf8ToWide(url)};
+                    m_config.quick_links_customized = true;
+                    ScheduleConfigSave();
+                    m_tabs->PushSnapshotToInternalTabs();
+                }
+            } catch (...) {}
+        }
+        return;
+    }
+    if (action == "delete_quick_link") {
+        try {
+            const size_t idx = std::stoull(value);
+            if (idx < m_config.quick_links.size()) {
+                m_config.quick_links.erase(m_config.quick_links.begin() + static_cast<ptrdiff_t>(idx));
+                m_config.quick_links_customized = true;
+                ScheduleConfigSave();
+                m_tabs->PushSnapshotToInternalTabs();
+            }
+        } catch (...) {}
+        return;
+    }
+    if (action == "reset_quick_links") {
+        m_config.quick_links = DefaultQuickLinks();
+        m_config.quick_links_customized = false;
+        ScheduleConfigSave();
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+
+    if (action == "set_accent") {
+        m_config.accent_color = NormalizeAccentId(value);
+        ApplyAccentColor();
+        ScheduleConfigSave();
+        InvalidateAllChrome();
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "set_search") {
+        m_config.search_engine = value;
+        ScheduleConfigSave();
+        m_bannerNotice = L"Search engine updated to " + Utf8ToWide(std::string(GetSearchEngineName(value))) + L".";
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+
+    if (action == "set_custom_search") {
+        const std::string norm = NormalizeCustomSearchUrl(value);
+        if (norm.empty() && !Trim(value).empty()) {
+            m_bannerNotice = L"Custom search URL must start with http(s):// and include %s.";
+            ShowToast(m_bannerNotice);
+        } else {
+            m_config.custom_search_url = norm;
+            if (!norm.empty()) m_config.search_engine = "custom";
+            else if (m_config.search_engine == "custom") m_config.search_engine = "google";
+            ScheduleConfigSave();
+            m_bannerNotice = norm.empty() ? L"Custom search URL cleared." : L"Custom search engine saved and activated.";
+            ShowToast(m_bannerNotice);
+        }
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "toggle_strip_tracking") {
+        m_config.strip_tracking_params = (value == "1" || value == "true");
+        ScheduleConfigSave();
+        m_bannerNotice = m_config.strip_tracking_params ? L"Automatic URL tracking parameter stripping enabled." : L"URL tracking parameter stripping disabled.";
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "export_backup") {
+        const auto dest = BrowseSaveBackup(m_hwnd);
+        if (!dest.empty()) {
+            const bool ok = ExportConfigBackup(m_config, dest);
+            m_bannerNotice = ok ? L"Settings backup exported successfully." : L"Failed to export settings backup.";
+            ShowToast(m_bannerNotice);
+            m_tabs->PushSnapshotToInternalTabs();
+        }
+        return;
+    }
+    if (action == "import_backup") {
+        const auto src = BrowseOpenBackup(m_hwnd);
+        if (!src.empty()) {
+            AppConfig restored;
+            if (ImportConfigBackup(src, restored)) {
+                m_config = std::move(restored);
+                m_renderer.SetAccentRgb(GetAccentPalette(m_config.accent_color).rgb);
+                m_sounds.SetEnabled(m_config.ui_sounds_enabled);
+                RebuildQuickLinkIcons();
+                if (m_tabs) {
+                    m_tabs->SyncAdShieldFilters();
+                    m_tabs->ApplyProfilePreferences();
+                }
+                m_bannerNotice = L"Settings backup restored.";
+                ShowToast(m_bannerNotice);
+                LayoutControls();
+                InvalidateAllChrome();
+                m_tabs->PushSnapshotToInternalTabs();
+            } else {
+                m_bannerNotice = L"Invalid BrowseBai backup file.";
+                ShowToast(m_bannerNotice);
+                m_tabs->PushSnapshotToInternalTabs();
+            }
+        }
+        return;
+    }
+    if (action == "set_suspend") {
+        try { m_config.idle_suspend_minutes = std::stoull(value); } catch (...) {}
+        ScheduleConfigSave();
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "set_discard") {
+        try { m_config.hard_discard_minutes = std::stoull(value); } catch (...) {}
+        ScheduleConfigSave();
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "set_tracking") {
+        try { m_config.tracking_prevention_level = NormalizeTrackingLevel(std::stoi(value)); } catch (...) {}
+        ScheduleConfigSave();
+        m_tabs->ApplyProfilePreferences();
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "set_memory_mode") {
+        m_config.memory_mode = NormalizeMemoryMode(value);
+        ScheduleConfigSave();
+        if (m_config.memory_mode == "ultralight") {
+            m_tabs->DestroyPooledFlyout();
+            TrimHostWorkingSet();
+            m_bannerNotice = L"Memory Mode set to Ultra-Light (standby pools disabled).";
+        } else {
+            m_bannerNotice = L"Memory Mode set to Balanced.";
+        }
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "discard_all_bg" || action == "trim_ram_now") {
+        const size_t n = m_tabs->DiscardAllBackgroundTabs();
+        TrimHostWorkingSet();
+        m_cachedRamMb = static_cast<uint64_t>(std::max<int64_t>(0, QueryCombinedJobRamBytes() / (1024LL * 1024LL)));
+        m_bannerNotice = n > 0
+            ? (L"Discarded " + std::to_wstring(n) + L" background tab(s) and trimmed host RAM.")
+            : L"No eligible background tabs to discard; trimmed host RAM.";
+        ShowToast(m_bannerNotice);
+        InvalidateAllChrome();
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "add_custom_block") {
+        const std::string dom = NormalizeBlockDomain(value);
+        if (!dom.empty()) {
+            m_config.custom_ad_domains.insert(dom);
+            ScheduleConfigSave();
+            m_bannerNotice = L"Added custom blocked domain: " + Utf8ToWide(dom);
+        } else {
+            m_bannerNotice = L"Enter a valid domain name (for example: ads.example.com).";
+        }
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "remove_custom_block") {
+        const std::string dom = NormalizeBlockDomain(value);
+        if (!dom.empty()) {
+            m_config.custom_ad_domains.erase(dom);
+            ScheduleConfigSave();
+            m_bannerNotice = L"Removed custom blocked domain: " + Utf8ToWide(dom);
+        }
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "unwhitelist_site") {
+        const std::string host = ToLowerAscii(Trim(value));
+        if (!host.empty()) {
+            m_config.shield_whitelist.erase(host);
+            ScheduleConfigSave();
+            m_bannerNotice = L"Resumed Ad Shield on: " + Utf8ToWide(host);
+        }
+        LayoutControls();
+        InvalidateAllChrome();
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "set_default_zoom") {
+        try {
+            const int pct = std::clamp(std::stoi(value), 50, 200);
+            m_tabs->SetDefaultZoom(static_cast<double>(pct) / 100.0);
+            LayoutControls();
+            InvalidateAllChrome();
+        } catch (...) {}
+        return;
+    }
+    if (action == "clear_site_zoom") {
+        m_tabs->ClearSiteZoom(value);
+        LayoutControls();
+        InvalidateAllChrome();
+        return;
+    }
+    if (action == "clear_site_data") {
+        m_tabs->ClearActiveSiteData([this](bool ok) {
+            m_bannerNotice = ok ? L"Cleared cookies and storage for this site." : L"Cannot clear data on this page.";
+            ShowToast(m_bannerNotice);
+            if (m_tabs) m_tabs->PushSnapshotToInternalTabs();
+        });
+        return;
+    }
+    if (action == "refresh_tasks") {
+        m_cachedRamMb = static_cast<uint64_t>(std::max<int64_t>(0, QueryCombinedJobRamBytes() / (1024LL * 1024LL)));
+        m_tabs->PushSnapshotToInternalTabs(true);
+        return;
+    }
+    if (action == "sleep_tab") {
+        try {
+            if (m_tabs->SleepTab(std::stoi(value))) ShowToast(L"Tab put to sleep to free RAM.");
+        } catch (...) {}
+        return;
+    }
+    if (action == "toggle_tab_protect") {
+        try {
+            const bool prot = m_tabs->ToggleSiteProtectedForTab(std::stoi(value));
+            ShowToast(prot ? L"Site protected from RAM trimming and sleep." : L"Site returned to automatic RAM management.");
+        } catch (...) {}
+        return;
+    }
+    if (action == "close_tab_idx") {
+        try {
+            m_tabs->CloseTab(std::stoi(value));
+            m_tabs->PushSnapshotToInternalTabs(true);
+        } catch (...) {}
+        return;
+    }
+    if (action == "kill_process") {
+        try {
+            const uint32_t pid = static_cast<uint32_t>(std::stoul(value));
+            if (m_tabs->TerminateProcessByPid(pid)) {
+                ShowToast(L"Ended WebView2 process " + std::to_wstring(pid) + L".");
+                m_cachedRamMb = static_cast<uint64_t>(std::max<int64_t>(0, QueryCombinedJobRamBytes() / (1024LL * 1024LL)));
+                m_tabs->PushSnapshotToInternalTabs(true);
+            }
+        } catch (...) {}
+        return;
+    }
+    if (action == "toggle_site_never_sleep") {
+        if (m_tabs) {
+            const bool prot = m_tabs->ToggleSiteProtectedForTab(m_tabs->ActiveIndex());
+            m_sounds.Play(UiSoundKind::Click);
+            ShowToast(prot ? L"Site protected from RAM trimming and sleep." : L"Site returned to automatic RAM management.");
+        }
+        return;
+    }
+    if (action == "add_never_sleep") {
+        const std::string host = NormalizeProtectedHost(value);
+        if (!host.empty()) {
+            m_config.never_sleep_sites.insert(host);
+            m_config.never_sleep_customized = true;
+            ScheduleConfigSave();
+            ShowToast(L"Protected " + Utf8ToWide(host) + L" from RAM trimming.");
+            if (m_tabs) m_tabs->PushSnapshotToInternalTabs();
+        }
+        return;
+    }
+    if (action == "remove_never_sleep") {
+        const std::string host = NormalizeProtectedHost(value);
+        if (!host.empty()) {
+            m_config.never_sleep_sites.erase(host);
+            m_config.never_sleep_customized = true;
+            ScheduleConfigSave();
+            if (m_tabs) m_tabs->PushSnapshotToInternalTabs();
+        }
+        return;
+    }
+    if (action == "toggle_site_dark") {
+        m_tabs->ToggleActiveSiteDarkMode();
+        m_sounds.Play(UiSoundKind::Click);
+        ScheduleConfigSave();
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "toggle_site_shield") {
+        m_tabs->ToggleActiveSiteShield();
+        LayoutControls();
+        InvalidateAllChrome();
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "toggle_cosmetic") {
+        m_config.cosmetic_hiding_enabled = (value == "1");
+        ScheduleConfigSave();
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "jump_tab") {
+        try { m_tabs->ActivateTab(std::stoi(value)); } catch (...) {}
+        LayoutControls();
+        InvalidateAllChrome();
+        return;
+    }
+    if (action == "toggle_tab_mute") {
+        try { m_tabs->ToggleTabMute(std::stoi(value)); } catch (...) {}
+        InvalidateAllChrome();
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "toggle_shield") {
+        m_config.ad_shield_enabled = (value == "1");
+        m_tabs->SyncAdShieldFilters();
+        ScheduleConfigSave();
+        LayoutControls();
+        InvalidateAllChrome();
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "set_default_browser") {
+        RegisterDefaultBrowserUser();
+        m_bannerNotice = L"Registered BrowseBai. Choose BrowseBai in Windows Default Apps.";
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "toggle_darkweb") {
+        m_config.prefer_dark_web = (value == "1");
+        ScheduleConfigSave();
+        m_tabs->ApplyProfilePreferences();
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "toggle_restore") {
+        m_config.restore_session = (value == "1");
+        ScheduleConfigSave();
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "toggle_autodetect") {
+        m_config.auto_detect_extensions = (value == "1");
+        ScheduleConfigSave();
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "toggle_clear_exit") {
+        m_config.clear_on_exit = (value == "1");
+        ScheduleConfigSave();
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "set_idm_min_mb") {
+        try { m_config.idm_min_size_mb = std::clamp(std::stoi(value), 0, 1024); } catch (...) {}
+        ScheduleConfigSave();
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "set_idm_exts") {
+        m_config.idm_extensions = NormalizeIdmExtensions(value);
+        ScheduleConfigSave();
+        m_bannerNotice = L"Updated IDM file types.";
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "toggle_idm") {
+        m_config.external_downloader_handoff = (value == "1");
+        ScheduleConfigSave();
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "clear_data_now") {
+        m_tabs->ClearBrowsingDataNow([this](bool ok) {
+            m_bannerNotice = ok ? L"Cleared cookies, cache, DOM storage, and download history."
+                                : L"Could not clear browsing data.";
+            if (m_tabs) m_tabs->PushSnapshotToInternalTabs();
+        });
+        return;
+    }
+    if (action == "check_update") { StartUpdateCheckAsync(true); return; }
+    if (action == "pick_start_wallpaper") {
+        const auto img = BrowseOpenImage(m_hwnd);
+        if (!img.empty()) {
+            m_config.start_wallpaper_path = img.wstring();
+            m_sounds.Play(UiSoundKind::Notify);
+            m_bannerNotice = L"Start Page wallpaper updated: " + img.filename().wstring();
+            ScheduleConfigSave();
+            InvalidateAllChrome();
+            m_tabs->PushSnapshotToInternalTabs();
+        }
+        return;
+    }
+    if (action == "set_start_grid_cols") {
+        try { m_config.start_grid_cols = NormalizeStartGridCols(std::stoi(value)); } catch (...) { m_config.start_grid_cols = 4; }
+        ScheduleConfigSave();
+        m_renderer.MarkHitsDirty();
+        InvalidateAllChrome();
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "set_wallpaper_dim") {
+        m_config.start_wallpaper_dim = NormalizeWallpaperDim(value);
+        ScheduleConfigSave();
+        InvalidateAllChrome();
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "clear_start_wallpaper") {
+        m_config.start_wallpaper_path.clear();
+        m_sounds.Play(UiSoundKind::Click);
+        m_bannerNotice = L"Cleared custom Start Page wallpaper.";
+        ScheduleConfigSave();
+        InvalidateAllChrome();
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "rescan_runtime_deps") {
+        m_runtimeReport = ScanPcRuntimeDependencies();
+        m_sounds.Play(UiSoundKind::Click);
+        m_bannerNotice = m_runtimeReport.all_ok
+            ? L"PC scan complete: all required runtime files are installed."
+            : (L"PC scan found " + std::to_wstring(m_runtimeReport.missing_count) + L" missing runtime file(s).");
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "install_missing_deps") {
+        m_runtimeReport = ScanPcRuntimeDependencies();
+        std::wstring msg;
+        PromptAndInstallMissingRuntimes(m_runtimeReport, m_hwnd, msg);
+        m_runtimeReport = ScanPcRuntimeDependencies();
+        m_bannerNotice = msg;
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "install_runtime_dep") {
+        std::wstring msg;
+        InstallRuntimeDependencyById(value, m_hwnd, msg);
+        m_runtimeReport = ScanPcRuntimeDependencies();
+        m_bannerNotice = msg;
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "toggle_compact_mode") {
+        m_config.compact_mode = (value == "1" || value == "true");
+        m_sounds.Play(UiSoundKind::Click);
+        ScheduleConfigSave();
+        StartTabAnimTimer();
+        LayoutControls();
+        InvalidateAllChrome();
+        ShowToast(m_config.compact_mode ? L"Compact mode enabled." : L"Standard density restored.");
+        if (m_tabs) m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "toggle_vertical_tabs") {
+        m_config.vertical_tabs_enabled = (value == "1" || value == "true");
+        if (!m_config.vertical_tabs_enabled) ClearVertTabFilter();
+        m_sounds.Play(UiSoundKind::Click);
+        ScheduleConfigSave();
+        StartTabAnimTimer();
+        LayoutControls();
+        InvalidateAllChrome();
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "set_start_bg") {
+        m_config.start_bg_preset = NormalizeStartBgPreset(value);
+        m_sounds.Play(UiSoundKind::Click);
+        ScheduleConfigSave();
+        InvalidateAllChrome();
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "toggle_ui_sounds") {
+        m_config.ui_sounds_enabled = (value == "1" || value == "true");
+        m_sounds.SetEnabled(m_config.ui_sounds_enabled);
+        if (m_config.ui_sounds_enabled) m_sounds.Play(UiSoundKind::Notify);
+        ScheduleConfigSave();
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "test_ui_sound") {
+        m_sounds.PlayForce(UiSoundKind::Notify);
+        return;
+    }
+    if (action == "toggle_bmbar") {
+        m_config.show_bookmarks_bar = (value == "1");
+        ScheduleConfigSave();
+        LayoutControls();
+        InvalidateAllChrome();
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "toggle_autoupdate") {
+        m_config.auto_install_updates = (value == "1");
+        ScheduleConfigSave();
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "revoke_perm") {
+        m_config.site_permissions.erase(value);
+        ScheduleConfigSave();
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "apply_update") {
+        StartUpdateDownloadAsync();
+        return;
+    }
+    if (action == "delete_bookmark") {
+        std::vector<std::string> bm_urls;
+        bm_urls.reserve(m_config.bookmarks.size());
+        for (const auto& bm : m_config.bookmarks) {
+            bm_urls.push_back(WideToUtf8(bm.url));
+        }
+        const int idx = ResolveBookmarkDeleteIndex(value, bm_urls);
+        if (idx >= 0 && static_cast<size_t>(idx) < m_config.bookmarks.size()) {
+            m_config.bookmarks.erase(m_config.bookmarks.begin() + idx);
+            ScheduleConfigSave();
+            InvalidateAllChrome();
+            m_tabs->PushSnapshotToInternalTabs();
+        }
+        return;
+    }
+    if (action == "clear_history") {
+        m_config.history.clear();
+        ScheduleConfigSave();
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "refresh_extensions_quiet") {
+        RefreshExtensionsAndMaybeDetect(false);
+        return;
+    }
+    if (action == "scan_extensions") {
+        m_bannerNotice = L"Scanning PC for extensions...";
+        m_tabs->PushSnapshotToInternalTabs();
+        RefreshExtensionsAndMaybeDetect(true);
+        return;
+    }
+    if (action == "enable_detected") { try { EnableDetectedAt(std::stoull(value)); } catch (...) {} return; }
+    if (action == "disable_detected") { try { DisableDetectedAt(std::stoull(value)); } catch (...) {} return; }
+    if (action == "enable_all_detected") {
+        auto all = std::move(m_detectedExtensions);
+        m_detectedExtensions.clear();
+        LayoutControls();
+        InvalidateAllChrome();
+        for (const auto& ext : all) {
+            const auto folder = ext.folder_path;
+            m_tabs->InstallExtensionFromFolder(folder, [this, folder](bool ok, const std::wstring& msg) {
+                m_bannerNotice = msg;
+                if (ok) RememberSavedExtensionFolder(folder);
+                RefreshExtensionsAndMaybeDetect(false);
+            });
+        }
+        return;
+    }
+    if (action == "disable_all_detected") {
+        for (const auto& ext : m_detectedExtensions) {
+            m_config.dismissed_extensions.insert(ext.key);
+        }
+        m_detectedExtensions.clear();
+        ScheduleConfigSave();
+        m_bannerNotice = L"Dismissed all detected extensions.";
+        LayoutControls();
+        InvalidateAllChrome();
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "install_store") {
+        const size_t sep = value.find("::");
+        const std::string store_str = (sep == std::string::npos) ? "chrome" : value.substr(0, sep);
+        const std::string url_or_id = (sep == std::string::npos) ? value : value.substr(sep + 2);
+        const ExtensionStoreKind store = (store_str == "edge")
+            ? ExtensionStoreKind::EdgeAddons
+            : ExtensionStoreKind::ChromeWebStore;
+
+        StartStoreExtensionInstall(url_or_id, store, true);
+        return;
+    }
+    if (action == "install_ext_zip") {
+        const auto zip_path = BrowseForPath(m_hwnd, false);
+        if (!zip_path.empty()) {
+            m_bannerNotice = L"Extracting extension archive in background...";
+            m_tabs->PushSnapshotToInternalTabs();
+            // Async ZIP extraction so the UI thread never freezes
+            GlobalBgWorker().Enqueue([alive = m_alive, hwnd = m_hwnd, zip_path]() {
+                if (!alive->load(std::memory_order_acquire)) return;
+                auto* res = new StoreDownloadResult(UnpackExtensionZipFile(zip_path));
+                if (!alive->load(std::memory_order_acquire) || !PostMessageW(hwnd, WM_APP_STORE_RESULT, 0, reinterpret_cast<LPARAM>(res))) {
+                    delete res;
+                }
+            });
+        }
+        return;
+    }
+    if (action == "install_ext_folder") {
+        const auto folder_path = BrowseForPath(m_hwnd, true);
+        if (!folder_path.empty()) {
+            m_tabs->InstallExtensionFromFolder(folder_path, [this, folder_path](bool ok, const std::wstring& msg) {
+                m_bannerNotice = msg;
+                if (ok) RememberSavedExtensionFolder(folder_path);
+                RefreshExtensionsAndMaybeDetect(false);
+            });
+        }
+        return;
+    }
+    if (action == "toggle_ext") {
+        const size_t sep = value.find("::");
+        if (sep != std::string::npos) {
+            const std::wstring id = Utf8ToWide(value.substr(0, sep));
+            const bool enable = (value.substr(sep + 2) == "1");
+            m_tabs->SetExtensionEnabledById(id, enable, [this](bool, const std::wstring& msg) {
+                m_bannerNotice = msg;
+                RefreshExtensionsAndMaybeDetect(false);
+            });
+        }
+        return;
+    }
+    if (action == "pin_ext") {
+        const size_t sep = value.find("::");
+        if (sep != std::string::npos) {
+            const std::string eid = value.substr(0, sep);
+            const bool pin = (value.substr(sep + 2) == "1");
+            auto it = std::find(m_config.pinned_extensions.begin(), m_config.pinned_extensions.end(), eid);
+            if (pin && it == m_config.pinned_extensions.end()) {
+                m_config.pinned_extensions.push_back(eid);
+            } else if (!pin && it != m_config.pinned_extensions.end()) {
+                m_config.pinned_extensions.erase(it);
+            }
+            ScheduleConfigSave();
+            RebuildPinnedExtensionBadges();
+            LayoutControls();
+            InvalidateAllChrome();
+            m_tabs->PushSnapshotToInternalTabs();
+        }
+        return;
+    }
+    if (action == "remove_ext") {
+        const std::wstring target_id_w = Utf8ToWide(value);
+        std::string removed_name;
+        for (const auto& e : m_cachedExtensions) {
+            if (e.id == target_id_w) { removed_name = WideToUtf8(e.name); break; }
+        }
+        m_tabs->RemoveExtensionById(target_id_w, [this, value, target_id_w, removed_name](bool ok, const std::wstring& msg) {
+            if (ok) {
+                m_config.dismissed_extensions.insert("id:" + ToLowerAscii(value));
+                if (!removed_name.empty()) {
+                    m_config.dismissed_extensions.insert("name:" + ToLowerAscii(removed_name));
+                }
+                auto pit = std::find(m_config.pinned_extensions.begin(), m_config.pinned_extensions.end(), value);
+                if (pit != m_config.pinned_extensions.end()) m_config.pinned_extensions.erase(pit);
+                ForgetSavedExtensionFolder(value, removed_name);
+                PurgeStagedExtensionFiles(value, removed_name);
+                m_renderer.PruneExtensionIcon(target_id_w);
+                ScheduleConfigSave();
+            }
+            m_bannerNotice = msg;
+            RefreshExtensionsAndMaybeDetect(false);
+        });
+        return;
+    }
+    if (action == "import_bookmarks") {
+        const auto path = BrowseOpenHtml(m_hwnd);
+        if (!path.empty()) {
+            std::ifstream in(path, std::ios::binary);
+            if (in.is_open()) {
+                std::ostringstream ss;
+                ss << in.rdbuf();
+                const auto imported = ImportBookmarksNetscapeHtml(ss.str());
+                size_t added = 0;
+                for (const auto& item : imported) {
+                    const std::wstring wurl = Utf8ToWide(item.url);
+                    const bool dup = std::any_of(m_config.bookmarks.begin(), m_config.bookmarks.end(),
+                                                 [&](const BookmarkItem& b) { return b.url == wurl; });
+                    if (!dup) {
+                        m_config.bookmarks.push_back({Utf8ToWide(item.title), wurl});
+                        ++added;
+                    }
+                }
+                ScheduleConfigSave();
+                LayoutControls();
+                InvalidateAllChrome();
+                m_bannerNotice = L"Imported " + std::to_wstring(added) + L" new bookmarks.";
+                m_tabs->PushSnapshotToInternalTabs();
+            }
+        }
+        return;
+    }
+    if (action == "export_bookmarks") {
+        const auto path = BrowseSaveHtml(m_hwnd, L"Export BrowseBai Bookmarks", L"BrowseBai-Bookmarks.html");
+        if (!path.empty()) {
+            std::vector<BookmarkExportItem> items;
+            items.reserve(m_config.bookmarks.size());
+            for (const auto& b : m_config.bookmarks) {
+                items.push_back({WideToUtf8(b.title), WideToUtf8(b.url)});
+            }
+            const std::string html = ExportBookmarksNetscapeHtml(items);
+            std::ofstream out(path, std::ios::binary | std::ios::trunc);
+            const bool ok = out.is_open();
+            if (ok) out.write(html.data(), static_cast<std::streamsize>(html.size()));
+            m_bannerNotice = ok ? (L"Exported " + std::to_wstring(items.size()) + L" bookmarks to HTML.")
+                                : L"Failed to export bookmarks file.";
+            m_tabs->PushSnapshotToInternalTabs();
+        }
+        return;
+    }
+    if (action == "dl_retry") {
+        try {
+            if (m_tabs->RetryDownloadById(std::stoi(value))) ShowToast(L"Retrying download...");
+        } catch (...) {}
+        return;
+    }
+    if (action == "pick_download_dir") {
+        const auto dir = BrowseSelectFolder(m_hwnd, L"Select Default Download Folder");
+        if (!dir.empty()) {
+            m_config.custom_download_dir = dir.wstring();
+            ScheduleConfigSave();
+            m_bannerNotice = L"Download folder set to: " + dir.filename().wstring();
+            ShowToast(m_bannerNotice);
+            m_tabs->PushSnapshotToInternalTabs();
+        }
+        return;
+    }
+    if (action == "reset_download_dir") {
+        m_config.custom_download_dir.clear();
+        ScheduleConfigSave();
+        m_bannerNotice = L"Reset download folder to Windows default.";
+        ShowToast(m_bannerNotice);
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "dl_open") { try { m_tabs->OpenDownloadFileById(std::stoi(value)); } catch (...) {} return; }
+    if (action == "dl_pause") { try { m_tabs->ToggleDownloadPauseById(std::stoi(value)); } catch (...) {} return; }
+    if (action == "dl_folder") { try { m_tabs->OpenDownloadFolderById(std::stoi(value)); } catch (...) {} return; }
+    if (action == "dl_dismiss") {
+        try {
+            m_tabs->DismissDownloadById(std::stoi(value));
+            LayoutControls();
+            InvalidateAllChrome();
+        } catch (...) {}
+        return;
+    }
+}
+
+void BrowserWindow::OpenQuickSwitcher() {
+    if (!m_tabs || m_isFullscreen) return;
+    if (m_quickSwitcher.IsVisible()) {
+        m_quickSwitcher.Hide();
+        return;
+    }
+    m_appMenu.Hide();
+    m_ctxMenu.Hide();
+    HideAutocomplete();
+    const float sc = m_renderer.Metrics().scale;
+    const uint32_t acc = GetAccentPalette(m_config.accent_color).rgb;
+
+    m_quickSwitcher.Show(
+        m_hInst, m_hwnd, sc, acc,
+        [this](const std::wstring& q_w) -> std::vector<QuickSwitcherRow> {
+            const std::string q = WideToUtf8(q_w);
+            struct Scored { int score; QuickSwitcherRow row; };
+            std::vector<Scored> items;
+            if (m_tabs) {
+                const auto& tabs = m_tabs->Tabs();
+                for (int i = 0; i < static_cast<int>(tabs.size()); ++i) {
+                    const auto& t = tabs[static_cast<size_t>(i)];
+                    if (!t) continue;
+                    const std::string tu = WideToUtf8(t->title);
+                    const std::string uu = WideToUtf8(t->url);
+                    const int sc_v = ScoreQuickSwitcherMatch(q, tu, uu);
+                    if (sc_v > 0) {
+                        std::wstring bdg = (i == m_tabs->ActiveIndex()) ? L"Active" : (t->is_suspended ? L"Sleeping" : L"Tab");
+                        items.push_back({sc_v + 40, {t->title.empty() ? L"New Tab" : t->title, t->url, bdg, i, 0}});
+                    }
+                }
+                const auto& closed = m_tabs->ClosedTabs();
+                for (int i = static_cast<int>(closed.size()) - 1; i >= 0 && i >= static_cast<int>(closed.size()) - 5; --i) {
+                    const std::string uu = WideToUtf8(closed[static_cast<size_t>(i)]);
+                    const int sc_v = ScoreQuickSwitcherMatch(q, uu, "recently closed");
+                    if (sc_v > 0 && !q.empty()) {
+                        items.push_back({sc_v + 15, {L"Reopen: " + closed[static_cast<size_t>(i)], closed[static_cast<size_t>(i)], L"Closed", i, 1}});
+                    }
+                }
+            }
+            for (int i = 0; i < static_cast<int>(m_config.bookmarks.size()); ++i) {
+                const auto& bm = m_config.bookmarks[static_cast<size_t>(i)];
+                const int sc_v = ScoreQuickSwitcherMatch(q, WideToUtf8(bm.title), WideToUtf8(bm.url));
+                if (sc_v > 0 && (!q.empty() || i < 3)) {
+                    items.push_back({sc_v + 20, {bm.title.empty() ? bm.url : bm.title, bm.url, L"Bookmark", i, 2}});
+                }
+            }
+            static const std::pair<const wchar_t*, int> kCmds[] = {
+                {L"Toggle Vertical Tabs", 101},
+                {L"Toggle Compact Mode", 102},
+                {L"New InPrivate Tab", 103},
+                {L"Reopen Closed Tab", 104},
+                {L"Copy Clean Page Link", 105},
+                {L"Mute / Unmute Active Tab", 106},
+                {L"Protect Active Site (Never Sleep)", 107},
+                {L"Open Settings", 108},
+                {L"Open Downloads", 109},
+                {L"Trim Background Tab RAM Now", 110},
+                {L"Open Task Manager (Shift+Esc)", 111},
+            };
+            for (const auto& [lbl, cid] : kCmds) {
+                const int sc_v = ScoreQuickSwitcherMatch(q, WideToUtf8(lbl), "command action");
+                if (sc_v > 0 && (!q.empty() || cid <= 103)) {
+                    items.push_back({sc_v + 10, {lbl, L"Quick Command", L"Command", cid, 3}});
+                }
+            }
+            std::stable_sort(items.begin(), items.end(), [](const Scored& a, const Scored& b) { return a.score > b.score; });
+            std::vector<QuickSwitcherRow> out;
+            out.reserve(std::min<size_t>(8, items.size()));
+            for (size_t i = 0; i < items.size() && out.size() < 8; ++i) {
+                out.push_back(std::move(items[i].row));
+            }
+            return out;
+        },
+        [this](const QuickSwitcherRow& row) {
+            if (!m_tabs) return;
+            if (row.kind == 0) {
+                m_tabs->ActivateTab(row.payload_id);
+            } else if (row.kind == 1) {
+                m_tabs->CreateTab(row.subtitle, true, false);
+            } else if (row.kind == 2 && row.payload_id >= 0 && row.payload_id < static_cast<int>(m_config.bookmarks.size())) {
+                m_tabs->CreateTab(m_config.bookmarks[static_cast<size_t>(row.payload_id)].url, true, false);
+            } else if (row.kind == 3) {
+                if (row.payload_id == 101) ToggleVerticalTabs();
+                else if (row.payload_id == 102) HandleInternalUiAction("toggle_compact", m_config.compact_mode ? "0" : "1");
+                else if (row.payload_id == 103) m_tabs->CreateTab(m_config.home_url, true, true);
+                else if (row.payload_id == 104) m_tabs->ReopenClosedTab();
+                else if (row.payload_id == 105 && m_tabs->ActiveTab()) {
+                    CopyTextToClipboard(m_hwnd, Utf8ToWide(StripTrackingParams(WideToUtf8(m_tabs->ActiveTab()->url))));
+                    ShowToast(L"Copied clean link to clipboard.");
+                } else if (row.payload_id == 106) {
+                    if (m_tabs->ActiveIndex() >= 0) m_tabs->ToggleTabMute(m_tabs->ActiveIndex());
+                } else if (row.payload_id == 107) {
+                    HandleInternalUiAction("toggle_site_never_sleep", "");
+                } else if (row.payload_id == 108) {
+                    m_tabs->OpenOrFocusInternalTab(kSettingsUrlW);
+                } else if (row.payload_id == 109) {
+                    m_tabs->OpenOrFocusInternalTab(kDownloadsUrlW);
+                } else if (row.payload_id == 110) {
+                    HandleInternalUiAction("trim_ram_now", "");
+                } else if (row.payload_id == 111) {
+                    m_tabs->OpenOrFocusInternalTab(kTasksUrlW);
+                }
+            }
+            SetFocus(m_hwnd);
+        });
+}
+
+} // namespace browsebai

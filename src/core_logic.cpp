@@ -2886,10 +2886,11 @@ uint32_t ComputeWebViewEnvRetryDelayMs(int attempt) {
 }
 
 
-float ComputeStartPageContentHeight(int ql_count, bool show_add_tile, float scale) {
+float ComputeStartPageContentHeight(int ql_count, bool show_add_tile, float scale, int cols) {
+    const int c = NormalizeStartGridCols(cols);
     const int clamped_ql = std::clamp(ql_count, 0, kMaxStartQuickLinks);
     const int slots = std::max<int>(1, clamped_ql + (show_add_tile ? 1 : 0));
-    const int rows = (slots + 3) / 4;
+    const int rows = (slots + c - 1) / c;
     const float grid_h = static_cast<float>(rows) * 54.0f + static_cast<float>(std::max<int>(0, rows - 1)) * 14.0f;
     return (260.0f + grid_h) * std::max<float>(1.0f, scale);
 }
@@ -2910,6 +2911,73 @@ float StepQuickLinkAnimPos(float current, float target, float dt_sec, float rate
     const float alpha = ComputeExpSmoothAlpha(dt_sec, rate);
     const float next = current + (target - current) * alpha;
     return (std::abs(target - next) <= 0.35f) ? target : next;
+}
+
+
+uint8_t ComputePopupFadeAlpha(uint64_t elapsed_ms, uint64_t duration_ms) {
+    if (duration_ms == 0 || elapsed_ms >= duration_ms) return 255u;
+    const float t = static_cast<float>(elapsed_ms) / static_cast<float>(duration_ms);
+    const float eased = 1.0f - (1.0f - t) * (1.0f - t);
+    const int a = static_cast<int>(std::lround(48.0f + eased * 207.0f));
+    return static_cast<uint8_t>(std::clamp<int>(a, 48, 255));
+}
+
+int NormalizeStartGridCols(int cols) {
+    return (cols == 5) ? 5 : 4;
+}
+
+std::string NormalizeWallpaperDim(std::string_view raw) {
+    const std::string low = ToLowerAscii(Trim(raw));
+    if (low == "light" || low == "deep") return low;
+    return "medium";
+}
+
+float ResolveWallpaperDimAlpha(std::string_view dim) {
+    const std::string norm = NormalizeWallpaperDim(dim);
+    if (norm == "light") return 0.34f;
+    if (norm == "deep") return 0.74f;
+    return 0.56f;
+}
+
+bool SerializeFaviconBbic(uint32_t w, uint32_t h, const std::vector<uint8_t>& bgra, std::vector<uint8_t>& out_bytes) {
+    out_bytes.clear();
+    if (w == 0 || h == 0 || w > 64 || h > 64) return false;
+    const size_t expected = static_cast<size_t>(w) * static_cast<size_t>(h) * 4u;
+    if (bgra.size() != expected) return false;
+    out_bytes.resize(12u + expected);
+    out_bytes[0] = 'B'; out_bytes[1] = 'B'; out_bytes[2] = 'I'; out_bytes[3] = 'C';
+    auto put_u32 = [&](size_t off, uint32_t v) {
+        out_bytes[off + 0] = static_cast<uint8_t>(v & 0xFFu);
+        out_bytes[off + 1] = static_cast<uint8_t>((v >> 8) & 0xFFu);
+        out_bytes[off + 2] = static_cast<uint8_t>((v >> 16) & 0xFFu);
+        out_bytes[off + 3] = static_cast<uint8_t>((v >> 24) & 0xFFu);
+    };
+    put_u32(4, w);
+    put_u32(8, h);
+    std::copy(bgra.begin(), bgra.end(), out_bytes.begin() + 12);
+    return true;
+}
+
+bool DeserializeFaviconBbic(const std::vector<uint8_t>& bytes, uint32_t& out_w, uint32_t& out_h, std::vector<uint8_t>& out_bgra) {
+    out_w = out_h = 0;
+    out_bgra.clear();
+    if (bytes.size() < 16u) return false;
+    if (bytes[0] != 'B' || bytes[1] != 'B' || bytes[2] != 'I' || bytes[3] != 'C') return false;
+    auto get_u32 = [&](size_t off) -> uint32_t {
+        return static_cast<uint32_t>(bytes[off]) |
+               (static_cast<uint32_t>(bytes[off + 1]) << 8) |
+               (static_cast<uint32_t>(bytes[off + 2]) << 16) |
+               (static_cast<uint32_t>(bytes[off + 3]) << 24);
+    };
+    const uint32_t w = get_u32(4);
+    const uint32_t h = get_u32(8);
+    if (w == 0 || h == 0 || w > 64 || h > 64) return false;
+    const size_t expected = static_cast<size_t>(w) * static_cast<size_t>(h) * 4u;
+    if (bytes.size() != 12u + expected) return false;
+    out_w = w;
+    out_h = h;
+    out_bgra.assign(bytes.begin() + 12, bytes.end());
+    return true;
 }
 
 } // namespace browsebai

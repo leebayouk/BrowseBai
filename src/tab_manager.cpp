@@ -533,6 +533,17 @@ int TabManager::CreateTab(const std::wstring& initial_url, bool activate, bool i
         const std::string host = ExtractHost(WideToUtf8(tab->url));
         tab->title = host.empty() ? tab->url : Utf8ToWide(host);
     }
+    if (!tab->is_internal_page && !tab->is_native_start && !tab->url.empty()) {
+        const std::string host = ExtractHost(WideToUtf8(tab->url));
+        uint32_t fw = 0, fh = 0;
+        std::vector<uint8_t> fpx;
+        if (!host.empty() && LoadCachedFaviconPbgra(host, fw, fh, fpx)) {
+            tab->favicon.width = fw;
+            tab->favicon.height = fh;
+            tab->favicon.bgra = std::move(fpx);
+            tab->favicon.generation = ++m_faviconGen;
+        }
+    }
     tab->is_suspended = (lazy && !activate && !tab->is_native_start);
     tab->last_active_ms = GetTickCount64();
     const bool needs_webview = !tab->is_native_start && !(lazy && !activate);

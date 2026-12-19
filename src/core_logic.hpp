@@ -368,9 +368,15 @@ bool ShouldShowDetachCue(float pointer_y, float tab_strip_bottom_y, float scale,
 bool ShouldRetryWebViewEnvError(uint32_t hresult_u32, int attempt, int max_retries = 4);
 uint32_t ComputeWebViewEnvRetryDelayMs(int attempt);
 inline constexpr int kMaxStartQuickLinks = 16;
-float ComputeStartPageContentHeight(int ql_count, bool show_add_tile, float scale);
+float ComputeStartPageContentHeight(int ql_count, bool show_add_tile, float scale, int cols = 4);
 int ComputeQuickLinkDropIndex(float probe_x, float probe_y, float grid_left, float grid_top,
                               float card_w, float card_h, float gap, int cols, int ql_count);
 float StepQuickLinkAnimPos(float current, float target, float dt_sec, float rate = 22.0f);
+uint8_t ComputePopupFadeAlpha(uint64_t elapsed_ms, uint64_t duration_ms = 90);
+int NormalizeStartGridCols(int cols);
+std::string NormalizeWallpaperDim(std::string_view raw);
+float ResolveWallpaperDimAlpha(std::string_view dim);
+bool SerializeFaviconBbic(uint32_t w, uint32_t h, const std::vector<uint8_t>& bgra, std::vector<uint8_t>& out_bytes);
+bool DeserializeFaviconBbic(const std::vector<uint8_t>& bytes, uint32_t& out_w, uint32_t& out_h, std::vector<uint8_t>& out_bgra);
 
 } // namespace browsebai

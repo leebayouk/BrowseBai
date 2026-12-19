@@ -695,16 +695,16 @@ bool ChromeRenderer::StepTabAnimations(const ChromeRenderState& state, float dt_
         const int left_w_px = lay.left_rail_w;
         const float area_h = std::max<float>(240.0f, static_cast<float>(state.height - top_y - bot_h));
         const float vp_w = std::max<float>(320.0f, static_cast<float>(state.width - left_w_px));
-        const float max_cw = std::min<float>(660.0f * s, vp_w - 48.0f * s);
+        const int cols = NormalizeStartGridCols(state.start_grid_cols);
+        const float max_cw = std::min<float>((cols == 5 ? 800.0f : 660.0f) * s, vp_w - 48.0f * s);
         const float cx_mid = static_cast<float>(left_w_px) + vp_w * 0.5f;
         const float left_x = cx_mid - max_cw * 0.5f;
         const int ql_n = std::min<int>(kMaxStartQuickLinks, static_cast<int>(state.quick_links->size()));
         const bool show_add = (ql_n < kMaxStartQuickLinks);
-        const float content_h = ComputeStartPageContentHeight(ql_n, show_add, s);
+        const float content_h = ComputeStartPageContentHeight(ql_n, show_add, s, cols);
         const float base_y = static_cast<float>(top_y) + std::max<float>(20.0f * s, (area_h - content_h) * 0.40f);
         const float grid_y = base_y + 218.0f * s;
         const float gap = 14.0f * s;
-        const int cols = 4;
         const float card_w = (max_cw - gap * static_cast<float>(cols - 1)) / static_cast<float>(cols);
         const float card_h = 54.0f * s;
         bool ql_moving = false;
@@ -1115,13 +1115,14 @@ void ChromeRenderer::RebuildHitRegions(const ChromeRenderState& state) {
         const int top_y = lay.top_total_h;
         const int bot_h = lay.bottom_h;
         const float area_h = std::max<float>(240.0f, static_cast<float>(h - top_y - bot_h));
+        const int cols = NormalizeStartGridCols(state.start_grid_cols);
         const float vp_w = std::max<float>(320.0f, static_cast<float>(w - left_w_px));
-        const float max_cw = std::min<float>(660.0f * s, vp_w - 48.0f * s);
+        const float max_cw = std::min<float>((cols == 5 ? 800.0f : 660.0f) * s, vp_w - 48.0f * s);
         const float cx_mid = static_cast<float>(left_w_px) + vp_w * 0.5f;
         const float left_x = cx_mid - max_cw * 0.5f;
         const int ql_n = state.quick_links ? std::min<int>(kMaxStartQuickLinks, static_cast<int>(state.quick_links->size())) : 0;
         const bool show_add = (ql_n < kMaxStartQuickLinks);
-        const float content_h = ComputeStartPageContentHeight(ql_n, show_add, s);
+        const float content_h = ComputeStartPageContentHeight(ql_n, show_add, s, cols);
         const float base_y = static_cast<float>(top_y) + std::max<float>(20.0f * s, (area_h - content_h) * 0.40f);
 
         // Design 3: Wide frosted rounded search bar with soft accent glow (below logo + title)
@@ -1130,10 +1131,9 @@ void ChromeRenderer::RebuildHitRegions(const ChromeRenderState& state) {
         const float sb_y = base_y + 136.0f * s;
         m_hits.push_back({HitKind::StartSearch, -1, D2D1::RectF(sb_x, sb_y, sb_x + sb_w, sb_y + 50.0f * s)});
 
-        // Design 3: Up to 4x4 Horizontal Frosted Shortcut Pills (icon left + label right) with 2D spring drag
+        // Design 3: Up to 16 Horizontal Frosted Shortcut Pills (4 or 5 cols) with 2D spring drag
         const float grid_y = sb_y + 82.0f * s;
         const float gap = 14.0f * s;
-        const int cols = 4;
         const float card_w = (max_cw - gap * static_cast<float>(cols - 1)) / static_cast<float>(cols);
         const float card_h = 54.0f * s;
         for (int i = 0; i < ql_n; ++i) {
@@ -1184,15 +1184,15 @@ int ChromeRenderer::QuickLinkDropIndexForPoint(const ChromeRenderState& state, f
     const int left_w_px = lay.left_rail_w;
     const float area_h = std::max<float>(240.0f, static_cast<float>(state.height - top_y - bot_h));
     const float vp_w = std::max<float>(320.0f, static_cast<float>(state.width - left_w_px));
-    const float max_cw = std::min<float>(660.0f * s, vp_w - 48.0f * s);
+    const int cols = NormalizeStartGridCols(state.start_grid_cols);
+    const float max_cw = std::min<float>((cols == 5 ? 800.0f : 660.0f) * s, vp_w - 48.0f * s);
     const float cx_mid = static_cast<float>(left_w_px) + vp_w * 0.5f;
     const float left_x = cx_mid - max_cw * 0.5f;
     const bool show_add = (ql_n < kMaxStartQuickLinks);
-    const float content_h = ComputeStartPageContentHeight(ql_n, show_add, s);
+    const float content_h = ComputeStartPageContentHeight(ql_n, show_add, s, cols);
     const float base_y = static_cast<float>(top_y) + std::max<float>(20.0f * s, (area_h - content_h) * 0.40f);
     const float grid_y = base_y + 218.0f * s;
     const float gap = 14.0f * s;
-    const int cols = 4;
     const float card_w = (max_cw - gap * static_cast<float>(cols - 1)) / static_cast<float>(cols);
     const float card_h = 54.0f * s;
     const float probe_x = (state.is_dragging_ql && state.drag_ql_x >= 0.0f) ? (state.drag_ql_x + card_w * 0.5f) : px;
@@ -2454,16 +2454,17 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state, const R
                     D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
                     D2D1::RectF(crop.sx, crop.sy, crop.sx + crop.sw, crop.sy + crop.sh));
                 if (m_brDynamic) {
-                    m_brDynamic->SetColor(D2D1::ColorF(0x0B111Du, 0.56f));
+                    m_brDynamic->SetColor(D2D1::ColorF(0x0B111Du, ResolveWallpaperDimAlpha(state.start_wallpaper_dim)));
                     m_rt->FillRectangle(D2D1::RectF(0.0f, 0.0f, swf, static_cast<float>(start_h)), m_brDynamic.Get());
                 }
             }
 
-            const float max_cw = std::min<float>(660.0f * s, swf - 48.0f * s);
+            const int cols_draw = NormalizeStartGridCols(state.start_grid_cols);
+            const float max_cw = std::min<float>((cols_draw == 5 ? 800.0f : 660.0f) * s, swf - 48.0f * s);
             const float cx_mid = swf * 0.5f;
             const float left_x = cx_mid - max_cw * 0.5f;
             const int ql_n_draw = state.quick_links ? std::min<int>(kMaxStartQuickLinks, static_cast<int>(state.quick_links->size())) : 0;
-            const float content_h = ComputeStartPageContentHeight(ql_n_draw, ql_n_draw < kMaxStartQuickLinks, s);
+            const float content_h = ComputeStartPageContentHeight(ql_n_draw, ql_n_draw < kMaxStartQuickLinks, s, cols_draw);
             const float base_y = std::max<float>(20.0f * s, (static_cast<float>(start_h) - content_h) * 0.40f);
             const float sb_y = base_y + 136.0f * s;
 
@@ -2681,7 +2682,7 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state, const R
             // Design 3: Bottom centered frosted status capsule with live RAM readout
             if (m_subFormat) {
                 m_scratchSub.clear();
-                m_scratchSub.append(L"BrowseBai v3.1.2  \u2022  ");
+                m_scratchSub.append(L"BrowseBai v3.2.0  \u2022  ");
                 if (state.total_ram_mb > 0) {
                     m_scratchSub.append(std::to_wstring(state.total_ram_mb));
                     m_scratchSub.append(L" MB RAM  \u2022  ");

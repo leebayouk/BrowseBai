@@ -834,6 +834,7 @@ bool DarkContextMenuPopup::IsVisible() const {
 }
 
 void DarkContextMenuPopup::Hide() {
+    m_fade.Stop(m_hwnd);
     if (m_hwnd && IsWindowVisible(m_hwnd)) {
         ShowWindow(m_hwnd, SW_HIDE);
     }
@@ -1107,6 +1108,9 @@ LRESULT CALLBACK DarkContextMenuPopup::WndProc(HWND hwnd, UINT msg, WPARAM wp, L
     if (!self) return DefWindowProcW(hwnd, msg, wp, lp);
 
     switch (msg) {
+        case WM_TIMER:
+            if (self->m_fade.HandleTimer(hwnd, wp)) return 0;
+            break;
         case WM_ERASEBKGND:
             return 1;
         case WM_PAINT: {
@@ -1219,6 +1223,7 @@ bool QuickSwitcherPopup::IsVisible() const {
 }
 
 void QuickSwitcherPopup::Hide() {
+    m_fade.Stop(m_hwnd);
     if (m_hwnd && IsWindowVisible(m_hwnd)) {
         ShowWindow(m_hwnd, SW_HIDE);
     }
@@ -1516,6 +1521,9 @@ LRESULT CALLBACK QuickSwitcherPopup::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPA
     if (!self) return DefWindowProcW(hwnd, msg, wp, lp);
 
     switch (msg) {
+        case WM_TIMER:
+            if (self->m_fade.HandleTimer(hwnd, wp)) return 0;
+            break;
         case WM_ERASEBKGND:
             return 1;
         case WM_CTLCOLOREDIT: {

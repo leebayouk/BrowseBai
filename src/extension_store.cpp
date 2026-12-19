@@ -733,6 +733,48 @@ bool LoadExtensionIconPbgra(const std::wstring& ext_id, const std::wstring& ext_
     return false;
 }
 
+
+bool LoadCachedFaviconPbgra(const std::string& host,
+                            uint32_t& out_w, uint32_t& out_h, std::vector<uint8_t>& out_bgra) {
+    out_w = out_h = 0;
+    out_bgra.clear();
+    const std::string safe_host = SanitizeCacheFilename(host);
+    if (safe_host.empty()) return false;
+    std::error_code ec;
+    const auto bbic_file = GetAppDataDir() / L"favicon_cache" / (Utf8ToWide(safe_host) + L".bbic");
+    const auto fsz = std::filesystem::file_size(bbic_file, ec);
+    if (ec || fsz < 16 || fsz > 20000) return false;
+    std::ifstream in(bbic_file, std::ios::binary);
+    if (!in) return false;
+    std::vector<uint8_t> raw(static_cast<size_t>(fsz));
+    in.read(reinterpret_cast<char*>(raw.data()), static_cast<std::streamsize>(raw.size()));
+    if (static_cast<size_t>(in.gcount()) != raw.size()) return false;
+    if (!DeserializeFaviconBbic(raw, out_w, out_h, out_bgra)) {
+        std::filesystem::remove(bbic_file, ec);
+        return false;
+    }
+    return true;
+}
+
+void SaveCachedFaviconPbgra(const std::string& host,
+                            uint32_t w, uint32_t h, const std::vector<uint8_t>& bgra) {
+    const std::string safe_host = SanitizeCacheFilename(host);
+    if (safe_host.empty()) return;
+    std::vector<uint8_t> encoded;
+    if (!SerializeFaviconBbic(w, h, bgra, encoded)) return;
+    std::error_code ec;
+    const auto cache_dir = GetAppDataDir() / L"favicon_cache";
+    std::filesystem::create_directories(cache_dir, ec);
+    const auto tmp = cache_dir / (Utf8ToWide(safe_host) + L".bbic.tmp");
+    const auto dst = cache_dir / (Utf8ToWide(safe_host) + L".bbic");
+    {
+        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+        if (!out) return;
+        out.write(reinterpret_cast<const char*>(encoded.data()), static_cast<std::streamsize>(encoded.size()));
+    }
+    MoveFileExW(tmp.c_str(), dst.c_str(), MOVEFILE_REPLACE_EXISTING);
+}
+
 bool LoadQuickLinkFaviconPbgra(const std::string& host,
                                uint32_t& out_w, uint32_t& out_h, std::vector<uint8_t>& out_bgra) {
     out_w = out_h = 0;
@@ -745,9 +787,14 @@ bool LoadQuickLinkFaviconPbgra(const std::string& host,
     std::filesystem::create_directories(cache_dir, ec);
     const auto cache_file = cache_dir / (Utf8ToWide(safe_host) + L".png");
 
-    // 1. Fast path: local disk cache (0 network latency)
+    // 0. Instant binary PBGRA cache (zero network, zero WIC decode)
+    if (LoadCachedFaviconPbgra(host, out_w, out_h, out_bgra)) {
+        return true;
+    }
+    // 1. Legacy PNG disk cache (auto-migrates to .bbic)
     if (std::filesystem::exists(cache_file, ec) && std::filesystem::file_size(cache_file, ec) > 32) {
         if (DecodeImageFileToPbgra(cache_file, out_w, out_h, out_bgra)) {
+            SaveCachedFaviconPbgra(host, out_w, out_h, out_bgra);
             return true;
         }
         std::filesystem::remove(cache_file, ec);

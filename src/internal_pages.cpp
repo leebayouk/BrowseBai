@@ -334,6 +334,8 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
       << "<section class='card'><h2>Start Page</h2>"
       << "<div class='row set-row'><div><div class='row-title'>Start Page Background</div><div class='row-desc'>Frosted backdrop and radial glow preset</div></div><div id='startbg-pills' class='pills'></div></div>"
       << "<div class='row set-row'><div><div class='row-title'>Start Page Custom Wallpaper</div><div class='row-desc' id='wp-desc'>None (using frosted color preset)</div></div><div class='actions'><button class='btn primary' onclick=\"send('pick_start_wallpaper')\">Choose Image...</button><button class='btn' id='btn-clear-wp' onclick=\"send('clear_start_wallpaper')\">Clear</button></div></div>"
+      << "<div class='row set-row'><div><div class='row-title'>Wallpaper Dimmer</div><div class='row-desc'>Dark overlay strength over custom wallpapers for crisp shortcut text</div></div><div id='wp-dim-pills' class='pills'></div></div>"
+      << "<div class='row set-row'><div><div class='row-title'>Shortcut Grid Density</div><div class='row-desc'>Columns per row on the native Start Page (up to 16 shortcuts)</div></div><div id='grid-cols-pills' class='pills'></div></div>"
       << "</section>"
       << "<section class='card'><h2>Page Zoom</h2>"
       << "<div class='row set-row'><div><div class='row-title'>Default Page Zoom</div><div class='row-desc'>Applied to websites without a custom per-site zoom</div></div><div id='def-zoom-pills' class='pills'></div></div>"
@@ -489,6 +491,8 @@ function render(){
   const sndEl=document.getElementById('chk-sounds'); if(sndEl) sndEl.checked=!!STATE.ui_sounds_enabled;
   const vtEl=document.getElementById('chk-vtabs'); if(vtEl) vtEl.checked=!!STATE.vertical_tabs_enabled;
   const bgEl=document.getElementById('startbg-pills'); if(bgEl) bgEl.innerHTML=START_BGS.map(([id,lbl])=>`<button class="pill ${(STATE.start_bg_preset||'slate')===id?'active':''}" onclick="send('set_start_bg','${id}')">${lbl}</button>`).join('');
+  const dimEl=document.getElementById('wp-dim-pills'); if(dimEl) dimEl.innerHTML=[['light','Light'],['medium','Medium'],['deep','Deep']].map(([id,lbl])=>`<button class="pill ${(STATE.start_wallpaper_dim||'medium')===id?'active':''}" onclick="send('set_wallpaper_dim','${id}')">${lbl}</button>`).join('');
+  const gcEl=document.getElementById('grid-cols-pills'); if(gcEl) gcEl.innerHTML=[[4,'4 Columns'],[5,'5 Columns']].map(([n,lbl])=>`<button class="pill ${(STATE.start_grid_cols||4)===n?'active':''}" onclick="send('set_start_grid_cols','${n}')">${lbl}</button>`).join('');
   const wpDesc=document.getElementById('wp-desc');
   const wpClear=document.getElementById('btn-clear-wp');
   const dldEl=document.getElementById('dl-dir-desc'); const dldReset=document.getElementById('btn-reset-dldir');
@@ -722,6 +726,8 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
     j.append(",\"memory_mode\":"); append_str(snap.memory_mode);
     j.append(",\"start_bg_preset\":"); append_str(snap.start_bg_preset);
     j.append(",\"start_wallpaper_path\":"); append_str(snap.start_wallpaper_path);
+    j.append(",\"start_grid_cols\":"); j.append(std::to_string(NormalizeStartGridCols(snap.start_grid_cols)));
+    j.append(",\"start_wallpaper_dim\":"); append_str(NormalizeWallpaperDim(snap.start_wallpaper_dim));
     j.append(",\"custom_download_dir\":"); append_str(snap.custom_download_dir);
     j.append(",\"runtime_deps\":[");
     for (size_t i = 0; i < snap.runtime_deps.size(); ++i) {

@@ -54,6 +54,7 @@ bool MruStripPopup::IsVisible() const {
 }
 
 void MruStripPopup::Hide() {
+    m_fade.Stop(m_hwnd);
     if (m_hwnd && IsWindowVisible(m_hwnd)) {
         ShowWindow(m_hwnd, SW_HIDE);
     }
@@ -127,6 +128,7 @@ void MruStripPopup::ShowOrStep(HINSTANCE hInst, HWND owner, float dpi_scale, uin
     const int left = orc.left + std::max<int>(12, ((orc.right - orc.left) - m_width) / 2);
     const int top = orc.top + std::max<int>(76, ((orc.bottom - orc.top) - m_height) / 3);
     SetWindowPos(m_hwnd, HWND_TOPMOST, left, top, m_width, m_height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    m_fade.Begin(m_hwnd, 90);
     InvalidateRect(m_hwnd, nullptr, FALSE);
 }
 
@@ -245,6 +247,7 @@ LRESULT CALLBACK MruStripPopup::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM l
         self = reinterpret_cast<MruStripPopup*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
     }
     if (!self) return DefWindowProcW(hwnd, msg, wp, lp);
+    if (msg == WM_TIMER && self->m_fade.HandleTimer(hwnd, wp)) return 0;
     if (msg == WM_ERASEBKGND) return 1;
     if (msg == WM_PAINT) {
         PAINTSTRUCT ps{};

@@ -158,6 +158,8 @@ struct ChromeRenderState {
     std::wstring vert_tab_filter;
     bool vert_filter_focused = false;
     std::wstring start_wallpaper_path;
+    int start_grid_cols = 4;
+    std::string start_wallpaper_dim = "medium";
     std::string start_bg_preset = "slate";
     std::wstring search_engine_name;
     const std::vector<QuickLinkItem>* quick_links = nullptr;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core_logic.hpp"
+#include "popup_fade.hpp"
 
 #include <windows.h>
 #include <d2d1.h>
@@ -277,6 +278,7 @@ private:
 
     HWND m_hwnd = nullptr;
     HWND m_edit = nullptr;
+    PopupFadeAnimator m_fade;
     WNDPROC m_origEditProc = nullptr;
     HFONT m_editFont = nullptr;
     HBRUSH m_editBg = nullptr;

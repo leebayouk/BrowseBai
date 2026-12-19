@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(BrowseBai VERSION 3.1.2 LANGUAGES CXX)
+project(BrowseBai VERSION 3.2.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -30,6 +30,8 @@ add_test(NAME BrowseBaiPureLogicTests COMMAND BrowseBaiTests)
 if(WIN32)
     add_executable(BrowseBai WIN32
         src/main.cpp
+        src/window_actions.cpp
+        src/window_input.cpp
         src/window_dialogs.cpp
         src/mru_strip_popup.cpp
         src/chrome_renderer.cpp

@@ -8,6 +8,7 @@
 #include <functional>
 #include <string>
 #include <vector>
+#include "popup_fade.hpp"
 
 namespace browsebai {
 
@@ -143,6 +144,7 @@ private:
     static LRESULT CALLBACK StaticWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
 
     HWND m_hwnd = nullptr;
+    PopupFadeAnimator m_fade;
     uint64_t m_lastHiddenMs = 0;
     HWND m_owner = nullptr;
     AppMenuState m_state{};

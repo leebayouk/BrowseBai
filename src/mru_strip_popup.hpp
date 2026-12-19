@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <string>
 #include <vector>
+#include "popup_fade.hpp"
 
 namespace browsebai {
 
@@ -49,6 +50,7 @@ private:
     static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
 
     HWND m_hwnd = nullptr;
+    PopupFadeAnimator m_fade;
     float m_scale = 1.0f;
     uint32_t m_accentRgb = 0x38BDF8u;
     int m_width = 460;
