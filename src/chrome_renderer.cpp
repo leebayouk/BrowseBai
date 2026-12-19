@@ -501,9 +501,9 @@ bool ChromeRenderer::StepTabAnimations(const ChromeRenderState& state, float dt_
     return moving;
 }
 
-int ChromeRenderer::BottomChromeHeight(bool is_fullscreen, bool has_download_bar) const {
+int ChromeRenderer::BottomChromeHeight(bool is_fullscreen, bool has_download_bar, bool compact_mode) const {
     if (is_fullscreen) return 0;
-    return has_download_bar ? m_metrics.download_bar_h : 0;
+    return has_download_bar ? ScalePx(compact_mode ? 34 : 38, m_metrics.scale) : 0;
 }
 
 int ChromeRenderer::LeftChromeWidth(bool is_fullscreen, bool vertical_tabs, bool sidebar_collapsed, bool compact_mode) const {
@@ -824,23 +824,22 @@ void ChromeRenderer::RebuildHitRegions(const ChromeRenderState& state) {
         m_hits.push_back({HitKind::FindClose, -1, D2D1::RectF(fr - 30.0f * s, fy1, fr - 4.0f * s, fy2)});
     }
 
-    if (state.has_download_bar) {
-        const float dy1 = static_cast<float>(h - m_metrics.download_bar_h) + 6.0f * s;
+    if (state.has_download_bar && lay.bottom_h > 0) {
+        const float dy1 = static_cast<float>(h - lay.bottom_h) + 6.0f * s;
         const float dy2 = static_cast<float>(h) - 6.0f * s;
         m_hits.push_back({HitKind::DlPauseResume, -1, D2D1::RectF(w - 210.0f * s, dy1, w - 134.0f * s, dy2)});
         m_hits.push_back({HitKind::DlOpenFolder, -1, D2D1::RectF(w - 128.0f * s, dy1, w - 48.0f * s, dy2)});
         m_hits.push_back({HitKind::DlDismiss, -1, D2D1::RectF(w - 42.0f * s, dy1, w - 12.0f * s, dy2)});
     }
     if (state.has_split_view) {
-        const int top_y = TopChromeTotalHeight(false, state.show_bookmarks_bar, state.has_update_banner, state.has_perm_banner, state.has_prompt_bar, state.find_visible);
-        const int bot_h = BottomChromeHeight(false, state.has_download_bar);
+        const int top_y = lay.top_total_h;
+        const int bot_h = lay.bottom_h;
         const float dx = static_cast<float>(state.split_divider_x);
         m_hits.push_back({HitKind::SplitDivider, -1, D2D1::RectF(dx - 4.0f, static_cast<float>(top_y), dx + 4.0f, static_cast<float>(h - bot_h))});
     }
     if (state.show_native_start) {
-        const int top_y = TopChromeTotalHeight(false, state.show_bookmarks_bar, state.has_update_banner,
-                                               state.has_perm_banner, state.has_prompt_bar, state.find_visible);
-        const int bot_h = BottomChromeHeight(false, state.has_download_bar);
+        const int top_y = lay.top_total_h;
+        const int bot_h = lay.bottom_h;
         const float area_h = std::max<float>(240.0f, static_cast<float>(h - top_y - bot_h));
         const float vp_w = std::max<float>(320.0f, static_cast<float>(w - left_w_px));
         const float max_cw = std::min<float>(660.0f * s, vp_w - 48.0f * s);
@@ -2181,7 +2180,7 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
             }
     };
 
-    const int bot_h = BottomChromeHeight(false, state.has_download_bar);
+    const int bot_h = lay.bottom_h;
     const auto* dl = (bot_h > 0 && state.tabs) ? state.tabs->LatestDownload() : nullptr;
     const int bot_y = h - bot_h;
     auto draw_bottom = [&]() {
@@ -2255,9 +2254,9 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
             m_rt->PopAxisAlignedClip();
         }
 
-        if (left_w > 0 && start_h > 0) {
-            m_rt->PushAxisAlignedClip(D2D1::RectF(0.0f, static_cast<float>(top_h), static_cast<float>(left_w), static_cast<float>(top_h + start_h)), D2D1_ANTIALIAS_MODE_ALIASED);
-            m_rt->SetTransform(D2D1::Matrix3x2F::Translation(0.0f, static_cast<float>(top_h)));
+        if (left_w > 0 && rail_h > 0) {
+            m_rt->PushAxisAlignedClip(D2D1::RectF(0.0f, static_cast<float>(rail_top_y), static_cast<float>(left_w), static_cast<float>(rail_top_y + rail_h)), D2D1_ANTIALIAS_MODE_ALIASED);
+            m_rt->SetTransform(D2D1::Matrix3x2F::Translation(0.0f, static_cast<float>(rail_top_y)));
             draw_left();
             m_rt->SetTransform(D2D1::Matrix3x2F::Identity());
             m_rt->PopAxisAlignedClip();

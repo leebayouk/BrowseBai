@@ -215,7 +215,7 @@ public:
     int FindBarTopY(bool show_bm, bool has_update, bool has_perm, bool has_prompt) const;
     int RightToolbarWidth(bool show_zoom_pill, bool show_media_pill, size_t pinned_ext_count) const;
     int UrlEditLeftInset(int blocked_count) const;
-    int BottomChromeHeight(bool is_fullscreen, bool has_download_bar) const;
+    int BottomChromeHeight(bool is_fullscreen, bool has_download_bar, bool compact_mode = false) const;
     int LeftChromeWidth(bool is_fullscreen, bool vertical_tabs, bool sidebar_collapsed, bool compact_mode = false) const;
     int EffectiveLeftChromeWidth(const ChromeRenderState& state) const;
     float MaxVerticalTabScrollY(int avail_h, const TabManager* tabs) const;

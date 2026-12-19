@@ -155,6 +155,9 @@ bool DownloadBinaryHttps(const std::wstring& full_url, std::vector<uint8_t>& out
 }
 
 bool ExtractZipArchive(const std::filesystem::path& zip_path, const std::filesystem::path& dest_dir) {
+    if (!ValidateZipFilePaths(zip_path)) {
+        return false;
+    }
     std::error_code ec;
     std::filesystem::remove_all(dest_dir, ec);
     std::filesystem::create_directories(dest_dir, ec);

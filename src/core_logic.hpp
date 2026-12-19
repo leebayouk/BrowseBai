@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -313,5 +314,12 @@ bool ShouldShowZoomPill(double active_zoom, double baseline_zoom);
 
 bool ShouldPersistZoomEvent(bool is_navigating, bool is_loading, bool is_internal,
                             uint64_t now_ms, uint64_t suppress_until_ms);
+
+
+bool IsSafeArchiveEntryPath(std::string_view entry_path);
+bool ValidateZipCentralDirectory(const uint8_t* cd_data, size_t cd_size,
+                                 uint32_t expected_entries, std::string* bad_entry_out = nullptr);
+bool ValidateZipArchiveBytes(const uint8_t* data, size_t size, std::string* bad_entry_out = nullptr);
+bool ValidateZipFilePaths(const std::filesystem::path& zip_path, std::string* bad_entry_out = nullptr);
 
 } // namespace browsebai

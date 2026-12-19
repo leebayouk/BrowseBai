@@ -282,6 +282,9 @@ bool RunHiddenProcessAndWait(std::wstring cmd, DWORD timeout_ms, DWORD& exit_cod
 }
 
 bool ExtractUpdateZipNative(const std::filesystem::path& zip_path, const std::filesystem::path& extract_dir) {
+    if (!ValidateZipFilePaths(zip_path)) {
+        return false;
+    }
     std::error_code ec;
     std::filesystem::remove_all(extract_dir, ec);
     std::filesystem::create_directories(extract_dir, ec);

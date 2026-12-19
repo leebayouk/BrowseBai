@@ -30,12 +30,36 @@ UrlHighlightParts SplitUrlForDomainHighlight(std::string_view url) {
     out.prefix = std::string(url.substr(0, host_start));
     if (host_start >= url.size()) return out;
 
-    const size_t host_end = url.find_first_of("/?#", host_start);
-    if (host_end == std::string_view::npos) {
-        out.domain = std::string(url.substr(host_start));
+    const size_t auth_end = url.find_first_of("/?#", host_start);
+    const std::string_view authority = (auth_end == std::string_view::npos)
+                                           ? url.substr(host_start)
+                                           : url.substr(host_start, auth_end - host_start);
+    const std::string_view path_tail = (auth_end == std::string_view::npos)
+                                           ? std::string_view{}
+                                           : url.substr(auth_end);
+
+    size_t dom_start = 0;
+    const size_t at = authority.rfind('@');
+    if (at != std::string_view::npos) {
+        out.prefix.append(authority.substr(0, at + 1));
+        dom_start = at + 1;
+    }
+    const std::string_view host_port = authority.substr(dom_start);
+    size_t port_pos = std::string_view::npos;
+    if (!host_port.empty() && host_port.front() == '[') {
+        const size_t rb = host_port.find(']');
+        if (rb != std::string_view::npos && rb + 1 < host_port.size() && host_port[rb + 1] == ':') {
+            port_pos = rb + 1;
+        }
     } else {
-        out.domain = std::string(url.substr(host_start, host_end - host_start));
-        out.suffix = std::string(url.substr(host_end));
+        port_pos = host_port.find(':');
+    }
+    if (port_pos == std::string_view::npos) {
+        out.domain = std::string(host_port);
+        out.suffix = std::string(path_tail);
+    } else {
+        out.domain = std::string(host_port.substr(0, port_pos));
+        out.suffix = std::string(host_port.substr(port_pos)) + std::string(path_tail);
     }
     return out;
 }
@@ -128,7 +152,8 @@ ChromeLayoutResult ComputeChromeLayout(const ChromeLayoutInput& in) {
     const float divider_x = right_cursor - tools_fixed_w - pinned_block_w - 4.0f * s;
     r.toolbar_divider_x = SnapHalfPx(divider_x);
 
-    const float pill_right = std::max<float>(nav_left + 120.0f * s, divider_x - page_actions_w + 4.0f * s);
+    const float avail_pill_right = divider_x - page_actions_w + 4.0f * s;
+    const float pill_right = std::max<float>(nav_left + 40.0f * s, std::min<float>(avail_pill_right, divider_x - 4.0f * s));
     const float pill_pad = (in.compact_mode ? 4.0f : 5.0f) * s;
     const float pill_top = static_cast<float>(r.nav_bar_y) + pill_pad;
     const float pill_bot = static_cast<float>(r.nav_bar_y + r.nav_bar_h) - pill_pad;
@@ -137,10 +162,12 @@ ChromeLayoutResult ComputeChromeLayout(const ChromeLayoutInput& in) {
     const float edit_h = static_cast<float>(std::clamp(in.edit_text_height_px, 14, std::max<int>(16, r.nav_bar_h - 10)));
     const float edit_y = static_cast<float>(r.nav_bar_y) + (static_cast<float>(r.nav_bar_h) - edit_h) * 0.5f;
     const float left_inset = (in.blocked_count > 0 ? 74.0f : 56.0f) * s;
+    const float edit_right = std::max<float>(nav_left + 12.0f * s, pill_right - 10.0f * s);
+    const float edit_left = std::min<float>(nav_left + left_inset, std::max<float>(nav_left + 8.0f * s, edit_right - 16.0f * s));
     r.url_edit = {
-        nav_left + left_inset,
+        edit_left,
         edit_y,
-        std::max<float>(nav_left + left_inset + 60.0f, pill_right - 10.0f * s),
+        std::max<float>(edit_left, edit_right),
         edit_y + edit_h
     };
 
@@ -165,8 +192,10 @@ ChromeLayoutResult ComputeChromeLayout(const ChromeLayoutInput& in) {
         r.vert_filter_pill = {8.0f * s, vf_t, std::max<float>(24.0f * s, lw - 8.0f * s), vf_b};
         const float vfe_y = vf_t + (vf_b - vf_t - edit_h) * 0.5f;
         r.vert_filter_edit = {14.0f * s, vfe_y, std::max<float>(30.0f * s, lw - 14.0f * s), vfe_y + edit_h};
-        r.rail_workspace_pill = {8.0f * s, std::max<float>(vf_b + 8.0f * s, rail_bot - 36.0f * s),
-                                 std::max<float>(24.0f * s, lw - 8.0f * s), std::max<float>(vf_b + 36.0f * s, rail_bot - 8.0f * s)};
+        const float ws_min_top = static_cast<float>(r.rail_top_y) + 4.0f * s;
+        const float ws_bot = std::max<float>(ws_min_top, rail_bot - 8.0f * s);
+        const float ws_top = std::max<float>(ws_min_top, ws_bot - 28.0f * s);
+        r.rail_workspace_pill = {8.0f * s, ws_top, std::max<float>(24.0f * s, lw - 8.0f * s), ws_bot};
     }
 
     r.viewport = {

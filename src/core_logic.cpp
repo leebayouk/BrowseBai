@@ -1,6 +1,7 @@
 #include "core_logic.hpp"
 
 #include <algorithm>
+#include <fstream>
 #include <array>
 #include <cctype>
 #include <charconv>
@@ -214,9 +215,17 @@ std::string ExtractHost(std::string_view url) {
                                      : url.substr(start, end - start);
     const size_t at = authority.rfind('@');
     if (at != std::string_view::npos) authority = authority.substr(at + 1);
-    const size_t colon = authority.find(':');
-    if (colon != std::string_view::npos) authority = authority.substr(0, colon);
+    if (!authority.empty() && authority.front() == '[') {
+        const size_t rb = authority.find(']');
+        if (rb != std::string_view::npos) {
+            authority = authority.substr(0, rb + 1);
+        }
+    } else {
+        const size_t colon = authority.find(':');
+        if (colon != std::string_view::npos) authority = authority.substr(0, colon);
+    }
     std::string host = ToLowerAscii(authority);
+    while (!host.empty() && host.back() == '.') host.pop_back();
     if (host.starts_with("www.")) host.erase(0, 4);
     return host;
 }
@@ -2192,7 +2201,7 @@ std::string BuildCrashRecoveryHtml(std::string_view title, std::string_view url,
 
 
 std::string FormatDownloadSpeed(double bytes_per_sec) {
-    if (bytes_per_sec < 1.0) return {};
+    if (!std::isfinite(bytes_per_sec) || bytes_per_sec < 1.0) return {};
     char buf[48]{};
     if (bytes_per_sec >= 1024.0 * 1024.0) {
         std::snprintf(buf, sizeof(buf), "%.1f MB/s", bytes_per_sec / (1024.0 * 1024.0));
@@ -2220,7 +2229,7 @@ std::string FormatEtaSeconds(int64_t seconds) {
 }
 
 int64_t ComputeDownloadEtaSeconds(int64_t bytes_received, int64_t total_bytes, double bytes_per_sec) {
-    if (total_bytes <= 0 || bytes_received >= total_bytes || bytes_per_sec < 1.0) return -1;
+    if (total_bytes <= 0 || bytes_received >= total_bytes || !std::isfinite(bytes_per_sec) || bytes_per_sec < 1.0) return -1;
     const double rem = static_cast<double>(total_bytes - bytes_received);
     const int64_t eta = static_cast<int64_t>(std::ceil(rem / bytes_per_sec));
     return std::clamp<int64_t>(eta, 1, 86400 * 7);
@@ -2271,6 +2280,158 @@ bool ShouldPersistZoomEvent(bool is_navigating, bool is_loading, bool is_interna
     if (is_navigating || is_loading || is_internal) return false;
     if (suppress_until_ms > 0 && now_ms < suppress_until_ms) return false;
     return true;
+}
+
+
+namespace {
+
+uint16_t ReadZipLe16(const uint8_t* p) {
+    return static_cast<uint16_t>(static_cast<uint16_t>(p[0]) | (static_cast<uint16_t>(p[1]) << 8));
+}
+
+uint32_t ReadZipLe32(const uint8_t* p) {
+    return static_cast<uint32_t>(p[0]) |
+           (static_cast<uint32_t>(p[1]) << 8) |
+           (static_cast<uint32_t>(p[2]) << 16) |
+           (static_cast<uint32_t>(p[3]) << 24);
+}
+
+struct ZipEocdInfo {
+    uint32_t total_entries = 0;
+    uint32_t cd_size = 0;
+    uint32_t cd_offset = 0;
+    uint64_t eocd_file_offset = 0;
+};
+
+bool FindZipEocdInTail(const uint8_t* tail, size_t tail_size, uint64_t tail_file_offset, ZipEocdInfo& out) {
+    if (!tail || tail_size < 22) return false;
+    for (size_t i = tail_size - 22; ; --i) {
+        if (ReadZipLe32(tail + i) == 0x06054b50u) {
+            const uint16_t comment_len = ReadZipLe16(tail + i + 20);
+            if (i + 22u + comment_len == tail_size) {
+                const uint16_t disk_num = ReadZipLe16(tail + i + 4);
+                const uint16_t cd_disk = ReadZipLe16(tail + i + 6);
+                const uint16_t disk_entries = ReadZipLe16(tail + i + 8);
+                const uint16_t total_entries = ReadZipLe16(tail + i + 10);
+                const uint32_t cd_size = ReadZipLe32(tail + i + 12);
+                const uint32_t cd_offset = ReadZipLe32(tail + i + 16);
+                if (disk_num != 0 || cd_disk != 0 || disk_entries != total_entries) return false;
+                if (total_entries == 0xFFFFu || cd_size == 0xFFFFFFFFu || cd_offset == 0xFFFFFFFFu) return false;
+                out.total_entries = total_entries;
+                out.cd_size = cd_size;
+                out.cd_offset = cd_offset;
+                out.eocd_file_offset = tail_file_offset + static_cast<uint64_t>(i);
+                return true;
+            }
+        }
+        if (i == 0) break;
+    }
+    return false;
+}
+
+} // namespace
+
+bool IsSafeArchiveEntryPath(std::string_view entry_path) {
+    if (entry_path.empty()) return false;
+    if (entry_path.front() == '/' || entry_path.front() == '\\') return false;
+    for (char c : entry_path) {
+        const unsigned char uc = static_cast<unsigned char>(c);
+        if (uc < 0x20u || c == ':') return false;
+    }
+    size_t pos = 0;
+    while (pos < entry_path.size()) {
+        size_t sep = entry_path.find_first_of("/\\", pos);
+        const std::string_view seg = (sep == std::string_view::npos)
+                                         ? entry_path.substr(pos)
+                                         : entry_path.substr(pos, sep - pos);
+        if (seg == "..") return false;
+        if (sep == std::string_view::npos) break;
+        pos = sep + 1;
+    }
+    return true;
+}
+
+bool ValidateZipCentralDirectory(const uint8_t* cd_data, size_t cd_size,
+                                 uint32_t expected_entries, std::string* bad_entry_out) {
+    if (expected_entries == 0) return cd_size == 0;
+    if (!cd_data || cd_size < 46) return false;
+
+    size_t pos = 0;
+    for (uint32_t idx = 0; idx < expected_entries; ++idx) {
+        if (pos + 46 > cd_size) return false;
+        if (ReadZipLe32(cd_data + pos) != 0x02014b50u) return false;
+
+        const uint16_t version_made_by = ReadZipLe16(cd_data + pos + 4);
+        const uint16_t name_len = ReadZipLe16(cd_data + pos + 28);
+        const uint16_t extra_len = ReadZipLe16(cd_data + pos + 30);
+        const uint16_t comment_len = ReadZipLe16(cd_data + pos + 32);
+        const uint32_t external_attr = ReadZipLe32(cd_data + pos + 38);
+
+        const size_t var_len = static_cast<size_t>(name_len) + extra_len + comment_len;
+        if (var_len > cd_size - (pos + 46)) return false;
+
+        const std::string_view name(reinterpret_cast<const char*>(cd_data + pos + 46), name_len);
+        const uint8_t host_os = static_cast<uint8_t>(version_made_by >> 8);
+        const bool is_unix_symlink = (host_os == 3u) && (((external_attr >> 16) & 0xF000u) == 0xA000u);
+
+        if (is_unix_symlink || !IsSafeArchiveEntryPath(name)) {
+            if (bad_entry_out) *bad_entry_out = std::string(name);
+            return false;
+        }
+        pos += 46 + var_len;
+    }
+    return true;
+}
+
+bool ValidateZipArchiveBytes(const uint8_t* data, size_t size, std::string* bad_entry_out) {
+    if (!data || size < 22) return false;
+    const size_t tail_len = std::min<size_t>(size, 65557u);
+    const size_t tail_off = size - tail_len;
+    ZipEocdInfo eocd{};
+    if (!FindZipEocdInTail(data + tail_off, tail_len, static_cast<uint64_t>(tail_off), eocd)) {
+        return false;
+    }
+    constexpr uint32_t kMaxCdBytes = 16u * 1024u * 1024u;
+    if (eocd.cd_size > kMaxCdBytes) return false;
+    if (static_cast<uint64_t>(eocd.cd_offset) > eocd.eocd_file_offset) return false;
+    if (static_cast<uint64_t>(eocd.cd_size) > eocd.eocd_file_offset - static_cast<uint64_t>(eocd.cd_offset)) return false;
+    return ValidateZipCentralDirectory(data + eocd.cd_offset, eocd.cd_size, eocd.total_entries, bad_entry_out);
+}
+
+bool ValidateZipFilePaths(const std::filesystem::path& zip_path, std::string* bad_entry_out) {
+    std::error_code ec;
+    const uintmax_t fsize = std::filesystem::file_size(zip_path, ec);
+    if (ec || fsize < 22) return false;
+
+    std::ifstream in(zip_path, std::ios::binary);
+    if (!in.is_open()) return false;
+
+    const size_t tail_len = static_cast<size_t>(std::min<uintmax_t>(fsize, 65557u));
+    const uint64_t tail_off = static_cast<uint64_t>(fsize) - static_cast<uint64_t>(tail_len);
+    std::vector<uint8_t> tail(tail_len);
+    in.seekg(static_cast<std::streamoff>(tail_off), std::ios::beg);
+    if (!in.read(reinterpret_cast<char*>(tail.data()), static_cast<std::streamsize>(tail_len))) {
+        return false;
+    }
+
+    ZipEocdInfo eocd{};
+    if (!FindZipEocdInTail(tail.data(), tail.size(), tail_off, eocd)) {
+        return false;
+    }
+    constexpr uint32_t kMaxCdBytes = 16u * 1024u * 1024u;
+    if (eocd.cd_size > kMaxCdBytes) return false;
+    if (static_cast<uint64_t>(eocd.cd_offset) > eocd.eocd_file_offset) return false;
+    if (static_cast<uint64_t>(eocd.cd_size) > eocd.eocd_file_offset - static_cast<uint64_t>(eocd.cd_offset)) return false;
+
+    if (eocd.cd_size == 0) {
+        return eocd.total_entries == 0;
+    }
+    std::vector<uint8_t> cd(eocd.cd_size);
+    in.seekg(static_cast<std::streamoff>(eocd.cd_offset), std::ios::beg);
+    if (!in.read(reinterpret_cast<char*>(cd.data()), static_cast<std::streamsize>(eocd.cd_size))) {
+        return false;
+    }
+    return ValidateZipCentralDirectory(cd.data(), cd.size(), eocd.total_entries, bad_entry_out);
 }
 
 } // namespace browsebai

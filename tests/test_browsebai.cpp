@@ -1,6 +1,7 @@
 #include <cassert>
 #include <cmath>
 #include <cstdint>
+#include <fstream>
 #include <iostream>
 #include <limits>
 #include <string>
@@ -1085,6 +1086,173 @@ int main() {
         assert(st92.find("ram-cards") != std::string::npos);
     }
 
-    std::cout << "All BrowseBai v2.4.0 pure-logic tests passed (92 suites).\n";
+    
+    // 93. Audit fix: Narrow vertical+compact window keeps url_edit inside url_pill and left of toolbar_divider_x
+    {
+        ChromeLayoutInput in;
+        in.width = 480; in.height = 600; in.scale = 1.0f;
+        in.vertical_tabs_enabled = true;
+        in.compact_mode = true;
+        in.show_zoom_pill = true;
+        in.has_audible_tab = true;
+        in.blocked_count = 5;
+        in.pinned_ext_count = 4;
+        const auto r = ComputeChromeLayout(in);
+        assert(r.url_edit.left >= r.url_pill.left);
+        assert(r.url_edit.right <= r.url_pill.right);
+        assert(r.url_pill.right <= r.toolbar_divider_x);
+    }
+
+    // 94. Audit fix: Short vertical rail keeps rail_workspace_pill inside [rail_top_y, height - bottom_h]
+    {
+        ChromeLayoutInput in;
+        in.width = 800; in.height = 200; in.scale = 1.5f;
+        in.vertical_tabs_enabled = true;
+        in.sidebar_width_px = 300;
+        in.has_download_bar = true;
+        const auto r = ComputeChromeLayout(in);
+        assert(r.rail_workspace_pill.top >= static_cast<float>(r.rail_top_y));
+        assert(r.rail_workspace_pill.bottom <= static_cast<float>(in.height - r.bottom_h));
+    }
+
+    // 95. Audit fix: SplitUrlForDomainHighlight mutes userinfo@ and :port to prevent domain spoofing
+    {
+        const auto p1 = SplitUrlForDomainHighlight("https://google.com@evil.com:443/login");
+        assert(p1.prefix == "https://google.com@");
+        assert(p1.domain == "evil.com");
+        assert(p1.suffix == ":443/login");
+        const auto p2 = SplitUrlForDomainHighlight("http://[::1]:3000/api");
+        assert(p2.prefix == "http://");
+        assert(p2.domain == "[::1]");
+        assert(p2.suffix == ":3000/api");
+    }
+
+    // 96. Audit fix: ExtractHost handles IPv6 literals and strips trailing DNS root dots (Ad Shield parity)
+    {
+        assert(ExtractHost("https://[2001:db8::1]:8080/test") == "[2001:db8::1]");
+        assert(ExtractHost("http://[::1]:3000/") == "[::1]");
+        assert(ExtractHost("https://doubleclick.net./ad.js") == "doubleclick.net");
+        assert(IsBlockedAdOrTrackerUrl("https://doubleclick.net./ad.js", "example.com"));
+    }
+
+    // 97. Audit fix: FormatDownloadSpeed & ComputeDownloadEtaSeconds reject NaN and Infinity safely
+    {
+        const double inf = std::numeric_limits<double>::infinity();
+        const double nan = std::numeric_limits<double>::quiet_NaN();
+        assert(FormatDownloadSpeed(inf).empty());
+        assert(FormatDownloadSpeed(nan).empty());
+        assert(ComputeDownloadEtaSeconds(0, 10000, inf) == -1);
+        assert(ComputeDownloadEtaSeconds(0, 10000, nan) == -1);
+    }
+
+    
+    // 98. Audit fix: IsSafeArchiveEntryPath blocks traversal, absolute paths, drive letters, NTFS ADS, control chars
+    {
+        assert(IsSafeArchiveEntryPath("manifest.json"));
+        assert(IsSafeArchiveEntryPath("icons/icon128.png"));
+        assert(IsSafeArchiveEntryPath("./scripts/content.js"));
+        assert(!IsSafeArchiveEntryPath(""));
+        assert(!IsSafeArchiveEntryPath("../evil.dll"));
+        assert(!IsSafeArchiveEntryPath("a/../../evil.dll"));
+        assert(!IsSafeArchiveEntryPath("a\\..\\evil.dll"));
+        assert(!IsSafeArchiveEntryPath("/etc/passwd"));
+        assert(!IsSafeArchiveEntryPath("\\Windows\\System32\\evil.dll"));
+        assert(!IsSafeArchiveEntryPath("C:\\evil.exe"));
+        assert(!IsSafeArchiveEntryPath("manifest.json:Zone.Identifier"));
+        assert(!IsSafeArchiveEntryPath(std::string_view("a\0b", 3)));
+        assert(!IsSafeArchiveEntryPath("bad\nname.txt"));
+    }
+
+    // 99. Audit fix: ValidateZipArchiveBytes & ValidateZipFilePaths reject Zip-Slip, ADS, and Unix symlinks
+    {
+        auto build_test_zip = [](const std::vector<std::pair<std::string, uint32_t>>& entries) {
+            std::vector<uint8_t> out;
+            auto put16 = [&](uint16_t v) {
+                out.push_back(static_cast<uint8_t>(v & 0xFFu));
+                out.push_back(static_cast<uint8_t>((v >> 8) & 0xFFu));
+            };
+            auto put32 = [&](uint32_t v) {
+                out.push_back(static_cast<uint8_t>(v & 0xFFu));
+                out.push_back(static_cast<uint8_t>((v >> 8) & 0xFFu));
+                out.push_back(static_cast<uint8_t>((v >> 16) & 0xFFu));
+                out.push_back(static_cast<uint8_t>((v >> 24) & 0xFFu));
+            };
+            std::vector<uint32_t> offsets;
+            for (const auto& [name, ext_attr] : entries) {
+                (void)ext_attr;
+                offsets.push_back(static_cast<uint32_t>(out.size()));
+                put32(0x04034b50u);
+                put16(20); put16(0); put16(0); put16(0); put16(0);
+                put32(0); put32(0); put32(0);
+                put16(static_cast<uint16_t>(name.size())); put16(0);
+                for (char c : name) out.push_back(static_cast<uint8_t>(c));
+            }
+            const uint32_t cd_off = static_cast<uint32_t>(out.size());
+            for (size_t i = 0; i < entries.size(); ++i) {
+                const auto& [name, ext_attr] = entries[i];
+                put32(0x02014b50u);
+                put16(static_cast<uint16_t>((3u << 8) | 20u)); // Unix creator
+                put16(20); put16(0); put16(0); put16(0); put16(0);
+                put32(0); put32(0); put32(0);
+                put16(static_cast<uint16_t>(name.size())); put16(0); put16(0);
+                put16(0); put16(0);
+                put32(ext_attr);
+                put32(offsets[i]);
+                for (char c : name) out.push_back(static_cast<uint8_t>(c));
+            }
+            const uint32_t cd_sz = static_cast<uint32_t>(out.size()) - cd_off;
+            put32(0x06054b50u);
+            put16(0); put16(0);
+            put16(static_cast<uint16_t>(entries.size()));
+            put16(static_cast<uint16_t>(entries.size()));
+            put32(cd_sz); put32(cd_off); put16(0);
+            return out;
+        };
+
+        std::string bad;
+        const auto good_zip = build_test_zip({{"manifest.json", 0100644u << 16}, {"js/bg.js", 0100644u << 16}});
+        assert(ValidateZipArchiveBytes(good_zip.data(), good_zip.size(), &bad));
+
+        const auto slip_zip = build_test_zip({{"manifest.json", 0100644u << 16}, {"../../evil.dll", 0100644u << 16}});
+        assert(!ValidateZipArchiveBytes(slip_zip.data(), slip_zip.size(), &bad));
+        assert(bad == "../../evil.dll");
+
+        const auto sym_zip = build_test_zip({{"link_out", 0120777u << 16}});
+        assert(!ValidateZipArchiveBytes(sym_zip.data(), sym_zip.size(), &bad));
+        assert(bad == "link_out");
+
+        const auto ads_zip = build_test_zip({{"ok.txt:hidden", 0100644u << 16}});
+        assert(!ValidateZipArchiveBytes(ads_zip.data(), ads_zip.size(), &bad));
+
+        const uint8_t junk[32]{};
+        assert(!ValidateZipArchiveBytes(junk, sizeof(junk)));
+
+        // On-disk ValidateZipFilePaths roundtrip
+        const auto tmp_dir = std::filesystem::temp_directory_path();
+        const auto good_path = tmp_dir / "bb_test_good_zip_val.zip";
+        const auto bad_path = tmp_dir / "bb_test_bad_zip_val.zip";
+        {
+            std::ofstream f1(good_path, std::ios::binary | std::ios::trunc);
+            f1.write(reinterpret_cast<const char*>(good_zip.data()), static_cast<std::streamsize>(good_zip.size()));
+            std::ofstream f2(bad_path, std::ios::binary | std::ios::trunc);
+            f2.write(reinterpret_cast<const char*>(slip_zip.data()), static_cast<std::streamsize>(slip_zip.size()));
+        }
+        assert(ValidateZipFilePaths(good_path));
+        assert(!ValidateZipFilePaths(bad_path, &bad));
+        assert(bad == "../../evil.dll");
+        std::error_code rm_ec;
+        std::filesystem::remove(good_path, rm_ec);
+        std::filesystem::remove(bad_path, rm_ec);
+    }
+
+    // 100. Audit fix: Settings render() re-applies live search filter & runtime rows carry set-row
+    {
+        UiPageSnapshot sp;
+        const std::string st100 = BuildInternalPageHtml(kSettingsUrl, sp);
+        assert(st100.find("if(sq && sq.value.trim()) applySettingsFilter();") != std::string::npos);
+        assert(st100.find("<div class='row set-row' style='padding:6px 0'>") != std::string::npos);
+    }
+
+    std::cout << "All BrowseBai v2.4.0 pure-logic tests passed (100 suites).\n";
     return 0;
 }

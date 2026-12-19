@@ -493,7 +493,7 @@ function render(){
     const miss=deps.filter(d=>!d.installed);
     if(rtSum) rtSum.textContent=miss.length?(miss.length+' missing file(s) detected on this PC'):('All '+deps.length+' required PC runtime files verified');
     if(rtBtn) rtBtn.style.display=miss.length?'inline-block':'none';
-    rtList.innerHTML=deps.map(d=>`<div class='row' style='padding:6px 0'><div><div class='row-title'>${esc(d.name)} <span class='badge ${d.installed?'ok':'warn'}'>${d.installed?'Installed':'Missing'}</span></div><div class='row-desc'>${esc(d.detail)}</div></div>${(!d.installed&&d.can_install)?`<button class='btn primary' onclick="send('install_runtime_dep','${escJsAttr(d.id)}')">Install</button>`:''}</div>`).join('');
+    rtList.innerHTML=deps.map(d=>`<div class='row set-row' style='padding:6px 0'><div><div class='row-title'>${esc(d.name)} <span class='badge ${d.installed?'ok':'warn'}'>${d.installed?'Installed':'Missing'}</span></div><div class='row-desc'>${esc(d.detail)}</div></div>${(!d.installed&&d.can_install)?`<button class='btn primary' onclick="send('install_runtime_dep','${escJsAttr(d.id)}')">Install</button>`:''}</div>`).join('');
   }
   const wsCounts=STATE.workspace_counts||{};
   const wsEl=document.getElementById('ws-pills'); if(wsEl) wsEl.innerHTML=WORKSPACES.map(w=>{const c=wsCounts[w]||0;return `<button class="pill ${(STATE.active_workspace||'Daily')===w?'active':''}" onclick="send('switch_workspace','${w}')">${w}${c>0?' ('+c+')':''}</button>`;}).join('');
@@ -512,6 +512,8 @@ function render(){
   if(STATE.update_in_progress){pw.style.display='block';document.getElementById('upd-prog-fill').style.width=(STATE.update_percent||0)+'%';}else{pw.style.display='none';}
   const perms=STATE.permissions||[];
   document.getElementById('perm-list').innerHTML=perms.length?perms.map(p=>`<div class='list-item' style='margin-bottom:6px'><div class='list-main'><div class='list-title'>${esc(p.host)} <span class='badge ${p.allow?'ok':'muted'}'>${esc(p.kind)}: ${p.allow?'Allowed':'Blocked'}</span></div></div><button class='btn danger' onclick="send('revoke_perm','${escJsAttr(p.key)}')">Revoke</button></div>`).join(''):'<div class="sub">No saved site permissions yet.</div>';
+  const sq=document.getElementById('set-q');
+  if(sq && sq.value.trim()) applySettingsFilter();
 }
 render();
 </script></body></html>)JS";

@@ -1039,7 +1039,7 @@ private:
     void ShowToast(const std::wstring& message) {
         if (!m_hwnd || message.empty()) return;
         const float s = m_renderer.Metrics().scale;
-        const int bot_h = m_renderer.BottomChromeHeight(m_isFullscreen, m_tabs && m_tabs->HasActiveDownloadBar());
+        const int bot_h = m_renderer.BottomChromeHeight(m_isFullscreen, m_tabs && m_tabs->HasActiveDownloadBar(), m_config.compact_mode);
         const uint32_t acc_rgb = GetAccentPalette(m_config.accent_color).rgb;
         m_toast.Show(m_hInst, m_hwnd, s, acc_rgb, message, bot_h + static_cast<int>(std::lround(16.0f * s)));
     }
@@ -1496,7 +1496,7 @@ private:
         RECT rc{};
         GetClientRect(m_hwnd, &rc);
         const float s = m_renderer.Metrics().scale;
-        const int bot_h = m_renderer.BottomChromeHeight(m_isFullscreen, m_tabs && m_tabs->HasActiveDownloadBar());
+        const int bot_h = m_renderer.BottomChromeHeight(m_isFullscreen, m_tabs && m_tabs->HasActiveDownloadBar(), m_config.compact_mode);
         const int pill_h = static_cast<int>(std::lround(24.0f * s));
         const int max_w = std::min<int>(static_cast<int>(std::lround(520.0f * s)), (rc.right - rc.left) - 24);
         const int est_w = std::clamp(static_cast<int>(status_url.size() * 7.2f * s) + 20, 80, std::max<int>(80, max_w));
@@ -2801,11 +2801,11 @@ private:
         InvalidateRect(m_hwnd, &top_rc, FALSE);
         const int left_w = static_cast<int>(std::lround(m_sidebarAnimW));
         if (left_w > 0) {
-            const int rail_top = m_config.vertical_tabs_enabled ? static_cast<int>(std::lround(40.0f * m_renderer.Metrics().scale)) : m_renderer.Metrics().chrome_h;
+            const int rail_top = m_config.vertical_tabs_enabled ? static_cast<int>(std::lround((m_config.compact_mode ? 36.0f : 40.0f) * m_renderer.Metrics().scale)) : m_renderer.Metrics().chrome_h;
             RECT left_rc{0, rail_top, left_w, rc.bottom};
             InvalidateRect(m_hwnd, &left_rc, FALSE);
         }
-        const int bot_h = m_renderer.BottomChromeHeight(false, m_tabs && m_tabs->HasActiveDownloadBar());
+        const int bot_h = m_renderer.BottomChromeHeight(false, m_tabs && m_tabs->HasActiveDownloadBar(), m_config.compact_mode);
         if (bot_h > 0) {
             RECT bot_rc{0, rc.bottom - bot_h, rc.right, rc.bottom};
             InvalidateRect(m_hwnd, &bot_rc, FALSE);
@@ -2835,7 +2835,7 @@ private:
 
         m_tabScrollX = std::clamp(m_tabScrollX, 0.0f, m_renderer.MaxTabScrollX(w, m_tabs.get()));
         const int v_top_h = m_renderer.TopChromeTotalHeight(m_isFullscreen, m_config.show_bookmarks_bar, HasUpdateBanner(), HasPermissionBanner(), HasExtensionPromptBar(), m_findVisible, m_config.vertical_tabs_enabled, m_config.compact_mode);
-        const int v_bot_h = m_renderer.BottomChromeHeight(m_isFullscreen, m_tabs && m_tabs->HasActiveDownloadBar());
+        const int v_bot_h = m_renderer.BottomChromeHeight(m_isFullscreen, m_tabs && m_tabs->HasActiveDownloadBar(), m_config.compact_mode);
         m_vertTabScrollY = std::clamp(m_vertTabScrollY, 0.0f, m_renderer.MaxVerticalTabScrollY(std::max<int>(1, h - v_top_h - v_bot_h), m_tabs.get()));
 
         if (m_isFullscreen) {
@@ -3044,9 +3044,9 @@ private:
                 ScreenToClient(m_hwnd, &pt);
                 RECT rc{};
                 GetClientRect(m_hwnd, &rc);
-                const int left_w = m_renderer.LeftChromeWidth(false, m_config.vertical_tabs_enabled, m_config.sidebar_collapsed);
-                const int rail_top = m_config.vertical_tabs_enabled ? static_cast<int>(std::lround(40.0f * m_renderer.Metrics().scale)) : m_renderer.Metrics().chrome_h;
-                const int bot_h = m_renderer.BottomChromeHeight(false, m_tabs && m_tabs->HasActiveDownloadBar());
+                const int left_w = m_renderer.LeftChromeWidth(false, m_config.vertical_tabs_enabled, m_config.sidebar_collapsed, m_config.compact_mode);
+                const int rail_top = m_config.vertical_tabs_enabled ? static_cast<int>(std::lround((m_config.compact_mode ? 36.0f : 40.0f) * m_renderer.Metrics().scale)) : m_renderer.Metrics().chrome_h;
+                const int bot_h = m_renderer.BottomChromeHeight(false, m_tabs && m_tabs->HasActiveDownloadBar(), m_config.compact_mode);
                 if (left_w > 0 && pt.x >= 0 && pt.x < left_w && pt.y >= rail_top && pt.y < (rc.bottom - rc.top - bot_h)) {
                     const float max_v = m_renderer.MaxVerticalTabScrollY(std::max<int>(1, (rc.bottom - rc.top) - rail_top - bot_h), m_tabs.get());
                     const int delta = GET_WHEEL_DELTA_WPARAM(wp);
@@ -3055,7 +3055,8 @@ private:
                     InvalidateAllChrome();
                     return 0;
                 }
-                if (!m_config.vertical_tabs_enabled && pt.y >= 0 && pt.y < m_renderer.Metrics().tab_bar_h) {
+                const int h_tab_h = static_cast<int>(std::lround((m_config.compact_mode ? 30.0f : 34.0f) * m_renderer.Metrics().scale));
+                if (!m_config.vertical_tabs_enabled && pt.y >= 0 && pt.y < h_tab_h) {
                     const float max_scroll = m_renderer.MaxTabScrollX(rc.right - rc.left, m_tabs.get());
                     const int delta = GET_WHEEL_DELTA_WPARAM(wp);
                     m_tabScrollX = std::clamp(m_tabScrollX - static_cast<float>(delta) * 0.5f, 0.0f, max_scroll);
@@ -3113,7 +3114,7 @@ private:
                         m_tabHoverCard.Hide();
                         const auto over = m_config.vertical_tabs_enabled
                             ? m_renderer.HitTestPoint(std::max<float>(12.0f, m_sidebarAnimW * 0.5f), py)
-                            : m_renderer.HitTestPoint(px, static_cast<float>(m_renderer.Metrics().tab_bar_h) * 0.5f);
+                            : m_renderer.HitTestPoint(px, (m_config.compact_mode ? 15.0f : 17.0f) * m_renderer.Metrics().scale);
                         if ((over.kind == HitKind::Tab || over.kind == HitKind::TabClose || over.kind == HitKind::TabMute) &&
                             over.index >= 0 && over.index != m_dragTabIndex) {
                             m_tabs->MoveTab(m_dragTabIndex, over.index);
@@ -3150,7 +3151,7 @@ private:
                         card.is_private = t->is_private;
                         POINT pt = m_config.vertical_tabs_enabled
                             ? POINT{static_cast<LONG>(hit.rect.right + 8.0f), static_cast<LONG>(hit.rect.top)}
-                            : POINT{static_cast<LONG>(hit.rect.left), static_cast<LONG>(m_renderer.Metrics().tab_bar_h + 4)};
+                            : POINT{static_cast<LONG>(hit.rect.left), static_cast<LONG>(hit.rect.bottom + 4.0f)};
                         ClientToScreen(m_hwnd, &pt);
                         m_tabHoverCard.Show(m_hInst, m_hwnd, pt.x, pt.y, m_renderer.Metrics().scale, acc_rgb, card);
                     } else {
@@ -3410,7 +3411,8 @@ private:
                 if (m_isFullscreen || !m_tabs) return 0;
                 const float py = static_cast<float>(GET_Y_LPARAM(lp));
                 const float px = static_cast<float>(GET_X_LPARAM(lp));
-                if (py < m_renderer.Metrics().tab_bar_h && m_renderer.HitTestPoint(px, py).kind == HitKind::None) {
+                const float dbl_tab_h = (m_config.compact_mode ? 30.0f : 34.0f) * m_renderer.Metrics().scale;
+                if (!m_config.vertical_tabs_enabled && py < dbl_tab_h && m_renderer.HitTestPoint(px, py).kind == HitKind::None) {
                     m_tabs->CreateTab(m_config.home_url, true, false);
                 }
                 return 0;
