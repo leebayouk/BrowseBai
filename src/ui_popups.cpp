@@ -280,7 +280,7 @@ void AutocompletePopup::Paint(HDC paint_dc) {
             }
             if (is_open_tab && m_badgeFmt) {
                 const D2D1_ROUNDED_RECT sw_rr = D2D1::RoundedRect(
-                    D2D1::RectF(wf - 92.0f * s, ry + 9.0f * s, wf - 12.0f * s, ry + rh - 9.0f * s), 6.0f * s, 6.0f * s);
+                    D2D1::RectF(wf - 92.0f * s, y1 + 9.0f * s, wf - 12.0f * s, y2 - 9.0f * s), 6.0f * s, 6.0f * s);
                 m_brDynamic->SetColor(D2D1::ColorF(0x10B981u, 0.20f));
                 m_dcTarget->FillRoundedRectangle(sw_rr, m_brDynamic.Get());
                 m_brDynamic->SetColor(D2D1::ColorF(0x34D399u));
@@ -288,7 +288,7 @@ void AutocompletePopup::Paint(HDC paint_dc) {
             }
 
             const float text_x = bx + bsz + 10.0f * s;
-            const float text_r = wf - 14.0f * s;
+            const float text_r = is_open_tab ? (wf - 98.0f * s) : (wf - 14.0f * s);
             const bool show_sub = !row.url.empty() && row.url != row.title && !is_search;
 
             if (m_titleFmt) {

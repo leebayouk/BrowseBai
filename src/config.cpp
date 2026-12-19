@@ -349,7 +349,7 @@ void SaveConfig(const AppConfig& cfg) {
 
 
 std::wstring LoadQuickNotes() {
-    const auto path = GetConfigDir() / L"notes.txt";
+    const auto path = GetAppDataDir() / L"notes.txt";
     std::ifstream in(path, std::ios::binary);
     if (!in) return {};
     std::string raw((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
@@ -357,7 +357,7 @@ std::wstring LoadQuickNotes() {
 }
 
 void SaveQuickNotes(const std::wstring& text) {
-    const auto dir = GetConfigDir();
+    const auto dir = GetAppDataDir();
     std::error_code ec;
     std::filesystem::create_directories(dir, ec);
     const auto dst = dir / L"notes.txt";

@@ -1088,7 +1088,7 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
                             kind == COREWEBVIEW2_PROCESS_FAILED_KIND_FRAME_RENDER_PROCESS_EXITED ||
                             kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE) {
                             if (BrowserTab* t = FindTabById(tab_id); t && t->webview) {
-                                const std::string acc_hex = GetAccentPalette(m_config.accent_color).hex;
+                                const std::string_view acc_hex = GetAccentPalette(m_config.accent_color).hex;
                                 const std::string html = BuildCrashRecoveryHtml(WideToUtf8(t->title), WideToUtf8(t->url), acc_hex);
                                 t->webview->NavigateToString(Utf8ToWide(html).c_str());
                                 NotifyChanged(false);
