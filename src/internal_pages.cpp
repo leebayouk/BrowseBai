@@ -310,12 +310,14 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
       // 1. GENERAL
       << "<div class='set-pane active' data-pane='general'>"
       << "<section class='card'><h2>Search &amp; Startup</h2>"
-      << "<div class='row set-row'><div><div class='row-title'>Default Search Engine</div><div class='row-desc'>Address bar and New Tab search provider</div></div><div id='se-pills' class='pills'></div></div>"
+      << "<div class='row set-row'><div><div class='row-title'>Default Search Engine</div><div class='row-desc'>Address bar, New Tab, and @yt/@gh/@rd/@w quick search shortcuts</div></div><div id='se-pills' class='pills'></div></div>"
+      << "<div class='row set-row' style='flex-direction:column;align-items:stretch;gap:6px'><div class='row-title'>Custom Search Engine URL (use %s for query)</div><div class='actions'><input id='inp-custom-se' class='inp' placeholder='https://example.com/search?q=%s'><button class='btn primary' onclick=\"send('set_custom_search',document.getElementById('inp-custom-se').value)\">Save URL</button></div></div>"
       << "<div class='row set-row'><div><div class='row-title'>Restore Open Tabs on Startup</div><div class='row-desc'>Reopen your previous tabs automatically</div></div><label class='switch'><input id='chk-restore' type='checkbox' onchange=\"send('toggle_restore',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
       << "</section>"
       << "<section class='card'><h2>Browser Defaults</h2>"
       << "<div class='row set-row'><div><div class='row-title'>Default Windows Browser</div><div class='row-desc'>Register BrowseBai for HTTP/HTTPS links</div></div><button class='btn primary' onclick=\"send('set_default_browser')\">Set as Default</button></div>"
       << "<div class='row set-row'><div><div class='row-title'>Auto-Detect Extensions on Startup</div><div class='row-desc'>Scan local Chrome, Edge, and Brave extension folders</div></div><label class='switch'><input id='chk-autodetect' type='checkbox' onchange=\"send('toggle_autodetect',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
+      << "<div class='row set-row'><div><div class='row-title'>Backup &amp; Restore Settings</div><div class='row-desc'>Export or import bookmarks, Quick Links, blocklists, zooms, and preferences</div></div><div class='actions'><button class='btn' onclick=\"send('export_backup')\">Export Backup</button><button class='btn primary' onclick=\"send('import_backup')\">Import Backup</button></div></div>"
       << "</section></div>"
 
       // 2. APPEARANCE
@@ -351,6 +353,7 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
       << "<div class='set-pane' data-pane='privacy'>"
       << "<section class='card'><h2>Privacy &amp; Protection</h2>"
       << "<div class='row set-row'><div><div class='row-title'>Built-in Ad &amp; Tracker Shield</div><div class='row-desc'>Blocks third-party ad and telemetry requests natively</div></div><label class='switch'><input id='chk-shield' type='checkbox' onchange=\"send('toggle_shield',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
+      << "<div class='row set-row'><div><div class='row-title'>Strip URL Tracking Parameters</div><div class='row-desc'>Automatically removes utm_*, fbclid, gclid, and si tags on navigation</div></div><label class='switch'><input id='chk-strip-track' type='checkbox' onchange=\"send('toggle_strip_tracking',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
       << "<div class='row set-row'><div><div class='row-title'>Tracking Prevention</div><div class='row-desc'>Native Chromium tracker blocking level</div></div><div id='track-pills' class='pills'></div></div>"
       << "<div class='row set-row'><div><div class='row-title'>Clear Cache &amp; Cookies on Exit</div><div class='row-desc'>Wipes site cookies, cache, and storage on close</div></div><label class='switch'><input id='chk-clear-exit' type='checkbox' onchange=\"send('toggle_clear_exit',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
       << "<div class='row set-row'><div><div class='row-title'>Clear Browsing Data Now</div><div class='row-desc'>Clears cookies, cache, DOM storage, and download history</div></div><button class='btn danger' onclick=\"send('clear_data_now')\">Clear Data</button></div>"
@@ -391,7 +394,7 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
       << "</main></div>"
       << SharedBridgeScript(snap)
       << R"JS(<script>
-const ENGINES=[['google','Google'],['duckduckgo','DuckDuckGo'],['brave','Brave Search'],['bing','Bing'],['startpage','Startpage']];
+const ENGINES=[['google','Google'],['duckduckgo','DuckDuckGo'],['brave','Brave Search'],['bing','Bing'],['startpage','Startpage'],['custom','Custom']];
 const MEM_MODES=[['balanced','Balanced'],['ultralight','Ultra-Light']];
 const START_BGS=[['slate','Slate'],['indigo','Indigo'],['emerald','Emerald'],['crimson','Crimson'],['obsidian','OLED']];
 const IDM_SIZES=[[0,'All'],[5,'5 MB'],[10,'10 MB'],[25,'25 MB'],[50,'50 MB']];
@@ -463,6 +466,8 @@ function render(){
   if(rEl) rEl.textContent=`Total RAM: ${STATE.total_ram_mb||0} MB  ·  ${activeTabs} active  ·  ${STATE.suspended_tabs||0} sleeping  ·  ${STATE.discarded_tabs||0} hard-discarded`;
   document.getElementById('track-pills').innerHTML=TRACK_OPTS.map(([lvl,lbl])=>`<button class="pill ${STATE.tracking_prevention_level===lvl?'active':''}" onclick="send('set_tracking','${lvl}')">${lbl}</button>`).join('');
   document.getElementById('chk-shield').checked=!!STATE.ad_shield_enabled;
+  const stEl=document.getElementById('chk-strip-track'); if(stEl) stEl.checked=!!STATE.strip_tracking_params;
+  const cseEl=document.getElementById('inp-custom-se'); if(cseEl && document.activeElement!==cseEl) cseEl.value=STATE.custom_search_url||'';
   const cbl=STATE.custom_ad_domains||[];
   const cblEl=document.getElementById('custom-block-list');
   if(cblEl) cblEl.innerHTML=cbl.length?cbl.map(d=>`<div class='list-item' style='margin-bottom:5px'><div class='list-main'><div class='list-title'>${esc(d)}</div></div><button class='btn danger' onclick="send('remove_custom_block','${escJsAttr(d)}')">Remove</button></div>`).join(''):'<div class="sub">No custom blocked domains yet.</div>';
@@ -705,6 +710,7 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
 
     j.append("{\"app_version\":"); append_str(snap.app_version);
     j.append(",\"search_engine\":"); append_str(snap.search_engine);
+    j.append(",\"custom_search_url\":"); append_str(snap.custom_search_url);
     j.append(",\"accent_color\":"); append_str(snap.accent_color);
     j.append(",\"memory_mode\":"); append_str(snap.memory_mode);
     j.append(",\"start_bg_preset\":"); append_str(snap.start_bg_preset);
@@ -739,6 +745,7 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
     j.append(",\"compact_mode\":"); append_bool(snap.compact_mode);
     j.append(",\"auto_install_updates\":"); append_bool(snap.auto_install_updates);
     j.append(",\"ad_shield_enabled\":"); append_bool(snap.ad_shield_enabled);
+    j.append(",\"strip_tracking_params\":"); append_bool(snap.strip_tracking_params);
     j.append(",\"cosmetic_hiding_enabled\":"); append_bool(snap.cosmetic_hiding_enabled);
     j.append(",\"open_tabs\":"); append_u64(snap.open_tabs);
     j.append(",\"suspended_tabs\":"); append_u64(snap.suspended_tabs);

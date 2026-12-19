@@ -178,6 +178,7 @@ std::string_view GetSearchEngineName(std::string_view engine_id) {
     if (engine_id == "brave") return "Brave Search";
     if (engine_id == "bing") return "Bing";
     if (engine_id == "startpage") return "Startpage";
+    if (engine_id == "custom") return "Custom";
     return "Google";
 }
 
@@ -2407,6 +2408,141 @@ float ComputeDownloadProgressFraction(int64_t bytes_received, int64_t total_byte
 
 bool ShouldSuppressPopupReopen(uint64_t now_ms, uint64_t last_closed_ms, uint64_t window_ms) {
     return last_closed_ms > 0 && now_ms >= last_closed_ms && (now_ms - last_closed_ms) <= window_ms;
+}
+
+
+std::string NormalizeCustomSearchUrl(std::string_view raw_url) {
+    for (char c : raw_url) {
+        const unsigned char uc = static_cast<unsigned char>(c);
+        if (uc < 0x20u && c != '\t') return {};
+    }
+    std::string s = Trim(raw_url);
+    if (s.empty()) return {};
+    for (char c : s) {
+        if (static_cast<unsigned char>(c) < 0x20u) return {};
+    }
+    const std::string low = ToLowerAscii(s);
+    if (!low.starts_with("https://") && !low.starts_with("http://")) return {};
+    if (s.find("%s") == std::string::npos) return {};
+    return s;
+}
+
+std::string ResolveSearchTemplate(std::string_view engine_id, std::string_view custom_url) {
+    if (engine_id == "custom") {
+        const std::string norm = NormalizeCustomSearchUrl(custom_url);
+        if (!norm.empty()) return norm;
+    }
+    return std::string(GetSearchEngineTemplate(engine_id));
+}
+
+std::string FormatSearchQueryUrl(std::string_view tpl, std::string_view query) {
+    const std::string enc = UrlEncode(query);
+    const size_t pos = tpl.find("%s");
+    if (pos != std::string_view::npos) {
+        std::string out(tpl.substr(0, pos));
+        out.append(enc);
+        out.append(tpl.substr(pos + 2));
+        return out;
+    }
+    return std::string(tpl) + enc;
+}
+
+std::string ResolveBangSearchUrl(std::string_view raw_input) {
+    const std::string trimmed = Trim(raw_input);
+    if (trimmed.size() < 4 || trimmed[0] != '@') return {};
+    const size_t sp = trimmed.find(' ');
+    if (sp == std::string::npos || sp < 2) return {};
+    const std::string bang = ToLowerAscii(trimmed.substr(1, sp - 1));
+    const std::string q = Trim(trimmed.substr(sp + 1));
+    if (q.empty()) return {};
+    if (bang == "yt" || bang == "youtube") return "https://www.youtube.com/results?search_query=" + UrlEncode(q);
+    if (bang == "gh" || bang == "github") return "https://github.com/search?q=" + UrlEncode(q);
+    if (bang == "rd" || bang == "reddit") return "https://www.reddit.com/search/?q=" + UrlEncode(q);
+    if (bang == "w" || bang == "wiki") return "https://en.wikipedia.org/wiki/Special:Search?search=" + UrlEncode(q);
+    if (bang == "g" || bang == "google") return "https://www.google.com/search?q=" + UrlEncode(q);
+    if (bang == "ddg") return "https://duckduckgo.com/?q=" + UrlEncode(q);
+    if (bang == "b" || bang == "brave") return "https://search.brave.com/search?q=" + UrlEncode(q);
+    return {};
+}
+
+std::string NormalizeAddressInputWithCustom(std::string_view raw_input,
+                                            std::string_view engine_id,
+                                            std::string_view custom_search_url) {
+    const std::string bang = ResolveBangSearchUrl(raw_input);
+    if (!bang.empty()) return bang;
+    const std::string trimmed = Trim(raw_input);
+    if (trimmed.empty()) return std::string(kNewTabUrl);
+    const std::string lower = ToLowerAscii(trimmed);
+    if (IsInternalPageUrl(lower)) return lower;
+    if (lower.starts_with("about:") || lower.starts_with("edge:") || HasScheme(trimmed)) {
+        return trimmed;
+    }
+    if (LooksLikeHostOrIp(trimmed)) {
+        if (lower.starts_with("localhost") || lower.starts_with("127.") || lower.starts_with("192.168.")) {
+            return "http://" + trimmed;
+        }
+        return "https://" + trimmed;
+    }
+    const std::string tpl = ResolveSearchTemplate(engine_id, custom_search_url);
+    return FormatSearchQueryUrl(tpl, trimmed);
+}
+
+std::string FindInlineAutocompleteUrl(std::string_view typed,
+                                      const std::vector<AutocompleteCandidate>& candidates) {
+    if (typed.size() < 2 || typed.find(' ') != std::string_view::npos || typed[0] == '@') return {};
+    const std::string low_typed = ToLowerAscii(typed);
+    for (const auto& c : candidates) {
+        if (c.url.empty()) continue;
+        std::string_view u = c.url;
+        std::string low_u = ToLowerAscii(u);
+        if (low_u.starts_with("https://")) { u.remove_prefix(8); low_u.erase(0, 8); }
+        else if (low_u.starts_with("http://")) { u.remove_prefix(7); low_u.erase(0, 7); }
+        if (low_u.starts_with("www.") && !low_typed.starts_with("www.")) {
+            u.remove_prefix(4);
+            low_u.erase(0, 4);
+        }
+        if (low_u.starts_with(low_typed) && u.size() > typed.size()) {
+            std::string_view rest = u.substr(typed.size());
+            std::string out(typed);
+            out.append(rest);
+            if (out.size() > typed.size() && out.back() == '/' && out.find('/', typed.size()) == out.size() - 1) {
+                out.pop_back();
+            }
+            if (out.size() > typed.size()) return out;
+        }
+    }
+    return {};
+}
+
+bool IsValidBackupFileContent(std::string_view content) {
+    if (content.empty() || content.size() > 8u * 1024u * 1024u) return false;
+    bool has_known_key = false;
+    size_t pos = 0;
+    while (pos < content.size()) {
+        size_t nl = content.find('\n', pos);
+        std::string_view line = (nl == std::string_view::npos) ? content.substr(pos) : content.substr(pos, nl - pos);
+        if (!line.empty() && line.back() == '\r') line.remove_suffix(1);
+        if (line.starts_with("search_engine=") || line.starts_with("accent_color=") ||
+            line.starts_with("bookmark=") || line.starts_with("quick_link=") ||
+            line.starts_with("ad_shield=") || line.starts_with("memory_mode=")) {
+            has_known_key = true;
+            break;
+        }
+        if (nl == std::string_view::npos) break;
+        pos = nl + 1;
+    }
+    return has_known_key;
+}
+
+bool IsSameOriginHost(std::string_view url_a, std::string_view page_host) {
+    if (page_host.empty()) return false;
+    const std::string req_host = ExtractHost(url_a);
+    return !req_host.empty() && req_host == page_host;
+}
+
+int ClampReorderIndex(size_t count, int target_idx) {
+    if (count == 0) return -1;
+    return std::clamp(target_idx, 0, static_cast<int>(count) - 1);
 }
 
 } // namespace browsebai

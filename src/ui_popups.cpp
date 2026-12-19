@@ -800,4 +800,323 @@ LRESULT CALLBACK ToastPopup::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
 }
 
 
+
+namespace {
+constexpr const wchar_t* kDarkCtxClass = L"BrowseBaiDarkContextMenu";
+} // namespace
+
+DarkContextMenuPopup::~DarkContextMenuPopup() {
+    ReleaseD2D();
+    if (m_hwnd) {
+        DestroyWindow(m_hwnd);
+        m_hwnd = nullptr;
+    }
+}
+
+bool DarkContextMenuPopup::IsVisible() const {
+    return m_hwnd && IsWindowVisible(m_hwnd);
+}
+
+void DarkContextMenuPopup::Hide() {
+    if (m_hwnd && IsWindowVisible(m_hwnd)) {
+        ShowWindow(m_hwnd, SW_HIDE);
+    }
+    m_hoverRow = -1;
+}
+
+bool DarkContextMenuPopup::EnsureD2D() {
+    if (!m_d2dFactory) {
+        if (FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, m_d2dFactory.GetAddressOf()))) return false;
+    }
+    if (!m_dwFactory) {
+        if (FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
+                                       reinterpret_cast<IUnknown**>(m_dwFactory.GetAddressOf())))) return false;
+    }
+    if (!m_dcTarget) {
+        const D2D1_RENDER_TARGET_PROPERTIES props = D2D1::RenderTargetProperties(
+            D2D1_RENDER_TARGET_TYPE_DEFAULT,
+            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE),
+            96.0f, 96.0f);
+        if (FAILED(m_d2dFactory->CreateDCRenderTarget(&props, m_dcTarget.GetAddressOf()))) return false;
+        m_dcTarget->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+        m_dcTarget->CreateSolidColorBrush(D2D1::ColorF(0xFFFFFFu), m_brDynamic.GetAddressOf());
+    }
+    if (!m_labelFmt && m_dwFactory) {
+        const float s = m_scale;
+        m_dwFactory->CreateTextFormat(L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_NORMAL,
+                                      DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
+                                      12.2f * s, L"en-us", m_labelFmt.GetAddressOf());
+        if (m_labelFmt) {
+            m_labelFmt->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+            m_labelFmt->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+            ConfigureEllipsis(m_dwFactory.Get(), m_labelFmt.Get());
+        }
+        m_dwFactory->CreateTextFormat(L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_NORMAL,
+                                      DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
+                                      11.0f * s, L"en-us", m_scFmt.GetAddressOf());
+        if (m_scFmt) {
+            m_scFmt->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+            m_scFmt->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING);
+            m_scFmt->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+        }
+        m_dwFactory->CreateTextFormat(L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_BOLD,
+                                      DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
+                                      10.0f * s, L"en-us", m_hdrFmt.GetAddressOf());
+        if (m_hdrFmt) {
+            m_hdrFmt->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+            m_hdrFmt->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+        }
+    }
+    return m_dcTarget && m_brDynamic;
+}
+
+void DarkContextMenuPopup::ReleaseD2D() {
+    m_brDynamic.Reset();
+    m_labelFmt.Reset();
+    m_scFmt.Reset();
+    m_hdrFmt.Reset();
+    m_dcTarget.Reset();
+}
+
+int DarkContextMenuPopup::HitRow(float y) const {
+    for (int i = 0; i < static_cast<int>(m_rows.size()); ++i) {
+        const auto& r = m_rows[static_cast<size_t>(i)];
+        if (y >= r.top && y < r.bottom) {
+            const auto& it = m_items[static_cast<size_t>(r.item_index)];
+            if (!it.is_separator && !it.is_header) return i;
+            return -1;
+        }
+    }
+    return -1;
+}
+
+void DarkContextMenuPopup::StepSelection(int delta) {
+    if (m_rows.empty()) return;
+    const int n = static_cast<int>(m_rows.size());
+    int idx = (m_hoverRow < 0) ? (delta > 0 ? 0 : n - 1) : ((m_hoverRow + delta + n) % n);
+    for (int tries = 0; tries < n; ++tries) {
+        const auto& it = m_items[static_cast<size_t>(m_rows[static_cast<size_t>(idx)].item_index)];
+        if (!it.is_separator && !it.is_header) {
+            m_hoverRow = idx;
+            if (m_hwnd) InvalidateRect(m_hwnd, nullptr, FALSE);
+            return;
+        }
+        idx = (idx + delta + n) % n;
+    }
+}
+
+void DarkContextMenuPopup::Show(HINSTANCE hInst, HWND owner, int screen_x, int screen_y,
+                                bool align_right, float dpi_scale, uint32_t accent_rgb,
+                                std::vector<DarkContextMenuItem> items,
+                                std::function<void(int cmd_id)> on_select) {
+    if (items.empty()) {
+        Hide();
+        return;
+    }
+    const float next_s = std::clamp(dpi_scale, 1.0f, 3.0f);
+    if (std::abs(next_s - m_scale) > 0.01f) {
+        m_scale = next_s;
+        m_labelFmt.Reset();
+        m_scFmt.Reset();
+        m_hdrFmt.Reset();
+    }
+    m_accentRgb = accent_rgb;
+    m_items = std::move(items);
+    m_onSelect = std::move(on_select);
+    m_hoverRow = -1;
+    m_rows.clear();
+
+    const float s = m_scale;
+    float max_chars = 18.0f;
+    float y = 6.0f * s;
+    for (int i = 0; i < static_cast<int>(m_items.size()); ++i) {
+        const auto& it = m_items[static_cast<size_t>(i)];
+        const float h = it.is_separator ? (7.0f * s) : (it.is_header ? (18.0f * s) : (26.0f * s));
+        m_rows.push_back({i, y, y + h});
+        y += h;
+        const float len = static_cast<float>(it.label.size() + (it.shortcut.empty() ? 0 : (it.shortcut.size() + 4)));
+        if (len > max_chars) max_chars = len;
+    }
+    y += 6.0f * s;
+
+    m_width = static_cast<int>(std::lround(std::clamp(max_chars * 7.2f + 44.0f, 186.0f, 272.0f) * s));
+    m_height = static_cast<int>(std::lround(y));
+
+    if (!m_hwnd) {
+        WNDCLASSEXW wc{};
+        wc.cbSize = sizeof(wc);
+        wc.style = CS_HREDRAW | CS_VREDRAW;
+        wc.lpfnWndProc = WndProc;
+        wc.hInstance = hInst;
+        wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+        wc.lpszClassName = kDarkCtxClass;
+        RegisterClassExW(&wc);
+
+        m_hwnd = CreateWindowExW(
+            WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
+            kDarkCtxClass, L"",
+            WS_POPUP,
+            0, 0, m_width, m_height,
+            owner, nullptr, hInst, this);
+        if (!m_hwnd) return;
+        DWORD corner = 2 /*DWMWCP_ROUND*/;
+        DwmSetWindowAttribute(m_hwnd, 33, &corner, sizeof(corner));
+    }
+
+    int left = align_right ? (screen_x - m_width) : screen_x;
+    int top = screen_y;
+    HMONITOR mon = MonitorFromPoint({screen_x, screen_y}, MONITOR_DEFAULTTONEAREST);
+    MONITORINFO mi{};
+    mi.cbSize = sizeof(mi);
+    if (GetMonitorInfoW(mon, &mi)) {
+        if (left + m_width > mi.rcWork.right - 6) left = mi.rcWork.right - m_width - 6;
+        if (left < mi.rcWork.left + 6) left = mi.rcWork.left + 6;
+        if (top + m_height > mi.rcWork.bottom - 6) top = std::max<int>(mi.rcWork.top + 6, screen_y - m_height);
+    }
+
+    SetWindowPos(m_hwnd, HWND_TOPMOST, left, top, m_width, m_height, SWP_SHOWWINDOW);
+    SetForegroundWindow(m_hwnd);
+    InvalidateRect(m_hwnd, nullptr, FALSE);
+}
+
+void DarkContextMenuPopup::Paint(HDC paint_dc) {
+    if (!EnsureD2D()) return;
+    RECT rc{0, 0, m_width, m_height};
+    if (FAILED(m_dcTarget->BindDC(paint_dc, &rc))) return;
+
+    const float s = m_scale;
+    const float wf = static_cast<float>(m_width);
+    const float hf = static_cast<float>(m_height);
+
+    m_dcTarget->BeginDraw();
+    m_dcTarget->Clear(D2D1::ColorF(0x141C2Bu));
+
+    for (int i = 0; i < static_cast<int>(m_rows.size()); ++i) {
+        const auto& r = m_rows[static_cast<size_t>(i)];
+        const auto& it = m_items[static_cast<size_t>(r.item_index)];
+        if (it.is_separator) {
+            const float my = (r.top + r.bottom) * 0.5f;
+            m_brDynamic->SetColor(D2D1::ColorF(0x293548u));
+            m_dcTarget->DrawLine({10.0f * s, my}, {wf - 10.0f * s, my}, m_brDynamic.Get(), 1.0f);
+            continue;
+        }
+        if (it.is_header) {
+            if (m_hdrFmt) {
+                m_brDynamic->SetColor(D2D1::ColorF(0x64748Bu));
+                m_dcTarget->DrawTextW(it.label.c_str(), static_cast<UINT32>(it.label.size()), m_hdrFmt.Get(),
+                                      D2D1::RectF(14.0f * s, r.top, wf - 12.0f * s, r.bottom), m_brDynamic.Get());
+            }
+            continue;
+        }
+        const bool hov = (i == m_hoverRow);
+        if (hov) {
+            m_brDynamic->SetColor(D2D1::ColorF(it.is_danger ? 0x3B1622u : 0x223047u));
+            m_dcTarget->FillRoundedRectangle(
+                D2D1::RoundedRect(D2D1::RectF(5.0f * s, r.top + 1.0f, wf - 5.0f * s, r.bottom - 1.0f), 6.0f * s, 6.0f * s),
+                m_brDynamic.Get());
+            m_brDynamic->SetColor(D2D1::ColorF(it.is_danger ? 0xE11D48u : m_accentRgb));
+            m_dcTarget->FillRoundedRectangle(
+                D2D1::RoundedRect(D2D1::RectF(5.0f * s, r.top + 5.0f * s, 7.5f * s, r.bottom - 5.0f * s), 1.2f * s, 1.2f * s),
+                m_brDynamic.Get());
+        }
+        if (it.is_checked) {
+            m_brDynamic->SetColor(D2D1::ColorF(m_accentRgb));
+            m_dcTarget->FillEllipse(D2D1::Ellipse({14.0f * s, (r.top + r.bottom) * 0.5f}, 2.8f * s, 2.8f * s), m_brDynamic.Get());
+        }
+        const float lx = it.is_checked ? (24.0f * s) : (14.0f * s);
+        const float rx = it.shortcut.empty() ? (wf - 12.0f * s) : (wf - 78.0f * s);
+        if (m_labelFmt) {
+            m_brDynamic->SetColor(D2D1::ColorF((it.is_danger && hov) ? 0xFDA4AFu : 0xE2E8F0u));
+            m_dcTarget->DrawTextW(it.label.c_str(), static_cast<UINT32>(it.label.size()), m_labelFmt.Get(),
+                                  D2D1::RectF(lx, r.top, rx, r.bottom), m_brDynamic.Get());
+        }
+        if (!it.shortcut.empty() && m_scFmt) {
+            m_brDynamic->SetColor(D2D1::ColorF(0x94A3B8u));
+            m_dcTarget->DrawTextW(it.shortcut.c_str(), static_cast<UINT32>(it.shortcut.size()), m_scFmt.Get(),
+                                  D2D1::RectF(wf - 84.0f * s, r.top, wf - 12.0f * s, r.bottom), m_brDynamic.Get());
+        }
+    }
+
+    m_brDynamic->SetColor(D2D1::ColorF(0x334155u));
+    m_dcTarget->DrawRectangle(D2D1::RectF(0.5f, 0.5f, wf - 0.5f, hf - 0.5f), m_brDynamic.Get(), 1.0f);
+    m_brDynamic->SetColor(D2D1::ColorF(0xFFFFFFu, 0.10f));
+    m_dcTarget->DrawLine({1.0f, 1.5f}, {wf - 1.0f, 1.5f}, m_brDynamic.Get(), 1.0f);
+
+    const HRESULT hr = m_dcTarget->EndDraw();
+    if (hr == D2DERR_RECREATE_TARGET) ReleaseD2D();
+}
+
+LRESULT CALLBACK DarkContextMenuPopup::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    DarkContextMenuPopup* self = nullptr;
+    if (msg == WM_NCCREATE) {
+        auto* cs = reinterpret_cast<CREATESTRUCTW*>(lp);
+        self = reinterpret_cast<DarkContextMenuPopup*>(cs->lpCreateParams);
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
+    } else {
+        self = reinterpret_cast<DarkContextMenuPopup*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+    }
+    if (!self) return DefWindowProcW(hwnd, msg, wp, lp);
+
+    switch (msg) {
+        case WM_ERASEBKGND:
+            return 1;
+        case WM_PAINT: {
+            PAINTSTRUCT ps{};
+            HDC dc = BeginPaint(hwnd, &ps);
+            self->Paint(dc);
+            EndPaint(hwnd, &ps);
+            return 0;
+        }
+        case WM_MOUSEMOVE: {
+            if (!self->m_tracking) {
+                TRACKMOUSEEVENT tme{sizeof(tme), TME_LEAVE, hwnd, 0};
+                TrackMouseEvent(&tme);
+                self->m_tracking = true;
+            }
+            const int hr = self->HitRow(static_cast<float>(GET_Y_LPARAM(lp)));
+            if (hr != self->m_hoverRow) {
+                self->m_hoverRow = hr;
+                InvalidateRect(hwnd, nullptr, FALSE);
+            }
+            return 0;
+        }
+        case WM_MOUSELEAVE:
+            self->m_tracking = false;
+            if (self->m_hoverRow != -1) {
+                self->m_hoverRow = -1;
+                InvalidateRect(hwnd, nullptr, FALSE);
+            }
+            return 0;
+        case WM_LBUTTONUP: {
+            const int hr = self->HitRow(static_cast<float>(GET_Y_LPARAM(lp)));
+            if (hr >= 0 && hr < static_cast<int>(self->m_rows.size())) {
+                const int cmd = self->m_items[static_cast<size_t>(self->m_rows[static_cast<size_t>(hr)].item_index)].id;
+                auto cb = self->m_onSelect;
+                self->Hide();
+                if (cb && cmd > 0) cb(cmd);
+            }
+            return 0;
+        }
+        case WM_KEYDOWN:
+            if (wp == VK_ESCAPE) { self->Hide(); return 0; }
+            if (wp == VK_DOWN) { self->StepSelection(+1); return 0; }
+            if (wp == VK_UP) { self->StepSelection(-1); return 0; }
+            if (wp == VK_RETURN && self->m_hoverRow >= 0 && self->m_hoverRow < static_cast<int>(self->m_rows.size())) {
+                const int cmd = self->m_items[static_cast<size_t>(self->m_rows[static_cast<size_t>(self->m_hoverRow)].item_index)].id;
+                auto cb = self->m_onSelect;
+                self->Hide();
+                if (cb && cmd > 0) cb(cmd);
+                return 0;
+            }
+            return 0;
+        case WM_ACTIVATE:
+            if (LOWORD(wp) == WA_INACTIVE) {
+                self->Hide();
+            }
+            return 0;
+        default:
+            return DefWindowProcW(hwnd, msg, wp, lp);
+    }
+}
+
 } // namespace browsebai

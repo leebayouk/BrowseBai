@@ -325,4 +325,18 @@ float ComputeDownloadProgressFraction(int64_t bytes_received, int64_t total_byte
 
 bool ShouldSuppressPopupReopen(uint64_t now_ms, uint64_t last_closed_ms, uint64_t window_ms = 260);
 
+
+std::string NormalizeCustomSearchUrl(std::string_view raw_url);
+std::string ResolveSearchTemplate(std::string_view engine_id, std::string_view custom_url);
+std::string FormatSearchQueryUrl(std::string_view tpl, std::string_view query);
+std::string ResolveBangSearchUrl(std::string_view raw_input);
+std::string NormalizeAddressInputWithCustom(std::string_view raw_input,
+                                            std::string_view engine_id,
+                                            std::string_view custom_search_url);
+std::string FindInlineAutocompleteUrl(std::string_view typed,
+                                      const std::vector<AutocompleteCandidate>& candidates);
+bool IsValidBackupFileContent(std::string_view content);
+bool IsSameOriginHost(std::string_view url_a, std::string_view page_host);
+int ClampReorderIndex(size_t count, int target_idx);
+
 } // namespace browsebai

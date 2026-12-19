@@ -772,7 +772,12 @@ void ChromeRenderer::RebuildHitRegions(const ChromeRenderState& state) {
     const float shield_left = lay.url_pill.left + 28.0f * s;
     const float shield_w = (state.blocked_count > 0 ? 42.0f : 24.0f) * s;
     m_hits.push_back({HitKind::ShieldToggle, -1, D2D1::RectF(shield_left, ny1 + 1.0f * s, shield_left + shield_w, ny2 - 1.0f * s)});
-    m_hits.push_back({HitKind::UrlBar, -1, D2D1::RectF(shield_left + shield_w + 2.0f * s, lay.url_pill.top, lay.url_pill.right, lay.url_pill.bottom)});
+    const float url_hit_right = state.show_zoom_pill ? lay.zoom_pill.left : lay.bookmark_btn.left;
+    m_hits.push_back({HitKind::UrlBar, -1, D2D1::RectF(shield_left + shield_w + 2.0f * s, lay.url_pill.top, std::max<float>(shield_left + shield_w + 8.0f * s, url_hit_right - 2.0f * s), lay.url_pill.bottom)});
+    m_hits.push_back({HitKind::Bookmark, -1, D2D1::RectF(lay.bookmark_btn.left, lay.bookmark_btn.top, lay.bookmark_btn.right, lay.bookmark_btn.bottom)});
+    if (state.show_zoom_pill) {
+        m_hits.push_back({HitKind::ZoomReset, -1, D2D1::RectF(lay.zoom_pill.left, lay.zoom_pill.top, lay.zoom_pill.right, lay.zoom_pill.bottom)});
+    }
 
     float rx = state.vertical_tabs_enabled ? (static_cast<float>(w) - win_w * 3.0f - 8.0f * s) : (static_cast<float>(w) - 8.0f * s);
     auto push_right = [&](HitKind k, int idx, float bw) {
@@ -789,11 +794,6 @@ void ChromeRenderer::RebuildHitRegions(const ChromeRenderState& state) {
         for (int i = lay.visible_pinned_ext_count - 1; i >= 0; --i) {
             push_right(HitKind::PinnedExtension, i, bw30);
         }
-    }
-    rx -= 8.0f * s;
-    push_right(HitKind::Bookmark, -1, bw30);
-    if (state.show_zoom_pill) {
-        push_right(HitKind::ZoomReset, -1, 48.0f * s);
     }
 
     const float bar_left = static_cast<float>(lay.left_rail_w);
@@ -1472,8 +1472,16 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
                     } else {
                         m_rt->FillRoundedRectangle(rr, m_brTabHover.Get());
                         if (m_brDynamic) {
-                            m_brDynamic->SetColor(D2D1::ColorF(0x2B3A52u, 0.65f));
+                            m_brDynamic->SetColor(D2D1::ColorF(0x2B3A52u, 0.45f));
                             m_rt->DrawRoundedRectangle(rr, m_brDynamic.Get(), 1.0f);
+                            const bool next_is_active = (hreg.index + 1 == active_idx);
+                            const bool next_is_hovered = ((state.hover.kind == HitKind::Tab || state.hover.kind == HitKind::TabClose || state.hover.kind == HitKind::TabMute) &&
+                                                          state.hover.index == hreg.index + 1);
+                            if (!next_is_active && !next_is_hovered && hreg.index + 1 < static_cast<int>(state.tabs->Tabs().size())) {
+                                const float div_x = SnapHalfPx(hreg.rect.right + 1.5f * s);
+                                m_brDynamic->SetColor(D2D1::ColorF(0x334155u, 0.65f));
+                                m_rt->DrawLine({div_x, hreg.rect.top + 6.0f * s}, {div_x, hreg.rect.bottom - 6.0f * s}, m_brDynamic.Get(), 1.0f);
+                            }
                         }
                     }
                 }
@@ -1562,7 +1570,7 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
                 } else if ((hovered && enabled) || flyout_open) {
                     m_rt->FillRoundedRectangle(bpill, m_brTabActive.Get());
                     m_rt->DrawRoundedRectangle(bpill, flyout_open ? m_brAccent.Get() : m_brPillBorder.Get(), flyout_open ? 1.25f : 1.0f);
-                } else if (enabled && m_brDynamic) {
+                } else if (enabled && hreg.kind != HitKind::Bookmark && m_brDynamic) {
                     m_brDynamic->SetColor(D2D1::ColorF(0x243146u, 0.45f));
                     m_rt->FillRoundedRectangle(bpill, m_brDynamic.Get());
                 }
@@ -2092,7 +2100,7 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
             // Design 3: Bottom centered frosted status capsule with live RAM readout
             if (m_subFormat) {
                 m_scratchSub.clear();
-                m_scratchSub.append(L"BrowseBai v2.6.0  \u2022  ");
+                m_scratchSub.append(L"BrowseBai v2.7.0  \u2022  ");
                 if (state.total_ram_mb > 0) {
                     m_scratchSub.append(std::to_wstring(state.total_ram_mb));
                     m_scratchSub.append(L" MB RAM  \u2022  ");

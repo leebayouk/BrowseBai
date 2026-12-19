@@ -82,6 +82,8 @@ struct ChromeLayoutResult {
 
     LayoutRect url_pill{};
     LayoutRect url_edit{};
+    LayoutRect bookmark_btn{};
+    LayoutRect zoom_pill{};
     LayoutRect vert_filter_pill{};
     LayoutRect vert_filter_edit{};
     LayoutRect viewport{};

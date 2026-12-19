@@ -113,6 +113,8 @@ struct BrowserTab {
     uint64_t last_active_ms = 0;
     int blocked_count = 0;
     std::vector<std::string> blocked_domains;
+    std::string cached_page_host;
+    std::string last_stripped_url;
     bool favicon_pending = false;
     int auto_refresh_sec = 0;
     uint64_t next_refresh_ms = 0;
@@ -294,6 +296,7 @@ private:
     AppConfig& m_config;
     RECT m_viewport{};
     Microsoft::WRL::ComPtr<ICoreWebView2Environment> m_env;
+    Microsoft::WRL::ComPtr<ICoreWebView2WebResourceResponse> m_cachedBlockedResp;
     std::vector<std::unique_ptr<BrowserTab>> m_tabs;
     std::vector<std::wstring> m_closedTabs;
     std::vector<int> m_mruTabIds;

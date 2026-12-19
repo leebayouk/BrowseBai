@@ -1234,9 +1234,9 @@ int main() {
     // 104. v2.5.0: Version string bumped to 2.5.0 in UiPageSnapshot & Settings page
     {
         UiPageSnapshot s250;
-        assert(s250.app_version == "2.6.0");
+        assert(s250.app_version == "2.7.0");
         const std::string j250 = SerializeSnapshotJson(s250);
-        assert(j250.find("\"app_version\":\"2.6.0\"") != std::string::npos);
+        assert(j250.find("\"app_version\":\"2.7.0\"") != std::string::npos);
     }
 
     // 106. v2.5.0: All 6 toolbar flyouts still emit clean escJsAttr & render()
@@ -1346,6 +1346,110 @@ int main() {
         }
     }
 
-    std::cout << "All BrowseBai v2.6.0 pure-logic tests passed (110 suites).\n";
+    
+    // 115. v2.7.0: NormalizeCustomSearchUrl & FormatSearchQueryUrl & ResolveSearchTemplate
+    {
+        assert(NormalizeCustomSearchUrl("https://kagi.com/search?q=%s") == "https://kagi.com/search?q=%s");
+        assert(NormalizeCustomSearchUrl("  http://localhost:8080/s?q=%s  ") == "http://localhost:8080/s?q=%s");
+        assert(NormalizeCustomSearchUrl("https://example.com/no-placeholder").empty());
+        assert(NormalizeCustomSearchUrl("javascript:alert(%s)").empty());
+        assert(NormalizeCustomSearchUrl("https://a.com/?q=%s\n").empty());
+        assert(ResolveSearchTemplate("custom", "https://kagi.com/search?q=%s") == "https://kagi.com/search?q=%s");
+        assert(ResolveSearchTemplate("custom", "invalid") == "https://www.google.com/search?q=");
+        assert(FormatSearchQueryUrl("https://kagi.com/search?q=%s&lang=en", "c++ 20") == "https://kagi.com/search?q=c%2B%2B+20&lang=en");
+        assert(GetSearchEngineName("custom") == "Custom");
+    }
+
+    // 116. v2.7.0: @ Search Shortcuts (ResolveBangSearchUrl & NormalizeAddressInputWithCustom)
+    {
+        assert(ResolveBangSearchUrl("@yt lofi beats") == "https://www.youtube.com/results?search_query=lofi+beats");
+        assert(ResolveBangSearchUrl("@gh BrowseBai") == "https://github.com/search?q=BrowseBai");
+        assert(ResolveBangSearchUrl("@rd valorant") == "https://www.reddit.com/search/?q=valorant");
+        assert(ResolveBangSearchUrl("@w Direct2D") == "https://en.wikipedia.org/wiki/Special:Search?search=Direct2D");
+        assert(ResolveBangSearchUrl("@unknown query").empty());
+        assert(ResolveBangSearchUrl("@yt ").empty());
+        assert(NormalizeAddressInputWithCustom("@gh webview2", "google", "") == "https://github.com/search?q=webview2");
+        assert(NormalizeAddressInputWithCustom("hello world", "custom", "https://kagi.com/search?q=%s") == "https://kagi.com/search?q=hello+world");
+        assert(NormalizeAddressInputWithCustom("github.com", "custom", "https://kagi.com/search?q=%s") == "https://github.com");
+    }
+
+    // 117. v2.7.0: FindInlineAutocompleteUrl returns clean prefix-matched domain completion
+    {
+        std::vector<AutocompleteCandidate> cands = {
+            {"GitHub", "https://github.com/leebayouk/BrowseBai", true, -1},
+            {"YouTube", "https://www.youtube.com/", false, -1},
+        };
+        assert(FindInlineAutocompleteUrl("git", cands) == "github.com/leebayouk/BrowseBai");
+        assert(FindInlineAutocompleteUrl("you", cands) == "youtube.com");
+        assert(FindInlineAutocompleteUrl("g", cands).empty());
+        assert(FindInlineAutocompleteUrl("@yt", cands).empty());
+        assert(FindInlineAutocompleteUrl("git hub", cands).empty());
+    }
+
+    // 118. v2.7.0: Unified Omnibox Pill places bookmark_btn & zoom_pill strictly inside url_pill
+    {
+        ChromeLayoutInput in;
+        in.width = 1280; in.height = 800; in.scale = 1.0f;
+        in.show_zoom_pill = true;
+        const auto r = ComputeChromeLayout(in);
+        assert(r.bookmark_btn.left >= r.url_pill.left && r.bookmark_btn.right <= r.url_pill.right);
+        assert(r.zoom_pill.left >= r.url_pill.left && r.zoom_pill.right <= r.bookmark_btn.left);
+        assert(r.url_edit.right <= r.zoom_pill.left);
+        assert(r.url_pill.right <= r.toolbar_divider_x);
+    }
+
+    // 119. v2.7.0: IsSameOriginHost fast-path check & ClampReorderIndex safety
+    {
+        assert(IsSameOriginHost("https://github.com/assets/app.js", "github.com"));
+        assert(IsSameOriginHost("https://www.github.com/api", "github.com"));
+        assert(!IsSameOriginHost("https://doubleclick.net/ad.js", "github.com"));
+        assert(!IsSameOriginHost("https://github.com/a", ""));
+        assert(ClampReorderIndex(0, 0) == -1);
+        assert(ClampReorderIndex(5, -2) == 0);
+        assert(ClampReorderIndex(5, 99) == 4);
+        assert(ClampReorderIndex(5, 2) == 2);
+    }
+
+    // 120. v2.7.0: IsValidBackupFileContent validates portable backup files
+    {
+        assert(IsValidBackupFileContent("search_engine=google\naccent_color=cyan\n"));
+        assert(IsValidBackupFileContent("bookmark=GitHub\thttps://github.com\r\n"));
+        assert(!IsValidBackupFileContent(""));
+        assert(!IsValidBackupFileContent("<html>not a backup</html>"));
+    }
+
+    // 121. v2.7.0: Settings page & JSON expose custom_search_url, strip_tracking_params, and Backup/Restore actions
+    {
+        UiPageSnapshot s270;
+        s270.search_engine = "custom";
+        s270.custom_search_url = "https://kagi.com/search?q=%s";
+        s270.strip_tracking_params = true;
+        const std::string j270 = SerializeSnapshotJson(s270);
+        assert(j270.find("\"custom_search_url\":\"https://kagi.com/search?q=%s\"") != std::string::npos);
+        assert(j270.find("\"strip_tracking_params\":true") != std::string::npos);
+        const std::string st270 = BuildInternalPageHtml(kSettingsUrl, s270);
+        assert(st270.find("set_custom_search") != std::string::npos);
+        assert(st270.find("toggle_strip_tracking") != std::string::npos);
+        assert(st270.find("export_backup") != std::string::npos);
+        assert(st270.find("import_backup") != std::string::npos);
+    }
+
+    // 122. v2.7.0: Unified Omnibox stays valid on narrow vertical+compact windows with Zoom pill active
+    {
+        ChromeLayoutInput in;
+        in.width = 480; in.height = 600; in.scale = 1.0f;
+        in.vertical_tabs_enabled = true;
+        in.compact_mode = true;
+        in.show_zoom_pill = true;
+        in.blocked_count = 9;
+        in.pinned_ext_count = 4;
+        const auto r = ComputeChromeLayout(in);
+        assert(r.url_pill.right <= r.toolbar_divider_x);
+        assert(r.url_edit.left >= r.url_pill.left);
+        assert(r.url_edit.right <= r.url_pill.right);
+        assert(r.bookmark_btn.right <= r.url_pill.right);
+    }
+
+    std::cout << "All BrowseBai v2.7.0 pure-logic tests passed (118 suites).\n";
     return 0;
 }

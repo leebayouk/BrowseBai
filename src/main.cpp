@@ -243,6 +243,35 @@ std::filesystem::path BrowseSaveHtml(HWND owner, const wchar_t* title, const wch
     return result;
 }
 
+std::filesystem::path BrowseSaveBackup(HWND owner) {
+    wchar_t file_buf[MAX_PATH] = L"BrowseBai-Backup.bbbackup";
+    OPENFILENAMEW ofn{};
+    ofn.lStructSize = sizeof(ofn);
+    ofn.hwndOwner = owner;
+    ofn.lpstrFilter = L"BrowseBai Backup (*.bbbackup;*.ini)\0*.bbbackup;*.ini\0All Files (*.*)\0*.*\0";
+    ofn.lpstrFile = file_buf;
+    ofn.nMaxFile = MAX_PATH;
+    ofn.lpstrTitle = L"Export BrowseBai Settings Backup";
+    ofn.lpstrDefExt = L"bbbackup";
+    ofn.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+    if (GetSaveFileNameW(&ofn)) return std::filesystem::path(file_buf);
+    return {};
+}
+
+std::filesystem::path BrowseOpenBackup(HWND owner) {
+    wchar_t file_buf[MAX_PATH]{};
+    OPENFILENAMEW ofn{};
+    ofn.lStructSize = sizeof(ofn);
+    ofn.hwndOwner = owner;
+    ofn.lpstrFilter = L"BrowseBai Backup (*.bbbackup;*.ini)\0*.bbbackup;*.ini\0All Files (*.*)\0*.*\0";
+    ofn.lpstrFile = file_buf;
+    ofn.nMaxFile = MAX_PATH;
+    ofn.lpstrTitle = L"Import BrowseBai Settings Backup";
+    ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+    if (GetOpenFileNameW(&ofn)) return std::filesystem::path(file_buf);
+    return {};
+}
+
 std::filesystem::path BrowseOpenHtml(HWND owner) {
     ComPtr<IFileOpenDialog> dlg;
     if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg))) || !dlg) {
@@ -1228,8 +1257,13 @@ private:
         GetWindowRect(m_hwnd, &rc);
         const int x = rc.left + std::max<int>(12, ((rc.right - rc.left) - pw) / 2);
         const int y = rc.top + std::max<int>(90, ((rc.bottom - rc.top) - ph) / 2);
-        SetWindowTextW(m_qlTitleEdit, L"");
-        SetWindowTextW(m_qlUrlEdit, L"");
+        if (m_editingBookmarkIndex >= 0 && m_editingBookmarkIndex < static_cast<int>(m_config.bookmarks.size())) {
+            SetWindowTextW(m_qlTitleEdit, m_config.bookmarks[static_cast<size_t>(m_editingBookmarkIndex)].title.c_str());
+            SetWindowTextW(m_qlUrlEdit, m_config.bookmarks[static_cast<size_t>(m_editingBookmarkIndex)].url.c_str());
+        } else {
+            SetWindowTextW(m_qlTitleEdit, L"");
+            SetWindowTextW(m_qlUrlEdit, L"");
+        }
         SetWindowPos(m_qlAddWnd, HWND_TOPMOST, x, y, pw, ph, SWP_SHOWWINDOW);
         InvalidateRect(m_qlAddWnd, nullptr, TRUE);
         SetForegroundWindow(m_qlAddWnd);
@@ -1246,12 +1280,20 @@ private:
             HideAddQuickLinkPopup();
             return;
         }
-        const std::string url = NormalizeAddressInput(raw_url, GetSearchEngineTemplate(m_config.search_engine));
+        const std::string url = NormalizeAddressInputWithCustom(raw_url, m_config.search_engine, m_config.custom_search_url);
         const std::wstring title = tbuf[0] ? std::wstring(tbuf) : Utf8ToWide(url);
-        m_config.quick_links.push_back({title, Utf8ToWide(url)});
-        m_config.quick_links_customized = true;
-        ScheduleConfigSave();
-        RebuildQuickLinkIcons();
+        if (m_editingBookmarkIndex >= 0 && m_editingBookmarkIndex < static_cast<int>(m_config.bookmarks.size())) {
+            m_config.bookmarks[static_cast<size_t>(m_editingBookmarkIndex)] = {title, Utf8ToWide(url)};
+            m_editingBookmarkIndex = -1;
+            ScheduleConfigSave();
+            if (m_tabs) m_tabs->PushSnapshotToInternalTabs();
+            ShowToast(L"Bookmark updated.");
+        } else {
+            m_config.quick_links.push_back({title, Utf8ToWide(url)});
+            m_config.quick_links_customized = true;
+            ScheduleConfigSave();
+            RebuildQuickLinkIcons();
+        }
         HideAddQuickLinkPopup();
         m_renderer.MarkHitsDirty();
         InvalidateAllChrome();
@@ -1480,6 +1522,25 @@ private:
             }
         }
 
+        if (!m_urlSuppressInline && m_urlEdit) {
+            DWORD sel_s = 0, sel_e = 0;
+            SendMessageW(m_urlEdit, EM_GETSEL, reinterpret_cast<WPARAM>(&sel_s), reinterpret_cast<LPARAM>(&sel_e));
+            const int cur_len = GetWindowTextLengthW(m_urlEdit);
+            if (sel_s == sel_e && static_cast<int>(sel_e) == cur_len) {
+                const std::string inline_full = FindInlineAutocompleteUrl(query, m_autoItems);
+                if (!inline_full.empty()) {
+                    const std::wstring full_w = Utf8ToWide(inline_full);
+                    if (full_w.size() > static_cast<size_t>(cur_len)) {
+                        m_suppressAutoChange = true;
+                        SetWindowTextW(m_urlEdit, full_w.c_str());
+                        SendMessageW(m_urlEdit, EM_SETSEL, static_cast<WPARAM>(cur_len), static_cast<LPARAM>(full_w.size()));
+                        m_suppressAutoChange = false;
+                    }
+                }
+            }
+        }
+        m_urlSuppressInline = false;
+
         RenderAutocompleteList();
 
         const std::string ql = ToLowerAscii(query);
@@ -1520,6 +1581,7 @@ private:
         UiPageSnapshot s;
         s.app_version = kAppVersionUtf8;
         s.search_engine = m_config.search_engine;
+        s.custom_search_url = m_config.custom_search_url;
         s.accent_color = m_config.accent_color;
         s.memory_mode = NormalizeMemoryMode(m_config.memory_mode);
         s.start_bg_preset = NormalizeStartBgPreset(m_config.start_bg_preset);
@@ -1547,6 +1609,7 @@ private:
         s.compact_mode = m_config.compact_mode;
         s.auto_install_updates = m_config.auto_install_updates;
         s.ad_shield_enabled = m_config.ad_shield_enabled;
+        s.strip_tracking_params = m_config.strip_tracking_params;
         s.open_tabs = m_tabs ? m_tabs->Tabs().size() : 0;
         s.suspended_tabs = m_tabs ? m_tabs->SuspendedTabCount() : 0;
 
@@ -1817,7 +1880,7 @@ private:
             if (tab != std::string::npos) {
                 std::string title = value.substr(0, tab);
                 std::string raw_url = value.substr(tab + 1);
-                std::string url = NormalizeAddressInput(raw_url, GetSearchEngineTemplate(m_config.search_engine));
+                std::string url = NormalizeAddressInputWithCustom(raw_url, m_config.search_engine, m_config.custom_search_url);
                 m_config.quick_links.push_back({Utf8ToWide(title), Utf8ToWide(url)});
                 m_config.quick_links_customized = true;
                 ScheduleConfigSave();
@@ -1834,7 +1897,7 @@ private:
                     if (idx < m_config.quick_links.size()) {
                         std::string title = value.substr(t1 + 1, t2 - t1 - 1);
                         std::string raw_url = value.substr(t2 + 1);
-                        std::string url = NormalizeAddressInput(raw_url, GetSearchEngineTemplate(m_config.search_engine));
+                        std::string url = NormalizeAddressInputWithCustom(raw_url, m_config.search_engine, m_config.custom_search_url);
                         m_config.quick_links[idx] = {Utf8ToWide(title), Utf8ToWide(url)};
                         m_config.quick_links_customized = true;
                         ScheduleConfigSave();
@@ -1877,6 +1940,66 @@ private:
             ScheduleConfigSave();
             m_bannerNotice = L"Search engine updated to " + Utf8ToWide(std::string(GetSearchEngineName(value))) + L".";
             m_tabs->PushSnapshotToInternalTabs();
+            return;
+        }
+
+        if (action == "set_custom_search") {
+            const std::string norm = NormalizeCustomSearchUrl(value);
+            if (norm.empty() && !Trim(value).empty()) {
+                m_bannerNotice = L"Custom search URL must start with http(s):// and include %s.";
+                ShowToast(m_bannerNotice);
+            } else {
+                m_config.custom_search_url = norm;
+                if (!norm.empty()) m_config.search_engine = "custom";
+                else if (m_config.search_engine == "custom") m_config.search_engine = "google";
+                ScheduleConfigSave();
+                m_bannerNotice = norm.empty() ? L"Custom search URL cleared." : L"Custom search engine saved and activated.";
+                ShowToast(m_bannerNotice);
+            }
+            m_tabs->PushSnapshotToInternalTabs();
+            return;
+        }
+        if (action == "toggle_strip_tracking") {
+            m_config.strip_tracking_params = (value == "1" || value == "true");
+            ScheduleConfigSave();
+            m_bannerNotice = m_config.strip_tracking_params ? L"Automatic URL tracking parameter stripping enabled." : L"URL tracking parameter stripping disabled.";
+            m_tabs->PushSnapshotToInternalTabs();
+            return;
+        }
+        if (action == "export_backup") {
+            const auto dest = BrowseSaveBackup(m_hwnd);
+            if (!dest.empty()) {
+                const bool ok = ExportConfigBackup(m_config, dest);
+                m_bannerNotice = ok ? L"Settings backup exported successfully." : L"Failed to export settings backup.";
+                ShowToast(m_bannerNotice);
+                m_tabs->PushSnapshotToInternalTabs();
+            }
+            return;
+        }
+        if (action == "import_backup") {
+            const auto src = BrowseOpenBackup(m_hwnd);
+            if (!src.empty()) {
+                AppConfig restored;
+                if (ImportConfigBackup(src, restored)) {
+                    m_config = std::move(restored);
+                    m_renderer.SetAccentRgb(GetAccentPalette(m_config.accent_color).rgb);
+                    m_sounds.SetEnabled(m_config.ui_sounds_enabled);
+                    RebuildQuickLinkIcons();
+                    if (m_tabs) {
+                        m_tabs->SyncAdShieldFilters();
+                        m_tabs->ApplyProfilePreferences();
+                    }
+                    m_bannerNotice = L"Settings backup restored.";
+                    ShowToast(m_bannerNotice);
+                    LayoutControls();
+                    InvalidateAllChrome();
+                    m_tabs->PushSnapshotToInternalTabs();
+                } else {
+                    m_bannerNotice = L"Invalid BrowseBai backup file.";
+                    ShowToast(m_bannerNotice);
+                    m_tabs->PushSnapshotToInternalTabs();
+                }
+            }
             return;
         }
         if (action == "set_suspend") {
@@ -2670,6 +2793,7 @@ private:
                 m_appMenu.Hide();
                 m_autoPopup.Hide();
                 m_tabHoverCard.Hide();
+                m_ctxMenu.Hide();
                 HideAutocomplete();
                 if (m_tabs) m_tabs->DestroyPooledFlyout();
                 if (m_qlAddWnd) {
@@ -2856,6 +2980,11 @@ private:
                     m_dragStartY = py;
                     m_isDraggingTab = false;
                     SetCapture(m_hwnd);
+                } else if (hit.kind == HitKind::BookmarkBarItem && hit.index >= 0 && hit.index < static_cast<int>(m_config.bookmarks.size())) {
+                    m_dragBookmarkIndex = hit.index;
+                    m_dragStartX = px;
+                    m_isDraggingBookmark = false;
+                    SetCapture(m_hwnd);
                 }
                 return 0;
             }
@@ -2874,6 +3003,29 @@ private:
                     m_renderer.MarkHitsDirty();
                     InvalidateAllChrome();
                     return 0;
+                }
+                if (m_dragBookmarkIndex >= 0 && (wp & MK_LBUTTON)) {
+                    if (!m_isDraggingBookmark && std::abs(px - m_dragStartX) > 6.0f * m_renderer.Metrics().scale) {
+                        m_isDraggingBookmark = true;
+                    }
+                    if (m_isDraggingBookmark) {
+                        const auto over = m_renderer.HitTestPoint(px, py);
+                        if (over.kind == HitKind::BookmarkBarItem && over.index >= 0 &&
+                            over.index != m_dragBookmarkIndex &&
+                            over.index < static_cast<int>(m_config.bookmarks.size()) &&
+                            m_dragBookmarkIndex < static_cast<int>(m_config.bookmarks.size())) {
+                            auto item = std::move(m_config.bookmarks[static_cast<size_t>(m_dragBookmarkIndex)]);
+                            m_config.bookmarks.erase(m_config.bookmarks.begin() + m_dragBookmarkIndex);
+                            const int dest = ClampReorderIndex(m_config.bookmarks.size() + 1, over.index);
+                            m_config.bookmarks.insert(m_config.bookmarks.begin() + dest, std::move(item));
+                            m_dragBookmarkIndex = dest;
+                            ScheduleConfigSave();
+                            m_renderer.MarkHitsDirty();
+                            InvalidateAllChrome();
+                            if (m_tabs) m_tabs->PushSnapshotToInternalTabs();
+                        }
+                        return 0;
+                    }
                 }
                 if (m_dragTabIndex >= 0 && (wp & MK_LBUTTON) && m_tabs) {
                     const float drag_delta = m_config.vertical_tabs_enabled ? std::abs(py - m_dragStartY) : std::abs(px - m_dragStartX);
@@ -2980,34 +3132,70 @@ private:
                 if (m_isFullscreen || !m_tabs) return 0;
                 const auto hit = m_renderer.HitTestPoint(static_cast<float>(GET_X_LPARAM(lp)),
                                                          static_cast<float>(GET_Y_LPARAM(lp)));
+                POINT pt{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+                ClientToScreen(m_hwnd, &pt);
+                const float sc = m_renderer.Metrics().scale;
+                const uint32_t acc = GetAccentPalette(m_config.accent_color).rgb;
+
+                if (hit.kind == HitKind::BookmarkBarItem && hit.index >= 0 &&
+                    hit.index < static_cast<int>(m_config.bookmarks.size())) {
+                    const int bm_idx = hit.index;
+                    std::vector<DarkContextMenuItem> items = {
+                        {1, L"Open in New Tab", L"", false, false, false, false},
+                        {2, L"Edit Bookmark...", L"", false, false, false, false},
+                        {3, L"Copy Link", L"", false, false, false, false},
+                        {0, L"", L"", true, false, false, false},
+                        {4, L"Remove Bookmark", L"", false, false, true, false},
+                    };
+                    m_ctxMenu.Show(m_hInst, m_hwnd, pt.x, pt.y, false, sc, acc, std::move(items), [this, bm_idx](int cmd) {
+                        if (!m_tabs || bm_idx < 0 || bm_idx >= static_cast<int>(m_config.bookmarks.size())) return;
+                        if (cmd == 1) {
+                            m_tabs->CreateTab(m_config.bookmarks[static_cast<size_t>(bm_idx)].url, false, false);
+                        } else if (cmd == 2) {
+                            m_editingBookmarkIndex = bm_idx;
+                            ShowAddQuickLinkPopup();
+                        } else if (cmd == 3) {
+                            CopyTextToClipboard(m_hwnd, m_config.bookmarks[static_cast<size_t>(bm_idx)].url);
+                            ShowToast(L"Copied bookmark link.");
+                        } else if (cmd == 4) {
+                            m_config.bookmarks.erase(m_config.bookmarks.begin() + bm_idx);
+                            ScheduleConfigSave();
+                            m_renderer.MarkHitsDirty();
+                            InvalidateAllChrome();
+                            m_tabs->PushSnapshotToInternalTabs();
+                        }
+                    });
+                    return 0;
+                }
                 if (hit.kind == HitKind::StartQuickLink && hit.index >= 0 &&
                     hit.index < static_cast<int>(m_config.quick_links.size())) {
-                    HMENU menu = CreatePopupMenu();
-                    AppendMenuW(menu, MF_STRING, 1, L"Open in New Tab");
-                    AppendMenuW(menu, MF_STRING, 2, L"Remove Quick Link");
-                    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-                    AppendMenuW(menu, MF_STRING, 3, L"Reset Default Quick Links");
-                    POINT pt{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
-                    ClientToScreen(m_hwnd, &pt);
-                    const int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_LEFTALIGN, pt.x, pt.y, 0, m_hwnd, nullptr);
-                    DestroyMenu(menu);
-                    if (cmd == 1) {
-                        m_tabs->CreateTab(m_config.quick_links[static_cast<size_t>(hit.index)].url, true, false);
-                    } else if (cmd == 2) {
-                        m_config.quick_links.erase(m_config.quick_links.begin() + hit.index);
-                        m_config.quick_links_customized = true;
-                        ScheduleConfigSave();
-                        RebuildQuickLinkIcons();
-                        m_renderer.MarkHitsDirty();
-                        InvalidateAllChrome();
-                    } else if (cmd == 3) {
-                        m_config.quick_links = DefaultQuickLinks();
-                        m_config.quick_links_customized = false;
-                        ScheduleConfigSave();
-                        RebuildQuickLinkIcons();
-                        m_renderer.MarkHitsDirty();
-                        InvalidateAllChrome();
-                    }
+                    const int ql_idx = hit.index;
+                    std::vector<DarkContextMenuItem> items = {
+                        {1, L"Open in New Tab", L"", false, false, false, false},
+                        {2, L"Remove Quick Link", L"", false, false, true, false},
+                        {0, L"", L"", true, false, false, false},
+                        {3, L"Reset Default Quick Links", L"", false, false, false, false},
+                    };
+                    m_ctxMenu.Show(m_hInst, m_hwnd, pt.x, pt.y, false, sc, acc, std::move(items), [this, ql_idx](int cmd) {
+                        if (!m_tabs) return;
+                        if (cmd == 1 && ql_idx >= 0 && ql_idx < static_cast<int>(m_config.quick_links.size())) {
+                            m_tabs->CreateTab(m_config.quick_links[static_cast<size_t>(ql_idx)].url, true, false);
+                        } else if (cmd == 2 && ql_idx >= 0 && ql_idx < static_cast<int>(m_config.quick_links.size())) {
+                            m_config.quick_links.erase(m_config.quick_links.begin() + ql_idx);
+                            m_config.quick_links_customized = true;
+                            ScheduleConfigSave();
+                            RebuildQuickLinkIcons();
+                            m_renderer.MarkHitsDirty();
+                            InvalidateAllChrome();
+                        } else if (cmd == 3) {
+                            m_config.quick_links = DefaultQuickLinks();
+                            m_config.quick_links_customized = false;
+                            ScheduleConfigSave();
+                            RebuildQuickLinkIcons();
+                            m_renderer.MarkHitsDirty();
+                            InvalidateAllChrome();
+                        }
+                    });
                     return 0;
                 }
                 if (hit.kind == HitKind::ShieldToggle && m_tabs) {
@@ -3023,91 +3211,93 @@ private:
                 }
                 if (hit.kind == HitKind::PinnedExtension && hit.index >= 0 && hit.index < static_cast<int>(m_pinnedBadges.size())) {
                     const auto pe = m_pinnedBadges[static_cast<size_t>(hit.index)];
-                    HMENU menu = CreatePopupMenu();
-                    AppendMenuW(menu, MF_STRING, 1, L"Open Extension Popup");
-                    AppendMenuW(menu, MF_STRING, 4, L"Open Extension in New Tab");
-                    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-                    AppendMenuW(menu, MF_STRING, 2, pe.enabled ? L"Disable Extension" : L"Enable Extension");
+                    const D2D1_RECT_F badge_rc = hit.rect;
+                    std::vector<DarkContextMenuItem> items = {
+                        {1, L"Open Extension Popup", L"", false, false, false, false},
+                        {4, L"Open in New Tab", L"", false, false, false, false},
+                        {0, L"", L"", true, false, false, false},
+                        {2, pe.enabled ? L"Disable Extension" : L"Enable Extension", L"", false, false, false, false},
+                    };
                     if (IsValidExtensionId(WideToUtf8(pe.id))) {
-                        AppendMenuW(menu, MF_STRING, 5, L"Repair / Reinstall from Store");
+                        items.push_back({5, L"Repair / Reinstall", L"", false, false, false, false});
                     }
-                    AppendMenuW(menu, MF_STRING, 3, L"Unpin from Toolbar");
-                    POINT pt{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
-                    ClientToScreen(m_hwnd, &pt);
-                    const int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTALIGN, pt.x, pt.y, 0, m_hwnd, nullptr);
-                    DestroyMenu(menu);
-                    if (cmd == 1) {
-                        auto info = FindExtensionLaunchInfo(pe.id, pe.name);
-                        POINT anc{static_cast<LONG>(hit.rect.right), static_cast<LONG>(hit.rect.bottom + 4.0f)};
-                        ClientToScreen(m_hwnd, &anc);
-                        m_tabs->OpenExtensionPopup(m_hInst, anc.x, anc.y, pe.id, pe.name, pe.enabled, info.url, m_renderer.Metrics().scale);
-                    } else if (cmd == 4) {
-                        auto info = FindExtensionLaunchInfo(pe.id, pe.name);
-                        if (!info.url.empty()) m_tabs->CreateTab(info.url, true, false);
-                        else m_tabs->OpenOrFocusInternalTab(kExtensionsUrlW);
-                    } else if (cmd == 2) {
-                        HandleInternalUiAction("toggle_ext", WideToUtf8(pe.id) + (pe.enabled ? "::0" : "::1"));
-                    } else if (cmd == 5) {
-                        StartStoreExtensionInstall(WideToUtf8(pe.id), ExtensionStoreKind::ChromeWebStore, true);
-                    } else if (cmd == 3) {
-                        HandleInternalUiAction("pin_ext", WideToUtf8(pe.id) + "::0");
-                    }
+                    items.push_back({3, L"Unpin from Toolbar", L"", false, false, true, false});
+                    m_ctxMenu.Show(m_hInst, m_hwnd, pt.x, pt.y, true, sc, acc, std::move(items), [this, pe, badge_rc](int cmd) {
+                        if (!m_tabs) return;
+                        if (cmd == 1) {
+                            auto info = FindExtensionLaunchInfo(pe.id, pe.name);
+                            POINT anc{static_cast<LONG>(badge_rc.right), static_cast<LONG>(badge_rc.bottom + 4.0f)};
+                            ClientToScreen(m_hwnd, &anc);
+                            m_tabs->OpenExtensionPopup(m_hInst, anc.x, anc.y, pe.id, pe.name, pe.enabled, info.url, m_renderer.Metrics().scale);
+                        } else if (cmd == 4) {
+                            auto info = FindExtensionLaunchInfo(pe.id, pe.name);
+                            if (!info.url.empty()) m_tabs->CreateTab(info.url, true, false);
+                            else m_tabs->OpenOrFocusInternalTab(kExtensionsUrlW);
+                        } else if (cmd == 2) {
+                            HandleInternalUiAction("toggle_ext", WideToUtf8(pe.id) + (pe.enabled ? "::0" : "::1"));
+                        } else if (cmd == 5) {
+                            StartStoreExtensionInstall(WideToUtf8(pe.id), ExtensionStoreKind::ChromeWebStore, true);
+                        } else if (cmd == 3) {
+                            HandleInternalUiAction("pin_ext", WideToUtf8(pe.id) + "::0");
+                        }
+                    });
                     return 0;
                 }
                 if ((hit.kind == HitKind::Tab || hit.kind == HitKind::TabClose || hit.kind == HitKind::TabMute) &&
                     hit.index >= 0 && hit.index < static_cast<int>(m_tabs->Tabs().size())) {
-                    const auto& tab = m_tabs->Tabs()[hit.index];
-                    HMENU menu = CreatePopupMenu();
-                    AppendMenuW(menu, MF_STRING, 1, tab->is_pinned ? L"Unpin Tab" : L"Pin Tab");
-                    AppendMenuW(menu, MF_STRING, 2, tab->is_muted ? L"Unmute Tab" : L"Mute Tab");
-                    AppendMenuW(menu, MF_STRING, 3, L"Duplicate Tab");
-                    AppendMenuW(menu, MF_STRING, 8, L"Copy Page Link");
-                    AppendMenuW(menu, MF_STRING, 7, (m_tabs->SplitTabIndex() == hit.index) ? L"Exit Split View" : L"Open in Split View");
-                    HMENU ref_menu = CreatePopupMenu();
-                    AppendMenuW(ref_menu, MF_STRING | (tab->auto_refresh_sec == 0 ? MF_CHECKED : 0), 20, L"Off");
-                    AppendMenuW(ref_menu, MF_STRING | (tab->auto_refresh_sec == 30 ? MF_CHECKED : 0), 21, L"Every 30 sec");
-                    AppendMenuW(ref_menu, MF_STRING | (tab->auto_refresh_sec == 60 ? MF_CHECKED : 0), 22, L"Every 1 min");
-                    AppendMenuW(ref_menu, MF_STRING | (tab->auto_refresh_sec == 300 ? MF_CHECKED : 0), 23, L"Every 5 min");
-                    AppendMenuW(ref_menu, MF_STRING | (tab->auto_refresh_sec == 900 ? MF_CHECKED : 0), 24, L"Every 15 min");
-                    AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(ref_menu), L"Auto-Refresh");
-                    HMENU grp_menu = CreatePopupMenu();
-                    AppendMenuW(grp_menu, MF_STRING, 10, L"Work (Indigo)");
-                    AppendMenuW(grp_menu, MF_STRING, 11, L"Media (Rose)");
-                    AppendMenuW(grp_menu, MF_STRING, 12, L"Dev (Emerald)");
-                    AppendMenuW(grp_menu, MF_STRING, 13, L"Research (Amber)");
+                    const int tidx = hit.index;
+                    const auto& tab = m_tabs->Tabs()[static_cast<size_t>(tidx)];
+                    const bool is_split = (m_tabs->SplitTabIndex() == tidx);
+                    std::vector<DarkContextMenuItem> items = {
+                        {1, tab->is_pinned ? L"Unpin Tab" : L"Pin Tab", L"", false, tab->is_pinned, false, false},
+                        {2, tab->is_muted ? L"Unmute Tab" : L"Mute Tab", L"", false, tab->is_muted, false, false},
+                        {3, L"Duplicate Tab", L"", false, false, false, false},
+                        {8, L"Copy Page Link", L"", false, false, false, false},
+                        {7, is_split ? L"Exit Split View" : L"Open in Split View", L"", false, is_split, false, false},
+                        {6, L"New InPrivate Tab", L"Ctrl+Shift+N", false, false, false, false},
+                        {0, L"", L"", true, false, false, false},
+                        {0, L"AUTO-REFRESH", L"", false, false, false, true},
+                        {20, L"Off", L"", false, tab->auto_refresh_sec == 0, false, false},
+                        {21, L"Every 30 sec", L"", false, tab->auto_refresh_sec == 30, false, false},
+                        {22, L"Every 1 min", L"", false, tab->auto_refresh_sec == 60, false, false},
+                        {23, L"Every 5 min", L"", false, tab->auto_refresh_sec == 300, false, false},
+                        {0, L"", L"", true, false, false, false},
+                        {0, L"TAB GROUP", L"", false, false, false, true},
+                        {10, L"Work", L"", false, tab->group_name == L"Work", false, false},
+                        {11, L"Media", L"", false, tab->group_name == L"Media", false, false},
+                        {12, L"Dev", L"", false, tab->group_name == L"Dev", false, false},
+                        {13, L"Research", L"", false, tab->group_name == L"Research", false, false},
+                    };
                     if (!tab->group_name.empty()) {
-                        AppendMenuW(grp_menu, MF_SEPARATOR, 0, nullptr);
-                        AppendMenuW(grp_menu, MF_STRING, 14, L"Toggle Group Collapse");
-                        AppendMenuW(grp_menu, MF_STRING, 15, L"Remove from Group");
+                        items.push_back({14, L"Toggle Group Collapse", L"", false, false, false, false});
+                        items.push_back({15, L"Remove from Group", L"", false, false, false, false});
                     }
-                    AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(grp_menu), L"Tab Group");
-                    AppendMenuW(menu, MF_STRING, 6, L"New InPrivate Tab (Ctrl+Shift+N)");
-                    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-                    AppendMenuW(menu, MF_STRING, 4, L"Close Other Tabs");
-                    AppendMenuW(menu, MF_STRING, 5, L"Close Tabs to the Right");
-                    POINT pt{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
-                    ClientToScreen(m_hwnd, &pt);
-                    const int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_LEFTALIGN, pt.x, pt.y, 0, m_hwnd, nullptr);
-                    DestroyMenu(menu);
-                    if (cmd == 1) { m_tabs->ToggleTabPin(hit.index); LayoutControls(); }
-                    else if (cmd == 2) m_tabs->ToggleTabMute(hit.index);
-                    else if (cmd == 3) m_tabs->DuplicateTab(hit.index);
-                    else if (cmd == 4) m_tabs->CloseOtherTabs(hit.index);
-                    else if (cmd == 5) m_tabs->CloseTabsToRight(hit.index);
-                    else if (cmd == 6) m_tabs->CreateTab(m_config.home_url, true, true);
-                    else if (cmd == 7) { m_tabs->ToggleSplitViewWithTab(hit.index); LayoutControls(); InvalidateAllChrome(); }
-                    else if (cmd == 8) { CopyTextToClipboard(m_hwnd, tab->url); m_bannerNotice = L"Copied page link to clipboard."; ShowToast(m_bannerNotice); }
-                    else if (cmd == 20) { m_tabs->SetTabAutoRefresh(hit.index, 0); UpdateAutoRefreshTimer(); ShowToast(L"Auto-Refresh disabled."); }
-                    else if (cmd == 21) { m_tabs->SetTabAutoRefresh(hit.index, 30); UpdateAutoRefreshTimer(); ShowToast(L"Auto-Refresh set to 30 sec."); }
-                    else if (cmd == 22) { m_tabs->SetTabAutoRefresh(hit.index, 60); UpdateAutoRefreshTimer(); ShowToast(L"Auto-Refresh set to 1 min."); }
-                    else if (cmd == 23) { m_tabs->SetTabAutoRefresh(hit.index, 300); UpdateAutoRefreshTimer(); ShowToast(L"Auto-Refresh set to 5 min."); }
-                    else if (cmd == 24) { m_tabs->SetTabAutoRefresh(hit.index, 900); UpdateAutoRefreshTimer(); ShowToast(L"Auto-Refresh set to 15 min."); }
-                    else if (cmd == 10) { m_tabs->SetTabGroup(hit.index, L"Work", 0x818CF8u); LayoutControls(); InvalidateAllChrome(); }
-                    else if (cmd == 11) { m_tabs->SetTabGroup(hit.index, L"Media", 0xFB7185u); LayoutControls(); InvalidateAllChrome(); }
-                    else if (cmd == 12) { m_tabs->SetTabGroup(hit.index, L"Dev", 0x34D399u); LayoutControls(); InvalidateAllChrome(); }
-                    else if (cmd == 13) { m_tabs->SetTabGroup(hit.index, L"Research", 0xFBBF24u); LayoutControls(); InvalidateAllChrome(); }
-                    else if (cmd == 14 && !tab->group_name.empty()) { m_tabs->ToggleGroupCollapse(tab->group_name); LayoutControls(); InvalidateAllChrome(); }
-                    else if (cmd == 15) { m_tabs->ClearTabGroup(hit.index); LayoutControls(); InvalidateAllChrome(); }
+                    items.push_back({0, L"", L"", true, false, false, false});
+                    items.push_back({4, L"Close Other Tabs", L"", false, false, true, false});
+                    items.push_back({5, L"Close Tabs to Right", L"", false, false, true, false});
+
+                    m_ctxMenu.Show(m_hInst, m_hwnd, pt.x, pt.y, false, sc, acc, std::move(items), [this, tidx](int cmd) {
+                        if (!m_tabs || tidx < 0 || tidx >= static_cast<int>(m_tabs->Tabs().size())) return;
+                        const auto& t = m_tabs->Tabs()[static_cast<size_t>(tidx)];
+                        if (cmd == 1) { m_tabs->ToggleTabPin(tidx); LayoutControls(); }
+                        else if (cmd == 2) m_tabs->ToggleTabMute(tidx);
+                        else if (cmd == 3) m_tabs->DuplicateTab(tidx);
+                        else if (cmd == 4) m_tabs->CloseOtherTabs(tidx);
+                        else if (cmd == 5) m_tabs->CloseTabsToRight(tidx);
+                        else if (cmd == 6) m_tabs->CreateTab(m_config.home_url, true, true);
+                        else if (cmd == 7) { m_tabs->ToggleSplitViewWithTab(tidx); LayoutControls(); InvalidateAllChrome(); }
+                        else if (cmd == 8) { CopyTextToClipboard(m_hwnd, t->url); m_bannerNotice = L"Copied page link to clipboard."; ShowToast(m_bannerNotice); }
+                        else if (cmd == 20) { m_tabs->SetTabAutoRefresh(tidx, 0); UpdateAutoRefreshTimer(); ShowToast(L"Auto-Refresh disabled."); }
+                        else if (cmd == 21) { m_tabs->SetTabAutoRefresh(tidx, 30); UpdateAutoRefreshTimer(); ShowToast(L"Auto-Refresh set to 30 sec."); }
+                        else if (cmd == 22) { m_tabs->SetTabAutoRefresh(tidx, 60); UpdateAutoRefreshTimer(); ShowToast(L"Auto-Refresh set to 1 min."); }
+                        else if (cmd == 23) { m_tabs->SetTabAutoRefresh(tidx, 300); UpdateAutoRefreshTimer(); ShowToast(L"Auto-Refresh set to 5 min."); }
+                        else if (cmd == 10) { m_tabs->SetTabGroup(tidx, L"Work", 0x818CF8u); LayoutControls(); InvalidateAllChrome(); }
+                        else if (cmd == 11) { m_tabs->SetTabGroup(tidx, L"Media", 0xFB7185u); LayoutControls(); InvalidateAllChrome(); }
+                        else if (cmd == 12) { m_tabs->SetTabGroup(tidx, L"Dev", 0x34D399u); LayoutControls(); InvalidateAllChrome(); }
+                        else if (cmd == 13) { m_tabs->SetTabGroup(tidx, L"Research", 0xFBBF24u); LayoutControls(); InvalidateAllChrome(); }
+                        else if (cmd == 14 && !t->group_name.empty()) { m_tabs->ToggleGroupCollapse(t->group_name); LayoutControls(); InvalidateAllChrome(); }
+                        else if (cmd == 15) { m_tabs->ClearTabGroup(tidx); LayoutControls(); InvalidateAllChrome(); }
+                    });
                 }
                 return 0;
             }
@@ -3123,8 +3313,9 @@ private:
 
             case WM_MBUTTONUP: {
                 if (m_isFullscreen || !m_tabs) return 0;
-                const auto hit = m_renderer.HitTestPoint(static_cast<float>(GET_X_LPARAM(lp)),
-                                                         static_cast<float>(GET_Y_LPARAM(lp)));
+                const float mx = static_cast<float>(GET_X_LPARAM(lp));
+                const float my = static_cast<float>(GET_Y_LPARAM(lp));
+                const auto hit = m_renderer.HitTestPoint(mx, my);
                 if (hit.kind == HitKind::Tab || hit.kind == HitKind::TabClose || hit.kind == HitKind::TabMute) {
                     m_tabs->CloseTab(hit.index);
                     TrimHostWorkingSet();
@@ -3136,6 +3327,13 @@ private:
                 } else if (hit.kind == HitKind::StartQuickLink && hit.index >= 0 &&
                            hit.index < static_cast<int>(m_config.quick_links.size())) {
                     m_tabs->CreateTab(m_config.quick_links[static_cast<size_t>(hit.index)].url, false, false);
+                } else if (hit.kind == HitKind::Home) {
+                    m_tabs->CreateTab(kNewTabUrlW, false, false);
+                } else if (hit.kind == HitKind::Back || hit.kind == HitKind::Forward || hit.kind == HitKind::Reload) {
+                    if (m_tabs->ActiveIndex() >= 0) m_tabs->DuplicateTab(m_tabs->ActiveIndex());
+                } else if (!m_config.vertical_tabs_enabled && hit.kind == HitKind::None &&
+                           my < (m_config.compact_mode ? 30.0f : 34.0f) * m_renderer.Metrics().scale) {
+                    m_tabs->CreateTab(m_config.home_url, true, false);
                 }
                 return 0;
             }
@@ -3155,10 +3353,12 @@ private:
                 if (GetCapture() == m_hwnd) ReleaseCapture();
                 m_pressedKind = HitKind::None;
                 m_pressedIndex = -1;
-                const bool was_dragging = m_isDraggingTab || m_isDraggingSplit;
+                const bool was_dragging = m_isDraggingTab || m_isDraggingSplit || m_isDraggingBookmark;
                 m_dragTabIndex = -1;
+                m_dragBookmarkIndex = -1;
                 m_isDraggingTab = false;
                 m_isDraggingSplit = false;
+                m_isDraggingBookmark = false;
                 if (m_isFullscreen || was_dragging) return 0;
 
                 const auto hit = m_renderer.HitTestPoint(static_cast<float>(GET_X_LPARAM(lp)),
@@ -3217,6 +3417,7 @@ private:
                            hit.index < static_cast<int>(m_config.quick_links.size())) {
                     m_tabs->NavigateActive(m_config.quick_links[static_cast<size_t>(hit.index)].url);
                 } else if (hit.kind == HitKind::StartAddQuickLink) {
+                    m_editingBookmarkIndex = -1;
                     ShowAddQuickLinkPopup();
                 } else if (hit.kind == HitKind::ShieldToggle && m_tabs) {
                     POINT anc{static_cast<LONG>(hit.rect.left + 304.0f * m_renderer.Metrics().scale), static_cast<LONG>(hit.rect.bottom + 4.0f)};
@@ -3471,7 +3672,7 @@ private:
             case WM_APP_SUGGEST_READY: {
                 std::unique_ptr<WebSuggestPayload> payload(reinterpret_cast<WebSuggestPayload*>(lp));
                 if (payload && payload->gen == m_suggestGen && m_urlEdit && GetFocus() == m_urlEdit && !payload->suggestions.empty()) {
-                    const auto search_tpl = GetSearchEngineTemplate(m_config.search_engine);
+                    const std::string search_tpl = ResolveSearchTemplate(m_config.search_engine, m_config.custom_search_url);
                     std::unordered_set<std::string> seen;
                     for (const auto& it : m_autoItems) {
                         seen.insert(ToLowerAscii(it.title));
@@ -3482,7 +3683,7 @@ private:
                         const std::string sl = ToLowerAscii(sug);
                         if (seen.contains(sl)) continue;
                         seen.insert(sl);
-                        m_autoItems.push_back({"Search: " + sug, NormalizeAddressInput(sug, search_tpl), false});
+                        m_autoItems.push_back({"Search: " + sug, FormatSearchQueryUrl(search_tpl, sug), false});
                     }
                     RenderAutocompleteList();
                 }
@@ -3606,6 +3807,7 @@ private:
                 m_autoPopup.Hide();
                 m_tabHoverCard.Hide();
                 m_toast.Hide();
+                m_ctxMenu.Hide();
                 m_tabs.reset();
                 m_renderer.ReleaseResources();
                 ScheduleConfigSave();
@@ -3689,7 +3891,7 @@ private:
             HGDIOBJ old_f = SelectObject(dc, title_font ? title_font : self->m_editFont);
             SetTextColor(dc, RGB(241, 245, 249));
             RECT tr{static_cast<int>(18 * s), static_cast<int>(14 * s), rc.right - static_cast<int>(18 * s), static_cast<int>(36 * s)};
-            DrawTextW(dc, L"Add Start Page Shortcut", -1, &tr, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+            DrawTextW(dc, self->m_editingBookmarkIndex >= 0 ? L"Edit Bookmark" : L"Add Start Page Shortcut", -1, &tr, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
 
             SelectObject(dc, lbl_font ? lbl_font : self->m_editFont);
             SetTextColor(dc, RGB(148, 163, 184));
@@ -3744,7 +3946,7 @@ private:
                 SetBkMode(dc, TRANSPARENT);
                 SetTextColor(dc, is_save ? RGB(11, 15, 23) : RGB(226, 232, 240));
                 HGDIOBJ old_f = SelectObject(dc, self->m_editFont);
-                DrawTextW(dc, is_save ? L"Save Shortcut" : L"Cancel", -1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+                DrawTextW(dc, is_save ? (self->m_editingBookmarkIndex >= 0 ? L"Save Bookmark" : L"Save Shortcut") : L"Cancel", -1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
                 SelectObject(dc, old_f);
                 return TRUE;
             }
@@ -3823,6 +4025,9 @@ private:
             }
         }
         if (msg == WM_KEYDOWN) {
+            if (wp == VK_BACK || wp == VK_DELETE) {
+                self->m_urlSuppressInline = true;
+            }
             if (self->m_autoPopup.IsVisible() && self->m_autoPopup.Count() > 0) {
                 if (wp == VK_DOWN) {
                     self->m_autoPopup.MoveSelection(+1);
@@ -3963,6 +4168,11 @@ private:
     AutocompletePopup m_autoPopup;
     TabHoverCardPopup m_tabHoverCard;
     ToastPopup m_toast;
+    DarkContextMenuPopup m_ctxMenu;
+    int m_dragBookmarkIndex = -1;
+    bool m_isDraggingBookmark = false;
+    int m_editingBookmarkIndex = -1;
+    bool m_urlSuppressInline = false;
     bool m_lastShowZoomPill = false;
     UiSoundEngine m_sounds;
     AppConfig m_config;

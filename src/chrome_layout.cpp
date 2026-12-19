@@ -123,12 +123,14 @@ ChromeLayoutResult ComputeChromeLayout(const ChromeLayoutInput& in) {
     }
     // Core right tools: AppMenu, Extensions, Downloads (3 buttons)
     const float tools_fixed_w = (btn_w + gap) * 3.0f;
-    // Page actions: Bookmark + optional Media + optional Zoom + 1px divider
-    float page_actions_w = (btn_w + gap) + 10.0f * s;
-    if (in.show_zoom_pill) page_actions_w += (48.0f * s + gap);
+    // Unified Omnibox (v2.7.0): Bookmark star + optional Zoom badge live INSIDE the right edge of url_pill
+    const float inline_bm_w = 26.0f * s;
+    const float inline_zoom_w = in.show_zoom_pill ? (44.0f * s + 3.0f * s) : 0.0f;
+    const float right_inline_w = inline_bm_w + inline_zoom_w + 6.0f * s;
+    const float divider_gap = 8.0f * s;
 
-    const float min_url_w = 220.0f * s;
-    const float avail_for_pinned = std::max<float>(0.0f, (right_cursor - nav_left) - tools_fixed_w - page_actions_w - min_url_w);
+    const float min_url_w = 220.0f * s + right_inline_w;
+    const float avail_for_pinned = std::max<float>(0.0f, (right_cursor - nav_left) - tools_fixed_w - divider_gap - min_url_w);
     const int max_pinned = std::min<int>(6, static_cast<int>(in.pinned_ext_count));
     const float ext_slot = 30.0f * s + gap;
     int fit_count = static_cast<int>(std::floor(avail_for_pinned / ext_slot));
@@ -146,17 +148,27 @@ ChromeLayoutResult ComputeChromeLayout(const ChromeLayoutInput& in) {
     const float divider_x = right_cursor - tools_fixed_w - pinned_block_w - 4.0f * s;
     r.toolbar_divider_x = SnapHalfPx(divider_x);
 
-    const float avail_pill_right = divider_x - page_actions_w + 4.0f * s;
+    const float avail_pill_right = divider_x - 6.0f * s;
     const float pill_right = std::max<float>(nav_left + 40.0f * s, std::min<float>(avail_pill_right, divider_x - 4.0f * s));
     const float pill_pad = (in.compact_mode ? 4.0f : 5.0f) * s;
     const float pill_top = static_cast<float>(r.nav_bar_y) + pill_pad;
     const float pill_bot = static_cast<float>(r.nav_bar_y + r.nav_bar_h) - pill_pad;
     r.url_pill = {nav_left, pill_top, pill_right, pill_bot};
 
+    const float inner_pad_y = 2.0f * s;
+    float in_rx = pill_right - 3.0f * s;
+    r.bookmark_btn = {std::max<float>(nav_left + 12.0f * s, in_rx - inline_bm_w), pill_top + inner_pad_y, in_rx, pill_bot - inner_pad_y};
+    in_rx = r.bookmark_btn.left - 3.0f * s;
+    if (in.show_zoom_pill) {
+        const float zw = 44.0f * s;
+        r.zoom_pill = {std::max<float>(nav_left + 12.0f * s, in_rx - zw), pill_top + inner_pad_y, in_rx, pill_bot - inner_pad_y};
+        in_rx = r.zoom_pill.left - 4.0f * s;
+    }
+
     const float edit_h = static_cast<float>(std::clamp(in.edit_text_height_px, 14, std::max<int>(16, r.nav_bar_h - 10)));
     const float edit_y = static_cast<float>(r.nav_bar_y) + (static_cast<float>(r.nav_bar_h) - edit_h) * 0.5f;
     const float left_inset = (in.blocked_count > 0 ? 74.0f : 56.0f) * s;
-    const float edit_right = std::max<float>(nav_left + 12.0f * s, pill_right - 10.0f * s);
+    const float edit_right = std::max<float>(nav_left + 12.0f * s, std::min<float>(in_rx, pill_right - 10.0f * s));
     const float edit_left = std::min<float>(nav_left + left_inset, std::max<float>(nav_left + 8.0f * s, edit_right - 16.0f * s));
     r.url_edit = {
         edit_left,

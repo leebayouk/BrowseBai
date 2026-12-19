@@ -1,5 +1,5 @@
 #pragma once
-// bb-internal-rev: 260-leebayouk
+// bb-internal-rev: 270-leebayouk
 
 #include <cstdint>
 #include <filesystem>
@@ -48,11 +48,13 @@ struct AppConfig {
     bool auto_install_updates = true;
     bool ad_shield_enabled = true;
     bool cosmetic_hiding_enabled = true;
+    bool strip_tracking_params = true;
     bool ui_sounds_enabled = true;
     bool vertical_tabs_enabled = false;
     bool sidebar_collapsed = false;
     bool compact_mode = false;
     std::string search_engine = "google";
+    std::string custom_search_url;
     std::string accent_color = "cyan";
     std::string memory_mode = "balanced";
     std::string start_bg_preset = "slate";
@@ -81,6 +83,8 @@ std::filesystem::path GetAppDataDir();
 std::filesystem::path GetExeDir();
 AppConfig LoadConfig();
 void SaveConfig(const AppConfig& cfg);
+bool ExportConfigBackup(const AppConfig& cfg, const std::filesystem::path& dest_path);
+bool ImportConfigBackup(const std::filesystem::path& src_path, AppConfig& out_cfg);
 
 std::string WideToUtf8(const std::wstring& w);
 std::wstring Utf8ToWide(const std::string& s);

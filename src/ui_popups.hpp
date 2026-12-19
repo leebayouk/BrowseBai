@@ -164,4 +164,61 @@ private:
 };
 
 
+
+struct DarkContextMenuItem {
+    int id = 0;
+    std::wstring label;
+    std::wstring shortcut;
+    bool is_separator = false;
+    bool is_checked = false;
+    bool is_danger = false;
+    bool is_header = false;
+};
+
+class DarkContextMenuPopup {
+public:
+    DarkContextMenuPopup() = default;
+    ~DarkContextMenuPopup();
+
+    void Show(HINSTANCE hInst, HWND owner, int screen_x, int screen_y,
+              bool align_right, float dpi_scale, uint32_t accent_rgb,
+              std::vector<DarkContextMenuItem> items,
+              std::function<void(int cmd_id)> on_select);
+    void Hide();
+    bool IsVisible() const;
+
+private:
+    bool EnsureD2D();
+    void ReleaseD2D();
+    void Paint(HDC paint_dc);
+    int HitRow(float y) const;
+    void StepSelection(int delta);
+    static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
+
+    struct RowLayout {
+        int item_index = -1;
+        float top = 0.0f;
+        float bottom = 0.0f;
+    };
+
+    HWND m_hwnd = nullptr;
+    float m_scale = 1.0f;
+    uint32_t m_accentRgb = 0x38BDF8u;
+    int m_width = 210;
+    int m_height = 100;
+    int m_hoverRow = -1;
+    bool m_tracking = false;
+    std::vector<DarkContextMenuItem> m_items;
+    std::vector<RowLayout> m_rows;
+    std::function<void(int)> m_onSelect;
+
+    Microsoft::WRL::ComPtr<ID2D1Factory> m_d2dFactory;
+    Microsoft::WRL::ComPtr<IDWriteFactory> m_dwFactory;
+    Microsoft::WRL::ComPtr<ID2D1DCRenderTarget> m_dcTarget;
+    Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> m_brDynamic;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> m_labelFmt;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> m_scFmt;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> m_hdrFmt;
+};
+
 } // namespace browsebai

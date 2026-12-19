@@ -121,6 +121,8 @@ AppConfig LoadConfig() {
             cfg.ad_shield_enabled = (line.substr(10) != "0");
         } else if (line.starts_with("cosmetic_hide=")) {
             cfg.cosmetic_hiding_enabled = (line.substr(14) != "0");
+        } else if (line.starts_with("strip_tracking=")) {
+            cfg.strip_tracking_params = (line.substr(15) != "0");
         } else if (line.starts_with("ui_sounds=")) {
             cfg.ui_sounds_enabled = (line.substr(10) != "0");
         } else if (line.starts_with("vertical_tabs=")) {
@@ -150,6 +152,8 @@ AppConfig LoadConfig() {
         } else if (line.starts_with("search_engine=")) {
             const std::string eng = line.substr(14);
             if (!eng.empty()) cfg.search_engine = eng;
+        } else if (line.starts_with("custom_search_url=")) {
+            cfg.custom_search_url = NormalizeCustomSearchUrl(line.substr(18));
         } else if (line.starts_with("accent=")) {
             cfg.accent_color = NormalizeAccentId(line.substr(7));
         } else if (line.starts_with("memory_mode=")) {
@@ -259,6 +263,7 @@ void SaveConfig(const AppConfig& cfg) {
         out << "auto_update=" << (cfg.auto_install_updates ? "1" : "0") << "\n";
         out << "ad_shield=" << (cfg.ad_shield_enabled ? "1" : "0") << "\n";
         out << "cosmetic_hide=" << (cfg.cosmetic_hiding_enabled ? "1" : "0") << "\n";
+        out << "strip_tracking=" << (cfg.strip_tracking_params ? "1" : "0") << "\n";
         out << "ui_sounds=" << (cfg.ui_sounds_enabled ? "1" : "0") << "\n";
         out << "vertical_tabs=" << (cfg.vertical_tabs_enabled ? "1" : "0") << "\n";
         out << "sidebar_collapsed=" << (cfg.sidebar_collapsed ? "1" : "0") << "\n";
@@ -276,6 +281,7 @@ void SaveConfig(const AppConfig& cfg) {
             out << "dark_site=" << dom << "\n";
         }
         out << "search_engine=" << cfg.search_engine << "\n";
+        out << "custom_search_url=" << NormalizeCustomSearchUrl(cfg.custom_search_url) << "\n";
         out << "accent=" << NormalizeAccentId(cfg.accent_color) << "\n";
         out << "memory_mode=" << NormalizeMemoryMode(cfg.memory_mode) << "\n";
         if (!cfg.last_update_attempt_tag.empty()) {
@@ -333,5 +339,38 @@ void SaveConfig(const AppConfig& cfg) {
     MoveFileExW(tmp.c_str(), dst.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
 }
 
+
+
+bool ExportConfigBackup(const AppConfig& cfg, const std::filesystem::path& dest_path) {
+    if (dest_path.empty()) return false;
+    SaveConfig(cfg);
+    std::error_code ec;
+    const auto cfg_path = GetAppDataDir() / L"config.ini";
+    if (!std::filesystem::exists(cfg_path, ec)) return false;
+    return std::filesystem::copy_file(cfg_path, dest_path, std::filesystem::copy_options::overwrite_existing, ec) && !ec;
+}
+
+bool ImportConfigBackup(const std::filesystem::path& src_path, AppConfig& out_cfg) {
+    std::error_code ec;
+    if (src_path.empty() || !std::filesystem::exists(src_path, ec)) return false;
+    const auto fsize = std::filesystem::file_size(src_path, ec);
+    if (ec || fsize == 0 || fsize > 8u * 1024u * 1024u) return false;
+    std::ifstream in(src_path, std::ios::binary);
+    if (!in.is_open()) return false;
+    std::string content(static_cast<size_t>(fsize), '\0');
+    in.read(content.data(), static_cast<std::streamsize>(content.size()));
+    if (!IsValidBackupFileContent(content)) return false;
+
+    const auto cfg_path = GetAppDataDir() / L"config.ini";
+    std::filesystem::create_directories(cfg_path.parent_path(), ec);
+    std::ofstream out(cfg_path, std::ios::binary | std::ios::trunc);
+    if (!out.is_open()) return false;
+    out.write(content.data(), static_cast<std::streamsize>(content.size()));
+    out.close();
+    if (!out.good()) return false;
+
+    out_cfg = LoadConfig();
+    return true;
+}
 
 } // namespace browsebai
