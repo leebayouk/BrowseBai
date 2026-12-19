@@ -1,4 +1,5 @@
 #include "ui_popups.hpp"
+#include "d2d_shared.hpp"
 #include "config.hpp"
 
 #include <windowsx.h>
@@ -82,11 +83,12 @@ void AutocompletePopup::SetAccentRgb(uint32_t rgb) {
 
 bool AutocompletePopup::EnsureD2D() {
     if (!m_d2dFactory) {
-        if (FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, m_d2dFactory.GetAddressOf()))) return false;
+        m_d2dFactory = GetSharedD2DFactory();
+        if (!m_d2dFactory) return false;
     }
     if (!m_dwrite) {
-        if (FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
-                                       reinterpret_cast<IUnknown**>(m_dwrite.GetAddressOf())))) return false;
+        m_dwrite = GetSharedDWriteFactory();
+        if (!m_dwrite) return false;
     }
     if (!m_dcTarget) {
         D2D1_RENDER_TARGET_PROPERTIES props = D2D1::RenderTargetProperties(
@@ -430,11 +432,12 @@ bool TabHoverCardPopup::IsVisible() const {
 
 bool TabHoverCardPopup::EnsureD2D() {
     if (!m_d2dFactory) {
-        if (FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, m_d2dFactory.GetAddressOf()))) return false;
+        m_d2dFactory = GetSharedD2DFactory();
+        if (!m_d2dFactory) return false;
     }
     if (!m_dwrite) {
-        if (FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
-                                       reinterpret_cast<IUnknown**>(m_dwrite.GetAddressOf())))) return false;
+        m_dwrite = GetSharedDWriteFactory();
+        if (!m_dwrite) return false;
     }
     if (!m_dcTarget) {
         D2D1_RENDER_TARGET_PROPERTIES props = D2D1::RenderTargetProperties(
@@ -659,11 +662,12 @@ void ToastPopup::Hide() {
 
 bool ToastPopup::EnsureD2D() {
     if (!m_d2dFactory) {
-        if (FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, m_d2dFactory.GetAddressOf()))) return false;
+        m_d2dFactory = GetSharedD2DFactory();
+        if (!m_d2dFactory) return false;
     }
     if (!m_dwFactory) {
-        if (FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
-                                       reinterpret_cast<IUnknown**>(m_dwFactory.GetAddressOf())))) return false;
+        m_dwFactory = GetSharedDWriteFactory();
+        if (!m_dwFactory) return false;
     }
     if (!m_dcTarget) {
         const D2D1_RENDER_TARGET_PROPERTIES props = D2D1::RenderTargetProperties(
@@ -839,11 +843,12 @@ void DarkContextMenuPopup::Hide() {
 
 bool DarkContextMenuPopup::EnsureD2D() {
     if (!m_d2dFactory) {
-        if (FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, m_d2dFactory.GetAddressOf()))) return false;
+        m_d2dFactory = GetSharedD2DFactory();
+        if (!m_d2dFactory) return false;
     }
     if (!m_dwFactory) {
-        if (FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
-                                       reinterpret_cast<IUnknown**>(m_dwFactory.GetAddressOf())))) return false;
+        m_dwFactory = GetSharedDWriteFactory();
+        if (!m_dwFactory) return false;
     }
     if (!m_dcTarget) {
         const D2D1_RENDER_TARGET_PROPERTIES props = D2D1::RenderTargetProperties(
@@ -1223,11 +1228,12 @@ void QuickSwitcherPopup::Hide() {
 
 bool QuickSwitcherPopup::EnsureD2D() {
     if (!m_d2dFactory) {
-        if (FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, m_d2dFactory.GetAddressOf()))) return false;
+        m_d2dFactory = GetSharedD2DFactory();
+        if (!m_d2dFactory) return false;
     }
     if (!m_dwFactory) {
-        if (FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
-                                       reinterpret_cast<IUnknown**>(m_dwFactory.GetAddressOf())))) return false;
+        m_dwFactory = GetSharedDWriteFactory();
+        if (!m_dwFactory) return false;
     }
     if (!m_dcTarget) {
         const D2D1_RENDER_TARGET_PROPERTIES props = D2D1::RenderTargetProperties(

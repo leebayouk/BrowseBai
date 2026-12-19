@@ -20,6 +20,9 @@
 #include <thread>
 #include <vector>
 
+#include <atomic>
+#include "bg_worker.hpp"
+#include "d2d_shared.hpp"
 #include "app_menu.hpp"
 #include "ui_popups.hpp"
 #include "ui_sounds.hpp"
@@ -39,7 +42,8 @@ namespace browsebai {
 
 namespace {
 
-constexpr ULONG_PTR kCopyDataUrlMagic = 0x42425552u; // "BBUR"
+constexpr ULONG_PTR kCopyDataUrlMagic = 0x42425552u;       // "BBUR"
+constexpr ULONG_PTR kCopyDataNewWindowMagic = 0x42424E57u; // "BBNW"
 HANDLE g_appJob = nullptr;
 HANDLE g_singleInstanceMutex = nullptr;
 
@@ -164,6 +168,14 @@ constexpr UINT WM_APP_UPDATE_PROGRESS = WM_APP + 15;
 constexpr UINT WM_APP_EXT_ICONS_READY = WM_APP + 16;
 constexpr UINT WM_APP_QL_ICONS_READY = WM_APP + 17;
 constexpr UINT WM_APP_SUGGEST_READY = WM_APP + 18;
+constexpr UINT WM_APP_FAVICON_READY = WM_APP + 19;
+
+struct DecodedTabFaviconPayload {
+    int tab_id = 0;
+    uint32_t w = 0;
+    uint32_t h = 0;
+    std::vector<uint8_t> bgra;
+};
 
 struct WebSuggestPayload {
     uint64_t gen = 0;
@@ -403,12 +415,26 @@ bool IsClickableHit(HitKind k) {
 
 } // namespace
 
+
+class BrowserWindow;
+BrowserWindow* OpenInProcessWindow(HINSTANCE hInst, const std::wstring& startup_url, bool skip_auto_update,
+                                   bool initial_private = false, std::unique_ptr<BrowserTab> adopted_tab = nullptr,
+                                   const POINT* spawn_screen_pt = nullptr);
+void RetireBrowserWindow(BrowserWindow* win);
+size_t GetOpenWindowCount();
+bool AllOtherWindowsClosed(const BrowserWindow* self);
+
 class BrowserWindow {
 public:
-    bool Create(HINSTANCE hInst, const std::wstring& startup_url = L"", bool skip_auto_update = false) {
+    explicit BrowserWindow(AppConfig& shared_config) : m_config(shared_config) {}
+
+    HWND Hwnd() const { return m_hwnd; }
+
+    bool Create(HINSTANCE hInst, const std::wstring& startup_url = L"", bool skip_auto_update = false,
+                bool initial_private = false, std::unique_ptr<BrowserTab> adopted_tab = nullptr,
+                const POINT* spawn_screen_pt = nullptr) {
         m_skipAutoUpdate = skip_auto_update;
         m_hInst = hInst;
-        m_config = LoadConfig();
 
         INITCOMMONCONTROLSEX icc{sizeof(icc), ICC_WIN95_CLASSES};
         InitCommonControlsEx(&icc);
@@ -439,10 +465,12 @@ public:
         qlwc.lpszClassName = L"BrowseBaiQuickLinkAdd";
         RegisterClassExW(&qlwc);
 
+        const int init_x = spawn_screen_pt ? std::max<int>(0, spawn_screen_pt->x - 160) : CW_USEDEFAULT;
+        const int init_y = spawn_screen_pt ? std::max<int>(0, spawn_screen_pt->y - 24) : CW_USEDEFAULT;
         m_hwnd = CreateWindowExW(
             0, wc.lpszClassName, L"BrowseBai",
             WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
-            CW_USEDEFAULT, CW_USEDEFAULT, 1280, 820,
+            init_x, init_y, 1280, 820,
             nullptr, nullptr, hInst, this);
         if (!m_hwnd) return false;
 
@@ -525,7 +553,16 @@ public:
             [this](const std::string& ext_id, ExtensionStoreKind store) {
                 StartStoreExtensionInstall(ext_id, store, true);
             },
-            startup_url);
+            startup_url,
+            initial_private,
+            std::move(adopted_tab),
+            [alive = m_alive, hwnd = m_hwnd](int tab_id, uint32_t w, uint32_t h, std::vector<uint8_t>&& bgra) {
+                if (!alive->load(std::memory_order_acquire)) return;
+                auto* p = new DecodedTabFaviconPayload{tab_id, w, h, std::move(bgra)};
+                if (!PostMessageW(hwnd, WM_APP_FAVICON_READY, 0, reinterpret_cast<LPARAM>(p))) {
+                    delete p;
+                }
+            });
 
         SyncNativeMessagingHostsToEdge();
         RebuildPinnedExtensionBadges();
@@ -534,30 +571,16 @@ public:
         if (!m_updateErrorText.empty()) {
             m_bannerNotice = L"Previous update failed: " + m_updateErrorText;
         }
-        StartUpdateCheckAsync(false);
+        if (!m_skipAutoUpdate) StartUpdateCheckAsync(false);
 
         SetTimer(m_hwnd, kSuspendTimerId, 30000, nullptr);
-        ShowWindow(m_hwnd, SW_SHOWMAXIMIZED);
+        ShowWindow(m_hwnd, spawn_screen_pt ? SW_SHOWNORMAL : SW_SHOWMAXIMIZED);
         UpdateWindow(m_hwnd);
         LayoutControls();
         return true;
     }
 
-    int RunLoop() {
-        MSG msg{};
-        while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
-            if (msg.message == WM_KEYDOWN) {
-                const bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
-                const bool shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
-                if (HandleAccelerator(static_cast<UINT>(msg.wParam), ctrl, shift)) {
-                    continue;
-                }
-            }
-            TranslateMessage(&msg);
-            DispatchMessageW(&msg);
-        }
-        return static_cast<int>(msg.wParam);
-    }
+
 
 private:
     bool HasUpdateBanner() const {
@@ -610,15 +633,17 @@ private:
         if (m_tabs) m_tabs->PushSnapshotToInternalTabs();
 
         auto info = m_lastUpdate;
-        std::thread([hwnd = m_hwnd, info]() {
+        GlobalBgWorker().Enqueue([alive = m_alive, hwnd = m_hwnd, info]() {
+            if (!alive->load(std::memory_order_acquire)) return;
             std::wstring status;
-            DownloadAndApplyUpdate(info, status, [hwnd](const UpdateProgressInfo& p) {
+            DownloadAndApplyUpdate(info, status, [alive, hwnd](const UpdateProgressInfo& p) {
+                if (!alive->load(std::memory_order_acquire)) return;
                 auto* copy = new UpdateProgressInfo(p);
                 if (!PostMessageW(hwnd, WM_APP_UPDATE_PROGRESS, 0, reinterpret_cast<LPARAM>(copy))) {
                     delete copy;
                 }
             });
-        }).detach();
+        });
     }
 
     bool HasExtensionPromptBar() const {
@@ -649,12 +674,13 @@ private:
             std::wstring(store == ExtensionStoreKind::EdgeAddons ? L"Microsoft Edge Add-ons..." : L"Chrome Web Store...");
         if (m_tabs) m_tabs->PushSnapshotToInternalTabs();
 
-        std::thread([hwnd = m_hwnd, url_or_id, store]() {
+        GlobalBgWorker().Enqueue([alive = m_alive, hwnd = m_hwnd, url_or_id, store]() {
+            if (!alive->load(std::memory_order_acquire)) return;
             auto* res = new StoreDownloadResult(DownloadExtensionFromStore(url_or_id, store));
-            if (!PostMessageW(hwnd, WM_APP_STORE_RESULT, 0, reinterpret_cast<LPARAM>(res))) {
+            if (!alive->load(std::memory_order_acquire) || !PostMessageW(hwnd, WM_APP_STORE_RESULT, 0, reinterpret_cast<LPARAM>(res))) {
                 delete res;
             }
-        }).detach();
+        });
     }
 
     void RememberSavedExtensionFolder(const std::filesystem::path& folder_path) {
@@ -836,21 +862,21 @@ private:
         m_renderer.MarkHitsDirty();
 
         if (!to_decode.empty()) {
-            std::thread([hwnd = m_hwnd, items = std::move(to_decode)]() {
-                CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+            GlobalBgWorker().Enqueue([alive = m_alive, hwnd = m_hwnd, items = std::move(to_decode)]() {
+                if (!alive->load(std::memory_order_acquire)) return;
                 auto* decoded = new std::vector<DecodedExtIcon>();
                 for (const auto& [id, name] : items) {
+                    if (!alive->load(std::memory_order_acquire)) break;
                     DecodedExtIcon d;
                     d.id = id;
                     if (LoadExtensionIconPbgra(id, name, d.w, d.h, d.bgra)) {
                         decoded->push_back(std::move(d));
                     }
                 }
-                CoUninitialize();
-                if (!PostMessageW(hwnd, WM_APP_EXT_ICONS_READY, 0, reinterpret_cast<LPARAM>(decoded))) {
+                if (!alive->load(std::memory_order_acquire) || !PostMessageW(hwnd, WM_APP_EXT_ICONS_READY, 0, reinterpret_cast<LPARAM>(decoded))) {
                     delete decoded;
                 }
-            }).detach();
+            });
         }
     }
 
@@ -884,21 +910,21 @@ private:
         m_quickLinkIcons = std::move(next);
 
         if (!to_fetch.empty() && m_hwnd) {
-            std::thread([hwnd = m_hwnd, hosts = std::move(to_fetch)]() {
-                CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+            GlobalBgWorker().Enqueue([alive = m_alive, hwnd = m_hwnd, hosts = std::move(to_fetch)]() {
+                if (!alive->load(std::memory_order_acquire)) return;
                 auto* decoded = new std::vector<DecodedQuickLinkIcon>();
                 for (const auto& host : hosts) {
+                    if (!alive->load(std::memory_order_acquire)) break;
                     DecodedQuickLinkIcon d;
                     d.host = host;
                     if (LoadQuickLinkFaviconPbgra(host, d.w, d.h, d.bgra)) {
                         decoded->push_back(std::move(d));
                     }
                 }
-                CoUninitialize();
-                if (!PostMessageW(hwnd, WM_APP_QL_ICONS_READY, 0, reinterpret_cast<LPARAM>(decoded))) {
+                if (!alive->load(std::memory_order_acquire) || !PostMessageW(hwnd, WM_APP_QL_ICONS_READY, 0, reinterpret_cast<LPARAM>(decoded))) {
                     delete decoded;
                 }
-            }).detach();
+            });
         }
     }
 
@@ -1085,37 +1111,30 @@ private:
 
     void ScheduleConfigSave() {
         m_configDirty = true;
+        m_autoPoolDirty = true;
         if (m_hwnd) {
             SetTimer(m_hwnd, kConfigSaveTimerId, 500, nullptr);
         }
     }
 
-    void FlushConfigSave() {
+    void FlushConfigSave(bool sync = false) {
         if (m_hwnd) KillTimer(m_hwnd, kConfigSaveTimerId);
         if (m_configDirty) {
             m_configDirty = false;
-            SaveConfig(m_config);
+            if (sync) {
+                SaveConfig(m_config);
+            } else {
+                AppConfig snap = m_config;
+                GlobalConfigWorker().Enqueue([snap = std::move(snap)]() {
+                    SaveConfig(snap);
+                });
+            }
         }
     }
 
-    void LaunchNewWindow(const std::wstring& initial_url = L"") {
-        wchar_t exe_buf[MAX_PATH]{};
-        if (GetModuleFileNameW(nullptr, exe_buf, MAX_PATH) > 0) {
-            STARTUPINFOW si{};
-            si.cb = sizeof(si);
-            PROCESS_INFORMATION pi{};
-            std::wstring cmd = L"\"" + std::wstring(exe_buf) + L"\" --new-window";
-            if (!initial_url.empty()) {
-                cmd += L" \"" + initial_url + L"\"";
-            }
-            if (CreateProcessW(exe_buf, cmd.data(), nullptr, nullptr, FALSE,
-                               CREATE_BREAKAWAY_FROM_JOB | DETACHED_PROCESS, nullptr, nullptr, &si, &pi)) {
-                CloseHandle(pi.hThread);
-                CloseHandle(pi.hProcess);
-            } else {
-                ShellExecuteW(nullptr, L"open", exe_buf, nullptr, nullptr, SW_SHOWNORMAL);
-            }
-        }
+    void LaunchNewWindow(const std::wstring& initial_url = L"", bool initial_private = false,
+                         std::unique_ptr<BrowserTab> adopted_tab = nullptr, const POINT* spawn_pt = nullptr) {
+        OpenInProcessWindow(m_hInst, initial_url, true, initial_private, std::move(adopted_tab), spawn_pt);
     }
 
     void ShowAppMenuAt(const D2D1_RECT_F& btn_rect) {
@@ -1459,6 +1478,16 @@ private:
         m_editFont = CreateFontW(font_h, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
                                  DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
                                  CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
+        if (m_qlTitleFont) DeleteObject(m_qlTitleFont);
+        if (m_qlLabelFont) DeleteObject(m_qlLabelFont);
+        const float s = m_renderer.Metrics().scale;
+        m_qlTitleFont = CreateFontW(-static_cast<int>(std::lround(16.0f * s)), 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
+                                    DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
+        m_qlLabelFont = CreateFontW(-static_cast<int>(std::lround(12.5f * s)), 0, 0, 0, FW_MEDIUM, FALSE, FALSE, FALSE,
+                                    DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
+        if (!m_qlBgBrush) m_qlBgBrush = CreateSolidBrush(RGB(22, 30, 44));
+        if (!m_qlFieldBrush) m_qlFieldBrush = CreateSolidBrush(RGB(35, 47, 68));
+        if (!m_qlBorderPen) m_qlBorderPen = CreatePen(PS_SOLID, 1, RGB(58, 76, 104));
         if (m_urlEdit) SendMessageW(m_urlEdit, WM_SETFONT, reinterpret_cast<WPARAM>(m_editFont), TRUE);
         if (m_vertFilterEdit) SendMessageW(m_vertFilterEdit, WM_SETFONT, reinterpret_cast<WPARAM>(m_editFont), TRUE);
     }
@@ -1578,17 +1607,27 @@ private:
             return;
         }
 
-        std::vector<AutocompleteCandidate> pool;
-        pool.reserve(m_config.quick_links.size() + m_config.bookmarks.size() + m_config.history.size());
-        for (const auto& ql : m_config.quick_links) {
-            pool.push_back({WideToUtf8(ql.title), WideToUtf8(ql.url), true});
+        if (m_autoPoolDirty ||
+            m_autoPoolQlCount != m_config.quick_links.size() ||
+            m_autoPoolBmCount != m_config.bookmarks.size() ||
+            m_autoPoolHistCount != m_config.history.size()) {
+            m_autoPoolCache.clear();
+            m_autoPoolCache.reserve(m_config.quick_links.size() + m_config.bookmarks.size() + m_config.history.size());
+            for (const auto& ql : m_config.quick_links) {
+                m_autoPoolCache.push_back({WideToUtf8(ql.title), WideToUtf8(ql.url), true});
+            }
+            for (const auto& bm : m_config.bookmarks) {
+                m_autoPoolCache.push_back({WideToUtf8(bm.title), WideToUtf8(bm.url), true});
+            }
+            for (auto it = m_config.history.rbegin(); it != m_config.history.rend(); ++it) {
+                m_autoPoolCache.push_back({WideToUtf8(it->title), WideToUtf8(it->url), false});
+            }
+            m_autoPoolQlCount = m_config.quick_links.size();
+            m_autoPoolBmCount = m_config.bookmarks.size();
+            m_autoPoolHistCount = m_config.history.size();
+            m_autoPoolDirty = false;
         }
-        for (const auto& bm : m_config.bookmarks) {
-            pool.push_back({WideToUtf8(bm.title), WideToUtf8(bm.url), true});
-        }
-        for (auto it = m_config.history.rbegin(); it != m_config.history.rend(); ++it) {
-            pool.push_back({WideToUtf8(it->title), WideToUtf8(it->url), false});
-        }
+        const auto& pool = m_autoPoolCache;
 
         m_autoItems.clear();
         if (m_tabs) {
@@ -1711,6 +1750,34 @@ private:
         s.strip_tracking_params = m_config.strip_tracking_params;
         s.open_tabs = m_tabs ? m_tabs->Tabs().size() : 0;
         s.suspended_tabs = m_tabs ? m_tabs->SuspendedTabCount() : 0;
+        s.open_windows = GetOpenWindowCount();
+        if (m_tabs) {
+            const auto& tabs = m_tabs->Tabs();
+            const int ai = m_tabs->ActiveIndex();
+            s.task_tabs.reserve(tabs.size());
+            for (int ti = 0; ti < static_cast<int>(tabs.size()); ++ti) {
+                const auto& t = tabs[static_cast<size_t>(ti)];
+                if (!t) continue;
+                UiTaskTabEntry te;
+                te.tab_index = ti;
+                te.tab_id = t->id;
+                te.title = WideToUtf8(t->title.empty() ? L"New Tab" : t->title);
+                te.host = (!t->is_internal_page && !t->is_native_start)
+                    ? (!t->cached_page_host.empty() ? t->cached_page_host : ExtractHost(WideToUtf8(t->url)))
+                    : std::string{};
+                te.active = (ti == ai);
+                te.is_protected = m_tabs->IsTabProtectedFromSleep(t.get());
+                te.suspended = t->is_suspended;
+                te.discarded = t->is_discarded;
+                te.is_private = t->is_private;
+                te.audible = t->is_playing_audio;
+                s.task_tabs.push_back(std::move(te));
+            }
+            const auto* active_t = m_tabs->ActiveTab();
+            if (active_t && active_t->url == kTasksUrlW) {
+                s.processes = m_tabs->CollectProcessList();
+            }
+        }
 
         for (const auto& ql : m_config.quick_links) {
             s.quick_links.push_back({WideToUtf8(ql.title), WideToUtf8(ql.url)});
@@ -1873,12 +1940,13 @@ private:
                 if (!e.name.empty()) installed_tokens.push_back(e.name);
             }
             auto dismissed = m_config.dismissed_extensions;
-            std::thread([hwnd = m_hwnd, installed_tokens = std::move(installed_tokens), dismissed = std::move(dismissed)]() {
+            GlobalBgWorker().Enqueue([alive = m_alive, hwnd = m_hwnd, installed_tokens = std::move(installed_tokens), dismissed = std::move(dismissed)]() {
+                if (!alive->load(std::memory_order_acquire)) return;
                 auto* found = new std::vector<DetectedExtension>(ScanLocalExtensions(installed_tokens, dismissed));
-                if (!PostMessageW(hwnd, WM_APP_DETECT_RESULT, 0, reinterpret_cast<LPARAM>(found))) {
+                if (!alive->load(std::memory_order_acquire) || !PostMessageW(hwnd, WM_APP_DETECT_RESULT, 0, reinterpret_cast<LPARAM>(found))) {
                     delete found;
                 }
-            }).detach();
+            });
         });
     }
 
@@ -1919,12 +1987,13 @@ private:
             m_bannerNotice.clear();
             if (m_tabs) m_tabs->PushSnapshotToInternalTabs();
         }
-        std::thread([hwnd = m_hwnd]() {
+        GlobalBgWorker().Enqueue([alive = m_alive, hwnd = m_hwnd]() {
+            if (!alive->load(std::memory_order_acquire)) return;
             auto* res = new UpdateCheckResult(CheckForGitHubUpdate());
-            if (!PostMessageW(hwnd, WM_APP_UPDATE_RESULT, 0, reinterpret_cast<LPARAM>(res))) {
+            if (!alive->load(std::memory_order_acquire) || !PostMessageW(hwnd, WM_APP_UPDATE_RESULT, 0, reinterpret_cast<LPARAM>(res))) {
                 delete res;
             }
-        }).detach();
+        });
     }
 
     void HandleInternalUiAction(const std::string& action, const std::string& value) {
@@ -2135,7 +2204,7 @@ private:
             m_tabs->PushSnapshotToInternalTabs();
             return;
         }
-        if (action == "discard_all_bg") {
+        if (action == "discard_all_bg" || action == "trim_ram_now") {
             const size_t n = m_tabs->DiscardAllBackgroundTabs();
             TrimHostWorkingSet();
             m_cachedRamMb = static_cast<uint64_t>(std::max<int64_t>(0, QueryCombinedJobRamBytes() / (1024LL * 1024LL)));
@@ -2202,6 +2271,42 @@ private:
                 ShowToast(m_bannerNotice);
                 if (m_tabs) m_tabs->PushSnapshotToInternalTabs();
             });
+            return;
+        }
+        if (action == "refresh_tasks") {
+            m_cachedRamMb = static_cast<uint64_t>(std::max<int64_t>(0, QueryCombinedJobRamBytes() / (1024LL * 1024LL)));
+            m_tabs->PushSnapshotToInternalTabs(true);
+            return;
+        }
+        if (action == "sleep_tab") {
+            try {
+                if (m_tabs->SleepTab(std::stoi(value))) ShowToast(L"Tab put to sleep to free RAM.");
+            } catch (...) {}
+            return;
+        }
+        if (action == "toggle_tab_protect") {
+            try {
+                const bool prot = m_tabs->ToggleSiteProtectedForTab(std::stoi(value));
+                ShowToast(prot ? L"Site protected from RAM trimming and sleep." : L"Site returned to automatic RAM management.");
+            } catch (...) {}
+            return;
+        }
+        if (action == "close_tab_idx") {
+            try {
+                m_tabs->CloseTab(std::stoi(value));
+                m_tabs->PushSnapshotToInternalTabs(true);
+            } catch (...) {}
+            return;
+        }
+        if (action == "kill_process") {
+            try {
+                const uint32_t pid = static_cast<uint32_t>(std::stoul(value));
+                if (m_tabs->TerminateProcessByPid(pid)) {
+                    ShowToast(L"Ended WebView2 process " + std::to_wstring(pid) + L".");
+                    m_cachedRamMb = static_cast<uint64_t>(std::max<int64_t>(0, QueryCombinedJobRamBytes() / (1024LL * 1024LL)));
+                    m_tabs->PushSnapshotToInternalTabs(true);
+                }
+            } catch (...) {}
             return;
         }
         if (action == "toggle_site_never_sleep") {
@@ -2523,12 +2628,13 @@ private:
                 m_bannerNotice = L"Extracting extension archive in background...";
                 m_tabs->PushSnapshotToInternalTabs();
                 // Async ZIP extraction so the UI thread never freezes
-                std::thread([hwnd = m_hwnd, zip_path]() {
+                GlobalBgWorker().Enqueue([alive = m_alive, hwnd = m_hwnd, zip_path]() {
+                    if (!alive->load(std::memory_order_acquire)) return;
                     auto* res = new StoreDownloadResult(UnpackExtensionZipFile(zip_path));
-                    if (!PostMessageW(hwnd, WM_APP_STORE_RESULT, 0, reinterpret_cast<LPARAM>(res))) {
+                    if (!alive->load(std::memory_order_acquire) || !PostMessageW(hwnd, WM_APP_STORE_RESULT, 0, reinterpret_cast<LPARAM>(res))) {
                         delete res;
                     }
-                }).detach();
+                });
             }
             return;
         }
@@ -2739,6 +2845,7 @@ private:
                     {L"Open Settings", 108},
                     {L"Open Downloads", 109},
                     {L"Trim Background Tab RAM Now", 110},
+                    {L"Open Task Manager (Shift+Esc)", 111},
                 };
                 for (const auto& [lbl, cid] : kCmds) {
                     const int sc_v = ScoreQuickSwitcherMatch(q, WideToUtf8(lbl), "command action");
@@ -2780,16 +2887,20 @@ private:
                         m_tabs->OpenOrFocusInternalTab(kDownloadsUrlW);
                     } else if (row.payload_id == 110) {
                         HandleInternalUiAction("trim_ram_now", "");
+                    } else if (row.payload_id == 111) {
+                        m_tabs->OpenOrFocusInternalTab(kTasksUrlW);
                     }
                 }
                 SetFocus(m_hwnd);
             });
     }
 
+public:
     bool HandleAccelerator(UINT vk, bool ctrl, bool shift) {
         if (vk == VK_F11) { SetFullscreenMode(!m_isFullscreen); return true; }
         if (vk == VK_F5 && m_tabs) { m_tabs->ReloadOrStop(); return true; }
         if (vk == VK_F6 && !m_isFullscreen && m_urlEdit) { FocusUrlEdit(); return true; }
+        if (vk == VK_ESCAPE && shift && !ctrl && !m_isFullscreen && m_tabs) { m_tabs->OpenOrFocusInternalTab(kTasksUrlW); return true; }
         if (!ctrl && (GetKeyState(VK_MENU) & 0x8000) && m_tabs) {
             if (vk == VK_LEFT) { m_tabs->GoBack(); return true; }
             if (vk == VK_RIGHT) { m_tabs->GoForward(); return true; }
@@ -2918,8 +3029,10 @@ private:
         InvalidateAllChrome();
     }
 
+private:
     void InvalidateAllChrome() {
         if (!m_hwnd || m_isFullscreen) return;
+        m_renderer.ForceFullRepaint();
         if (m_tabs && m_tabs->IsActiveTabNativeStart() && !m_tabs->HasSplitView()) {
             InvalidateRect(m_hwnd, nullptr, FALSE);
             return;
@@ -3038,6 +3151,16 @@ private:
         switch (msg) {
             case WM_COPYDATA: {
                 const auto* cds = reinterpret_cast<const COPYDATASTRUCT*>(lp);
+                if (cds && cds->dwData == kCopyDataNewWindowMagic) {
+                    std::wstring url;
+                    if (cds->lpData && cds->cbData >= sizeof(wchar_t)) {
+                        const size_t chars = cds->cbData / sizeof(wchar_t);
+                        url.assign(reinterpret_cast<const wchar_t*>(cds->lpData), chars);
+                        while (!url.empty() && url.back() == L'\0') url.pop_back();
+                    }
+                    LaunchNewWindow(url);
+                    return TRUE;
+                }
                 if (cds && cds->dwData == kCopyDataUrlMagic && cds->lpData && cds->cbData >= sizeof(wchar_t)) {
                     const size_t chars = cds->cbData / sizeof(wchar_t);
                     std::wstring url(reinterpret_cast<const wchar_t*>(cds->lpData), chars);
@@ -3362,16 +3485,16 @@ private:
                         if (ShouldDetachDraggedTab(py, tab_strip_bot, m_renderer.Metrics().scale,
                                                    static_cast<int>(m_tabs->Tabs().size()), m_config.vertical_tabs_enabled)) {
                             const int detach_idx = m_dragTabIndex;
-                            const std::wstring detach_url = (detach_idx >= 0 && detach_idx < static_cast<int>(m_tabs->Tabs().size()) && m_tabs->Tabs()[static_cast<size_t>(detach_idx)])
-                                ? m_tabs->Tabs()[static_cast<size_t>(detach_idx)]->url : L"";
                             m_dragTabIndex = -1;
                             m_isDraggingTab = false;
                             m_dragNeedsFlush = false;
                             SetDragTimerPrecision(false);
                             if (GetCapture() == m_hwnd) ReleaseCapture();
-                            if (!detach_url.empty()) {
-                                LaunchNewWindow(detach_url);
-                                m_tabs->CloseTab(detach_idx);
+                            POINT drop_pt{static_cast<LONG>(px), static_cast<LONG>(py)};
+                            ClientToScreen(m_hwnd, &drop_pt);
+                            if (auto detached = m_tabs->DetachTab(detach_idx)) {
+                                const bool priv = detached->is_private;
+                                LaunchNewWindow(L"", priv, std::move(detached), &drop_pt);
                                 ShowToast(L"Moved tab to a new window.");
                             }
                             m_renderer.RebuildHitRegions(BuildRenderState());
@@ -3959,12 +4082,13 @@ private:
                     const uint64_t gen = m_suggestGen;
                     const std::string q = m_pendingSuggestQuery;
                     if (q.size() >= 2 && m_urlEdit && GetFocus() == m_urlEdit) {
-                        std::thread([hwnd = m_hwnd, gen, q]() {
+                        GlobalBgWorker().Enqueue([alive = m_alive, hwnd = m_hwnd, gen, q]() {
+                            if (!alive->load(std::memory_order_acquire)) return;
                             auto* p = new WebSuggestPayload{gen, q, FetchWebSearchSuggestions(q, 5)};
-                            if (!PostMessageW(hwnd, WM_APP_SUGGEST_READY, 0, reinterpret_cast<LPARAM>(p))) {
+                            if (!alive->load(std::memory_order_acquire) || !PostMessageW(hwnd, WM_APP_SUGGEST_READY, 0, reinterpret_cast<LPARAM>(p))) {
                                 delete p;
                             }
-                        }).detach();
+                        });
                     }
                 } else if (wp == kTabAnimTimerId) {
                     const double now_s = QueryNowSec();
@@ -4064,7 +4188,7 @@ private:
                     m_tabs->SaveSessionTabs();
                                 m_tabs->FlushDirtyConfig();
                             }
-                            FlushConfigSave();
+                            FlushConfigSave(true);
                             ReleaseSingleInstanceMutex();
                             DisableJobKillOnCloseForUpdate();
                             if (info->needs_relaunch) {
@@ -4253,9 +4377,14 @@ private:
                         if (!IsSupportedDroppedFileExt(path_u8)) continue;
                         std::string target_url;
                         if (ToLowerAscii(path_u8).ends_with(".url")) {
+                            std::error_code fsec;
+                            const auto fsz = std::filesystem::file_size(std::filesystem::path(path), fsec);
+                            const size_t to_read = fsec ? 16384u : ClampDroppedUrlFileBytes(static_cast<size_t>(fsz));
                             std::ifstream in(std::filesystem::path(path), std::ios::binary);
-                            if (in) {
-                                std::string content((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+                            if (in && to_read > 0) {
+                                std::string content(to_read, '\0');
+                                in.read(content.data(), static_cast<std::streamsize>(to_read));
+                                content.resize(static_cast<size_t>(in.gcount()));
                                 target_url = ParseInternetShortcutUrl(content);
                             }
                         } else {
@@ -4274,10 +4403,18 @@ private:
                 return 0;
             }
 
+            case WM_APP_FAVICON_READY: {
+                std::unique_ptr<DecodedTabFaviconPayload> fav(reinterpret_cast<DecodedTabFaviconPayload*>(lp));
+                if (fav && m_tabs) {
+                    m_tabs->ApplyDecodedFavicon(fav->tab_id, fav->w, fav->h, std::move(fav->bgra));
+                }
+                return 0;
+            }
+
             case WM_PAINT: {
                 PAINTSTRUCT ps{};
                 HDC dc = BeginPaint(m_hwnd, &ps);
-                m_renderer.Paint(dc, BuildRenderState());
+                m_renderer.Paint(dc, BuildRenderState(), &ps.rcPaint);
                 EndPaint(m_hwnd, &ps);
                 return 0;
             }
@@ -4286,8 +4423,8 @@ private:
                 if (m_tabs) {
                     m_tabs->SaveSessionTabs();
                     m_tabs->FlushDirtyConfig();
-                    FlushConfigSave();
-                    if (m_config.clear_on_exit && !m_clearingBeforeExit) {
+                    FlushConfigSave(true);
+                    if (m_config.clear_on_exit && !m_clearingBeforeExit && AllOtherWindowsClosed(this)) {
                         m_clearingBeforeExit = true;
                         m_tabs->ClearBrowsingDataNow([hwnd = m_hwnd](bool) {
                             DestroyWindow(hwnd);
@@ -4299,6 +4436,7 @@ private:
                 return 0;
 
             case WM_DESTROY:
+                if (m_alive) m_alive->store(false, std::memory_order_release);
                 KillTimer(m_hwnd, kSuspendTimerId);
                 KillTimer(m_hwnd, kSuggestTimerId);
                 if (m_loadTimerActive) KillTimer(m_hwnd, kLoadAnimTimerId);
@@ -4315,13 +4453,22 @@ private:
                 m_quickSwitcher.Hide();
                 m_tabs.reset();
                 m_renderer.ReleaseResources();
-                ScheduleConfigSave();
-                FlushConfigSave();
-                if (m_editBgBrush) DeleteObject(m_editBgBrush);
-                if (m_filterBgBrush) DeleteObject(m_filterBgBrush);
-                if (m_hoverBgBrush) DeleteObject(m_hoverBgBrush);
-                if (m_editFont) DeleteObject(m_editFont);
-                PostQuitMessage(0);
+                FlushConfigSave(AllOtherWindowsClosed(this));
+                if (m_editBgBrush) { DeleteObject(m_editBgBrush); m_editBgBrush = nullptr; }
+                if (m_filterBgBrush) { DeleteObject(m_filterBgBrush); m_filterBgBrush = nullptr; }
+                if (m_hoverBgBrush) { DeleteObject(m_hoverBgBrush); m_hoverBgBrush = nullptr; }
+                if (m_editFont) { DeleteObject(m_editFont); m_editFont = nullptr; }
+                if (m_qlBgBrush) { DeleteObject(m_qlBgBrush); m_qlBgBrush = nullptr; }
+                if (m_qlFieldBrush) { DeleteObject(m_qlFieldBrush); m_qlFieldBrush = nullptr; }
+                if (m_qlBorderPen) { DeleteObject(m_qlBorderPen); m_qlBorderPen = nullptr; }
+                if (m_qlTitleFont) { DeleteObject(m_qlTitleFont); m_qlTitleFont = nullptr; }
+                if (m_qlLabelFont) { DeleteObject(m_qlLabelFont); m_qlLabelFont = nullptr; }
+                return 0;
+
+            case WM_NCDESTROY:
+                SetWindowLongPtrW(m_hwnd, GWLP_USERDATA, 0);
+                m_hwnd = nullptr;
+                RetireBrowserWindow(this);
                 return 0;
         }
         return DefWindowProcW(m_hwnd, msg, wp, lp);
@@ -4367,31 +4514,22 @@ private:
             GetClientRect(hwnd, &rc);
             const float s = self->m_renderer.Metrics().scale;
 
-            HBRUSH bg = CreateSolidBrush(RGB(22, 30, 44));
-            FillRect(dc, &rc, bg);
-            DeleteObject(bg);
+            FillRect(dc, &rc, self->m_qlBgBrush ? self->m_qlBgBrush : self->m_editBgBrush);
 
-            HPEN border_pen = CreatePen(PS_SOLID, 1, RGB(58, 76, 104));
-            HGDIOBJ old_pen = SelectObject(dc, border_pen);
+            HGDIOBJ old_pen = SelectObject(dc, self->m_qlBorderPen ? static_cast<HGDIOBJ>(self->m_qlBorderPen) : GetStockObject(DC_PEN));
             HGDIOBJ old_br = SelectObject(dc, GetStockObject(NULL_BRUSH));
             Rectangle(dc, rc.left, rc.top, rc.right, rc.bottom);
 
-            // Frosted rounded frames around the two input boxes
-            HBRUSH field_bg = CreateSolidBrush(RGB(35, 47, 68));
-            SelectObject(dc, field_bg);
+            SelectObject(dc, self->m_qlFieldBrush ? self->m_qlFieldBrush : self->m_editBgBrush);
             const int r_px = static_cast<int>(std::lround(10.0f * s));
             RoundRect(dc, static_cast<int>(18 * s), static_cast<int>(78 * s), rc.right - static_cast<int>(18 * s), static_cast<int>(112 * s), r_px, r_px);
             if (self->m_renamingGroupName.empty()) RoundRect(dc, static_cast<int>(18 * s), static_cast<int>(136 * s), rc.right - static_cast<int>(18 * s), static_cast<int>(170 * s), r_px, r_px);
             SelectObject(dc, old_br);
             SelectObject(dc, old_pen);
-            DeleteObject(field_bg);
-            DeleteObject(border_pen);
 
             SetBkMode(dc, TRANSPARENT);
-            HFONT title_font = CreateFontW(-static_cast<int>(std::lround(16.0f * s)), 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
-                                           DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
-            HFONT lbl_font = CreateFontW(-static_cast<int>(std::lround(12.5f * s)), 0, 0, 0, FW_MEDIUM, FALSE, FALSE, FALSE,
-                                         DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
+            HFONT title_font = self->m_qlTitleFont;
+            HFONT lbl_font = self->m_qlLabelFont;
 
             HGDIOBJ old_f = SelectObject(dc, title_font ? title_font : self->m_editFont);
             SetTextColor(dc, RGB(241, 245, 249));
@@ -4416,8 +4554,6 @@ private:
             }
 
             SelectObject(dc, old_f);
-            if (title_font) DeleteObject(title_font);
-            if (lbl_font) DeleteObject(lbl_font);
             EndPaint(hwnd, &ps);
             return 0;
         }
@@ -4712,7 +4848,18 @@ private:
     bool m_urlSuppressInline = false;
     bool m_lastShowZoomPill = false;
     UiSoundEngine m_sounds;
-    AppConfig m_config;
+    AppConfig& m_config;
+    std::shared_ptr<std::atomic<bool>> m_alive = std::make_shared<std::atomic<bool>>(true);
+    HBRUSH m_qlBgBrush = nullptr;
+    HBRUSH m_qlFieldBrush = nullptr;
+    HPEN m_qlBorderPen = nullptr;
+    HFONT m_qlTitleFont = nullptr;
+    HFONT m_qlLabelFont = nullptr;
+    mutable std::vector<AutocompleteCandidate> m_autoPoolCache;
+    mutable size_t m_autoPoolQlCount = 0;
+    mutable size_t m_autoPoolBmCount = 0;
+    mutable size_t m_autoPoolHistCount = 0;
+    mutable bool m_autoPoolDirty = true;
     std::unique_ptr<TabManager> m_tabs;
     HitRegion m_hover{};
     HitKind m_pressedKind = HitKind::None;
@@ -4734,6 +4881,87 @@ private:
     uint64_t m_suggestGen = 0;
     std::string m_pendingSuggestQuery;
 };
+
+namespace {
+
+std::unique_ptr<AppConfig> g_sharedConfig;
+std::vector<std::unique_ptr<BrowserWindow>> g_windows;
+std::vector<std::unique_ptr<BrowserWindow>> g_retiredWindows;
+
+BrowserWindow* FindBrowserWindowByHwnd(HWND hwnd) {
+    if (!hwnd) return nullptr;
+    HWND root = GetAncestor(hwnd, GA_ROOT);
+    for (auto& w : g_windows) {
+        if (w && (w->Hwnd() == hwnd || w->Hwnd() == root)) return w.get();
+    }
+    return nullptr;
+}
+
+} // namespace
+
+BrowserWindow* OpenInProcessWindow(HINSTANCE hInst, const std::wstring& startup_url, bool skip_auto_update,
+                                   bool initial_private, std::unique_ptr<BrowserTab> adopted_tab,
+                                   const POINT* spawn_screen_pt) {
+    if (!g_sharedConfig) {
+        g_sharedConfig = std::make_unique<AppConfig>(LoadConfig());
+    }
+    auto win = std::make_unique<BrowserWindow>(*g_sharedConfig);
+    if (!win->Create(hInst, startup_url, skip_auto_update, initial_private, std::move(adopted_tab), spawn_screen_pt)) {
+        return nullptr;
+    }
+    BrowserWindow* raw = win.get();
+    g_windows.push_back(std::move(win));
+    return raw;
+}
+
+void RetireBrowserWindow(BrowserWindow* win) {
+    for (auto it = g_windows.begin(); it != g_windows.end(); ++it) {
+        if (it->get() == win) {
+            g_retiredWindows.push_back(std::move(*it));
+            g_windows.erase(it);
+            break;
+        }
+    }
+    if (g_windows.empty()) {
+        PostQuitMessage(0);
+    }
+}
+
+size_t GetOpenWindowCount() {
+    return std::max<size_t>(1, g_windows.size());
+}
+
+bool AllOtherWindowsClosed(const BrowserWindow* self) {
+    size_t others = 0;
+    for (const auto& w : g_windows) {
+        if (w && w.get() != self) ++others;
+    }
+    return others == 0;
+}
+
+int RunAppMessageLoop() {
+    MSG msg{};
+    while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
+        if (msg.message == WM_KEYDOWN) {
+            const bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
+            const bool shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+            if (BrowserWindow* target = FindBrowserWindowByHwnd(msg.hwnd)) {
+                if (target->HandleAccelerator(static_cast<UINT>(msg.wParam), ctrl, shift)) {
+                    continue;
+                }
+            }
+        }
+        TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+        if (!g_retiredWindows.empty()) {
+            g_retiredWindows.clear();
+        }
+    }
+    g_retiredWindows.clear();
+    g_windows.clear();
+    g_sharedConfig.reset();
+    return static_cast<int>(msg.wParam);
+}
 
 } // namespace browsebai
 
@@ -4774,13 +5002,20 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmd_line, int) {
     }
     browsebai::CleanupOldUpdateFiles();
 
-    // Single-instance handoff (unless --new-window was explicitly requested via Ctrl+N)
-    if (!force_new_window) {
+    // Single-instance handoff (even --new-window opens an in-process window sharing the WebView2 engine)
+    {
         HANDLE hMutex = CreateMutexW(nullptr, FALSE, L"Local\\BrowseBaiSingleInstanceMutex");
         if (hMutex && GetLastError() == ERROR_ALREADY_EXISTS) {
             HWND existing = FindWindowW(L"BrowseBaiMainWindow", nullptr);
             if (existing) {
-                if (!startup_url.empty()) {
+                if (force_new_window) {
+                    COPYDATASTRUCT cds{};
+                    cds.dwData = browsebai::kCopyDataNewWindowMagic;
+                    cds.cbData = startup_url.empty() ? 0u : static_cast<DWORD>((startup_url.size() + 1) * sizeof(wchar_t));
+                    cds.lpData = startup_url.empty() ? nullptr : const_cast<wchar_t*>(startup_url.c_str());
+                    SendMessageTimeoutW(existing, WM_COPYDATA, 0, reinterpret_cast<LPARAM>(&cds),
+                                        SMTO_ABORTIFHUNG, 1500, nullptr);
+                } else if (!startup_url.empty()) {
                     COPYDATASTRUCT cds{};
                     cds.dwData = browsebai::kCopyDataUrlMagic;
                     cds.cbData = static_cast<DWORD>((startup_url.size() + 1) * sizeof(wchar_t));
@@ -4818,11 +5053,13 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmd_line, int) {
             browsebai::PromptAndInstallMissingRuntimes(startup_scan, nullptr, rt_msg);
         }
     }
-    browsebai::BrowserWindow app;
     int code = 0;
-    if (app.Create(hInst, startup_url, skip_auto_update)) {
-        code = app.RunLoop();
+    if (browsebai::OpenInProcessWindow(hInst, startup_url, skip_auto_update)) {
+        code = browsebai::RunAppMessageLoop();
     }
+    browsebai::ShutdownGlobalWorkers();
+    browsebai::TabManager::ReleaseSharedEnvironment();
+    browsebai::ReleaseSharedD2DFactories();
     CoUninitialize();
     browsebai::ReleaseSingleInstanceMutex();
     browsebai::g_appJob = nullptr;

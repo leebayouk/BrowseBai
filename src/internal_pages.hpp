@@ -64,8 +64,28 @@ struct UiDownloadEntry {
     int64_t eta_seconds = -1;
 };
 
+struct UiTaskTabEntry {
+    int tab_index = 0;
+    int tab_id = 0;
+    std::string title;
+    std::string host;
+    bool active = false;
+    bool is_protected = false;
+    bool suspended = false;
+    bool discarded = false;
+    bool is_private = false;
+    bool audible = false;
+};
+
+struct UiProcessEntry {
+    uint32_t pid = 0;
+    std::string kind;
+    uint64_t ram_mb = 0;
+    bool can_kill = false;
+};
+
 struct UiPageSnapshot {
-    std::string app_version = "2.9.0";
+    std::string app_version = "3.0.0";
     std::string search_engine = "google";
     std::string custom_search_url;
     std::string accent_color = "cyan";
@@ -104,6 +124,9 @@ struct UiPageSnapshot {
     std::vector<UiDownloadEntry> downloads;
     std::vector<UiPermissionEntry> permissions;
     std::vector<UiMediaTabEntry> media_tabs;
+    std::vector<UiTaskTabEntry> task_tabs;
+    std::vector<UiProcessEntry> processes;
+    size_t open_windows = 1;
     std::vector<std::string> shield_whitelist;
     std::vector<std::string> custom_ad_domains;
     std::vector<std::string> never_sleep_sites;

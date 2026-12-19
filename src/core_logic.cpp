@@ -185,7 +185,8 @@ std::string_view GetSearchEngineName(std::string_view engine_id) {
 bool IsInternalPageUrl(std::string_view url) {
     const std::string lower = ToLowerAscii(Trim(url));
     return lower == kNewTabUrl || lower == kSettingsUrl || lower == kBookmarksUrl ||
-           lower == kHistoryUrl || lower == kExtensionsUrl || lower == kDownloadsUrl;
+           lower == kHistoryUrl || lower == kExtensionsUrl || lower == kDownloadsUrl ||
+           lower == kTasksUrl;
 }
 
 std::string NormalizeAddressInput(std::string_view raw_input, std::string_view search_template) {
@@ -2766,6 +2767,93 @@ std::string NormalizeTabGroupName(std::string_view raw_name) {
     std::string s = Trim(raw_name);
     if (s.size() > 24) s.resize(24);
     return Trim(s);
+}
+
+
+bool IsBlockedAdOrTrackerHost(std::string_view req_host, std::string_view page_host) {
+    if (req_host.empty()) return false;
+    if (!page_host.empty()) {
+        bool has_upper = false;
+        for (char c : page_host) {
+            if (c >= 'A' && c <= 'Z') { has_upper = true; break; }
+        }
+        if (!has_upper) {
+            if (req_host == page_host || ExtractRegistrableTail(req_host) == ExtractRegistrableTail(page_host)) {
+                return false;
+            }
+        } else {
+            const std::string page_l = ToLowerAscii(page_host);
+            if (req_host == page_l || ExtractRegistrableTail(req_host) == ExtractRegistrableTail(page_l)) {
+                return false;
+            }
+        }
+    }
+    const auto& blocked = AdTrackerDomainSet();
+    std::string_view sv(req_host);
+    while (true) {
+        if (blocked.contains(sv)) return true;
+        const size_t dot = sv.find('.');
+        if (dot == std::string_view::npos) break;
+        sv.remove_prefix(dot + 1);
+    }
+    return false;
+}
+
+bool IsCustomBlockedHost(std::string_view req_host, std::string_view page_host,
+                         const std::unordered_set<std::string>& custom_domains) {
+    if (req_host.empty() || custom_domains.empty()) return false;
+    if (!page_host.empty()) {
+        const std::string page_l = ToLowerAscii(page_host);
+        if (req_host == page_l) return false;
+    }
+    std::string_view sv(req_host);
+    while (true) {
+        if (custom_domains.contains(std::string(sv))) return true;
+        const size_t dot = sv.find('.');
+        if (dot == std::string_view::npos) break;
+        sv.remove_prefix(dot + 1);
+    }
+    return false;
+}
+
+bool ShouldPaintRegion(int reg_left, int reg_top, int reg_right, int reg_bottom, const int dirty_ltrb[4]) {
+    if (!dirty_ltrb) return true;
+    const int dl = dirty_ltrb[0];
+    const int dt = dirty_ltrb[1];
+    const int dr = dirty_ltrb[2];
+    const int db = dirty_ltrb[3];
+    if (dr <= dl || db <= dt) return true;
+    return !(reg_right <= dl || reg_left >= dr || reg_bottom <= dt || reg_top >= db);
+}
+
+std::string_view FormatProcessKindLabel(int kind_code) {
+    switch (kind_code) {
+        case 0: return "Browser";
+        case 1: return "Renderer";
+        case 2: return "Utility";
+        case 3: return "Sandbox Helper";
+        case 4: return "GPU";
+        case 5: return "PPAPI Plugin";
+        case 6: return "PPAPI Broker";
+        default: return "Helper";
+    }
+}
+
+size_t ClampDroppedUrlFileBytes(size_t file_size) {
+    constexpr size_t kMaxUrlShortcutBytes = 16384;
+    return std::min<size_t>(file_size, kMaxUrlShortcutBytes);
+}
+
+std::string EscapeCommandLineArg(std::string_view arg) {
+    std::string out;
+    out.reserve(arg.size() + 4);
+    out.push_back('"');
+    for (char c : arg) {
+        if (c == '"' || c == '\r' || c == '\n') continue;
+        out.push_back(c);
+    }
+    out.push_back('"');
+    return out;
 }
 
 } // namespace browsebai

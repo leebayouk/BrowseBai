@@ -8,6 +8,7 @@
 #include <cctype>
 #include <cstdio>
 #include <fstream>
+#include <mutex>
 #include <sstream>
 
 namespace browsebai {
@@ -249,6 +250,8 @@ AppConfig LoadConfig() {
 }
 
 void SaveConfig(const AppConfig& cfg) {
+    static std::mutex s_saveMutex;
+    std::lock_guard<std::mutex> lk(s_saveMutex);
     const auto dir = GetAppDataDir();
     const auto tmp = dir / L"config.ini.tmp";
     const auto dst = dir / L"config.ini";

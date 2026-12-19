@@ -1,4 +1,6 @@
 #include "tab_manager.hpp"
+#include "bg_worker.hpp"
+#include <psapi.h>
 #include "core_logic.hpp"
 #include "extension_store.hpp"
 
@@ -110,6 +112,7 @@ std::wstring InternalTitleForUrl(const std::wstring& url) {
     if (url == kHistoryUrlW) return L"History";
     if (url == kExtensionsUrlW) return L"Extensions";
     if (url == kDownloadsUrlW) return L"Downloads";
+    if (url == kTasksUrlW) return L"Task Manager";
     return L"New Tab";
 }
 
@@ -168,6 +171,46 @@ bool DecodePngStreamToPbgra(IStream* stream, uint32_t& out_w, uint32_t& out_h, s
     out_w = w;
     out_h = h;
     return true;
+}
+
+bool ReadStreamBytes(IStream* stream, std::vector<uint8_t>& out_bytes) {
+    out_bytes.clear();
+    if (!stream) return false;
+    LARGE_INTEGER zero{};
+    stream->Seek(zero, STREAM_SEEK_SET, nullptr);
+    uint8_t chunk[4096];
+    ULONG read = 0;
+    constexpr size_t kMaxFaviconBytes = 512 * 1024;
+    while (SUCCEEDED(stream->Read(chunk, sizeof(chunk), &read)) && read > 0) {
+        if (out_bytes.size() + read > kMaxFaviconBytes) return false;
+        out_bytes.insert(out_bytes.end(), chunk, chunk + read);
+    }
+    return !out_bytes.empty();
+}
+
+bool DecodePngBytesToPbgra(const std::vector<uint8_t>& bytes, uint32_t& out_w, uint32_t& out_h, std::vector<uint8_t>& out_bgra) {
+    out_w = out_h = 0;
+    out_bgra.clear();
+    if (bytes.empty()) return false;
+    IWICImagingFactory* wic = GetSharedWicFactory();
+    if (!wic) return false;
+    ComPtr<IWICStream> wstream;
+    if (FAILED(wic->CreateStream(&wstream)) || !wstream) return false;
+    if (FAILED(wstream->InitializeFromMemory(const_cast<BYTE*>(bytes.data()), static_cast<DWORD>(bytes.size())))) {
+        return false;
+    }
+    return DecodePngStreamToPbgra(wstream.Get(), out_w, out_h, out_bgra);
+}
+
+struct SharedWebViewEnvState {
+    ComPtr<ICoreWebView2Environment> env;
+    bool initializing = false;
+    std::vector<std::function<void(ICoreWebView2Environment*)>> waiters;
+};
+
+SharedWebViewEnvState& GetSharedWebViewEnv() {
+    static SharedWebViewEnvState s_state;
+    return s_state;
 }
 
 } // namespace
@@ -281,9 +324,13 @@ void TabManager::Initialize(std::function<void(bool sync_url_bar)> on_state_chan
                             std::function<void(int tab_id)> on_tab_closed,
                             std::function<void()> on_config_dirty,
                             std::function<void(const std::string& ext_id, ExtensionStoreKind store)> on_crx_download,
-                            const std::wstring& startup_url) {
+                            const std::wstring& startup_url,
+                            bool initial_private,
+                            std::unique_ptr<BrowserTab> adopted_tab,
+                            std::function<void(int tab_id, uint32_t w, uint32_t h, std::vector<uint8_t>&& bgra)> on_favicon_ready) {
     m_startupUrl = startup_url;
     m_onCrxDownload = std::move(on_crx_download);
+    m_onFaviconReady = std::move(on_favicon_ready);
     m_onStateChanged = std::move(on_state_changed);
     m_onFullscreenChanged = std::move(on_fullscreen_changed);
     m_onAccelerator = std::move(on_accelerator);
@@ -309,8 +356,18 @@ void TabManager::Initialize(std::function<void(bool sync_url_bar)> on_state_chan
 
     // Cold-launch optimization: if opening the default start page, render natively in Direct2D
     // and defer WebView2 environment creation until the user navigates to a real web or HTML internal page.
-    if (!m_startupUrl.empty()) {
-        CreateTab(m_startupUrl, true, false);
+    if (adopted_tab) {
+        if (auto& shared = GetSharedWebViewEnv(); shared.env) {
+            m_env = shared.env;
+            m_envReady = true;
+        }
+        AdoptTab(std::move(adopted_tab));
+        if (!m_envReady) EnsureEnvironmentInitialized();
+    } else if (!m_startupUrl.empty()) {
+        CreateTab(m_startupUrl, true, initial_private);
+        EnsureEnvironmentInitialized();
+    } else if (initial_private) {
+        CreateTab(m_config.home_url, true, true);
         EnsureEnvironmentInitialized();
     } else if (m_config.restore_session && !m_config.session_tabs.empty()) {
         for (size_t i = 0; i < m_config.session_tabs.size(); ++i) {
@@ -323,9 +380,54 @@ void TabManager::Initialize(std::function<void(bool sync_url_bar)> on_state_chan
     }
 }
 
+void TabManager::ReleaseSharedEnvironment() {
+    auto& shared = GetSharedWebViewEnv();
+    shared.waiters.clear();
+    shared.initializing = false;
+    shared.env.Reset();
+}
+
 void TabManager::EnsureEnvironmentInitialized() {
     if (m_envReady || m_envInitializing) return;
+
+    auto on_ready = [this, alive = m_alive](ICoreWebView2Environment* env) {
+        if (!alive->load(std::memory_order_acquire)) return;
+        m_envInitializing = false;
+        if (!env) {
+            MessageBoxW(m_hwnd,
+                        L"Microsoft Edge WebView2 Runtime was not found. Please install the Evergreen WebView2 Runtime.",
+                        L"BrowseBai", MB_ICONERROR | MB_OK);
+            return;
+        }
+        m_env = env;
+        m_envReady = true;
+
+        for (auto& tab : m_tabs) {
+            if (tab && !tab->controller && !tab->is_suspended && !tab->is_native_start) {
+                AttachWebViewToTab(tab->id);
+            }
+        }
+        if (m_pendingExtPopup.active) {
+            auto p = std::move(m_pendingExtPopup);
+            m_pendingExtPopup = {};
+            if (!p.flyout_kind.empty()) {
+                OpenToolbarFlyout(p.hInst, p.anchor_x, p.anchor_y, p.flyout_kind, p.dpi_scale);
+            } else {
+                OpenExtensionPopup(p.hInst, p.anchor_x, p.anchor_y, p.ext_id, p.ext_name, p.ext_enabled, p.url, p.dpi_scale);
+            }
+        }
+    };
+
+    auto& shared = GetSharedWebViewEnv();
+    if (shared.env) {
+        on_ready(shared.env.Get());
+        return;
+    }
+
     m_envInitializing = true;
+    shared.waiters.push_back(std::move(on_ready));
+    if (shared.initializing) return;
+    shared.initializing = true;
 
     auto options = Microsoft::WRL::Make<CoreWebView2EnvironmentOptions>();
     options->put_AdditionalBrowserArguments(
@@ -336,7 +438,7 @@ void TabManager::EnsureEnvironmentInitialized() {
 
     ComPtr<ICoreWebView2EnvironmentOptions2> options2;
     if (SUCCEEDED(options.As(&options2)) && options2) {
-        options2->put_ExclusiveUserDataFolderAccess(TRUE);
+        options2->put_ExclusiveUserDataFolderAccess(FALSE);
     }
     ComPtr<ICoreWebView2EnvironmentOptions3> options3;
     if (SUCCEEDED(options.As(&options3)) && options3) {
@@ -348,37 +450,21 @@ void TabManager::EnsureEnvironmentInitialized() {
     }
 
     const auto profile_dir = GetAppDataDir() / L"Profile";
-    auto alive = m_alive;
     CreateCoreWebView2EnvironmentWithOptions(
         nullptr,
         profile_dir.c_str(),
         options.Get(),
         Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>(
-            [this, alive](HRESULT result, ICoreWebView2Environment* env) -> HRESULT {
-                if (!alive->load(std::memory_order_acquire)) return S_OK;
-                m_envInitializing = false;
-                if (FAILED(result) || !env) {
-                    MessageBoxW(m_hwnd,
-                                L"Microsoft Edge WebView2 Runtime was not found. Please install the Evergreen WebView2 Runtime.",
-                                L"BrowseBai", MB_ICONERROR | MB_OK);
-                    return result;
+            [](HRESULT result, ICoreWebView2Environment* env) -> HRESULT {
+                auto& sh = GetSharedWebViewEnv();
+                sh.initializing = false;
+                if (SUCCEEDED(result) && env) {
+                    sh.env = env;
                 }
-                m_env = env;
-                m_envReady = true;
-
-                for (auto& tab : m_tabs) {
-                    if (tab && !tab->controller && !tab->is_suspended && !tab->is_native_start) {
-                        AttachWebViewToTab(tab->id);
-                    }
-                }
-                if (m_pendingExtPopup.active) {
-                    auto p = std::move(m_pendingExtPopup);
-                    m_pendingExtPopup = {};
-                    if (!p.flyout_kind.empty()) {
-                        OpenToolbarFlyout(p.hInst, p.anchor_x, p.anchor_y, p.flyout_kind, p.dpi_scale);
-                    } else {
-                        OpenExtensionPopup(p.hInst, p.anchor_x, p.anchor_y, p.ext_id, p.ext_name, p.ext_enabled, p.url, p.dpi_scale);
-                    }
+                auto callbacks = std::move(sh.waiters);
+                sh.waiters.clear();
+                for (auto& cb : callbacks) {
+                    if (cb) cb(sh.env.Get());
                 }
                 return S_OK;
             }).Get());
@@ -641,16 +727,26 @@ void TabManager::FetchFaviconForTab(int tab_id) {
         Callback<ICoreWebView2GetFaviconCompletedHandler>(
             [this, alive, tab_id](HRESULT err, IStream* stream) -> HRESULT {
                 if (!alive->load(std::memory_order_acquire) || FAILED(err) || !stream) return S_OK;
-                BrowserTab* t = FindTabById(tab_id);
-                if (!t) return S_OK;
-                uint32_t w = 0, h = 0;
-                std::vector<uint8_t> pixels;
-                if (DecodePngStreamToPbgra(stream, w, h, pixels)) {
-                    t->favicon.width = w;
-                    t->favicon.height = h;
-                    t->favicon.bgra = std::move(pixels);
-                    t->favicon.generation = ++m_faviconGen;
-                    NotifyChanged(false);
+                if (m_onFaviconReady) {
+                    std::vector<uint8_t> png_bytes;
+                    if (!ReadStreamBytes(stream, png_bytes)) return S_OK;
+                    auto cb = m_onFaviconReady;
+                    GlobalBgWorker().Enqueue([alive, tab_id, bytes = std::move(png_bytes), cb = std::move(cb)]() {
+                        if (!alive->load(std::memory_order_acquire)) return;
+                        uint32_t w = 0, h = 0;
+                        std::vector<uint8_t> pixels;
+                        if (DecodePngBytesToPbgra(bytes, w, h, pixels) && alive->load(std::memory_order_acquire)) {
+                            cb(tab_id, w, h, std::move(pixels));
+                        }
+                    });
+                } else {
+                    BrowserTab* t = FindTabById(tab_id);
+                    if (!t) return S_OK;
+                    uint32_t w = 0, h = 0;
+                    std::vector<uint8_t> pixels;
+                    if (DecodePngStreamToPbgra(stream, w, h, pixels)) {
+                        ApplyDecodedFavicon(tab_id, w, h, std::move(pixels));
+                    }
                 }
                 return S_OK;
             }).Get());
@@ -752,7 +848,7 @@ void TabManager::ApplyAdShieldFilters(BrowserTab& tab, bool enable) {
 void TabManager::SyncAdShieldFilters() {
     for (auto& tab : m_tabs) {
         if (tab && tab->webview) {
-            ApplyAdShieldFilters(*tab, m_config.ad_shield_enabled);
+            SyncAdShieldForTab(*tab);
         }
     }
 }
@@ -973,20 +1069,28 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
                         if (FAILED(args->get_Request(&req)) || !req) return S_OK;
                         LPWSTR uri_raw = nullptr;
                         if (FAILED(req->get_Uri(&uri_raw)) || !uri_raw) return S_OK;
+                        const std::wstring_view wsv(uri_raw);
+                        if (wsv.starts_with(L"data:") || wsv.starts_with(L"blob:") ||
+                            wsv.starts_with(L"browsebai://") || wsv.starts_with(L"chrome-extension://")) {
+                            CoTaskMemFree(uri_raw);
+                            return S_OK;
+                        }
                         const std::string req_url = WideToUtf8(uri_raw);
                         CoTaskMemFree(uri_raw);
 
-                        if (m_config.custom_ad_domains.empty() && IsSameOriginHost(req_url, page_host)) {
+                        const std::string req_host = ExtractHost(req_url);
+                        if (req_host.empty()) return S_OK;
+                        if (m_config.custom_ad_domains.empty() && !page_host.empty() && req_host == page_host) {
                             return S_OK;
                         }
 
-                        if (IsBlockedAdOrTrackerUrl(req_url, page_host) || IsCustomBlockedUrl(req_url, page_host, m_config.custom_ad_domains)) {
+                        if (IsBlockedAdOrTrackerHost(req_host, page_host) || IsCustomBlockedHost(req_host, page_host, m_config.custom_ad_domains)) {
                             ComPtr<ICoreWebView2WebResourceResponse> empty_resp;
                             if (SUCCEEDED(m_env->CreateWebResourceResponse(
                                     nullptr, 204, L"Blocked", L"Content-Type: text/plain", &empty_resp)) && empty_resp) {
                                 args->put_Response(empty_resp.Get());
                                 ++t->blocked_count;
-                                const std::string blk_host = ExtractHost(req_url);
+                                const std::string& blk_host = req_host;
                                 if (!blk_host.empty() && t->blocked_domains.size() < 20 &&
                                     std::find(t->blocked_domains.begin(), t->blocked_domains.end(), blk_host) == t->blocked_domains.end()) {
                                     t->blocked_domains.push_back(blk_host);
@@ -1142,6 +1246,10 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
                         if (!alive->load(std::memory_order_acquire)) return S_OK;
                         COREWEBVIEW2_PROCESS_FAILED_KIND kind{};
                         args->get_ProcessFailedKind(&kind);
+                        if (kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED) {
+                            HandleBrowserProcessCrash();
+                            return S_OK;
+                        }
                         if (kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED ||
                             kind == COREWEBVIEW2_PROCESS_FAILED_KIND_FRAME_RENDER_PROCESS_EXITED ||
                             kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE) {
@@ -1482,6 +1590,7 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
                                 args->put_Cancel(TRUE);
                                 t->url = u;
                                 t->cached_page_host.clear();
+                                SyncAdShieldForTab(*t);
                                 NavigateTabToCurrentUrl(t);
                                 NotifyChanged(true);
                                 return S_OK;
@@ -1506,6 +1615,7 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
                                 t->url = u;
                                 t->is_internal_page = false;
                                 t->cached_page_host = ExtractHost(u8);
+                                SyncAdShieldForTab(*t);
                             }
                         }
                         t->is_navigating = true;
@@ -1998,6 +2108,7 @@ void TabManager::CheckIdleSuspension() {
 void TabManager::ApplyBackgroundEcoQoS(bool enable_eco) {
 #ifdef PROCESS_POWER_THROTTLING_EXECUTION_SPEED
     if (!m_env) return;
+    if (enable_eco && HasProtectedOrAudibleLiveTab()) return;
     ComPtr<ICoreWebView2Environment8> env8;
     if (FAILED(m_env.As(&env8)) || !env8) return;
     ComPtr<ICoreWebView2ProcessInfoCollection> infos;
@@ -3910,6 +4021,185 @@ bool TabManager::SleepTab(int index) {
         return true;
     }
     return false;
+}
+
+
+void TabManager::SyncAdShieldForTab(BrowserTab& tab) {
+    const bool whitelisted = !tab.cached_page_host.empty() && m_config.shield_whitelist.contains(tab.cached_page_host);
+    const bool want = m_config.ad_shield_enabled && !tab.is_internal_page && !tab.is_native_start && !whitelisted;
+    ApplyAdShieldFilters(tab, want);
+}
+
+void TabManager::HandleBrowserProcessCrash() {
+    ReleaseSharedEnvironment();
+    m_env.Reset();
+    m_envReady = false;
+    m_envInitializing = false;
+    m_browserPid = 0;
+    DestroyPooledFlyout();
+    EvictStalePooledController(true);
+    for (auto& tab : m_tabs) {
+        if (!tab) continue;
+        tab->tokens = {};
+        tab->ad_filter_attached = false;
+        tab->controller.Reset();
+        tab->webview.Reset();
+        if (!tab->is_native_start) {
+            tab->is_discarded = true;
+            tab->is_suspended = false;
+        }
+    }
+    if (auto* act = ActiveTab(); act && !act->is_native_start) {
+        act->is_discarded = false;
+        EnsureEnvironmentInitialized();
+    }
+    NotifyChanged(true);
+    PushSnapshotToInternalTabs();
+}
+
+std::unique_ptr<BrowserTab> TabManager::DetachTab(int index) {
+    if (m_tabs.size() <= 1 || index < 0 || index >= static_cast<int>(m_tabs.size())) return nullptr;
+    auto tab = std::move(m_tabs[static_cast<size_t>(index)]);
+    if (!tab) return nullptr;
+    const int old_id = tab->id;
+    const bool was_fs = tab->contains_fullscreen;
+    if (old_id == m_splitTabId) m_splitTabId = -1;
+    ApplyAdShieldFilters(*tab, false);
+    UnregisterTabTokens(*tab);
+    if (tab->controller) {
+        tab->controller->put_IsVisible(FALSE);
+    }
+    std::erase(m_mruTabIds, old_id);
+    m_tabs.erase(m_tabs.begin() + index);
+    if (m_onTabClosed) m_onTabClosed(old_id);
+    if (was_fs && m_onFullscreenChanged) m_onFullscreenChanged(false);
+    m_activeIndex = ComputeActiveIndexAfterClose(m_activeIndex, index, static_cast<int>(m_tabs.size()));
+    if (m_activeIndex >= 0 && m_activeIndex < static_cast<int>(m_tabs.size())) {
+        ActivateTab(m_activeIndex);
+    }
+    return tab;
+}
+
+int TabManager::AdoptTab(std::unique_ptr<BrowserTab> tab) {
+    if (!tab) return -1;
+    tab->id = m_nextTabId++;
+    tab->parent_tab_id = -1;
+    tab->last_active_ms = GetTickCount64();
+    const int new_id = tab->id;
+    ComPtr<ICoreWebView2Controller> live_ctrl = tab->controller;
+    m_tabs.push_back(std::move(tab));
+    const int idx = static_cast<int>(m_tabs.size()) - 1;
+    m_activeIndex = idx;
+    m_mruTabIds.push_back(new_id);
+    if (live_ctrl) {
+        live_ctrl->put_ParentWindow(m_hwnd);
+        ConfigureAttachedController(new_id, live_ctrl.Get(), true);
+        live_ctrl->put_IsVisible(TRUE);
+        LayoutVisibleControllers();
+    } else if (!m_tabs[static_cast<size_t>(idx)]->is_native_start) {
+        if (m_envReady) AttachWebViewToTab(new_id);
+        else EnsureEnvironmentInitialized();
+    }
+    NotifyChanged(true);
+    return new_id;
+}
+
+void TabManager::ApplyDecodedFavicon(int tab_id, uint32_t w, uint32_t h, std::vector<uint8_t>&& bgra) {
+    BrowserTab* t = FindTabById(tab_id);
+    if (!t || w == 0 || h == 0 || bgra.empty()) return;
+    t->favicon.width = w;
+    t->favicon.height = h;
+    t->favicon.bgra = std::move(bgra);
+    t->favicon.generation = ++m_faviconGen;
+    NotifyChanged(false);
+}
+
+bool TabManager::HasProtectedOrAudibleLiveTab() const {
+    for (const auto& t : m_tabs) {
+        if (!t || t->is_suspended || t->is_discarded || !t->webview) continue;
+        if (t->is_playing_audio || IsTabProtectedFromSleep(t.get())) return true;
+    }
+    return false;
+}
+
+std::vector<UiProcessEntry> TabManager::CollectProcessList() const {
+    std::vector<UiProcessEntry> out;
+    auto read_mb = [](DWORD pid) -> uint64_t {
+        HANDLE hp = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ, FALSE, pid);
+        if (!hp) return 0;
+        PROCESS_MEMORY_COUNTERS_EX pmc{};
+        pmc.cb = sizeof(pmc);
+        uint64_t mb = 0;
+        if (K32GetProcessMemoryInfo(hp, reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&pmc), sizeof(pmc))) {
+            mb = static_cast<uint64_t>(pmc.WorkingSetSize / (1024ULL * 1024ULL));
+        }
+        CloseHandle(hp);
+        return mb;
+    };
+    {
+        PROCESS_MEMORY_COUNTERS_EX pmc{};
+        pmc.cb = sizeof(pmc);
+        uint64_t host_mb = 0;
+        if (K32GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&pmc), sizeof(pmc))) {
+            host_mb = static_cast<uint64_t>(pmc.WorkingSetSize / (1024ULL * 1024ULL));
+        }
+        out.push_back({static_cast<uint32_t>(GetCurrentProcessId()), "BrowseBai Host", host_mb, false});
+    }
+    if (!m_env) return out;
+    ComPtr<ICoreWebView2Environment8> env8;
+    if (FAILED(m_env.As(&env8)) || !env8) return out;
+    ComPtr<ICoreWebView2ProcessInfoCollection> infos;
+    if (FAILED(env8->GetProcessInfos(&infos)) || !infos) return out;
+    UINT32 count = 0;
+    if (FAILED(infos->get_Count(&count))) return out;
+    for (UINT32 i = 0; i < count; ++i) {
+        ComPtr<ICoreWebView2ProcessInfo> info;
+        if (FAILED(infos->GetValueAtIndex(i, &info)) || !info) continue;
+        COREWEBVIEW2_PROCESS_KIND kind{};
+        INT32 pid = 0;
+        if (SUCCEEDED(info->get_Kind(&kind)) && SUCCEEDED(info->get_ProcessId(&pid)) && pid > 0) {
+            const int kcode = static_cast<int>(kind);
+            const bool can_kill = (kind != COREWEBVIEW2_PROCESS_KIND_BROWSER);
+            out.push_back({
+                static_cast<uint32_t>(pid),
+                std::string(FormatProcessKindLabel(kcode)),
+                read_mb(static_cast<DWORD>(pid)),
+                can_kill
+            });
+        }
+    }
+    return out;
+}
+
+bool TabManager::TerminateProcessByPid(uint32_t pid) {
+    if (pid == 0 || pid == GetCurrentProcessId() || pid == m_browserPid) return false;
+    bool is_owned = false;
+    if (m_env) {
+        ComPtr<ICoreWebView2Environment8> env8;
+        ComPtr<ICoreWebView2ProcessInfoCollection> infos;
+        if (SUCCEEDED(m_env.As(&env8)) && env8 && SUCCEEDED(env8->GetProcessInfos(&infos)) && infos) {
+            UINT32 count = 0;
+            if (SUCCEEDED(infos->get_Count(&count))) {
+                for (UINT32 i = 0; i < count; ++i) {
+                    ComPtr<ICoreWebView2ProcessInfo> info;
+                    INT32 p = 0;
+                    COREWEBVIEW2_PROCESS_KIND k{};
+                    if (SUCCEEDED(infos->GetValueAtIndex(i, &info)) && info &&
+                        SUCCEEDED(info->get_ProcessId(&p)) && SUCCEEDED(info->get_Kind(&k)) &&
+                        static_cast<uint32_t>(p) == pid && k != COREWEBVIEW2_PROCESS_KIND_BROWSER) {
+                        is_owned = true;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    if (!is_owned) return false;
+    HANDLE hp = OpenProcess(PROCESS_TERMINATE, FALSE, pid);
+    if (!hp) return false;
+    const BOOL ok = TerminateProcess(hp, 1);
+    CloseHandle(hp);
+    return ok != FALSE;
 }
 
 } // namespace browsebai

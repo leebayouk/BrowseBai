@@ -82,6 +82,7 @@ std::string TopNavHtml(std::string_view active_key) {
            btn("bookmarks", "browsebai://bookmarks", "Bookmarks") +
            btn("history", "browsebai://history", "History") +
            btn("downloads", "browsebai://downloads", "Downloads") +
+           btn("tasks", "browsebai://tasks", "Tasks") +
            "</nav></header>";
 }
 
@@ -343,7 +344,7 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
       << "<div class='set-pane' data-pane='performance'>"
       << "<section class='card'><h2>Performance &amp; RAM Guard</h2>"
       << "<div class='ram-strip' id='ram-cards'></div>"
-      << "<div class='row set-row'><div><div class='row-title'>Live Memory &amp; Tab State</div><div class='row-desc' id='ram-live-desc'>Calculating live RAM usage...</div></div><div class='actions'><button class='btn danger' onclick=\"send('discard_all_bg')\">Discard All Background</button></div></div>"
+      << "<div class='row set-row'><div><div class='row-title'>Live Memory &amp; Tab State</div><div class='row-desc' id='ram-live-desc'>Calculating live RAM usage...</div></div><div class='actions'><button class='btn' onclick=\"send('nav','browsebai://tasks')\">Task Manager</button><button class='btn danger' onclick=\"send('discard_all_bg')\">Discard All Background</button></div></div>"
       << "<div class='row set-row'><div><div class='row-title'>Memory Mode</div><div class='row-desc'>Balanced keeps a fast pool; Ultra-Light closes idle controllers immediately</div></div><div id='mem-mode-pills' class='pills'></div></div>"
       << "<div class='row set-row'><div><div class='row-title'>Auto-Suspend Idle Background Tabs</div><div class='row-desc'>Stage 1: pauses scripts via TrySuspend while preserving scroll state</div></div><div id='ram-pills' class='pills'></div></div>"
       << "<div class='row set-row'><div><div class='row-title'>Hard Discard Sleeping Tabs</div><div class='row-desc'>Stage 2: closes long-sleeping background WebViews to reclaim 100% renderer RAM</div></div><div id='discard-pills' class='pills'></div></div>"
@@ -735,6 +736,34 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
         j.push_back('}');
     }
     j.push_back(']');
+    j.append(",\"task_tabs\":[");
+    for (size_t i = 0; i < snap.task_tabs.size(); ++i) {
+        if (i) j.push_back(',');
+        const auto& t = snap.task_tabs[i];
+        j.append("{\"tab_index\":"); j.append(std::to_string(t.tab_index));
+        j.append(",\"tab_id\":"); j.append(std::to_string(t.tab_id));
+        j.append(",\"title\":"); append_str(t.title);
+        j.append(",\"host\":"); append_str(t.host);
+        j.append(",\"active\":"); append_bool(t.active);
+        j.append(",\"is_protected\":"); append_bool(t.is_protected);
+        j.append(",\"suspended\":"); append_bool(t.suspended);
+        j.append(",\"discarded\":"); append_bool(t.discarded);
+        j.append(",\"is_private\":"); append_bool(t.is_private);
+        j.append(",\"audible\":"); append_bool(t.audible);
+        j.push_back('}');
+    }
+    j.push_back(']');
+    j.append(",\"processes\":[");
+    for (size_t i = 0; i < snap.processes.size(); ++i) {
+        if (i) j.push_back(',');
+        const auto& p = snap.processes[i];
+        j.append("{\"pid\":"); j.append(std::to_string(p.pid));
+        j.append(",\"kind\":"); append_str(p.kind);
+        j.append(",\"ram_mb\":"); j.append(std::to_string(p.ram_mb));
+        j.append(",\"can_kill\":"); append_bool(p.can_kill);
+        j.push_back('}');
+    }
+    j.push_back(']');
     j.append(",\"never_sleep_sites\":[");
     for (size_t i = 0; i < snap.never_sleep_sites.size(); ++i) {
         if (i) j.push_back(',');
@@ -763,6 +792,7 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
     j.append(",\"suspended_tabs\":"); append_u64(snap.suspended_tabs);
     j.append(",\"discarded_tabs\":"); append_u64(snap.discarded_tabs);
     j.append(",\"total_ram_mb\":"); append_u64(snap.total_ram_mb);
+    j.append(",\"open_windows\":"); j.append(std::to_string(snap.open_windows));
     j.append(",\"update_status\":"); append_str(snap.update_status);
     j.append(",\"update_available\":"); append_bool(snap.update_available);
     j.append(",\"update_in_progress\":"); append_bool(snap.update_in_progress);
@@ -884,12 +914,69 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
     return j;
 }
 
+
+std::string BuildTasksPage(const UiPageSnapshot& snap) {
+    std::ostringstream h;
+    h << "<!doctype html><html lang='en'><head><meta charset='utf-8'><title>Task Manager - BrowseBai</title><style>"
+      << kSharedCss << "</style></head><body>"
+      << TopNavHtml("tasks")
+      << "<main class='container'>"
+      << "<section class='card'><div style='display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap'>"
+      << "<div><h2 style='margin-bottom:4px'>BrowseBai Task Manager</h2><div class='row-desc' id='tm-summary'>Live tabs and WebView2 engine processes</div></div>"
+      << "<div class='actions'><button class='btn' onclick=\"send('refresh_tasks')\">Refresh</button>"
+      << "<button class='btn primary' onclick=\"send('trim_ram_now')\">Trim RAM Now</button></div></div>"
+      << "<div class='ram-strip' id='tm-kpis' style='margin-top:12px'></div></section>"
+      << "<section class='card'><h2>Open Tabs (Current Window)</h2><div id='tm-tabs' class='list'></div></section>"
+      << "<section class='card'><h2>Browser &amp; WebView2 Processes</h2><div id='tm-procs' class='list'></div></section>"
+      << "</main>" << SharedBridgeScript(snap) << R"JS(<script>
+function renderPage(){
+  const tabs=STATE.task_tabs||[];
+  const procs=STATE.processes||[];
+  const kpiEl=document.getElementById('tm-kpis');
+  if(kpiEl){
+    kpiEl.innerHTML=`<div class='ram-card'><div class='ram-val'>${STATE.total_ram_mb||0} MB</div><div class='ram-lbl'>Total Working Set</div></div>`
+      +`<div class='ram-card'><div class='ram-val'>${tabs.length}</div><div class='ram-lbl'>Window Tabs</div></div>`
+      +`<div class='ram-card'><div class='ram-val'>${procs.length}</div><div class='ram-lbl'>Engine Processes</div></div>`
+      +`<div class='ram-card'><div class='ram-val'>${STATE.open_windows||1}</div><div class='ram-lbl'>Open Windows</div></div>`;
+  }
+  const tEl=document.getElementById('tm-tabs');
+  if(tEl){
+    tEl.innerHTML=tabs.length?tabs.map(t=>{
+      const badges=[];
+      if(t.active) badges.push('Active');
+      if(t.is_protected) badges.push('Protected');
+      if(t.is_private) badges.push('InPrivate');
+      if(t.audible) badges.push('Audio');
+      if(t.discarded) badges.push('Discarded');
+      else if(t.suspended) badges.push('Sleeping');
+      const sub=(t.host||'Internal Page')+(badges.length?(' · '+badges.join(' · ')):'');
+      return `<div class='row'><div class='row-main'><div class='row-title'>${esc(t.title||'New Tab')}</div><div class='row-desc'>${esc(sub)}</div></div>`
+        +`<div class='actions'>`
+        +`<button class='btn' onclick="send('jump_tab','${t.tab_index}')">Focus</button>`
+        +(!t.active&&!t.suspended&&!t.discarded?`<button class='btn' onclick="send('sleep_tab','${t.tab_index}')">Sleep</button>`:'')
+        +(t.host?`<button class='btn ${t.is_protected?'primary':''}' onclick="send('toggle_tab_protect','${t.tab_index}')">${t.is_protected?'Protected':'Protect'}</button>`:'')
+        +`<button class='btn danger' onclick="send('close_tab_idx','${t.tab_index}')">Close</button></div></div>`;
+    }).join(''):`<div class='empty'>No tabs open.</div>`;
+  }
+  const pEl=document.getElementById('tm-procs');
+  if(pEl){
+    pEl.innerHTML=procs.length?procs.map(p=>`<div class='row'><div class='row-main'><div class='row-title'>${esc(p.kind)} <span style='color:var(--muted);font-weight:500'>PID ${p.pid}</span></div><div class='row-desc'>Working Set: ${p.ram_mb} MB</div></div>`
+      +`<div class='actions'>`+(p.can_kill?`<button class='btn danger' onclick="send('kill_process','${p.pid}')">End Process</button>`:`<span class='row-desc'>Core</span>`)+`</div></div>`).join('')
+      :`<div class='empty'>No WebView2 engine processes active yet.</div>`;
+  }
+}
+renderPage();
+</script></body></html>)JS";
+    return h.str();
+}
+
 std::string BuildInternalPageHtml(std::string_view internal_url, const UiPageSnapshot& snap) {
     if (internal_url == kSettingsUrl) return BuildSettingsPage(snap);
     if (internal_url == kBookmarksUrl) return BuildBookmarksPage(snap);
     if (internal_url == kHistoryUrl) return BuildHistoryPage(snap);
     if (internal_url == kExtensionsUrl) return BuildExtensionsPage(snap);
     if (internal_url == kDownloadsUrl) return BuildDownloadsPage(snap);
+    if (internal_url == kTasksUrl) return BuildTasksPage(snap);
     return BuildNewTabPage(snap);
 }
 

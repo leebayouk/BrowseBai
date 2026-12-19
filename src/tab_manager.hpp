@@ -144,7 +144,10 @@ public:
                     std::function<void(int tab_id)> on_tab_closed,
                     std::function<void()> on_config_dirty,
                     std::function<void(const std::string& ext_id, ExtensionStoreKind store)> on_crx_download,
-                    const std::wstring& startup_url = L"");
+                    const std::wstring& startup_url = L"",
+                    bool initial_private = false,
+                    std::unique_ptr<BrowserTab> adopted_tab = nullptr,
+                    std::function<void(int tab_id, uint32_t w, uint32_t h, std::vector<uint8_t>&& bgra)> on_favicon_ready = nullptr);
 
     int CreateTab(const std::wstring& initial_url, bool activate = true, bool is_private = false, bool lazy = false);
     int OpenOrFocusInternalTab(const std::wstring& internal_url);
@@ -153,6 +156,13 @@ public:
     void ActivateTab(int index);
     bool CycleMruTab(bool reverse);
     void MoveTab(int from_index, int to_index, bool notify = true);
+    std::unique_ptr<BrowserTab> DetachTab(int index);
+    int AdoptTab(std::unique_ptr<BrowserTab> tab);
+    void ApplyDecodedFavicon(int tab_id, uint32_t w, uint32_t h, std::vector<uint8_t>&& bgra);
+    bool HasProtectedOrAudibleLiveTab() const;
+    std::vector<UiProcessEntry> CollectProcessList() const;
+    bool TerminateProcessByPid(uint32_t pid);
+    static void ReleaseSharedEnvironment();
     void NavigateActive(const std::wstring& raw_input);
     void GoBack();
     void GoForward();
@@ -292,6 +302,8 @@ private:
     void ConfigureAttachedController(int tab_id, ICoreWebView2Controller* controller, bool skip_initial_navigate = false);
     void OpenTabForNewWindowRequest(ICoreWebView2NewWindowRequestedEventArgs* args, bool is_private, const std::wstring& target_url, int parent_tab_id = -1);
     void ApplyAdShieldFilters(BrowserTab& tab, bool enable);
+    void SyncAdShieldForTab(BrowserTab& tab);
+    void HandleBrowserProcessCrash();
     void ApplySiteDarkMode(BrowserTab& tab);
     void RecycleOrCloseController(BrowserTab& tab);
     void EvictStalePooledController(bool force);
@@ -374,6 +386,7 @@ private:
     std::function<void(int)> m_onTabClosed;
     std::function<void()> m_onConfigDirty;
     std::function<void(const std::string&, ExtensionStoreKind)> m_onCrxDownload;
+    std::function<void(int, uint32_t, uint32_t, std::vector<uint8_t>&&)> m_onFaviconReady;
 };
 
 } // namespace browsebai

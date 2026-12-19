@@ -1,4 +1,5 @@
 #include "app_menu.hpp"
+#include "d2d_shared.hpp"
 #include "config.hpp"
 #include "core_logic.hpp"
 #include "version.hpp"
@@ -245,7 +246,7 @@ void AppMenuPopup::Show(HINSTANCE hInst, HWND owner, int anchor_right_screen_x, 
 
 void AppMenuPopup::EnsureD2D() {
     if (!m_d2dFactory) {
-        D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, m_d2dFactory.GetAddressOf());
+        m_d2dFactory = GetSharedD2DFactory();
     }
     if (!m_roundStroke && m_d2dFactory) {
         D2D1_STROKE_STYLE_PROPERTIES props = D2D1::StrokeStyleProperties(
@@ -253,8 +254,7 @@ void AppMenuPopup::EnsureD2D() {
         m_d2dFactory->CreateStrokeStyle(props, nullptr, 0, m_roundStroke.GetAddressOf());
     }
     if (!m_dwrite) {
-        DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
-                            reinterpret_cast<IUnknown**>(m_dwrite.GetAddressOf()));
+        m_dwrite = GetSharedDWriteFactory();
     }
     const float s = m_state.dpi_scale;
     if (m_dwrite && (!m_labelFmt || std::abs(m_textFmtScale - s) > 0.005f)) {

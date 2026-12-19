@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "core_logic.hpp"
+#include "bg_worker.hpp"
 #include "internal_pages.hpp"
 #include "ui_sounds.hpp"
 #include "runtime_check.hpp"
@@ -820,7 +821,8 @@ int main() {
     assert(ComputeDownloadEtaSeconds(1000, 0, 1000.0) == -1);
 
     // 74. v2.2.0: browsebai://tasks internal page recognition & HTML/JSON rendering
-    assert(!IsInternalPageUrl("browsebai://tasks"));
+    assert(IsInternalPageUrl("browsebai://tasks"));
+    assert(!IsInternalPageUrl("browsebai://unknown"));
     UiPageSnapshot s220;
     s220.custom_download_dir = "D:\\Downloads";
     s220.downloads.push_back({7, "game.zip", "https://example.com/game.zip", 1048576, 4194304, "in_progress", 1048576.0, 3});
@@ -1234,9 +1236,9 @@ int main() {
     // 104. v2.5.0: Version string bumped to 2.5.0 in UiPageSnapshot & Settings page
     {
         UiPageSnapshot s250;
-        assert(s250.app_version == "2.9.0");
+        assert(s250.app_version == "3.0.0");
         const std::string j250 = SerializeSnapshotJson(s250);
-        assert(j250.find("\"app_version\":\"2.9.0\"") != std::string::npos);
+        assert(j250.find("\"app_version\":\"3.0.0\"") != std::string::npos);
     }
 
     // 106. v2.5.0: All 6 toolbar flyouts still emit clean escJsAttr & render()
@@ -1284,7 +1286,7 @@ int main() {
     {
         UiPageSnapshot sp;
         const std::string st252 = BuildInternalPageHtml(kSettingsUrl, sp);
-        assert(st252.find("browsebai://tasks") == std::string::npos);
+        assert(st252.find("browsebai://tasks") != std::string::npos);
         assert(st252.find("switch_workspace") == std::string::npos);
         assert(st252.find("sleep_trim_ram") == std::string::npos);
         const std::string sh252 = BuildToolbarFlyoutHtml("shield", sp);
@@ -1699,6 +1701,86 @@ int main() {
         assert(ClampReorderIndex(6, 9) == 5);
     }
 
-    std::cout << "All BrowseBai v2.9.0 pure-logic tests passed (145 suites).\n";
+    
+    // 150. v3.0.0: BackgroundWorker executes all queued jobs and joins cleanly on Shutdown
+    {
+        std::atomic<int> sum{0};
+        {
+            BackgroundWorker worker(2, false);
+            for (int k = 1; k <= 20; ++k) {
+                assert(worker.Enqueue([&sum, k]() { sum.fetch_add(k, std::memory_order_relaxed); }));
+            }
+            worker.Shutdown();
+            assert(!worker.Enqueue([]() {}));
+        }
+        assert(sum.load() == 210);
+    }
+
+    // 151. v3.0.0: Single-pass Ad Shield host matchers (IsBlockedAdOrTrackerHost / IsCustomBlockedHost)
+    {
+        assert(IsBlockedAdOrTrackerHost("pagead2.googlesyndication.com", "github.com"));
+        assert(!IsBlockedAdOrTrackerHost("cdn.github.com", "github.com"));
+        assert(!IsBlockedAdOrTrackerHost("cdn.github.com", "GitHub.COM"));
+        const std::unordered_set<std::string> cust = {"ads.example.net"};
+        assert(IsCustomBlockedHost("sub.ads.example.net", "news.org", cust));
+        assert(!IsCustomBlockedHost("ads.example.net", "ads.example.net", cust));
+    }
+
+    // 152. v3.0.0: ShouldPaintRegion accurately clips dirty rects for Paint() region skipping
+    {
+        const int top_strip[4] = {0, 0, 1280, 36};
+        assert(ShouldPaintRegion(0, 0, 1280, 72, top_strip));
+        assert(!ShouldPaintRegion(0, 72, 1280, 800, top_strip));
+        assert(!ShouldPaintRegion(0, 40, 224, 800, top_strip));
+        assert(ShouldPaintRegion(0, 72, 1280, 800, nullptr));
+    }
+
+    // 153. v3.0.0: FormatProcessKindLabel maps WebView2 process kind codes cleanly
+    {
+        assert(FormatProcessKindLabel(0) == "Browser");
+        assert(FormatProcessKindLabel(1) == "Renderer");
+        assert(FormatProcessKindLabel(4) == "GPU");
+        assert(FormatProcessKindLabel(99) == "Helper");
+    }
+
+    // 154. v3.0.0: ClampDroppedUrlFileBytes enforces 16 KB cap on dropped .url shortcuts
+    {
+        assert(ClampDroppedUrlFileBytes(256) == 256);
+        assert(ClampDroppedUrlFileBytes(16384) == 16384);
+        assert(ClampDroppedUrlFileBytes(10 * 1024 * 1024) == 16384);
+    }
+
+    // 155. v3.0.0: EscapeCommandLineArg safely quotes args and strips embedded quotes/newlines
+    {
+        assert(EscapeCommandLineArg("https://example.com/a") == "\"https://example.com/a\"");
+        assert(EscapeCommandLineArg("a\"b\r\nc") == "\"abc\"");
+    }
+
+    // 156. v3.0.0: browsebai://tasks is a recognized internal URL
+    {
+        assert(IsInternalPageUrl(kTasksUrl));
+        assert(IsInternalPageUrl("BROWSEBAI://TASKS"));
+        assert(NormalizeAddressInput("browsebai://tasks") == "browsebai://tasks");
+    }
+
+    // 157. v3.0.0: Task Manager HTML & JSON serialize task_tabs, processes, and open_windows
+    {
+        UiPageSnapshot s300;
+        s300.open_windows = 2;
+        s300.task_tabs.push_back({0, 1, "Gemini", "gemini.google.com", true, true, false, false, false, false});
+        s300.processes.push_back({4242, "Renderer", 112, true});
+        const std::string j300 = SerializeSnapshotJson(s300);
+        assert(j300.find("\"open_windows\":2") != std::string::npos);
+        assert(j300.find("\"task_tabs\":[") != std::string::npos);
+        assert(j300.find("\"processes\":[") != std::string::npos);
+        assert(j300.find("\"pid\":4242") != std::string::npos);
+        const std::string tm_html = BuildInternalPageHtml(kTasksUrl, s300);
+        assert(tm_html.find("BrowseBai Task Manager") != std::string::npos);
+        assert(tm_html.find("kill_process") != std::string::npos);
+        assert(tm_html.find("sleep_tab") != std::string::npos);
+        assert(tm_html.find("toggle_tab_protect") != std::string::npos);
+    }
+
+    std::cout << "All BrowseBai v3.0.0 pure-logic tests passed (153 suites).\n";
     return 0;
 }

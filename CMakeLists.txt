@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(BrowseBai VERSION 2.9.0 LANGUAGES CXX)
+project(BrowseBai VERSION 3.0.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -54,8 +54,8 @@ if(WIN32)
 
     target_compile_definitions(BrowseBai PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
     if(MSVC)
-        target_compile_options(BrowseBai PRIVATE /utf-8 $<$<CONFIG:Release>:/O2 /GL>)
-        target_link_options(BrowseBai PRIVATE $<$<CONFIG:Release>:/LTCG /OPT:REF /OPT:ICF>)
+        target_compile_options(BrowseBai PRIVATE /utf-8 $<$<CONFIG:Release>:/O2 /GL /Gy /guard:cf>)
+        target_link_options(BrowseBai PRIVATE $<$<CONFIG:Release>:/LTCG /OPT:REF /OPT:ICF /GUARD:CF>)
         target_compile_options(BrowseBaiTests PRIVATE /utf-8)
     endif()
 

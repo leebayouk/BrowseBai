@@ -213,7 +213,8 @@ public:
     int TabDropIndexForPoint(const ChromeRenderState& state, float px, float py) const;
     const wchar_t* TooltipForHit(HitKind kind) const;
 
-    void Paint(HDC paint_dc, const ChromeRenderState& state);
+    void Paint(HDC paint_dc, const ChromeRenderState& state, const RECT* dirty_rc = nullptr);
+    void ForceFullRepaint() { m_fullRepaintNeeded = true; }
 
 private:
     struct CachedFaviconBitmap {
@@ -353,6 +354,7 @@ private:
     std::wstring m_scratchSub;
     std::vector<HitRegion> m_hits;
     bool m_hitsDirty = true;
+    bool m_fullRepaintNeeded = true;
     uint32_t m_accentRgb = 0x38BDF8u;
 };
 

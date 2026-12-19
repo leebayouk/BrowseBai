@@ -1,4 +1,5 @@
 #include "chrome_renderer.hpp"
+#include "d2d_shared.hpp"
 #include <wincodec.h>
 
 #include <algorithm>
@@ -82,9 +83,8 @@ ChromeRenderer::~ChromeRenderer() {
 void ChromeRenderer::Initialize(HWND hwnd, UINT dpi) {
     m_hwnd = hwnd;
     m_metrics = ChromeLayoutMetrics::ForDpi(dpi);
-    D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, m_d2dFactory.GetAddressOf());
-    DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
-                        reinterpret_cast<IUnknown**>(m_dwrite.GetAddressOf()));
+    m_d2dFactory = GetSharedD2DFactory();
+    m_dwrite = GetSharedDWriteFactory();
     RecreateTextFormats();
     BuildCachedGeometries();
 }
@@ -271,6 +271,7 @@ void ChromeRenderer::TrimCaches() {
 }
 
 void ChromeRenderer::ReleaseResources() {
+    m_fullRepaintNeeded = true;
     m_faviconCache.clear();
     m_textLayoutCache.clear();
     m_cachedUrlLayoutPtr = nullptr;
@@ -315,6 +316,7 @@ bool ChromeRenderer::EnsureRenderTarget(int w, int h) {
                 if (FAILED(m_hwndTarget->Resize(D2D1::SizeU(static_cast<UINT32>(w), static_cast<UINT32>(h))))) {
                     ReleaseResources();
                 } else {
+                    m_fullRepaintNeeded = true;
                     return true;
                 }
             } else {
@@ -338,9 +340,10 @@ bool ChromeRenderer::EnsureRenderTarget(int w, int h) {
         D2D1_HWND_RENDER_TARGET_PROPERTIES hwnd_props = D2D1::HwndRenderTargetProperties(
             m_hwnd,
             D2D1::SizeU(static_cast<UINT32>(w), static_cast<UINT32>(h)),
-            D2D1_PRESENT_OPTIONS_IMMEDIATELY);
+            D2D1_PRESENT_OPTIONS_RETAIN_CONTENTS | D2D1_PRESENT_OPTIONS_IMMEDIATELY);
         if (SUCCEEDED(m_d2dFactory->CreateHwndRenderTarget(props, hwnd_props, m_hwndTarget.GetAddressOf())) && m_hwndTarget) {
             m_rt = m_hwndTarget;
+            m_fullRepaintNeeded = true;
         }
     }
 
@@ -1484,7 +1487,7 @@ void ChromeRenderer::PaintStripCached(HDC paint_dc, OffscreenStrip& strip, int d
     BitBlt(paint_dc, 0, dest_y, w, strip_h, strip.dc, 0, 0, SRCCOPY);
 }
 
-void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
+void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state, const RECT* dirty_rc) {
     if (state.is_fullscreen) return;
     if (m_hitsDirty) RebuildHitRegions(state);
 
@@ -2428,7 +2431,7 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
             // Design 3: Bottom centered frosted status capsule with live RAM readout
             if (m_subFormat) {
                 m_scratchSub.clear();
-                m_scratchSub.append(L"BrowseBai v2.9.0  \u2022  ");
+                m_scratchSub.append(L"BrowseBai v3.0.0  \u2022  ");
                 if (state.total_ram_mb > 0) {
                     m_scratchSub.append(std::to_wstring(state.total_ram_mb));
                     m_scratchSub.append(L" MB RAM  \u2022  ");
@@ -2451,18 +2454,28 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
 
     const int bot_h = 0;
 
+    int dirty_arr[4] = {0, 0, w, h};
+    const int* dirty_ptr = nullptr;
+    if (!m_fullRepaintNeeded && dirty_rc && dirty_rc->right > dirty_rc->left && dirty_rc->bottom > dirty_rc->top) {
+        dirty_arr[0] = dirty_rc->left;
+        dirty_arr[1] = dirty_rc->top;
+        dirty_arr[2] = dirty_rc->right;
+        dirty_arr[3] = dirty_rc->bottom;
+        dirty_ptr = dirty_arr;
+    }
+
     if (m_hwndTarget) {
-        // GPU-accelerated single-pass Direct2D frame (zero GDI DIB, 100% WS_CLIPCHILDREN-safe)
+        // GPU-accelerated single-pass Direct2D frame with dirty-rect region skipping (RETAIN_CONTENTS)
         m_rt->BeginDraw();
         m_rt->SetTransform(D2D1::Matrix3x2F::Identity());
 
-        if (top_h > 0) {
+        if (top_h > 0 && ShouldPaintRegion(0, 0, w, top_h, dirty_ptr)) {
             m_rt->PushAxisAlignedClip(D2D1::RectF(0.0f, 0.0f, wf, static_cast<float>(top_h)), D2D1_ANTIALIAS_MODE_ALIASED);
             draw_top();
             m_rt->PopAxisAlignedClip();
         }
 
-        if (left_w > 0 && rail_h > 0) {
+        if (left_w > 0 && rail_h > 0 && ShouldPaintRegion(0, rail_top_y, left_w, rail_top_y + rail_h, dirty_ptr)) {
             m_rt->PushAxisAlignedClip(D2D1::RectF(0.0f, static_cast<float>(rail_top_y), static_cast<float>(left_w), static_cast<float>(rail_top_y + rail_h)), D2D1_ANTIALIAS_MODE_ALIASED);
             m_rt->SetTransform(D2D1::Matrix3x2F::Translation(0.0f, static_cast<float>(rail_top_y)));
             draw_left();
@@ -2470,7 +2483,7 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
             m_rt->PopAxisAlignedClip();
         }
 
-        if (state.show_native_start) {
+        if (state.show_native_start && ShouldPaintRegion(left_w, top_h, w, top_h + start_h, dirty_ptr)) {
             m_rt->PushAxisAlignedClip(D2D1::RectF(static_cast<float>(left_w), static_cast<float>(top_h), wf, static_cast<float>(top_h + start_h)), D2D1_ANTIALIAS_MODE_ALIASED);
             m_rt->SetTransform(D2D1::Matrix3x2F::Translation(static_cast<float>(left_w), static_cast<float>(top_h)));
             draw_start();
@@ -2478,7 +2491,8 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
             m_rt->PopAxisAlignedClip();
         }
 
-        if (state.has_split_view && m_brDynamic) {
+        if (state.has_split_view && m_brDynamic &&
+            ShouldPaintRegion(state.split_divider_x - 4, top_h, state.split_divider_x + 4, h - bot_h, dirty_ptr)) {
             const bool div_hov = (state.hover.kind == HitKind::SplitDivider);
             m_brDynamic->SetColor(D2D1::ColorF(div_hov ? m_accentRgb : 0x243044u));
             m_rt->FillRectangle(D2D1::RectF(static_cast<float>(state.split_divider_x - 3), static_cast<float>(top_h),
@@ -2486,7 +2500,7 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
                                 m_brDynamic.Get());
         }
 
-
+        m_fullRepaintNeeded = false;
         const HRESULT hr = m_rt->EndDraw();
         if (hr == D2DERR_RECREATE_TARGET) {
             ReleaseResources();

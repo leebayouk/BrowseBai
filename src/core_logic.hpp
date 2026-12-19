@@ -17,6 +17,7 @@ inline constexpr std::string_view kBookmarksUrl = "browsebai://bookmarks";
 inline constexpr std::string_view kHistoryUrl = "browsebai://history";
 inline constexpr std::string_view kExtensionsUrl = "browsebai://extensions";
 inline constexpr std::string_view kDownloadsUrl = "browsebai://downloads";
+inline constexpr std::string_view kTasksUrl = "browsebai://tasks";
 
 inline constexpr wchar_t kNewTabUrlW[] = L"browsebai://newtab";
 inline constexpr wchar_t kSettingsUrlW[] = L"browsebai://settings";
@@ -24,6 +25,7 @@ inline constexpr wchar_t kBookmarksUrlW[] = L"browsebai://bookmarks";
 inline constexpr wchar_t kHistoryUrlW[] = L"browsebai://history";
 inline constexpr wchar_t kExtensionsUrlW[] = L"browsebai://extensions";
 inline constexpr wchar_t kDownloadsUrlW[] = L"browsebai://downloads";
+inline constexpr wchar_t kTasksUrlW[] = L"browsebai://tasks";
 
 struct SemVer {
     int major = 0;
@@ -355,5 +357,11 @@ std::string ParseInternetShortcutUrl(std::string_view ini_content);
 bool IsSupportedDroppedFileExt(std::string_view path);
 bool HasSavedPermissionsForHost(std::string_view host, const std::unordered_map<std::string, bool>& site_permissions);
 std::string NormalizeTabGroupName(std::string_view raw_name);
+bool IsBlockedAdOrTrackerHost(std::string_view req_host, std::string_view page_host);
+bool IsCustomBlockedHost(std::string_view req_host, std::string_view page_host, const std::unordered_set<std::string>& custom_domains);
+bool ShouldPaintRegion(int reg_left, int reg_top, int reg_right, int reg_bottom, const int dirty_ltrb[4]);
+std::string_view FormatProcessKindLabel(int kind_code);
+size_t ClampDroppedUrlFileBytes(size_t file_size);
+std::string EscapeCommandLineArg(std::string_view arg);
 
 } // namespace browsebai
