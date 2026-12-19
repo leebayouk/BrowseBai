@@ -2674,4 +2674,13 @@ int ScoreQuickSwitcherMatch(std::string_view query, std::string_view title, std:
     return 0;
 }
 
+int ApplyDragSwapHysteresis(int current_idx, int candidate_idx, float probe_pos, float boundary_pos, float deadzone_px) {
+    if (current_idx < 0 || candidate_idx < 0 || current_idx == candidate_idx) return candidate_idx;
+    const float dz = std::max<float>(0.0f, deadzone_px);
+    if (candidate_idx > current_idx) {
+        return (probe_pos >= boundary_pos + dz) ? candidate_idx : current_idx;
+    }
+    return (probe_pos <= boundary_pos - dz) ? candidate_idx : current_idx;
+}
+
 } // namespace browsebai

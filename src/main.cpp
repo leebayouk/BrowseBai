@@ -1,5 +1,6 @@
 #include <windows.h>
 #include <windowsx.h>
+#include <timeapi.h>
 #include <commctrl.h>
 #include <dwmapi.h>
 #include <psapi.h>
@@ -574,11 +575,21 @@ private:
         return (s_freq.QuadPart > 0) ? (static_cast<double>(now.QuadPart) / static_cast<double>(s_freq.QuadPart)) : 0.0;
     }
 
-    void StartTabAnimTimer() {
-        if (!m_tabAnimActive && !m_isMinimized && m_hwnd) {
-            m_lastTabAnimSec = QueryNowSec();
-            SetTimer(m_hwnd, kTabAnimTimerId, 16, nullptr);
-            m_tabAnimActive = true;
+    void SetDragTimerPrecision(bool enable) {
+        if (enable == m_dragTimerPrecisionActive) return;
+        if (enable) timeBeginPeriod(1);
+        else timeEndPeriod(1);
+        m_dragTimerPrecisionActive = enable;
+    }
+
+    void StartTabAnimTimer(UINT interval_ms = 16) {
+        if (!m_isMinimized && m_hwnd) {
+            if (!m_tabAnimActive || m_tabAnimIntervalMs != interval_ms) {
+                if (!m_tabAnimActive) m_lastTabAnimSec = QueryNowSec();
+                SetTimer(m_hwnd, kTabAnimTimerId, interval_ms, nullptr);
+                m_tabAnimActive = true;
+                m_tabAnimIntervalMs = interval_ms;
+            }
         }
     }
 
@@ -3097,9 +3108,11 @@ private:
                             KillTimer(m_hwnd, kLoadAnimTimerId);
                             m_loadTimerActive = false;
                         }
+                        SetDragTimerPrecision(false);
                         if (m_tabAnimActive) {
                             KillTimer(m_hwnd, kTabAnimTimerId);
                             m_tabAnimActive = false;
+                            m_tabAnimIntervalMs = 0;
                         }
                         m_appMenu.Hide();
                         if (m_tabs) m_tabs->CloseExtensionPopup();
@@ -3262,15 +3275,26 @@ private:
                     if (!m_isDraggingTab && drag_delta >= 2.0f * m_renderer.Metrics().scale) {
                         m_isDraggingTab = true;
                         m_tabHoverCard.Hide();
+                        m_lastDragPaintSec = 0.0;
+                        m_lastTabAnimSec = QueryNowSec();
+                        SetDragTimerPrecision(true);
+                        StartTabAnimTimer(8);
                     }
                     if (m_isDraggingTab) {
                         m_dragPointerX = px;
                         m_dragPointerY = py;
+                        m_dragNeedsFlush = true;
                         const double now_s = QueryNowSec();
-                        if ((now_s - m_lastDragPaintSec) < 0.0075) {
+                        if (m_lastDragPaintSec > 0.0 && (now_s - m_lastDragPaintSec) < 0.008) {
+                            StartTabAnimTimer(8);
                             return 0;
                         }
+                        const float dt = (m_lastTabAnimSec > 0.0)
+                            ? static_cast<float>(std::clamp(now_s - m_lastTabAnimSec, 0.001, 0.05))
+                            : 0.008f;
                         m_lastDragPaintSec = now_s;
+                        m_lastTabAnimSec = now_s;
+                        m_dragNeedsFlush = false;
                         auto rs = BuildRenderState();
                         const int target_idx = m_renderer.TabDropIndexForPoint(rs, px, py);
                         if (target_idx >= 0 && target_idx < static_cast<int>(m_tabs->Tabs().size()) &&
@@ -3278,10 +3302,11 @@ private:
                             m_tabs->MoveTab(m_dragTabIndex, target_idx, false);
                             m_dragTabIndex = target_idx;
                             rs.drag_tab_index = target_idx;
-                            StartTabAnimTimer();
                         }
+                        m_renderer.StepTabAnimations(rs, dt);
                         m_renderer.RebuildHitRegions(rs);
                         InvalidateTabStrip();
+                        UpdateWindow(m_hwnd);
                         return 0;
                     }
                     return 0;
@@ -3355,6 +3380,8 @@ private:
             }
 
             case WM_CAPTURECHANGED:
+                SetDragTimerPrecision(false);
+                m_dragNeedsFlush = false;
                 m_pressedKind = HitKind::None;
                 m_pressedIndex = -1;
                 m_dragTabIndex = -1;
@@ -3610,11 +3637,13 @@ private:
                 m_isDraggingTab = false;
                 m_isDraggingSplit = false;
                 m_isDraggingBookmark = false;
+                m_dragNeedsFlush = false;
+                SetDragTimerPrecision(false);
                 if (GetCapture() == m_hwnd) ReleaseCapture();
                 if (was_dragging) {
                     m_renderer.RebuildHitRegions(BuildRenderState());
-                    StartTabAnimTimer();
-                    InvalidateAllChrome();
+                    StartTabAnimTimer(16);
+                    InvalidateTabStrip();
                     return 0;
                 }
                 if (m_isFullscreen) return 0;
@@ -3817,10 +3846,26 @@ private:
                             update_moving = (std::abs(target_up - m_updateAnimPercent) > 0.15f);
                         }
                     }
-                    const bool tabs_moving = m_renderer.StepTabAnimations(BuildRenderState(), dt);
-                    if (!tabs_moving && !sidebar_moving && !update_moving) {
+                    auto rs_anim = BuildRenderState();
+                    if (m_isDraggingTab && m_dragNeedsFlush && m_tabs) {
+                        m_dragNeedsFlush = false;
+                        m_lastDragPaintSec = now_s;
+                        const int target_idx = m_renderer.TabDropIndexForPoint(rs_anim, m_dragPointerX, m_dragPointerY);
+                        if (target_idx >= 0 && target_idx < static_cast<int>(m_tabs->Tabs().size()) &&
+                            target_idx != m_dragTabIndex) {
+                            m_tabs->MoveTab(m_dragTabIndex, target_idx, false);
+                            m_dragTabIndex = target_idx;
+                            rs_anim.drag_tab_index = target_idx;
+                        }
+                    }
+                    const bool tabs_moving = m_renderer.StepTabAnimations(rs_anim, dt);
+                    if (m_isDraggingTab) {
+                        m_renderer.RebuildHitRegions(rs_anim);
+                    }
+                    if (!tabs_moving && !sidebar_moving && !update_moving && !m_isDraggingTab) {
                         KillTimer(m_hwnd, kTabAnimTimerId);
                         m_tabAnimActive = false;
+                        m_tabAnimIntervalMs = 0;
                     }
                     if (sidebar_moving || update_moving) {
                         InvalidateAllChrome();
@@ -4081,6 +4126,7 @@ private:
                 KillTimer(m_hwnd, kSuspendTimerId);
                 KillTimer(m_hwnd, kSuggestTimerId);
                 if (m_loadTimerActive) KillTimer(m_hwnd, kLoadAnimTimerId);
+                SetDragTimerPrecision(false);
                 if (m_tabAnimActive) KillTimer(m_hwnd, kTabAnimTimerId);
                 if (m_autoRefreshTimerActive) KillTimer(m_hwnd, kAutoRefreshTimerId);
                 if (m_hoverPreview) DestroyWindow(m_hoverPreview);
@@ -4443,6 +4489,9 @@ private:
     float m_dragGrabOffsetX = 0.0f;
     float m_dragGrabOffsetY = 0.0f;
     double m_lastDragPaintSec = 0.0;
+    bool m_dragNeedsFlush = false;
+    bool m_dragTimerPrecisionActive = false;
+    UINT m_tabAnimIntervalMs = 0;
     double m_lastHoverHitSec = 0.0;
     mutable std::string m_cachedUpdateTagSrc;
     mutable std::wstring m_cachedUpdateTagW;

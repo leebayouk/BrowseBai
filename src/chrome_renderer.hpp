@@ -292,6 +292,9 @@ private:
     bool m_wallpaperAttempted = false;
     bool m_brandLogoAttempted = false;
     std::unordered_map<int, float> m_tabAnimX;
+    std::unordered_map<int, float> m_tabAnimY;
+    int m_cachedStartDateKey = -1;
+    std::wstring m_cachedStartDateW;
     struct TextLayoutKey {
         std::wstring text;
         int wb = 0;

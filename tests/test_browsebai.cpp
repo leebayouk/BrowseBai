@@ -1234,9 +1234,9 @@ int main() {
     // 104. v2.5.0: Version string bumped to 2.5.0 in UiPageSnapshot & Settings page
     {
         UiPageSnapshot s250;
-        assert(s250.app_version == "2.8.0");
+        assert(s250.app_version == "2.8.1");
         const std::string j250 = SerializeSnapshotJson(s250);
-        assert(j250.find("\"app_version\":\"2.8.0\"") != std::string::npos);
+        assert(j250.find("\"app_version\":\"2.8.1\"") != std::string::npos);
     }
 
     // 106. v2.5.0: All 6 toolbar flyouts still emit clean escJsAttr & render()
@@ -1618,6 +1618,25 @@ int main() {
         assert(StripTrackingParams("https://gemini.google.com/app?utm_source=x&fbclid=y") == "https://gemini.google.com/app");
     }
 
-    std::cout << "All BrowseBai v2.8.0 pure-logic tests passed (136 suites).\n";
+    
+    // 141. v2.8.1: ApplyDragSwapHysteresis prevents micro-twitch swap oscillation at tab boundaries
+    {
+        // Moving right (0 -> 1) across boundary 200 with 16px deadzone
+        assert(ApplyDragSwapHysteresis(0, 1, 205.0f, 200.0f, 16.0f) == 0); // inside deadzone -> hold
+        assert(ApplyDragSwapHysteresis(0, 1, 215.9f, 200.0f, 16.0f) == 0); // still inside deadzone -> hold
+        assert(ApplyDragSwapHysteresis(0, 1, 216.0f, 200.0f, 16.0f) == 1); // crossed -> swap
+        // Moving left (2 -> 1) across boundary 200 with 16px deadzone
+        assert(ApplyDragSwapHysteresis(2, 1, 195.0f, 200.0f, 16.0f) == 2); // inside deadzone -> hold
+        assert(ApplyDragSwapHysteresis(2, 1, 184.0f, 200.0f, 16.0f) == 1); // crossed -> swap
+    }
+
+    // 142. v2.8.1: ApplyDragSwapHysteresis edge cases (same index, invalid index, negative deadzone)
+    {
+        assert(ApplyDragSwapHysteresis(1, 1, 150.0f, 150.0f, 16.0f) == 1);
+        assert(ApplyDragSwapHysteresis(-1, 2, 150.0f, 150.0f, 16.0f) == 2);
+        assert(ApplyDragSwapHysteresis(0, 1, 200.0f, 200.0f, -5.0f) == 1);
+    }
+
+    std::cout << "All BrowseBai v2.8.1 pure-logic tests passed (138 suites).\n";
     return 0;
 }

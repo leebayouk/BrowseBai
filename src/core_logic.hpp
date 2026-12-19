@@ -348,5 +348,6 @@ float ComputeDraggedTabY(float pointer_y, float grab_offset_y, float min_y, floa
 int ComputeActiveIndexAfterCloseWithParent(int active_index, int closed_index, int parent_index_after_erase, int new_count);
 std::string FormatCollapsedGroupLabel(std::string_view group_name, int hidden_count);
 int ScoreQuickSwitcherMatch(std::string_view query, std::string_view title, std::string_view subtitle);
+int ApplyDragSwapHysteresis(int current_idx, int candidate_idx, float probe_pos, float boundary_pos, float deadzone_px);
 
 } // namespace browsebai
