@@ -12,13 +12,13 @@ class PopupFadeAnimator {
 public:
     static constexpr UINT_PTR kFadeTimerId = 99;
 
-    void Begin(HWND hwnd, uint64_t duration_ms = 110) {
+    void Begin(HWND hwnd, uint64_t duration_ms = 75) {
         if (!hwnd) return;
         const LONG_PTR ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
         if ((ex & WS_EX_LAYERED) == 0) {
             SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex | WS_EX_LAYERED);
         }
-        m_durationMs = (duration_ms == 0) ? 110 : duration_ms;
+        m_durationMs = (duration_ms == 0) ? 75 : duration_ms;
         m_startQpc = QueryQpc();
         if (!m_precisionActive) {
             timeBeginPeriod(1);
@@ -82,7 +82,7 @@ private:
     }
 
     int64_t m_startQpc = 0;
-    uint64_t m_durationMs = 110;
+    uint64_t m_durationMs = 75;
     bool m_active = false;
     bool m_precisionActive = false;
 };

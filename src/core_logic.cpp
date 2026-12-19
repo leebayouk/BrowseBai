@@ -1714,10 +1714,10 @@ bool StepNavProgress(NavProgressState& st, bool is_loading, float dt_sec) {
     if (is_loading) {
         if (st.progress < 0.08f) st.progress = 0.08f;
         // Asymptotic ease-out toward 88% while loading
-        const float ease = 1.0f - std::exp(-dt * 2.6f);
+        const float ease = 1.0f - std::exp(-dt * 3.4f);
         st.progress += (0.88f - st.progress) * ease;
-        st.alpha = std::min(1.0f, st.alpha + dt * 9.0f);
-        st.shimmer += dt * 1.15f;
+        st.alpha = std::min(1.0f, st.alpha + dt * 12.0f);
+        st.shimmer += dt * 1.45f;
         if (st.shimmer > 1.0f) st.shimmer -= 1.0f;
         return true;
     }
@@ -1730,12 +1730,12 @@ bool StepNavProgress(NavProgressState& st, bool is_loading, float dt_sec) {
     }
 
     if (st.progress < 1.0f) {
-        st.progress = std::min(1.0f, st.progress + dt * 4.8f);
+        st.progress = std::min(1.0f, st.progress + dt * 6.4f);
         st.alpha = 1.0f;
         return true;
     }
 
-    st.alpha = std::max(0.0f, st.alpha - dt * 4.2f);
+    st.alpha = std::max(0.0f, st.alpha - dt * 5.6f);
     if (st.alpha <= 0.005f) {
         st.progress = 0.0f;
         st.alpha = 0.0f;
@@ -2139,7 +2139,7 @@ float StepSidebarAnimWidth(float current_w, float target_w, float dt_sec, bool& 
         moving_out = false;
         return target_w;
     }
-    const float alpha = ComputeExpSmoothAlpha(dt_sec, 20.0f);
+    const float alpha = ComputeExpSmoothAlpha(dt_sec, 26.0f);
     const float next_w = current_w + diff * alpha;
     if (std::abs(target_w - next_w) <= 0.25f) {
         moving_out = false;
@@ -3027,9 +3027,8 @@ bool ShouldPruneFaviconCache(size_t current_files, size_t max_files) {
 
 uint32_t ComputeAnimTimerIntervalMs(int monitor_hz, bool high_precision_drag) {
     if (high_precision_drag) return 10u;
-    if (monitor_hz >= 90) return 10u;
-    if (monitor_hz >= 70) return 12u;
-    return 14u;
+    if (monitor_hz >= 75) return 10u;
+    return 12u;
 }
 
 } // namespace browsebai

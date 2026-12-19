@@ -1247,9 +1247,9 @@ int main() {
     // 104. v2.5.0: Version string bumped to 2.5.0 in UiPageSnapshot & Settings page
     {
         UiPageSnapshot s250;
-        assert(s250.app_version == "3.2.1");
+        assert(s250.app_version == "3.2.2");
         const std::string j250 = SerializeSnapshotJson(s250);
-        assert(j250.find("\"app_version\":\"3.2.1\"") != std::string::npos);
+        assert(j250.find("\"app_version\":\"3.2.2\"") != std::string::npos);
     }
 
     // 106. v2.5.0: All 6 toolbar flyouts still emit clean escJsAttr & render()
@@ -1998,8 +1998,8 @@ int main() {
     
     // 176. v3.2.1: ComputeAnimTimerIntervalMs adapts cleanly to 60Hz, 75Hz, 120Hz/144Hz, and drag mode
     {
-        assert(ComputeAnimTimerIntervalMs(60, false) == 14u);
-        assert(ComputeAnimTimerIntervalMs(75, false) == 12u);
+        assert(ComputeAnimTimerIntervalMs(60, false) == 12u);
+        assert(ComputeAnimTimerIntervalMs(75, false) == 10u);
         assert(ComputeAnimTimerIntervalMs(120, false) == 10u);
         assert(ComputeAnimTimerIntervalMs(144, false) == 10u);
         assert(ComputeAnimTimerIntervalMs(60, true) == 10u);
@@ -2013,6 +2013,23 @@ int main() {
         assert(a60 > a240);
     }
 
-    std::cout << "All BrowseBai v3.2.1 pure-logic tests passed (173 suites).\n";
+    
+    // 178. v3.2.2: Snappier StepSidebarAnimWidth and StepSmoothScroll settle smoothly at higher rates
+    {
+        bool moving_sb = false;
+        const float w1 = StepSidebarAnimWidth(52.0f, 224.0f, 0.016f, moving_sb);
+        assert(moving_sb && w1 > 105.0f && w1 < 130.0f);
+        const float sc_fast = StepSmoothScroll(0.0f, 100.0f, 0.016f, 24.0f);
+        assert(sc_fast > 28.0f && sc_fast < 40.0f);
+    }
+
+    // 179. v3.2.2: Snappier 75ms ComputePopupFadeAlpha reaches >85% opacity by 38ms and 255 at 75ms
+    {
+        assert(ComputePopupFadeAlpha(0, 75) == 48u);
+        assert(ComputePopupFadeAlpha(38, 75) > 220u && ComputePopupFadeAlpha(38, 75) < 255u);
+        assert(ComputePopupFadeAlpha(75, 75) == 255u);
+    }
+
+    std::cout << "All BrowseBai v3.2.2 pure-logic tests passed (175 suites).\n";
     return 0;
 }

@@ -1685,6 +1685,26 @@ private:
         }
     }
 
+    void InvalidateChromeRect(const D2D1_RECT_F& r, int pad = 10) {
+        if (!m_hwnd || m_isFullscreen) return;
+        RECT cr{};
+        GetClientRect(m_hwnd, &cr);
+        RECT dr{};
+        dr.left = std::clamp<LONG>(static_cast<LONG>(std::floor(r.left)) - pad, 0, cr.right);
+        dr.top = std::clamp<LONG>(static_cast<LONG>(std::floor(r.top)) - pad, 0, cr.bottom);
+        dr.right = std::clamp<LONG>(static_cast<LONG>(std::ceil(r.right)) + pad, dr.left, cr.right);
+        dr.bottom = std::clamp<LONG>(static_cast<LONG>(std::ceil(r.bottom)) + pad, dr.top, cr.bottom);
+        if (dr.right > dr.left && dr.bottom > dr.top) {
+            InvalidateRect(m_hwnd, &dr, FALSE);
+        }
+    }
+
+    void InvalidateHoverTransition(const HitRegion& prev_hit, const HitRegion& next_hit) {
+        if (!m_hwnd || m_isFullscreen) return;
+        if (prev_hit.kind != HitKind::None) InvalidateChromeRect(prev_hit.rect, 12);
+        if (next_hit.kind != HitKind::None) InvalidateChromeRect(next_hit.rect, 12);
+    }
+
     void InvalidateTabStrip() {
         if (!m_hwnd || m_isFullscreen) return;
         RECT rc{};

@@ -243,7 +243,7 @@ void AppMenuPopup::Show(HINSTANCE hInst, HWND owner, int anchor_right_screen_x, 
         }
     }
 
-    m_fade.Begin(m_hwnd, 90);
+    m_fade.Begin(m_hwnd, 75);
     SetWindowPos(m_hwnd, HWND_TOPMOST, left, top, m_width, m_height, SWP_SHOWWINDOW);
     SetForegroundWindow(m_hwnd);
     SetFocus(m_hwnd);

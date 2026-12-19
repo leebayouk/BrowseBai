@@ -411,13 +411,13 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                     m_dragQlPointerX = px;
                     m_dragQlPointerY = py;
                     const double now_s = QueryNowSec();
-                    if (m_lastDragPaintSec > 0.0 && (now_s - m_lastDragPaintSec) < 0.008) {
+                    if (m_lastDragPaintSec > 0.0 && (now_s - m_lastDragPaintSec) < 0.004) {
                         StartTabAnimTimer(8);
                         return 0;
                     }
                     const float dt = (m_lastTabAnimSec > 0.0)
                         ? static_cast<float>(std::clamp(now_s - m_lastTabAnimSec, 0.001, 0.05))
-                        : 0.008f;
+                        : 0.004f;
                     m_lastDragPaintSec = now_s;
                     m_lastTabAnimSec = now_s;
                     auto rs = BuildRenderState();
@@ -484,13 +484,13 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                     }
                     m_dragNeedsFlush = true;
                     const double now_s = QueryNowSec();
-                    if (m_lastDragPaintSec > 0.0 && (now_s - m_lastDragPaintSec) < 0.008) {
+                    if (m_lastDragPaintSec > 0.0 && (now_s - m_lastDragPaintSec) < 0.004) {
                         StartTabAnimTimer(8);
                         return 0;
                     }
                     const float dt = (m_lastTabAnimSec > 0.0)
                         ? static_cast<float>(std::clamp(now_s - m_lastTabAnimSec, 0.001, 0.05))
-                        : 0.008f;
+                        : 0.004f;
                     m_lastDragPaintSec = now_s;
                     m_lastTabAnimSec = now_s;
                     m_dragNeedsFlush = false;
@@ -522,12 +522,13 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                 m_trackingMouse = true;
             }
             const double hover_now_s = QueryNowSec();
-            if (ShouldSkipHoverHitTest(hover_now_s, m_lastHoverHitSec, 0.008)) {
+            if (ShouldSkipHoverHitTest(hover_now_s, m_lastHoverHitSec, 0.004)) {
                 return 0;
             }
             m_lastHoverHitSec = hover_now_s;
             const auto hit = m_renderer.HitTestPoint(px, py);
             if (hit.kind != m_hover.kind || hit.index != m_hover.index) {
+                const HitRegion prev_hover = m_hover;
                 m_hover = hit;
                 if (hit.kind == HitKind::Tab && !m_isDraggingTab && m_tabs && hit.index >= 0 && hit.index < static_cast<int>(m_tabs->Tabs().size())) {
                     UpdateTooltipText(L"");
@@ -572,13 +573,7 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                     }
                 }
                 StartTabAnimTimer();
-                InvalidateAllChrome();
-            } else if (wp == kAutoRefreshTimerId) {
-                if (m_tabs && m_tabs->HasAutoRefreshTabs()) {
-                    m_tabs->TickAutoRefresh();
-                } else {
-                    UpdateAutoRefreshTimer();
-                }
+                InvalidateHoverTransition(prev_hover, hit);
             }
             return 0;
         }
@@ -606,8 +601,9 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
             UpdateTooltipText(L"");
             m_tabHoverCard.Hide();
             if (m_hover.kind != HitKind::None) {
+                const HitRegion prev_hover = m_hover;
                 m_hover = {};
-                InvalidateAllChrome();
+                InvalidateChromeRect(prev_hover.rect, 12);
             }
             return 0;
 
@@ -1121,14 +1117,14 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                     }
                 }
                 bool scroll_moving = false;
-                const float next_sx = StepSmoothScroll(m_tabScrollX, m_tabScrollTargetX, dt, 18.0f);
+                const float next_sx = StepSmoothScroll(m_tabScrollX, m_tabScrollTargetX, dt, 24.0f);
                 if (std::abs(next_sx - m_tabScrollX) > 0.01f) {
                     m_tabScrollX = next_sx;
                     rs_anim.tab_scroll_x = m_tabScrollX;
                     scroll_moving = (std::abs(m_tabScrollTargetX - m_tabScrollX) > 0.45f);
                     m_renderer.MarkHitsDirty();
                 }
-                const float next_sy = StepSmoothScroll(m_vertTabScrollY, m_vertTabScrollTargetY, dt, 18.0f);
+                const float next_sy = StepSmoothScroll(m_vertTabScrollY, m_vertTabScrollTargetY, dt, 24.0f);
                 if (std::abs(next_sy - m_vertTabScrollY) > 0.01f) {
                     m_vertTabScrollY = next_sy;
                     rs_anim.vert_tab_scroll_y = m_vertTabScrollY;
@@ -1146,10 +1142,22 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                     m_tabAnimIntervalMs = 0;
                     SyncAnimTimerPrecision();
                 }
-                if (sidebar_moving || update_moving || m_isDraggingQuickLink || (tabs_moving && on_start_page) || (scroll_moving && m_config.vertical_tabs_enabled)) {
+                if (sidebar_moving || update_moving || m_isDraggingQuickLink || (scroll_moving && m_config.vertical_tabs_enabled)) {
                     InvalidateAllChrome();
+                } else if (tabs_moving && on_start_page) {
+                    if (m_hover.kind == HitKind::StartQuickLink || m_hover.kind == HitKind::StartSearch || m_hover.kind == HitKind::StartAddQuickLink) {
+                        InvalidateChromeRect(m_hover.rect, 14);
+                    } else {
+                        InvalidateAllChrome();
+                    }
                 } else {
                     InvalidateTabStrip();
+                }
+            } else if (wp == kAutoRefreshTimerId) {
+                if (m_tabs && m_tabs->HasAutoRefreshTabs()) {
+                    m_tabs->TickAutoRefresh();
+                } else {
+                    UpdateAutoRefreshTimer();
                 }
             } else if (wp == kMruCtrlTimerId) {
                 if (!m_mruStrip.IsVisible()) {

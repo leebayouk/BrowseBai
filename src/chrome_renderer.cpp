@@ -599,7 +599,7 @@ bool ChromeRenderer::StepTabAnimations(const ChromeRenderState& state, float dt_
                                             static_cast<float>(m_metrics.tab_max_w))
                                : static_cast<float>(m_metrics.tab_max_w);
 
-    const float alpha = ComputeExpSmoothAlpha(dt_sec, 28.0f);
+    const float alpha = ComputeExpSmoothAlpha(dt_sec, 34.0f);
     float target_x = 8.0f * s + ws_offset - state.tab_scroll_x;
     std::wstring prev_group;
     for (int i = 0; i < tab_count; ++i) {
@@ -659,7 +659,7 @@ bool ChromeRenderer::StepTabAnimations(const ChromeRenderState& state, float dt_
                 list_top += static_cast<float>(rows) * (32.0f * s + 4.0f * s) + 6.0f * s;
             }
         }
-        const float alpha = ComputeExpSmoothAlpha(dt_sec, 28.0f);
+        const float alpha = ComputeExpSmoothAlpha(dt_sec, 34.0f);
         float vy = list_top - state.vert_tab_scroll_y;
         const float row_h = 34.0f * s;
         const float row_gap = 4.0f * s;
@@ -734,8 +734,8 @@ bool ChromeRenderer::StepTabAnimations(const ChromeRenderState& state, float dt_
                 if (it == m_qlAnimPos.end()) {
                     m_qlAnimPos[key] = {tx, ty};
                 } else {
-                    const float nx = StepQuickLinkAnimPos(it->second.x, tx, dt_sec, 22.0f);
-                    const float ny = StepQuickLinkAnimPos(it->second.y, ty, dt_sec, 22.0f);
+                    const float nx = StepQuickLinkAnimPos(it->second.x, tx, dt_sec, 28.0f);
+                    const float ny = StepQuickLinkAnimPos(it->second.y, ty, dt_sec, 28.0f);
                     if (std::abs(nx - tx) > 0.35f || std::abs(ny - ty) > 0.35f) {
                         it->second = {nx, ny};
                         ql_moving = true;
@@ -756,11 +756,11 @@ bool ChromeRenderer::StepTabAnimations(const ChromeRenderState& state, float dt_
     if (state.hover.kind != m_lastHoverKind || state.hover.index != m_lastHoverIdx) {
         m_lastHoverKind = state.hover.kind;
         m_lastHoverIdx = state.hover.index;
-        m_hoverAlpha = (state.hover.kind == HitKind::None) ? 0.0f : 0.25f;
+        m_hoverAlpha = (state.hover.kind == HitKind::None) ? 0.0f : 0.38f;
     }
     const float target_hover = (state.hover.kind == HitKind::None) ? 0.0f : 1.0f;
     if (std::abs(m_hoverAlpha - target_hover) > 0.008f) {
-        const float ha = ComputeExpSmoothAlpha(dt_sec, 18.0f);
+        const float ha = ComputeExpSmoothAlpha(dt_sec, 26.0f);
         m_hoverAlpha += (target_hover - m_hoverAlpha) * ha;
         if (std::abs(m_hoverAlpha - target_hover) <= 0.008f) {
             m_hoverAlpha = target_hover;
@@ -2720,7 +2720,7 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state, const R
             // Design 3: Bottom centered frosted status capsule with live RAM readout
             if (m_subFormat) {
                 m_scratchSub.clear();
-                m_scratchSub.append(L"BrowseBai v3.2.1  \u2022  ");
+                m_scratchSub.append(L"BrowseBai v3.2.2  \u2022  ");
                 if (state.total_ram_mb > 0) {
                     wchar_t ram_buf[24];
                     const int ram_len = std::swprintf(ram_buf, 24, L"%llu", static_cast<unsigned long long>(state.total_ram_mb));
