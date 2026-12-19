@@ -2567,4 +2567,9 @@ int ClampTabDragTargetIndex(int drag_index, int target_index, int tab_count, int
     return std::clamp(target_index, min_idx, max_idx);
 }
 
+float ComputeDraggedTabX(float pointer_x, float grab_offset_x, float min_x, float max_x) {
+    if (max_x <= min_x) return min_x;
+    return std::clamp(pointer_x - grab_offset_x, min_x, max_x);
+}
+
 } // namespace browsebai

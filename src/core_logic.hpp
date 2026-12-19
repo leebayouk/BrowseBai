@@ -339,5 +339,6 @@ bool IsValidBackupFileContent(std::string_view content);
 bool IsSameOriginHost(std::string_view url_a, std::string_view page_host);
 int ClampReorderIndex(size_t count, int target_idx);
 int ClampTabDragTargetIndex(int drag_index, int target_index, int tab_count, int pinned_count, bool dragged_is_pinned);
+float ComputeDraggedTabX(float pointer_x, float grab_offset_x, float min_x, float max_x);
 
 } // namespace browsebai

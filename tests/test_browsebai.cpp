@@ -1234,9 +1234,9 @@ int main() {
     // 104. v2.5.0: Version string bumped to 2.5.0 in UiPageSnapshot & Settings page
     {
         UiPageSnapshot s250;
-        assert(s250.app_version == "2.7.2");
+        assert(s250.app_version == "2.7.3");
         const std::string j250 = SerializeSnapshotJson(s250);
-        assert(j250.find("\"app_version\":\"2.7.2\"") != std::string::npos);
+        assert(j250.find("\"app_version\":\"2.7.3\"") != std::string::npos);
     }
 
     // 106. v2.5.0: All 6 toolbar flyouts still emit clean escJsAttr & render()
@@ -1486,6 +1486,15 @@ int main() {
         assert(ClampTabDragTargetIndex(0, 0, 1, 0, false) == -1); // single tab cannot reorder
     }
 
-    std::cout << "All BrowseBai v2.7.2 pure-logic tests passed (122 suites).\n";
+    
+    // 127. v2.7.3: ComputeDraggedTabX tracks pointer 1:1 and clamps inside tab strip bounds
+    {
+        assert(ComputeDraggedTabX(250.0f, 40.0f, 8.0f, 900.0f) == 210.0f);
+        assert(ComputeDraggedTabX(10.0f, 40.0f, 8.0f, 900.0f) == 8.0f);
+        assert(ComputeDraggedTabX(1100.0f, 40.0f, 8.0f, 900.0f) == 900.0f);
+        assert(ComputeDraggedTabX(100.0f, 20.0f, 50.0f, 20.0f) == 50.0f);
+    }
+
+    std::cout << "All BrowseBai v2.7.3 pure-logic tests passed (123 suites).\n";
     return 0;
 }

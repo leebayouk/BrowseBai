@@ -960,6 +960,9 @@ private:
         st.url_focused = (m_urlEdit && GetFocus() == m_urlEdit);
         st.active_zoom = m_tabs ? m_tabs->ActiveZoomFactor() : 1.0;
         st.tab_scroll_x = m_tabScrollX;
+        st.is_dragging_tab = m_isDraggingTab;
+        st.drag_tab_index = m_dragTabIndex;
+        st.drag_tab_x = m_isDraggingTab ? (m_dragPointerX - m_dragGrabOffsetX) : -1.0f;
         st.vert_tab_scroll_y = m_vertTabScrollY;
         st.nav_progress = m_navAnim.progress;
         st.nav_progress_alpha = m_navAnim.alpha;
@@ -3001,9 +3004,15 @@ private:
                     m_isDraggingSplit = true;
                     SetCapture(m_hwnd);
                 } else if (hit.kind == HitKind::Tab && m_tabs) {
+                    if (hit.index >= 0 && hit.index < static_cast<int>(m_tabs->Tabs().size()) &&
+                        hit.index != m_tabs->ActiveIndex()) {
+                        m_tabs->ActivateTab(hit.index);
+                    }
                     m_dragTabIndex = hit.index;
                     m_dragStartX = px;
                     m_dragStartY = py;
+                    m_dragPointerX = px;
+                    m_dragGrabOffsetX = std::clamp(px - hit.rect.left, 0.0f, std::max<float>(1.0f, hit.rect.right - hit.rect.left));
                     m_isDraggingTab = false;
                     SetCapture(m_hwnd);
                 } else if (hit.kind == HitKind::BookmarkBarItem && hit.index >= 0 && hit.index < static_cast<int>(m_config.bookmarks.size())) {
@@ -3056,21 +3065,22 @@ private:
                 }
                 if (m_dragTabIndex >= 0 && (wp & MK_LBUTTON) && m_tabs) {
                     const float drag_delta = m_config.vertical_tabs_enabled ? std::abs(py - m_dragStartY) : std::abs(px - m_dragStartX);
-                    if (!m_isDraggingTab && drag_delta > 5.0f * m_renderer.Metrics().scale) {
+                    if (!m_isDraggingTab && drag_delta >= 2.0f * m_renderer.Metrics().scale) {
                         m_isDraggingTab = true;
+                        m_tabHoverCard.Hide();
                     }
                     if (m_isDraggingTab) {
-                        m_tabHoverCard.Hide();
+                        m_dragPointerX = px;
                         const auto rs = BuildRenderState();
                         const int target_idx = m_renderer.TabDropIndexForPoint(rs, px, py);
                         if (target_idx >= 0 && target_idx < static_cast<int>(m_tabs->Tabs().size()) &&
                             target_idx != m_dragTabIndex) {
                             m_tabs->MoveTab(m_dragTabIndex, target_idx);
                             m_dragTabIndex = target_idx;
-                            m_renderer.RebuildHitRegions(BuildRenderState());
                             StartTabAnimTimer();
-                            InvalidateAllChrome();
                         }
+                        m_renderer.RebuildHitRegions(BuildRenderState());
+                        InvalidateAllChrome();
                         return 0;
                     }
                     return 0;
@@ -3390,6 +3400,7 @@ private:
                 if (GetCapture() == m_hwnd) ReleaseCapture();
                 if (was_dragging) {
                     m_renderer.RebuildHitRegions(BuildRenderState());
+                    StartTabAnimTimer();
                     InvalidateAllChrome();
                     return 0;
                 }
@@ -4188,6 +4199,8 @@ private:
     int m_dragTabIndex = -1;
     float m_dragStartX = 0.0f;
     float m_dragStartY = 0.0f;
+    float m_dragPointerX = 0.0f;
+    float m_dragGrabOffsetX = 0.0f;
     float m_tabScrollX = 0.0f;
     float m_vertTabScrollY = 0.0f;
     float m_sidebarAnimW = 0.0f;
