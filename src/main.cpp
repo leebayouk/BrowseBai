@@ -364,9 +364,14 @@ std::filesystem::path BrowseSelectFolder(HWND owner, const wchar_t* title) {
 void SetHostEcoQoS(bool enable) {
     PROCESS_POWER_THROTTLING_STATE pts{};
     pts.Version = PROCESS_POWER_THROTTLING_CURRENT_VERSION;
-    pts.ControlMask = PROCESS_POWER_THROTTLING_EXECUTION_SPEED;
-    pts.StateMask = enable ? PROCESS_POWER_THROTTLING_EXECUTION_SPEED : 0;
+    const ULONG mask = PROCESS_POWER_THROTTLING_EXECUTION_SPEED | PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION;
+    pts.ControlMask = mask;
+    pts.StateMask = enable ? mask : 0;
     SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &pts, sizeof(pts));
+
+    MEMORY_PRIORITY_INFORMATION mpi{};
+    mpi.MemoryPriority = enable ? MEMORY_PRIORITY_VERY_LOW : MEMORY_PRIORITY_NORMAL;
+    SetProcessInformation(GetCurrentProcess(), ProcessMemoryPriority, &mpi, sizeof(mpi));
 }
 
 void TrimHostWorkingSet() {
@@ -947,7 +952,11 @@ private:
         st.update_in_progress = m_updateInProgress;
         st.update_percent = m_updatePercent;
         st.update_anim_percent = m_updateAnimPercent;
-        st.update_tag = Utf8ToWide(m_lastUpdate.latest_tag);
+        if (m_cachedUpdateTagSrc != m_lastUpdate.latest_tag) {
+            m_cachedUpdateTagSrc = m_lastUpdate.latest_tag;
+            m_cachedUpdateTagW = Utf8ToWide(m_cachedUpdateTagSrc);
+        }
+        st.update_tag = m_cachedUpdateTagW;
         st.update_stage_text = m_updateStageText;
         st.update_error_text = m_updateErrorText;
         st.has_perm_banner = HasPermissionBanner();
@@ -972,14 +981,22 @@ private:
         st.active_ext_popup_id = m_tabs ? m_tabs->ActiveExtensionPopupId() : L"";
         st.app_menu_open = m_appMenu.IsVisible();
         if (const auto* tab = m_tabs ? m_tabs->ActiveTab() : nullptr) {
-            st.url_security = ClassifyUrlSecurity(WideToUtf8(tab->url));
+            if (m_cachedSecUrlW != tab->url) {
+                m_cachedSecUrlW = tab->url;
+                m_cachedSecKind = ClassifyUrlSecurity(WideToUtf8(tab->url));
+            }
+            st.url_security = m_cachedSecKind;
         }
         st.shield_enabled = !m_tabs || m_tabs->IsActiveSiteShieldEnabled();
         st.blocked_count = m_tabs ? m_tabs->ActiveTabBlockedCount() : 0;
         st.has_split_view = (m_tabs && m_tabs->HasSplitView());
         st.split_divider_x = m_tabs ? m_tabs->SplitDividerX() : 0;
         st.show_native_start = (m_tabs && m_tabs->IsActiveTabNativeStart() && !st.has_split_view);
-        st.search_engine_name = Utf8ToWide(std::string(GetSearchEngineName(m_config.search_engine)));
+        if (m_cachedSearchEngineId != m_config.search_engine) {
+            m_cachedSearchEngineId = m_config.search_engine;
+            m_cachedSearchEngineNameW = Utf8ToWide(std::string(GetSearchEngineName(m_cachedSearchEngineId)));
+        }
+        st.search_engine_name = m_cachedSearchEngineNameW;
         st.quick_links = &m_config.quick_links;
         st.quick_link_icons = &m_quickLinkIcons;
         st.hover_url = m_hoverPreviewUrl;
@@ -2935,6 +2952,7 @@ private:
                         if (m_tabs) m_tabs->CloseExtensionPopup();
                         UpdateHoverPreview(L"");
                         m_renderer.ReleaseOffscreenStrips();
+                        m_renderer.TrimCaches();
                         if (m_tabs) m_tabs->SetWindowMinimized(true);
                         SetHostEcoQoS(true);
                         TrimHostWorkingSet();
@@ -3117,6 +3135,11 @@ private:
                     TrackMouseEvent(&tme);
                     m_trackingMouse = true;
                 }
+                const double hover_now_s = QueryNowSec();
+                if (ShouldSkipHoverHitTest(hover_now_s, m_lastHoverHitSec, 0.008)) {
+                    return 0;
+                }
+                m_lastHoverHitSec = hover_now_s;
                 const auto hit = m_renderer.HitTestPoint(px, py);
                 if (hit.kind != m_hover.kind || hit.index != m_hover.index) {
                     m_hover = hit;
@@ -4253,6 +4276,13 @@ private:
     float m_dragPointerX = 0.0f;
     float m_dragGrabOffsetX = 0.0f;
     double m_lastDragPaintSec = 0.0;
+    double m_lastHoverHitSec = 0.0;
+    mutable std::string m_cachedUpdateTagSrc;
+    mutable std::wstring m_cachedUpdateTagW;
+    mutable std::string m_cachedSearchEngineId;
+    mutable std::wstring m_cachedSearchEngineNameW;
+    mutable std::wstring m_cachedSecUrlW;
+    mutable UrlSecurity m_cachedSecKind = UrlSecurity::Neutral;
     float m_tabScrollX = 0.0f;
     float m_vertTabScrollY = 0.0f;
     float m_sidebarAnimW = 0.0f;

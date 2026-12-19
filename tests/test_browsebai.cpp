@@ -1234,9 +1234,9 @@ int main() {
     // 104. v2.5.0: Version string bumped to 2.5.0 in UiPageSnapshot & Settings page
     {
         UiPageSnapshot s250;
-        assert(s250.app_version == "2.7.4");
+        assert(s250.app_version == "2.7.5");
         const std::string j250 = SerializeSnapshotJson(s250);
-        assert(j250.find("\"app_version\":\"2.7.4\"") != std::string::npos);
+        assert(j250.find("\"app_version\":\"2.7.5\"") != std::string::npos);
     }
 
     // 106. v2.5.0: All 6 toolbar flyouts still emit clean escJsAttr & render()
@@ -1518,6 +1518,24 @@ int main() {
         assert(r.top_total_h == r.tab_bar_h + r.nav_bar_h + 32);
     }
 
-    std::cout << "All BrowseBai v2.7.4 pure-logic tests passed (125 suites).\n";
+    
+    // 130. v2.7.5: ShouldSkipHoverHitTest paces 1000Hz mouse hover checks cleanly to ~125Hz
+    {
+        assert(!ShouldSkipHoverHitTest(1.000, 0.0, 0.008));
+        assert(ShouldSkipHoverHitTest(1.002, 1.000, 0.008));
+        assert(ShouldSkipHoverHitTest(1.0079, 1.000, 0.008));
+        assert(!ShouldSkipHoverHitTest(1.008, 1.000, 0.008));
+        assert(!ShouldSkipHoverHitTest(0.900, 1.000, 0.008));
+    }
+
+    // 131. v2.7.5: IsBlockedAdOrTrackerUrl fast-path handles both lowercase & mixed-case page_host
+    {
+        assert(!IsBlockedAdOrTrackerUrl("https://cdn.github.com/app.js", "github.com"));
+        assert(!IsBlockedAdOrTrackerUrl("https://cdn.github.com/app.js", "GitHub.COM"));
+        assert(IsBlockedAdOrTrackerUrl("https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js", "github.com"));
+        assert(IsBlockedAdOrTrackerUrl("https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js", "GitHub.COM"));
+    }
+
+    std::cout << "All BrowseBai v2.7.5 pure-logic tests passed (127 suites).\n";
     return 0;
 }

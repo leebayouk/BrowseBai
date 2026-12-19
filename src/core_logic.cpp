@@ -1087,11 +1087,21 @@ bool IsBlockedAdOrTrackerUrl(std::string_view request_url, std::string_view page
     const std::string req_host = ExtractHost(request_url);
     if (req_host.empty()) return false;
 
-    // Never block first-party same-site requests
+    // Never block first-party same-site requests (fast-path when page_host is already lowercase)
     if (!page_host.empty()) {
-        const std::string page_l = ToLowerAscii(page_host);
-        if (req_host == page_l || ExtractRegistrableTail(req_host) == ExtractRegistrableTail(page_l)) {
-            return false;
+        bool has_upper = false;
+        for (char c : page_host) {
+            if (c >= 'A' && c <= 'Z') { has_upper = true; break; }
+        }
+        if (!has_upper) {
+            if (req_host == page_host || ExtractRegistrableTail(req_host) == ExtractRegistrableTail(page_host)) {
+                return false;
+            }
+        } else {
+            const std::string page_l = ToLowerAscii(page_host);
+            if (req_host == page_l || ExtractRegistrableTail(req_host) == ExtractRegistrableTail(page_l)) {
+                return false;
+            }
         }
     }
 
@@ -2579,6 +2589,10 @@ float StepSmoothPercent(float current, float target, float dt_sec, float rate) {
     const float alpha = ComputeExpSmoothAlpha(dt_sec, rate);
     const float next = clamped_cur + (clamped_target - clamped_cur) * alpha;
     return (std::abs(clamped_target - next) <= 0.15f) ? clamped_target : std::clamp(next, 0.0f, 100.0f);
+}
+
+bool ShouldSkipHoverHitTest(double now_sec, double last_sec, double min_interval_sec) {
+    return last_sec > 0.0 && now_sec >= last_sec && (now_sec - last_sec) < min_interval_sec;
 }
 
 } // namespace browsebai

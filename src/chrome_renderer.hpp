@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <functional>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -187,6 +188,7 @@ public:
     void SetAccentRgb(uint32_t rgb);
     void ReleaseResources();
     void ReleaseOffscreenStrips();
+    void TrimCaches();
 
     const ChromeLayoutMetrics& Metrics() const { return m_metrics; }
     int TopChromeTotalHeight(bool is_fullscreen, bool show_bm, bool has_update,
@@ -289,11 +291,52 @@ private:
     bool m_wallpaperAttempted = false;
     bool m_brandLogoAttempted = false;
     std::unordered_map<int, float> m_tabAnimX;
+    struct TextLayoutKey {
+        std::wstring text;
+        int wb = 0;
+        int hb = 0;
+        uintptr_t fmt = 0;
+    };
+    struct TextLayoutKeyView {
+        std::wstring_view text;
+        int wb = 0;
+        int hb = 0;
+        uintptr_t fmt = 0;
+    };
+    struct TextLayoutKeyHash {
+        using is_transparent = void;
+        size_t operator()(const TextLayoutKeyView& k) const noexcept {
+            size_t h = std::hash<std::wstring_view>{}(k.text);
+            h ^= static_cast<size_t>(k.wb) + 0x9e3779b9u + (h << 6) + (h >> 2);
+            h ^= static_cast<size_t>(k.hb) + 0x9e3779b9u + (h << 6) + (h >> 2);
+            h ^= std::hash<uintptr_t>{}(k.fmt) + 0x9e3779b9u + (h << 6) + (h >> 2);
+            return h;
+        }
+        size_t operator()(const TextLayoutKey& k) const noexcept {
+            return (*this)(TextLayoutKeyView{k.text, k.wb, k.hb, k.fmt});
+        }
+    };
+    struct TextLayoutKeyEq {
+        using is_transparent = void;
+        bool operator()(const TextLayoutKey& a, const TextLayoutKey& b) const noexcept {
+            return a.wb == b.wb && a.hb == b.hb && a.fmt == b.fmt && a.text == b.text;
+        }
+        bool operator()(const TextLayoutKey& a, const TextLayoutKeyView& b) const noexcept {
+            return a.wb == b.wb && a.hb == b.hb && a.fmt == b.fmt && a.text == b.text;
+        }
+        bool operator()(const TextLayoutKeyView& a, const TextLayoutKey& b) const noexcept {
+            return a.wb == b.wb && a.hb == b.hb && a.fmt == b.fmt && a.text == b.text;
+        }
+    };
     struct CachedTextLayout {
         Microsoft::WRL::ComPtr<IDWriteTextLayout> layout;
         uint64_t last_used = 0;
     };
-    std::unordered_map<std::wstring, CachedTextLayout> m_textLayoutCache;
+    std::unordered_map<TextLayoutKey, CachedTextLayout, TextLayoutKeyHash, TextLayoutKeyEq> m_textLayoutCache;
+    std::wstring m_cachedUrlText;
+    UINT32 m_cachedUrlPrefLen = 0;
+    UINT32 m_cachedUrlDomLen = 0;
+    IDWriteTextLayout* m_cachedUrlLayoutPtr = nullptr;
     uint64_t m_layoutUseSeq = 0;
     void EnsureBrandFormat();
     void DrawTabFadeMask(const D2D1_RECT_F& fade_rc, bool active, bool hovered);

@@ -264,9 +264,15 @@ void ChromeRenderer::ReleaseOffscreenStrips() {
     m_leftStrip.Release();
 }
 
+void ChromeRenderer::TrimCaches() {
+    m_textLayoutCache.clear();
+    m_cachedUrlLayoutPtr = nullptr;
+}
+
 void ChromeRenderer::ReleaseResources() {
     m_faviconCache.clear();
     m_textLayoutCache.clear();
+    m_cachedUrlLayoutPtr = nullptr;
     m_extIconCache.clear();
     m_qlIconCache.clear();
     m_brandLogoBitmap.Reset();
@@ -419,8 +425,9 @@ IDWriteTextLayout* ChromeRenderer::GetOrCreateTextLayout(const std::wstring& tex
     if (!m_dwrite || !fmt || text.empty() || max_w <= 4.0f || max_h <= 4.0f) return nullptr;
     const int wb = static_cast<int>(std::lround(max_w / 4.0f));
     const int hb = static_cast<int>(std::lround(max_h / 2.0f));
-    std::wstring key = text + L"|" + std::to_wstring(wb) + L"|" + std::to_wstring(hb) + L"|" + std::to_wstring(reinterpret_cast<uintptr_t>(fmt));
-    auto it = m_textLayoutCache.find(key);
+    const uintptr_t fmt_id = reinterpret_cast<uintptr_t>(fmt);
+    const TextLayoutKeyView view{text, wb, hb, fmt_id};
+    auto it = m_textLayoutCache.find(view);
     if (it != m_textLayoutCache.end()) {
         it->second.last_used = ++m_layoutUseSeq;
         return it->second.layout.Get();
@@ -430,6 +437,7 @@ IDWriteTextLayout* ChromeRenderer::GetOrCreateTextLayout(const std::wstring& tex
         for (auto cit = m_textLayoutCache.begin(); cit != m_textLayoutCache.end(); ++cit) {
             if (cit->second.last_used < victim->second.last_used) victim = cit;
         }
+        if (victim->second.layout.Get() == m_cachedUrlLayoutPtr) m_cachedUrlLayoutPtr = nullptr;
         m_textLayoutCache.erase(victim);
     }
     ComPtr<IDWriteTextLayout> layout;
@@ -437,7 +445,7 @@ IDWriteTextLayout* ChromeRenderer::GetOrCreateTextLayout(const std::wstring& tex
         return nullptr;
     }
     IDWriteTextLayout* raw = layout.Get();
-    m_textLayoutCache.emplace(std::move(key), CachedTextLayout{std::move(layout), ++m_layoutUseSeq});
+    m_textLayoutCache.emplace(TextLayoutKey{text, wb, hb, fmt_id}, CachedTextLayout{std::move(layout), ++m_layoutUseSeq});
     return raw;
 }
 
@@ -1451,21 +1459,28 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
         DrawSecurityIcon(state.url_security,
                          D2D1::RectF(pill_left + 8.0f * s, lay.url_pill.top, pill_left + 28.0f * s, lay.url_pill.bottom));
 
-        // Unfocused URL domain highlighting (muted scheme/path, crisp white domain)
+        // Unfocused URL domain highlighting (cached split & drawing effects)
         if (!state.url_focused && !state.show_native_start && !state.active_url_text.empty() && m_textFormat && m_dwrite) {
-            const auto parts = SplitUrlForDomainHighlight(WideToUtf8(state.active_url_text));
+            if (m_cachedUrlText != state.active_url_text) {
+                m_cachedUrlText = state.active_url_text;
+                const auto parts = SplitUrlForDomainHighlight(WideToUtf8(state.active_url_text));
+                m_cachedUrlPrefLen = static_cast<UINT32>(Utf8ToWide(parts.prefix).size());
+                m_cachedUrlDomLen = static_cast<UINT32>(Utf8ToWide(parts.domain).size());
+                m_cachedUrlLayoutPtr = nullptr;
+            }
             const float tx_l = lay.url_edit.left;
             const float tx_r = lay.url_edit.right;
             const float tx_w = std::max<float>(20.0f, tx_r - tx_l);
             const float tx_h = lay.url_pill.Height();
             if (IDWriteTextLayout* ul = GetOrCreateTextLayout(state.active_url_text, m_textFormat.Get(), tx_w, tx_h)) {
-                const UINT32 pref_len = static_cast<UINT32>(Utf8ToWide(parts.prefix).size());
-                const UINT32 dom_len = static_cast<UINT32>(Utf8ToWide(parts.domain).size());
-                const UINT32 total_len = static_cast<UINT32>(state.active_url_text.size());
-                if (pref_len > 0) ul->SetDrawingEffect(m_brMuted.Get(), {0, pref_len});
-                if (dom_len > 0) ul->SetDrawingEffect(m_brText.Get(), {pref_len, dom_len});
-                if (pref_len + dom_len < total_len) {
-                    ul->SetDrawingEffect(m_brMuted.Get(), {pref_len + dom_len, total_len - (pref_len + dom_len)});
+                if (ul != m_cachedUrlLayoutPtr) {
+                    const UINT32 total_len = static_cast<UINT32>(state.active_url_text.size());
+                    if (m_cachedUrlPrefLen > 0) ul->SetDrawingEffect(m_brMuted.Get(), {0, m_cachedUrlPrefLen});
+                    if (m_cachedUrlDomLen > 0) ul->SetDrawingEffect(m_brText.Get(), {m_cachedUrlPrefLen, m_cachedUrlDomLen});
+                    if (m_cachedUrlPrefLen + m_cachedUrlDomLen < total_len) {
+                        ul->SetDrawingEffect(m_brMuted.Get(), {m_cachedUrlPrefLen + m_cachedUrlDomLen, total_len - (m_cachedUrlPrefLen + m_cachedUrlDomLen)});
+                    }
+                    m_cachedUrlLayoutPtr = ul;
                 }
                 m_rt->DrawTextLayout({tx_l, lay.url_pill.top}, ul, m_brMuted.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
             }
@@ -2288,7 +2303,7 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
             // Design 3: Bottom centered frosted status capsule with live RAM readout
             if (m_subFormat) {
                 m_scratchSub.clear();
-                m_scratchSub.append(L"BrowseBai v2.7.4  \u2022  ");
+                m_scratchSub.append(L"BrowseBai v2.7.5  \u2022  ");
                 if (state.total_ram_mb > 0) {
                     m_scratchSub.append(std::to_wstring(state.total_ram_mb));
                     m_scratchSub.append(L" MB RAM  \u2022  ");
