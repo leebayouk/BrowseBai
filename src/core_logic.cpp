@@ -2457,4 +2457,13 @@ size_t SelectLruEvictionIndex(const std::vector<uint64_t>& last_used_stamps) {
     return best_idx;
 }
 
+
+float ComputeDownloadProgressFraction(int64_t bytes_received, int64_t total_bytes, bool completed) {
+    if (completed) return 1.0f;
+    if (total_bytes > 0) {
+        return std::clamp(static_cast<float>(bytes_received) / static_cast<float>(total_bytes), 0.0f, 1.0f);
+    }
+    return bytes_received > 0 ? 0.30f : 0.18f;
+}
+
 } // namespace browsebai

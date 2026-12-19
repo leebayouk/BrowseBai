@@ -255,6 +255,10 @@ void TabManager::UnregisterTabTokens(BrowserTab& tab) {
         if (SUCCEEDED(tab.webview.As(&wv4)) && wv4) {
             if (tab.tokens.download.value) wv4->remove_DownloadStarting(tab.tokens.download);
         }
+        ComPtr<ICoreWebView2_9> wv9;
+        if (SUCCEEDED(tab.webview.As(&wv9)) && wv9) {
+            if (tab.tokens.dl_dialog.value) wv9->remove_IsDefaultDownloadDialogOpenChanged(tab.tokens.dl_dialog);
+        }
         ComPtr<ICoreWebView2_15> wv15;
         if (SUCCEEDED(tab.webview.As(&wv15)) && wv15) {
             if (tab.tokens.favicon.value) wv15->remove_FaviconChanged(tab.tokens.favicon);
@@ -1366,6 +1370,24 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
                             PushSnapshotToInternalTabs();
                             return S_OK;
                         }).Get(), &tab->tokens.download);
+            }
+
+            // Permanently suppress Microsoft Edge / WebView2's built-in default Downloads popup
+            ComPtr<ICoreWebView2_9> wv9;
+            if (SUCCEEDED(tab->webview.As(&wv9)) && wv9) {
+                wv9->add_IsDefaultDownloadDialogOpenChanged(
+                    Callback<ICoreWebView2IsDefaultDownloadDialogOpenChangedEventHandler>(
+                        [alive](ICoreWebView2* sender, IUnknown*) -> HRESULT {
+                            if (!alive->load(std::memory_order_acquire) || !sender) return S_OK;
+                            ComPtr<ICoreWebView2_9> s9;
+                            if (SUCCEEDED(sender->QueryInterface(IID_PPV_ARGS(&s9))) && s9) {
+                                BOOL is_open = FALSE;
+                                if (SUCCEEDED(s9->get_IsDefaultDownloadDialogOpen(&is_open)) && is_open) {
+                                    s9->CloseDefaultDownloadDialog();
+                                }
+                            }
+                            return S_OK;
+                        }).Get(), &tab->tokens.dl_dialog);
             }
 
             tab->webview->add_ContainsFullScreenElementChanged(

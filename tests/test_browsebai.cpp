@@ -1280,9 +1280,9 @@ int main() {
     // 104. v2.5.0: Version string bumped to 2.5.0 in UiPageSnapshot & Settings page
     {
         UiPageSnapshot s250;
-        assert(s250.app_version == "2.5.0");
+        assert(s250.app_version == "2.5.1");
         const std::string j250 = SerializeSnapshotJson(s250);
-        assert(j250.find("\"app_version\":\"2.5.0\"") != std::string::npos);
+        assert(j250.find("\"app_version\":\"2.5.1\"") != std::string::npos);
     }
 
     // 105. v2.5.0: Floating Find-in-Page keeps viewport top unchanged when find_visible=false
@@ -1305,6 +1305,26 @@ int main() {
         }
     }
 
-    std::cout << "All BrowseBai v2.5.0 pure-logic tests passed (106 suites).\n";
+    
+    // 107. v2.5.1: ComputeDownloadProgressFraction handles active, indeterminate, completed, and overflow bounds
+    {
+        assert(ComputeDownloadProgressFraction(0, 0, true) == 1.0f);
+        assert(std::abs(ComputeDownloadProgressFraction(500, 1000, false) - 0.5f) < 0.001f);
+        assert(ComputeDownloadProgressFraction(1500, 1000, false) == 1.0f);
+        assert(ComputeDownloadProgressFraction(0, 1000, false) == 0.0f);
+        assert(ComputeDownloadProgressFraction(1024, 0, false) > 0.1f);
+    }
+
+    // 108. v2.5.1: Bottom download bar removed (bottom_h == 0 when has_download_bar=false)
+    {
+        ChromeLayoutInput in;
+        in.width = 1280; in.height = 800; in.scale = 1.0f;
+        in.has_download_bar = false;
+        const auto r = ComputeChromeLayout(in);
+        assert(r.bottom_h == 0);
+        assert(r.viewport.bottom == 800.0f);
+    }
+
+    std::cout << "All BrowseBai v2.5.1 pure-logic tests passed (108 suites).\n";
     return 0;
 }

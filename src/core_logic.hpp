@@ -327,4 +327,7 @@ float ComputeTabStripScrollStep(float current_scroll, float delta, float max_scr
 std::string FormatQuickNotesCount(size_t char_count);
 size_t SelectLruEvictionIndex(const std::vector<uint64_t>& last_used_stamps);
 
+
+float ComputeDownloadProgressFraction(int64_t bytes_received, int64_t total_bytes, bool completed);
+
 } // namespace browsebai

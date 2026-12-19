@@ -3185,6 +3185,15 @@ private:
                     } else if (hit.kind == HitKind::PinnedExtension && hit.index >= 0 && hit.index < static_cast<int>(m_pinnedBadges.size())) {
                         std::wstring tip = m_pinnedBadges[static_cast<size_t>(hit.index)].name + L" (Click to open, Right-click for options)";
                         UpdateTooltipText(tip.c_str());
+                        } else if (hit.kind == HitKind::Downloads && m_tabs && m_tabs->LatestDownload()) {
+                            const auto* dl = m_tabs->LatestDownload();
+                            if (dl->status == DownloadStatus::InProgress || dl->status == DownloadStatus::Paused) {
+                                const int pct = static_cast<int>(std::lround(ComputeDownloadProgressFraction(dl->bytes_received, dl->total_bytes, false) * 100.0f));
+                                std::wstring tip = L"Downloads - " + dl->filename + (dl->total_bytes > 0 ? (L" (" + std::to_wstring(pct) + L"%)") : L"");
+                                UpdateTooltipText(tip.c_str());
+                            } else {
+                                UpdateTooltipText(m_renderer.TooltipForHit(hit.kind));
+                            }
                         } else {
                             UpdateTooltipText(m_renderer.TooltipForHit(hit.kind));
                         }

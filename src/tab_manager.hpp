@@ -65,6 +65,7 @@ struct TabTokens {
     EventRegistrationToken audio{};
     EventRegistrationToken muted{};
     EventRegistrationToken download{};
+    EventRegistrationToken dl_dialog{};
     EventRegistrationToken fullscreen{};
     EventRegistrationToken nav_start{};
     EventRegistrationToken nav_done{};
@@ -258,7 +259,7 @@ public:
     void ToggleLatestDownloadPause();
     void CancelOrDismissLatestDownload();
     void OpenLatestDownloadFolder();
-    bool HasActiveDownloadBar() const { return !m_downloads.empty(); }
+    bool HasActiveDownloadBar() const { return false; }
 
     // Session & Privacy
     void SaveSessionTabs();

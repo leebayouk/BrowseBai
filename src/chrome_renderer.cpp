@@ -1843,7 +1843,37 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
                 else if (hreg.kind == HitKind::Reload) flag = (active_tab && active_tab->is_loading);
                 else if (hreg.kind == HitKind::Extensions) flag = (state.detected_extensions && !state.detected_extensions->empty());
                 else if (hreg.kind == HitKind::Settings || hreg.kind == HitKind::AppMenu) flag = state.update_available;
-                DrawGlyph(hreg.kind, hreg.rect, enabled ? m_brText.Get() : m_brMuted.Get(), flag);
+                if (hreg.kind == HitKind::Downloads && state.tabs && state.tabs->LatestDownload()) {
+                    const auto* dl_top = state.tabs->LatestDownload();
+                    const bool dl_active = (dl_top->status == DownloadStatus::InProgress || dl_top->status == DownloadStatus::Paused);
+                    const bool dl_done = (dl_top->status == DownloadStatus::Completed);
+                    D2D1_RECT_F icon_rc = hreg.rect;
+                    if (dl_active) {
+                        icon_rc.top -= 1.5f * s;
+                        icon_rc.bottom -= 1.5f * s;
+                    }
+                    DrawGlyph(hreg.kind, icon_rc, dl_active ? m_brAccent.Get() : (enabled ? m_brText.Get() : m_brMuted.Get()), flag);
+                    if (dl_active) {
+                        const float frac = ComputeDownloadProgressFraction(dl_top->bytes_received, dl_top->total_bytes, false);
+                        const float bx1 = hreg.rect.left + 5.0f * s;
+                        const float bx2 = hreg.rect.right - 5.0f * s;
+                        const float by2 = hreg.rect.bottom - 2.5f * s;
+                        const float by1 = by2 - 2.5f * s;
+                        const float track_w = std::max<float>(4.0f * s, bx2 - bx1);
+                        if (m_brDynamic) {
+                            m_brDynamic->SetColor(D2D1::ColorF(0x0F172Au, 0.90f));
+                            m_rt->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(bx1, by1, bx2, by2), 1.25f * s, 1.25f * s), m_brDynamic.Get());
+                        }
+                        const float fill_w = std::max<float>(3.0f * s, track_w * frac);
+                        m_rt->FillRoundedRectangle(
+                            D2D1::RoundedRect(D2D1::RectF(bx1, by1, std::min<float>(bx2, bx1 + fill_w), by2), 1.25f * s, 1.25f * s),
+                            dl_top->status == DownloadStatus::Paused ? m_brWarn.Get() : m_brAccent.Get());
+                    } else if (dl_done) {
+                        m_rt->FillEllipse(D2D1::Ellipse({hreg.rect.right - 6.0f * s, hreg.rect.top + 6.0f * s}, 2.6f * s, 2.6f * s), m_brOk.Get());
+                    }
+                } else {
+                    DrawGlyph(hreg.kind, hreg.rect, enabled ? m_brText.Get() : m_brMuted.Get(), flag);
+                }
             } else if (hreg.kind == HitKind::MediaMuteAll) {
                 m_rt->FillRoundedRectangle(D2D1::RoundedRect(hreg.rect, 7.0f * s, 7.0f * s),
                                                  hovered ? m_brTabActive.Get() : m_brPill.Get());
@@ -2347,7 +2377,7 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
             // Design 3: Bottom centered frosted status capsule with live RAM readout
             if (m_subFormat) {
                 m_scratchSub.clear();
-                m_scratchSub.append(L"BrowseBai v2.5.0  \u2022  ");
+                m_scratchSub.append(L"BrowseBai v2.5.1  \u2022  ");
                 if (state.total_ram_mb > 0) {
                     m_scratchSub.append(std::to_wstring(state.total_ram_mb));
                     m_scratchSub.append(L" MB RAM  \u2022  ");
