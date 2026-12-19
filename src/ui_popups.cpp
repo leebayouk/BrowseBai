@@ -570,6 +570,18 @@ void TabHoverCardPopup::Paint(HDC paint_dc) {
                                   D2D1::RectF(pad_x, 29.0f * s, wf - pad_x, 47.0f * s), m_brDynamic.Get());
         }
 
+        if (m_data.is_protected && m_pillFmt) {
+            const float pw = 68.0f * s;
+            const D2D1_ROUNDED_RECT ppr = D2D1::RoundedRect(
+                D2D1::RectF(wf - pad_x - pw, 52.0f * s, wf - pad_x, 72.0f * s), 9.0f * s, 9.0f * s);
+            m_brDynamic->SetColor(D2D1::ColorF(0x34D399u, 0.18f));
+            m_dcTarget->FillRoundedRectangle(ppr, m_brDynamic.Get());
+            m_brDynamic->SetColor(D2D1::ColorF(0x34D399u, 0.55f));
+            m_dcTarget->DrawRoundedRectangle(ppr, m_brDynamic.Get(), 1.0f);
+            m_brDynamic->SetColor(D2D1::ColorF(0x6EE7B7u));
+            m_dcTarget->DrawTextW(L"Protected", 9, m_pillFmt.Get(), ppr.rect, m_brDynamic.Get());
+        }
+
         if (!m_data.status_label.empty() && m_pillFmt) {
             const float pill_w = std::clamp(static_cast<float>(m_data.status_label.size()) * 6.8f * s + 22.0f * s,
                                             60.0f * s, wf - pad_x * 2.0f);
@@ -1141,6 +1153,412 @@ LRESULT CALLBACK DarkContextMenuPopup::WndProc(HWND hwnd, UINT msg, WPARAM wp, L
                 return 0;
             }
             return 0;
+        case WM_ACTIVATE:
+            if (LOWORD(wp) == WA_INACTIVE) {
+                self->Hide();
+            }
+            return 0;
+        default:
+            return DefWindowProcW(hwnd, msg, wp, lp);
+    }
+}
+
+
+namespace {
+constexpr const wchar_t* kQuickSwitchClass = L"BrowseBaiQuickSwitcher";
+constexpr int kQuickSwitchEditId = 4101;
+} // namespace
+
+bool QuickSwitcherPopup::CachedBuffer::Ensure(HDC ref_dc, int nw, int nh) {
+    if (nw <= 0 || nh <= 0) return false;
+    if (dc && bmp && w == nw && h == nh) return true;
+    Release();
+    dc = CreateCompatibleDC(ref_dc);
+    if (!dc) return false;
+    BITMAPINFO bmi{};
+    bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bmi.bmiHeader.biWidth = nw;
+    bmi.bmiHeader.biHeight = -nh;
+    bmi.bmiHeader.biPlanes = 1;
+    bmi.bmiHeader.biBitCount = 32;
+    bmi.bmiHeader.biCompression = BI_RGB;
+    void* bits = nullptr;
+    bmp = CreateDIBSection(dc, &bmi, DIB_RGB_COLORS, &bits, nullptr, 0);
+    if (!bmp) { DeleteDC(dc); dc = nullptr; return false; }
+    old_bmp = SelectObject(dc, bmp);
+    w = nw; h = nh;
+    return true;
+}
+
+void QuickSwitcherPopup::CachedBuffer::Release() {
+    if (dc) {
+        if (old_bmp) SelectObject(dc, old_bmp);
+        if (bmp) DeleteObject(bmp);
+        DeleteDC(dc);
+    }
+    dc = nullptr; bmp = nullptr; old_bmp = nullptr; w = 0; h = 0;
+}
+
+QuickSwitcherPopup::~QuickSwitcherPopup() {
+    ReleaseD2D();
+    if (m_hwnd) {
+        DestroyWindow(m_hwnd);
+        m_hwnd = nullptr;
+    }
+    if (m_editFont) { DeleteObject(m_editFont); m_editFont = nullptr; }
+    if (m_editBg) { DeleteObject(m_editBg); m_editBg = nullptr; }
+}
+
+bool QuickSwitcherPopup::IsVisible() const {
+    return m_hwnd && IsWindowVisible(m_hwnd);
+}
+
+void QuickSwitcherPopup::Hide() {
+    if (m_hwnd && IsWindowVisible(m_hwnd)) {
+        ShowWindow(m_hwnd, SW_HIDE);
+    }
+    m_buf.Release();
+    m_hover = -1;
+}
+
+bool QuickSwitcherPopup::EnsureD2D() {
+    if (!m_d2dFactory) {
+        if (FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, m_d2dFactory.GetAddressOf()))) return false;
+    }
+    if (!m_dwFactory) {
+        if (FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
+                                       reinterpret_cast<IUnknown**>(m_dwFactory.GetAddressOf())))) return false;
+    }
+    if (!m_dcTarget) {
+        const D2D1_RENDER_TARGET_PROPERTIES props = D2D1::RenderTargetProperties(
+            D2D1_RENDER_TARGET_TYPE_DEFAULT,
+            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE),
+            96.0f, 96.0f);
+        if (FAILED(m_d2dFactory->CreateDCRenderTarget(&props, m_dcTarget.GetAddressOf()))) return false;
+        m_dcTarget->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+        m_dcTarget->CreateSolidColorBrush(D2D1::ColorF(0xFFFFFFu), m_brDynamic.GetAddressOf());
+    }
+    if (!m_titleFmt && m_dwFactory) {
+        const float s = m_scale;
+        m_dwFactory->CreateTextFormat(L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                                      DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
+                                      12.5f * s, L"en-us", m_titleFmt.GetAddressOf());
+        if (m_titleFmt) {
+            m_titleFmt->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
+            m_titleFmt->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+            ConfigureEllipsis(m_dwFactory.Get(), m_titleFmt.Get());
+        }
+        m_dwFactory->CreateTextFormat(L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_NORMAL,
+                                      DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
+                                      11.0f * s, L"en-us", m_subFmt.GetAddressOf());
+        if (m_subFmt) {
+            m_subFmt->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
+            m_subFmt->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+            ConfigureEllipsis(m_dwFactory.Get(), m_subFmt.Get());
+        }
+        m_dwFactory->CreateTextFormat(L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                                      DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
+                                      10.2f * s, L"en-us", m_badgeFmt.GetAddressOf());
+        if (m_badgeFmt) {
+            m_badgeFmt->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+            m_badgeFmt->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+            m_badgeFmt->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+        }
+    }
+    return m_dcTarget && m_brDynamic;
+}
+
+void QuickSwitcherPopup::ReleaseD2D() {
+    m_brDynamic.Reset();
+    m_titleFmt.Reset();
+    m_subFmt.Reset();
+    m_badgeFmt.Reset();
+    m_dcTarget.Reset();
+}
+
+void QuickSwitcherPopup::RefreshRows() {
+    std::wstring q;
+    if (m_edit) {
+        wchar_t buf[256]{};
+        GetWindowTextW(m_edit, buf, 256);
+        q = buf;
+    }
+    m_rows = m_onQuery ? m_onQuery(q) : std::vector<QuickSwitcherRow>{};
+    if (m_rows.size() > 8) m_rows.resize(8);
+    m_selected = m_rows.empty() ? -1 : 0;
+    m_hover = -1;
+    const float s = m_scale;
+    const float header_h = 52.0f * s;
+    const float row_h = 40.0f * s;
+    const int content_rows = std::max<int>(1, static_cast<int>(m_rows.size()));
+    m_height = static_cast<int>(std::lround(header_h + static_cast<float>(content_rows) * row_h + 10.0f * s));
+    if (m_hwnd) {
+        RECT wr{};
+        GetWindowRect(m_hwnd, &wr);
+        SetWindowPos(m_hwnd, HWND_TOPMOST, wr.left, wr.top, m_width, m_height, SWP_NOACTIVATE);
+        InvalidateRect(m_hwnd, nullptr, FALSE);
+    }
+}
+
+int QuickSwitcherPopup::HitRow(float y) const {
+    const float s = m_scale;
+    const float top0 = 52.0f * s;
+    const float row_h = 40.0f * s;
+    if (y < top0) return -1;
+    const int idx = static_cast<int>((y - top0) / row_h);
+    if (idx >= 0 && idx < static_cast<int>(m_rows.size())) return idx;
+    return -1;
+}
+
+void QuickSwitcherPopup::MoveSelection(int delta) {
+    if (m_rows.empty()) return;
+    const int n = static_cast<int>(m_rows.size());
+    m_selected = (m_selected < 0) ? 0 : ((m_selected + delta + n) % n);
+    if (m_hwnd) InvalidateRect(m_hwnd, nullptr, FALSE);
+}
+
+void QuickSwitcherPopup::AcceptSelected() {
+    if (m_selected >= 0 && m_selected < static_cast<int>(m_rows.size())) {
+        QuickSwitcherRow chosen = m_rows[static_cast<size_t>(m_selected)];
+        auto cb = m_onSelect;
+        Hide();
+        if (cb) cb(chosen);
+    }
+}
+
+void QuickSwitcherPopup::Show(HINSTANCE hInst, HWND owner, float dpi_scale, uint32_t accent_rgb,
+                              std::function<std::vector<QuickSwitcherRow>(const std::wstring& query)> on_query,
+                              std::function<void(const QuickSwitcherRow& row)> on_select) {
+    const float next_s = std::clamp(dpi_scale, 1.0f, 3.0f);
+    if (std::abs(next_s - m_scale) > 0.01f) {
+        m_scale = next_s;
+        m_titleFmt.Reset();
+        m_subFmt.Reset();
+        m_badgeFmt.Reset();
+        if (m_editFont) { DeleteObject(m_editFont); m_editFont = nullptr; }
+    }
+    m_accentRgb = accent_rgb;
+    m_onQuery = std::move(on_query);
+    m_onSelect = std::move(on_select);
+    const float s = m_scale;
+    m_width = static_cast<int>(std::lround(520.0f * s));
+    m_height = static_cast<int>(std::lround(380.0f * s));
+
+    if (!m_editFont) {
+        m_editFont = CreateFontW(-static_cast<int>(std::lround(14.0f * s)), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+                                 DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+                                 DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
+    }
+    if (!m_editBg) {
+        m_editBg = CreateSolidBrush(RGB(15, 23, 42));
+    }
+
+    if (!m_hwnd) {
+        WNDCLASSEXW wc{};
+        wc.cbSize = sizeof(wc);
+        wc.style = CS_HREDRAW | CS_VREDRAW;
+        wc.lpfnWndProc = WndProc;
+        wc.hInstance = hInst;
+        wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+        wc.lpszClassName = kQuickSwitchClass;
+        RegisterClassExW(&wc);
+
+        m_hwnd = CreateWindowExW(
+            WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
+            kQuickSwitchClass, L"",
+            WS_POPUP | WS_CLIPCHILDREN,
+            0, 0, m_width, m_height,
+            owner, nullptr, hInst, this);
+        if (!m_hwnd) return;
+        DWORD corner = 2 /*DWMWCP_ROUND*/;
+        DwmSetWindowAttribute(m_hwnd, 33, &corner, sizeof(corner));
+
+        m_edit = CreateWindowExW(
+            0, L"EDIT", L"",
+            WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL,
+            static_cast<int>(18 * s), static_cast<int>(14 * s),
+            m_width - static_cast<int>(36 * s), static_cast<int>(24 * s),
+            m_hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kQuickSwitchEditId)), hInst, nullptr);
+        if (m_edit) {
+            SendMessageW(m_edit, WM_SETFONT, reinterpret_cast<WPARAM>(m_editFont), TRUE);
+            SendMessageW(m_edit, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(L"Jump to tab, bookmark, or command...  (Esc to close)"));
+            SetWindowLongPtrW(m_edit, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
+            m_origEditProc = reinterpret_cast<WNDPROC>(SetWindowLongPtrW(m_edit, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(EditProc)));
+        }
+    }
+
+    if (m_edit) {
+        MoveWindow(m_edit, static_cast<int>(18 * s), static_cast<int>(14 * s),
+                   m_width - static_cast<int>(36 * s), static_cast<int>(24 * s), TRUE);
+        SendMessageW(m_edit, WM_SETFONT, reinterpret_cast<WPARAM>(m_editFont), TRUE);
+        SetWindowTextW(m_edit, L"");
+    }
+
+    RECT orc{};
+    GetWindowRect(owner, &orc);
+    const int left = orc.left + std::max<int>(12, ((orc.right - orc.left) - m_width) / 2);
+    const int top = orc.top + static_cast<int>(std::lround(84.0f * s));
+
+    SetWindowPos(m_hwnd, HWND_TOPMOST, left, top, m_width, m_height, SWP_SHOWWINDOW);
+    RefreshRows();
+    SetForegroundWindow(m_hwnd);
+    if (m_edit) SetFocus(m_edit);
+}
+
+void QuickSwitcherPopup::Paint(HDC paint_dc) {
+    if (!EnsureD2D() || !m_buf.Ensure(paint_dc, m_width, m_height)) return;
+    RECT rc{0, 0, m_width, m_height};
+    if (FAILED(m_dcTarget->BindDC(m_buf.dc, &rc))) return;
+
+    const float s = m_scale;
+    const float wf = static_cast<float>(m_width);
+    const float hf = static_cast<float>(m_height);
+
+    m_dcTarget->BeginDraw();
+    m_dcTarget->Clear(D2D1::ColorF(0x141C2Bu));
+
+    m_brDynamic->SetColor(D2D1::ColorF(0x0F172Au));
+    m_dcTarget->FillRoundedRectangle(
+        D2D1::RoundedRect(D2D1::RectF(10.0f * s, 8.0f * s, wf - 10.0f * s, 44.0f * s), 9.0f * s, 9.0f * s),
+        m_brDynamic.Get());
+    m_brDynamic->SetColor(D2D1::ColorF(m_accentRgb, 0.70f));
+    m_dcTarget->DrawRoundedRectangle(
+        D2D1::RoundedRect(D2D1::RectF(10.0f * s, 8.0f * s, wf - 10.0f * s, 44.0f * s), 9.0f * s, 9.0f * s),
+        m_brDynamic.Get(), 1.2f);
+
+    const float top0 = 52.0f * s;
+    const float row_h = 40.0f * s;
+    if (m_rows.empty()) {
+        if (m_subFmt) {
+            m_brDynamic->SetColor(D2D1::ColorF(0x94A3B8u));
+            m_dcTarget->DrawTextW(L"No matching tabs, bookmarks, or commands.", 41, m_subFmt.Get(),
+                                  D2D1::RectF(18.0f * s, top0 + 10.0f * s, wf - 18.0f * s, top0 + 32.0f * s), m_brDynamic.Get());
+        }
+    } else {
+        for (int i = 0; i < static_cast<int>(m_rows.size()); ++i) {
+            const auto& r = m_rows[static_cast<size_t>(i)];
+            const float y1 = top0 + static_cast<float>(i) * row_h;
+            const float y2 = y1 + row_h - 2.0f * s;
+            const bool active = (i == m_selected || i == m_hover);
+            if (active) {
+                m_brDynamic->SetColor(D2D1::ColorF(0x223047u));
+                m_dcTarget->FillRoundedRectangle(
+                    D2D1::RoundedRect(D2D1::RectF(8.0f * s, y1, wf - 8.0f * s, y2), 7.0f * s, 7.0f * s),
+                    m_brDynamic.Get());
+                m_brDynamic->SetColor(D2D1::ColorF(m_accentRgb));
+                m_dcTarget->FillRoundedRectangle(
+                    D2D1::RoundedRect(D2D1::RectF(8.0f * s, y1 + 7.0f * s, 11.0f * s, y2 - 7.0f * s), 1.5f * s, 1.5f * s),
+                    m_brDynamic.Get());
+            }
+            const float badge_w = 68.0f * s;
+            const float text_r = wf - badge_w - 20.0f * s;
+            if (m_titleFmt) {
+                m_brDynamic->SetColor(D2D1::ColorF(0xF1F5F9u));
+                m_dcTarget->DrawTextW(r.title.c_str(), static_cast<UINT32>(r.title.size()), m_titleFmt.Get(),
+                                      D2D1::RectF(18.0f * s, y1 + 3.0f * s, text_r, y1 + 20.0f * s), m_brDynamic.Get());
+            }
+            if (m_subFmt && !r.subtitle.empty()) {
+                m_brDynamic->SetColor(D2D1::ColorF(0x94A3B8u));
+                m_dcTarget->DrawTextW(r.subtitle.c_str(), static_cast<UINT32>(r.subtitle.size()), m_subFmt.Get(),
+                                      D2D1::RectF(18.0f * s, y1 + 20.0f * s, text_r, y2 - 2.0f * s), m_brDynamic.Get());
+            }
+            if (m_badgeFmt && !r.badge.empty()) {
+                const float bx1 = wf - badge_w - 12.0f * s;
+                const float bx2 = wf - 12.0f * s;
+                const float by1 = y1 + 9.0f * s;
+                const float by2 = y2 - 9.0f * s;
+                const uint32_t bcol = (r.kind == 0) ? m_accentRgb : (r.kind == 3 ? 0xA855F7u : 0x34D399u);
+                m_brDynamic->SetColor(D2D1::ColorF(bcol, 0.16f));
+                m_dcTarget->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(bx1, by1, bx2, by2), 6.0f * s, 6.0f * s), m_brDynamic.Get());
+                m_brDynamic->SetColor(D2D1::ColorF(bcol));
+                m_dcTarget->DrawTextW(r.badge.c_str(), static_cast<UINT32>(r.badge.size()), m_badgeFmt.Get(),
+                                      D2D1::RectF(bx1, by1, bx2, by2), m_brDynamic.Get());
+            }
+        }
+    }
+
+    m_brDynamic->SetColor(D2D1::ColorF(0x334155u));
+    m_dcTarget->DrawRectangle(D2D1::RectF(0.5f, 0.5f, wf - 0.5f, hf - 0.5f), m_brDynamic.Get(), 1.0f);
+
+    const HRESULT hr = m_dcTarget->EndDraw();
+    if (hr == D2DERR_RECREATE_TARGET) ReleaseD2D();
+    BitBlt(paint_dc, 0, 0, m_width, m_height, m_buf.dc, 0, 0, SRCCOPY);
+}
+
+LRESULT CALLBACK QuickSwitcherPopup::EditProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    auto* self = reinterpret_cast<QuickSwitcherPopup*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+    if (!self) return DefWindowProcW(hwnd, msg, wp, lp);
+    if (msg == WM_CHAR && (wp == VK_RETURN || wp == VK_ESCAPE || wp == VK_TAB)) return 0;
+    if (msg == WM_KEYDOWN) {
+        if (wp == VK_ESCAPE) { self->Hide(); return 0; }
+        if (wp == VK_DOWN) { self->MoveSelection(+1); return 0; }
+        if (wp == VK_UP) { self->MoveSelection(-1); return 0; }
+        if (wp == VK_RETURN) { self->AcceptSelected(); return 0; }
+    }
+    return CallWindowProcW(self->m_origEditProc, hwnd, msg, wp, lp);
+}
+
+LRESULT CALLBACK QuickSwitcherPopup::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    QuickSwitcherPopup* self = nullptr;
+    if (msg == WM_NCCREATE) {
+        auto* cs = reinterpret_cast<CREATESTRUCTW*>(lp);
+        self = reinterpret_cast<QuickSwitcherPopup*>(cs->lpCreateParams);
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
+    } else {
+        self = reinterpret_cast<QuickSwitcherPopup*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+    }
+    if (!self) return DefWindowProcW(hwnd, msg, wp, lp);
+
+    switch (msg) {
+        case WM_ERASEBKGND:
+            return 1;
+        case WM_CTLCOLOREDIT: {
+            HDC dc = reinterpret_cast<HDC>(wp);
+            SetTextColor(dc, RGB(241, 245, 249));
+            SetBkColor(dc, RGB(15, 23, 42));
+            return reinterpret_cast<LRESULT>(self->m_editBg);
+        }
+        case WM_COMMAND:
+            if (LOWORD(wp) == kQuickSwitchEditId && HIWORD(wp) == EN_CHANGE) {
+                self->RefreshRows();
+            }
+            return 0;
+        case WM_PAINT: {
+            PAINTSTRUCT ps{};
+            HDC dc = BeginPaint(hwnd, &ps);
+            self->Paint(dc);
+            EndPaint(hwnd, &ps);
+            return 0;
+        }
+        case WM_MOUSEMOVE: {
+            if (!self->m_tracking) {
+                TRACKMOUSEEVENT tme{sizeof(tme), TME_LEAVE, hwnd, 0};
+                TrackMouseEvent(&tme);
+                self->m_tracking = true;
+            }
+            const int hr = self->HitRow(static_cast<float>(GET_Y_LPARAM(lp)));
+            if (hr != self->m_hover) {
+                self->m_hover = hr;
+                if (hr >= 0) self->m_selected = hr;
+                InvalidateRect(hwnd, nullptr, FALSE);
+            }
+            return 0;
+        }
+        case WM_MOUSELEAVE:
+            self->m_tracking = false;
+            if (self->m_hover != -1) {
+                self->m_hover = -1;
+                InvalidateRect(hwnd, nullptr, FALSE);
+            }
+            return 0;
+        case WM_LBUTTONUP: {
+            const int hr = self->HitRow(static_cast<float>(GET_Y_LPARAM(lp)));
+            if (hr >= 0) {
+                self->m_selected = hr;
+                self->AcceptSelected();
+            }
+            return 0;
+        }
         case WM_ACTIVATE:
             if (LOWORD(wp) == WA_INACTIVE) {
                 self->Hide();

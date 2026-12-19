@@ -22,6 +22,14 @@ std::vector<QuickLinkItem> DefaultQuickLinks() {
     };
 }
 
+std::unordered_set<std::string> DefaultNeverSleepSites() {
+    return {
+        "gemini.google.com",
+        "discord.com",
+        "music.youtube.com",
+    };
+}
+
 std::string WideToUtf8(const std::wstring& w) {
     if (w.empty()) return {};
     int needed = WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), nullptr, 0, nullptr, nullptr);
@@ -113,6 +121,8 @@ AppConfig LoadConfig() {
             cfg.auto_detect_extensions = (line.substr(16) != "0");
         } else if (line.starts_with("ql_custom=")) {
             cfg.quick_links_customized = (line.substr(10) == "1");
+        } else if (line.starts_with("never_sleep_custom=")) {
+            cfg.never_sleep_customized = (line.substr(19) == "1");
         } else if (line.starts_with("bookmarks_bar=")) {
             cfg.show_bookmarks_bar = (line.substr(14) == "1");
         } else if (line.starts_with("auto_update=")) {
@@ -149,6 +159,9 @@ AppConfig LoadConfig() {
             while (!h.empty() && std::isspace(static_cast<unsigned char>(h.back()))) h.pop_back();
             std::transform(h.begin(), h.end(), h.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
             if (!h.empty()) cfg.shield_whitelist.insert(h);
+        } else if (line.starts_with("never_sleep=")) {
+            const auto h = NormalizeProtectedHost(line.substr(12));
+            if (!h.empty()) cfg.never_sleep_sites.insert(h);
         } else if (line.starts_with("search_engine=")) {
             const std::string eng = line.substr(14);
             if (!eng.empty()) cfg.search_engine = eng;
@@ -228,6 +241,9 @@ AppConfig LoadConfig() {
     if (!cfg.quick_links_customized && cfg.quick_links.empty()) {
         cfg.quick_links = DefaultQuickLinks();
     }
+    if (!cfg.never_sleep_customized && cfg.never_sleep_sites.empty()) {
+        cfg.never_sleep_sites = DefaultNeverSleepSites();
+    }
     cfg.home_url = L"browsebai://newtab";
     return cfg;
 }
@@ -259,6 +275,7 @@ void SaveConfig(const AppConfig& cfg) {
         out << "idm_exts=" << NormalizeIdmExtensions(cfg.idm_extensions) << "\n";
         out << "auto_detect_ext=" << (cfg.auto_detect_extensions ? "1" : "0") << "\n";
         out << "ql_custom=" << (cfg.quick_links_customized ? "1" : "0") << "\n";
+        out << "never_sleep_custom=" << (cfg.never_sleep_customized ? "1" : "0") << "\n";
         out << "bookmarks_bar=" << (cfg.show_bookmarks_bar ? "1" : "0") << "\n";
         out << "auto_update=" << (cfg.auto_install_updates ? "1" : "0") << "\n";
         out << "ad_shield=" << (cfg.ad_shield_enabled ? "1" : "0") << "\n";
@@ -273,6 +290,9 @@ void SaveConfig(const AppConfig& cfg) {
         out << "download_dir=" << Trim(WideToUtf8(cfg.custom_download_dir)) << "\n";
         for (const auto& h : cfg.shield_whitelist) {
             out << "shield_allow=" << h << "\n";
+        }
+        for (const auto& h : cfg.never_sleep_sites) {
+            out << "never_sleep=" << h << "\n";
         }
         for (const auto& dom : cfg.custom_ad_domains) {
             out << "custom_block=" << dom << "\n";

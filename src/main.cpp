@@ -974,6 +974,7 @@ private:
         st.is_dragging_tab = m_isDraggingTab;
         st.drag_tab_index = m_dragTabIndex;
         st.drag_tab_x = m_isDraggingTab ? (m_dragPointerX - m_dragGrabOffsetX) : -1.0f;
+        st.drag_tab_y = m_isDraggingTab ? (m_dragPointerY - m_dragGrabOffsetY) : -1.0f;
         st.vert_tab_scroll_y = m_vertTabScrollY;
         st.nav_progress = m_navAnim.progress;
         st.nav_progress_alpha = m_navAnim.alpha;
@@ -1725,6 +1726,8 @@ private:
         s.shield_whitelist.assign(m_config.shield_whitelist.begin(), m_config.shield_whitelist.end());
         std::sort(s.shield_whitelist.begin(), s.shield_whitelist.end());
         s.custom_ad_domains.assign(m_config.custom_ad_domains.begin(), m_config.custom_ad_domains.end());
+        s.never_sleep_sites.assign(m_config.never_sleep_sites.begin(), m_config.never_sleep_sites.end());
+        std::sort(s.never_sleep_sites.begin(), s.never_sleep_sites.end());
         std::sort(s.custom_ad_domains.begin(), s.custom_ad_domains.end());
         return s;
     }
@@ -2145,6 +2148,35 @@ private:
                 ShowToast(m_bannerNotice);
                 if (m_tabs) m_tabs->PushSnapshotToInternalTabs();
             });
+            return;
+        }
+        if (action == "toggle_site_never_sleep") {
+            if (m_tabs) {
+                const bool prot = m_tabs->ToggleSiteProtectedForTab(m_tabs->ActiveIndex());
+                m_sounds.Play(UiSoundKind::Click);
+                ShowToast(prot ? L"Site protected from RAM trimming and sleep." : L"Site returned to automatic RAM management.");
+            }
+            return;
+        }
+        if (action == "add_never_sleep") {
+            const std::string host = NormalizeProtectedHost(value);
+            if (!host.empty()) {
+                m_config.never_sleep_sites.insert(host);
+                m_config.never_sleep_customized = true;
+                ScheduleConfigSave();
+                ShowToast(L"Protected " + Utf8ToWide(host) + L" from RAM trimming.");
+                if (m_tabs) m_tabs->PushSnapshotToInternalTabs();
+            }
+            return;
+        }
+        if (action == "remove_never_sleep") {
+            const std::string host = NormalizeProtectedHost(value);
+            if (!host.empty()) {
+                m_config.never_sleep_sites.erase(host);
+                m_config.never_sleep_customized = true;
+                ScheduleConfigSave();
+                if (m_tabs) m_tabs->PushSnapshotToInternalTabs();
+            }
             return;
         }
         if (action == "toggle_site_dark") {
@@ -2595,6 +2627,111 @@ private:
         }
     }
 
+    void OpenQuickSwitcher() {
+        if (!m_tabs || m_isFullscreen) return;
+        if (m_quickSwitcher.IsVisible()) {
+            m_quickSwitcher.Hide();
+            return;
+        }
+        m_appMenu.Hide();
+        m_ctxMenu.Hide();
+        HideAutocomplete();
+        const float sc = m_renderer.Metrics().scale;
+        const uint32_t acc = GetAccentPalette(m_config.accent_color).rgb;
+
+        m_quickSwitcher.Show(
+            m_hInst, m_hwnd, sc, acc,
+            [this](const std::wstring& q_w) -> std::vector<QuickSwitcherRow> {
+                const std::string q = WideToUtf8(q_w);
+                struct Scored { int score; QuickSwitcherRow row; };
+                std::vector<Scored> items;
+                if (m_tabs) {
+                    const auto& tabs = m_tabs->Tabs();
+                    for (int i = 0; i < static_cast<int>(tabs.size()); ++i) {
+                        const auto& t = tabs[static_cast<size_t>(i)];
+                        if (!t) continue;
+                        const std::string tu = WideToUtf8(t->title);
+                        const std::string uu = WideToUtf8(t->url);
+                        const int sc_v = ScoreQuickSwitcherMatch(q, tu, uu);
+                        if (sc_v > 0) {
+                            std::wstring bdg = (i == m_tabs->ActiveIndex()) ? L"Active" : (t->is_suspended ? L"Sleeping" : L"Tab");
+                            items.push_back({sc_v + 40, {t->title.empty() ? L"New Tab" : t->title, t->url, bdg, i, 0}});
+                        }
+                    }
+                    const auto& closed = m_tabs->ClosedTabs();
+                    for (int i = static_cast<int>(closed.size()) - 1; i >= 0 && i >= static_cast<int>(closed.size()) - 5; --i) {
+                        const std::string uu = WideToUtf8(closed[static_cast<size_t>(i)]);
+                        const int sc_v = ScoreQuickSwitcherMatch(q, uu, "recently closed");
+                        if (sc_v > 0 && !q.empty()) {
+                            items.push_back({sc_v + 15, {L"Reopen: " + closed[static_cast<size_t>(i)], closed[static_cast<size_t>(i)], L"Closed", i, 1}});
+                        }
+                    }
+                }
+                for (int i = 0; i < static_cast<int>(m_config.bookmarks.size()); ++i) {
+                    const auto& bm = m_config.bookmarks[static_cast<size_t>(i)];
+                    const int sc_v = ScoreQuickSwitcherMatch(q, WideToUtf8(bm.title), WideToUtf8(bm.url));
+                    if (sc_v > 0 && (!q.empty() || i < 3)) {
+                        items.push_back({sc_v + 20, {bm.title.empty() ? bm.url : bm.title, bm.url, L"Bookmark", i, 2}});
+                    }
+                }
+                static const std::pair<const wchar_t*, int> kCmds[] = {
+                    {L"Toggle Vertical Tabs", 101},
+                    {L"Toggle Compact Mode", 102},
+                    {L"New InPrivate Tab", 103},
+                    {L"Reopen Closed Tab", 104},
+                    {L"Copy Clean Page Link", 105},
+                    {L"Mute / Unmute Active Tab", 106},
+                    {L"Protect Active Site (Never Sleep)", 107},
+                    {L"Open Settings", 108},
+                    {L"Open Downloads", 109},
+                    {L"Trim Background Tab RAM Now", 110},
+                };
+                for (const auto& [lbl, cid] : kCmds) {
+                    const int sc_v = ScoreQuickSwitcherMatch(q, WideToUtf8(lbl), "command action");
+                    if (sc_v > 0 && (!q.empty() || cid <= 103)) {
+                        items.push_back({sc_v + 10, {lbl, L"Quick Command", L"Command", cid, 3}});
+                    }
+                }
+                std::stable_sort(items.begin(), items.end(), [](const Scored& a, const Scored& b) { return a.score > b.score; });
+                std::vector<QuickSwitcherRow> out;
+                out.reserve(std::min<size_t>(8, items.size()));
+                for (size_t i = 0; i < items.size() && out.size() < 8; ++i) {
+                    out.push_back(std::move(items[i].row));
+                }
+                return out;
+            },
+            [this](const QuickSwitcherRow& row) {
+                if (!m_tabs) return;
+                if (row.kind == 0) {
+                    m_tabs->ActivateTab(row.payload_id);
+                } else if (row.kind == 1) {
+                    m_tabs->CreateTab(row.subtitle, true, false);
+                } else if (row.kind == 2 && row.payload_id >= 0 && row.payload_id < static_cast<int>(m_config.bookmarks.size())) {
+                    m_tabs->CreateTab(m_config.bookmarks[static_cast<size_t>(row.payload_id)].url, true, false);
+                } else if (row.kind == 3) {
+                    if (row.payload_id == 101) ToggleVerticalTabs();
+                    else if (row.payload_id == 102) HandleInternalUiAction("toggle_compact", m_config.compact_mode ? "0" : "1");
+                    else if (row.payload_id == 103) m_tabs->CreateTab(m_config.home_url, true, true);
+                    else if (row.payload_id == 104) m_tabs->ReopenClosedTab();
+                    else if (row.payload_id == 105 && m_tabs->ActiveTab()) {
+                        CopyTextToClipboard(m_hwnd, Utf8ToWide(StripTrackingParams(WideToUtf8(m_tabs->ActiveTab()->url))));
+                        ShowToast(L"Copied clean link to clipboard.");
+                    } else if (row.payload_id == 106) {
+                        if (m_tabs->ActiveIndex() >= 0) m_tabs->ToggleTabMute(m_tabs->ActiveIndex());
+                    } else if (row.payload_id == 107) {
+                        HandleInternalUiAction("toggle_site_never_sleep", "");
+                    } else if (row.payload_id == 108) {
+                        m_tabs->OpenOrFocusInternalTab(kSettingsUrlW);
+                    } else if (row.payload_id == 109) {
+                        m_tabs->OpenOrFocusInternalTab(kDownloadsUrlW);
+                    } else if (row.payload_id == 110) {
+                        HandleInternalUiAction("trim_ram_now", "");
+                    }
+                }
+                SetFocus(m_hwnd);
+            });
+    }
+
     bool HandleAccelerator(UINT vk, bool ctrl, bool shift) {
         if (vk == VK_F11) { SetFullscreenMode(!m_isFullscreen); return true; }
         if (vk == VK_F5 && m_tabs) { m_tabs->ReloadOrStop(); return true; }
@@ -2603,6 +2740,15 @@ private:
             if (vk == VK_LEFT) { m_tabs->GoBack(); return true; }
             if (vk == VK_RIGHT) { m_tabs->GoForward(); return true; }
             if (vk == VK_HOME) { m_tabs->NavigateActive(m_config.home_url); return true; }
+            if (vk == 'M') {
+                const int ai = m_tabs->ActiveIndex();
+                if (ai >= 0) {
+                    m_tabs->ToggleTabMute(ai);
+                    const bool muted = m_tabs->ActiveTab() && m_tabs->ActiveTab()->is_muted;
+                    ShowToast(muted ? L"Tab muted." : L"Tab unmuted.");
+                }
+                return true;
+            }
         }
         if (!ctrl || !m_tabs) return false;
 
@@ -2636,6 +2782,13 @@ private:
         }
         if (vk == 'W' && !shift) { m_tabs->CloseTab(m_tabs->ActiveIndex()); return true; }
         if (vk == 'L' && !m_isFullscreen && m_urlEdit) { FocusUrlEdit(); return true; }
+        if (((vk == 'K' && !shift) || (vk == 'A' && shift)) && !m_isFullscreen) { OpenQuickSwitcher(); return true; }
+        if (vk == 'C' && shift && m_tabs->ActiveTab()) {
+            const std::string clean = StripTrackingParams(WideToUtf8(m_tabs->ActiveTab()->url));
+            CopyTextToClipboard(m_hwnd, Utf8ToWide(clean));
+            ShowToast(L"Copied clean link to clipboard.");
+            return true;
+        }
         if (vk == 'H' && !m_isFullscreen) { m_tabs->OpenOrFocusInternalTab(kHistoryUrlW); return true; }
         if (vk == 'J' && !m_isFullscreen) { m_tabs->OpenOrFocusInternalTab(kDownloadsUrlW); return true; }
         if (vk == 'B' && shift && !m_isFullscreen) {
@@ -3006,6 +3159,7 @@ private:
             case WM_LBUTTONDOWN: {
                 m_tabHoverCard.Hide();
                 m_ctxMenu.Hide();
+                m_quickSwitcher.Hide();
                 if (m_isFullscreen) return 0;
                 HideAutocomplete();
                 const float px = static_cast<float>(GET_X_LPARAM(lp));
@@ -3050,7 +3204,9 @@ private:
                     m_dragStartX = px;
                     m_dragStartY = py;
                     m_dragPointerX = px;
+                    m_dragPointerY = py;
                     m_dragGrabOffsetX = std::clamp(px - hit.rect.left, 0.0f, std::max<float>(1.0f, hit.rect.right - hit.rect.left));
+                    m_dragGrabOffsetY = std::clamp(py - hit.rect.top, 0.0f, std::max<float>(1.0f, hit.rect.bottom - hit.rect.top));
                     m_isDraggingTab = false;
                     SetCapture(m_hwnd);
                 } else if (hit.kind == HitKind::BookmarkBarItem && hit.index >= 0 && hit.index < static_cast<int>(m_config.bookmarks.size())) {
@@ -3109,6 +3265,7 @@ private:
                     }
                     if (m_isDraggingTab) {
                         m_dragPointerX = px;
+                        m_dragPointerY = py;
                         const double now_s = QueryNowSec();
                         if ((now_s - m_lastDragPaintSec) < 0.0075) {
                             return 0;
@@ -3157,6 +3314,7 @@ private:
                         card.status_label = Utf8ToWide(st_info.label);
                         card.status_rgb = st_info.color_rgb;
                         card.is_private = t->is_private;
+                        card.is_protected = m_tabs->IsTabProtectedFromSleep(t.get());
                         POINT pt = m_config.vertical_tabs_enabled
                             ? POINT{static_cast<LONG>(hit.rect.right + 8.0f), static_cast<LONG>(hit.rect.top)}
                             : POINT{static_cast<LONG>(hit.rect.left), static_cast<LONG>(hit.rect.bottom + 4.0f)};
@@ -3340,7 +3498,8 @@ private:
                         {1, tab->is_pinned ? L"Unpin Tab" : L"Pin Tab", L"", false, tab->is_pinned, false, false},
                         {2, tab->is_muted ? L"Unmute Tab" : L"Mute Tab", L"", false, tab->is_muted, false, false},
                         {3, L"Duplicate Tab", L"", false, false, false, false},
-                        {8, L"Copy Page Link", L"", false, false, false, false},
+                        {8, L"Copy Clean Link", L"Ctrl+Shift+C", false, false, false, false},
+                        {17, L"Keep Site Awake (RAM Guard)", L"", false, m_tabs->IsTabProtectedFromSleep(tab.get()), false, false},
                         {7, is_split ? L"Exit Split View" : L"Open in Split View", L"", false, is_split, false, false},
                         {6, L"New InPrivate Tab", L"Ctrl+Shift+N", false, false, false, false},
                         {0, L"", L"", true, false, false, false},
@@ -3356,6 +3515,9 @@ private:
                         {12, L"Dev", L"", false, tab->group_name == L"Dev", false, false},
                         {13, L"Research", L"", false, tab->group_name == L"Research", false, false},
                     };
+                    if (tidx != m_tabs->ActiveIndex() && !tab->is_suspended && !tab->is_internal_page && !tab->is_native_start) {
+                        items.push_back({16, L"Put Tab to Sleep", L"", false, false, false, false});
+                    }
                     if (!tab->group_name.empty()) {
                         items.push_back({14, L"Toggle Group Collapse", L"", false, false, false, false});
                         items.push_back({15, L"Remove from Group", L"", false, false, false, false});
@@ -3374,7 +3536,9 @@ private:
                         else if (cmd == 5) m_tabs->CloseTabsToRight(tidx);
                         else if (cmd == 6) m_tabs->CreateTab(m_config.home_url, true, true);
                         else if (cmd == 7) { m_tabs->ToggleSplitViewWithTab(tidx); LayoutControls(); InvalidateAllChrome(); }
-                        else if (cmd == 8) { CopyTextToClipboard(m_hwnd, t->url); m_bannerNotice = L"Copied page link to clipboard."; ShowToast(m_bannerNotice); }
+                        else if (cmd == 8) { CopyTextToClipboard(m_hwnd, Utf8ToWide(StripTrackingParams(WideToUtf8(t->url)))); m_bannerNotice = L"Copied clean link to clipboard."; ShowToast(m_bannerNotice); }
+                        else if (cmd == 16) { if (m_tabs->SleepTab(tidx)) ShowToast(L"Tab put to sleep to free RAM."); }
+                        else if (cmd == 17) { const bool prot = m_tabs->ToggleSiteProtectedForTab(tidx); ShowToast(prot ? L"Site protected from RAM trimming and sleep." : L"Site returned to automatic RAM management."); }
                         else if (cmd == 20) { m_tabs->SetTabAutoRefresh(tidx, 0); UpdateAutoRefreshTimer(); ShowToast(L"Auto-Refresh disabled."); }
                         else if (cmd == 21) { m_tabs->SetTabAutoRefresh(tidx, 30); UpdateAutoRefreshTimer(); ShowToast(L"Auto-Refresh set to 30 sec."); }
                         else if (cmd == 22) { m_tabs->SetTabAutoRefresh(tidx, 60); UpdateAutoRefreshTimer(); ShowToast(L"Auto-Refresh set to 1 min."); }
@@ -3926,6 +4090,7 @@ private:
                 m_tabHoverCard.Hide();
                 m_toast.Hide();
                 m_ctxMenu.Hide();
+                m_quickSwitcher.Hide();
                 m_tabs.reset();
                 m_renderer.ReleaseResources();
                 ScheduleConfigSave();
@@ -4274,7 +4439,9 @@ private:
     float m_dragStartX = 0.0f;
     float m_dragStartY = 0.0f;
     float m_dragPointerX = 0.0f;
+    float m_dragPointerY = 0.0f;
     float m_dragGrabOffsetX = 0.0f;
+    float m_dragGrabOffsetY = 0.0f;
     double m_lastDragPaintSec = 0.0;
     double m_lastHoverHitSec = 0.0;
     mutable std::string m_cachedUpdateTagSrc;
@@ -4301,6 +4468,7 @@ private:
     TabHoverCardPopup m_tabHoverCard;
     ToastPopup m_toast;
     DarkContextMenuPopup m_ctxMenu;
+    QuickSwitcherPopup m_quickSwitcher;
     int m_dragBookmarkIndex = -1;
     bool m_isDraggingBookmark = false;
     int m_editingBookmarkIndex = -1;

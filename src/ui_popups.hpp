@@ -85,6 +85,7 @@ struct TabHoverCardData {
     std::wstring status_label;
     uint32_t status_rgb = 0x38BDF8u;
     bool is_private = false;
+    bool is_protected = false;
 };
 
 class TabHoverCardPopup {
@@ -230,6 +231,74 @@ private:
     Microsoft::WRL::ComPtr<IDWriteTextFormat> m_labelFmt;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> m_scFmt;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> m_hdrFmt;
+};
+
+
+struct QuickSwitcherRow {
+    std::wstring title;
+    std::wstring subtitle;
+    std::wstring badge;
+    int payload_id = 0;
+    int kind = 0; // 0=tab, 1=closed, 2=bookmark, 3=command
+};
+
+class QuickSwitcherPopup {
+public:
+    QuickSwitcherPopup() = default;
+    ~QuickSwitcherPopup();
+
+    void Show(HINSTANCE hInst, HWND owner, float dpi_scale, uint32_t accent_rgb,
+              std::function<std::vector<QuickSwitcherRow>(const std::wstring& query)> on_query,
+              std::function<void(const QuickSwitcherRow& row)> on_select);
+    void Hide();
+    bool IsVisible() const;
+
+private:
+    struct CachedBuffer {
+        HDC dc = nullptr;
+        HBITMAP bmp = nullptr;
+        HGDIOBJ old_bmp = nullptr;
+        int w = 0;
+        int h = 0;
+        bool Ensure(HDC ref_dc, int nw, int nh);
+        void Release();
+        ~CachedBuffer() { Release(); }
+    };
+
+    bool EnsureD2D();
+    void ReleaseD2D();
+    void RefreshRows();
+    void Paint(HDC paint_dc);
+    int HitRow(float y) const;
+    void MoveSelection(int delta);
+    void AcceptSelected();
+    static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
+    static LRESULT CALLBACK EditProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
+
+    HWND m_hwnd = nullptr;
+    HWND m_edit = nullptr;
+    WNDPROC m_origEditProc = nullptr;
+    HFONT m_editFont = nullptr;
+    HBRUSH m_editBg = nullptr;
+    float m_scale = 1.0f;
+    uint32_t m_accentRgb = 0x38BDF8u;
+    int m_width = 500;
+    int m_height = 360;
+    int m_selected = 0;
+    int m_hover = -1;
+    bool m_tracking = false;
+    std::vector<QuickSwitcherRow> m_rows;
+    std::function<std::vector<QuickSwitcherRow>(const std::wstring&)> m_onQuery;
+    std::function<void(const QuickSwitcherRow&)> m_onSelect;
+
+    CachedBuffer m_buf;
+    Microsoft::WRL::ComPtr<ID2D1Factory> m_d2dFactory;
+    Microsoft::WRL::ComPtr<IDWriteFactory> m_dwFactory;
+    Microsoft::WRL::ComPtr<ID2D1DCRenderTarget> m_dcTarget;
+    Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> m_brDynamic;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> m_titleFmt;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> m_subFmt;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> m_badgeFmt;
 };
 
 } // namespace browsebai

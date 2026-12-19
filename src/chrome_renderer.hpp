@@ -140,6 +140,7 @@ struct ChromeRenderState {
     bool is_dragging_tab = false;
     int drag_tab_index = -1;
     float drag_tab_x = -1.0f;
+    float drag_tab_y = -1.0f;
     bool vertical_tabs_enabled = false;
     bool sidebar_collapsed = false;
     bool compact_mode = false;

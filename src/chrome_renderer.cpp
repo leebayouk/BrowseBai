@@ -673,7 +673,14 @@ void ChromeRenderer::RebuildHitRegions(const ChromeRenderState& state) {
             const float item_bot = vy + row_h;
             vy += row_h + row_gap;
             if (item_bot <= list_top || item_top >= list_bot) continue;
-            D2D1_RECT_F vr = D2D1::RectF(8.0f * s, std::max<float>(item_top, list_top), std::max<float>(20.0f * s, lw - 8.0f * s), std::min<float>(item_bot, list_bot));
+            float v_top = std::max<float>(item_top, list_top);
+            float v_bot = std::min<float>(item_bot, list_bot);
+            if (state.is_dragging_tab && state.drag_tab_index == i && state.drag_tab_y >= 0.0f) {
+                const float dy = ComputeDraggedTabY(state.drag_tab_y, 0.0f, list_top, std::max<float>(list_top, list_bot - row_h));
+                v_top = dy;
+                v_bot = dy + row_h;
+            }
+            D2D1_RECT_F vr = D2D1::RectF(8.0f * s, v_top, std::max<float>(20.0f * s, lw - 8.0f * s), v_bot);
             const float vcy = (vr.top + vr.bottom) * 0.5f;
             if (!compact_rail && !tab->is_pinned && (vr.bottom - vr.top) >= 18.0f * s) {
                 m_hits.push_back({HitKind::TabClose, i, D2D1::RectF(vr.right - 22.0f * s, vcy - 8.0f * s, vr.right - 6.0f * s, vcy + 8.0f * s)});
@@ -713,14 +720,24 @@ void ChromeRenderer::RebuildHitRegions(const ChromeRenderState& state) {
         for (int i = 0; i < tab_count; ++i) {
             const auto& tab = state.tabs->Tabs()[i];
             if (!tab->group_name.empty() && tab->group_name != prev_group) {
-                const float gw = std::clamp(static_cast<float>(tab->group_name.size()) * 7.2f * s + 18.0f * s, 44.0f * s, 92.0f * s);
+                std::wstring pill_lbl = tab->group_name;
+                if (state.tabs->IsGroupCollapsed(tab->group_name)) {
+                    int hidden_n = 0;
+                    for (int gi = i; gi < tab_count; ++gi) {
+                        const auto& gt = state.tabs->Tabs()[static_cast<size_t>(gi)];
+                        if (!gt || gt->group_name != tab->group_name) break;
+                        if (gi != active_idx_hit && gi != state.tabs->SplitTabIndex()) ++hidden_n;
+                    }
+                    pill_lbl = Utf8ToWide(FormatCollapsedGroupLabel(WideToUtf8(tab->group_name), hidden_n));
+                }
+                const float gw = std::clamp(static_cast<float>(pill_lbl.size()) * 7.2f * s + 18.0f * s, 44.0f * s, 108.0f * s);
                 D2D1_RECT_F gr = D2D1::RectF(x, 7.0f * s, x + gw, tab_h - 5.0f * s);
                 if (gr.right > strip_left && gr.left < strip_right_limit) {
                     HitRegion hr;
                     hr.kind = HitKind::TabGroupPill;
                     hr.index = i;
                     hr.rect = gr;
-                    hr.group_name = tab->group_name;
+                    hr.group_name = std::move(pill_lbl);
                     hr.color_rgb = tab->group_color;
                     m_hits.push_back(std::move(hr));
                 }
@@ -970,8 +987,9 @@ int ChromeRenderer::TabDropIndexForPoint(const ChromeRenderState& state, float p
             const float top = vy;
             const float bot = vy + row_h + row_gap;
             vy = bot;
-            if (py >= top && py < bot) return i;
-            if (py < top && best == -1) return i;
+            const float v_probe = (state.is_dragging_tab && state.drag_tab_y >= 0.0f) ? (state.drag_tab_y + row_h * 0.5f) : py;
+            if (v_probe >= top && v_probe < bot) return i;
+            if (v_probe < top && best == -1) return i;
             best = i;
         }
         return best;
@@ -1737,6 +1755,20 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
                 if (hovered) m_rt->FillRoundedRectangle(D2D1::RoundedRect(hreg.rect, 6.0f * s, 6.0f * s), m_brTabHover.Get());
                 DrawGlyph(hreg.kind, hreg.rect, hovered ? m_brText.Get() : m_brMuted.Get());
             } else if (hreg.kind == HitKind::TabScrollLeft || hreg.kind == HitKind::TabScrollRight) {
+                if (m_brFadeIdle) {
+                    const float fade_w = 18.0f * s;
+                    D2D1_RECT_F frc = (hreg.kind == HitKind::TabScrollLeft)
+                        ? D2D1::RectF(hreg.rect.right, hreg.rect.top, hreg.rect.right + fade_w, hreg.rect.bottom)
+                        : D2D1::RectF(hreg.rect.left - fade_w, hreg.rect.top, hreg.rect.left, hreg.rect.bottom);
+                    if (hreg.kind == HitKind::TabScrollLeft) {
+                        m_brFadeIdle->SetStartPoint({frc.right, frc.top});
+                        m_brFadeIdle->SetEndPoint({frc.left, frc.top});
+                    } else {
+                        m_brFadeIdle->SetStartPoint({frc.left, frc.top});
+                        m_brFadeIdle->SetEndPoint({frc.right, frc.top});
+                    }
+                    m_rt->FillRectangle(frc, m_brFadeIdle.Get());
+                }
                 m_rt->FillRoundedRectangle(D2D1::RoundedRect(hreg.rect, 6.0f * s, 6.0f * s), hovered ? m_brTabActive.Get() : m_brNav.Get());
                 m_rt->DrawRoundedRectangle(D2D1::RoundedRect(hreg.rect, 6.0f * s, 6.0f * s), hovered ? m_brAccent.Get() : m_brPillBorder.Get(), 1.0f);
                 if (m_badgeFormat) {
@@ -2026,7 +2058,8 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
                 const D2D1_ROUNDED_RECT vr = D2D1::RoundedRect(local, 8.0f * s, 8.0f * s);
                 if (active) {
                     m_rt->FillRoundedRectangle(vr, m_brTabActive.Get());
-                    m_rt->DrawRoundedRectangle(vr, tab->is_private ? m_brPrivate.Get() : m_brPillBorder.Get(), 1.0f);
+                    const bool v_drag = (state.is_dragging_tab && state.drag_tab_index == hreg.index);
+                    m_rt->DrawRoundedRectangle(vr, v_drag ? m_brAccent.Get() : (tab->is_private ? m_brPrivate.Get() : m_brPillBorder.Get()), v_drag ? 1.5f : 1.0f);
                     m_rt->FillRoundedRectangle(
                         D2D1::RoundedRect(D2D1::RectF(local.left, local.top + 6.0f * s, local.left + 3.0f * s, local.bottom - 6.0f * s), 1.5f * s, 1.5f * s),
                         tab->is_private ? m_brPrivate.Get() : m_brAccent.Get());
@@ -2044,6 +2077,10 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
                     wchar_t ch = tab->title.empty() ? L'N' : tab->title[0];
                     m_rt->DrawTextW(&ch, 1, m_badgeFormat.Get(), D2D1::RectF(ix, iy, ix + isz, iy + isz),
                                     tab->is_private ? m_brPrivate.Get() : m_brAccent.Get());
+                }
+                if (compact_rail && (tab->is_playing_audio || tab->is_muted)) {
+                    m_rt->FillEllipse(D2D1::Ellipse({local.right - 7.0f * s, local.bottom - 7.0f * s}, 3.2f * s, 3.2f * s),
+                                      tab->is_muted ? m_brMuted.Get() : m_brAccent.Get());
                 }
                 if (!compact_rail && !is_grid_tile && m_textFormat) {
                     const float right_pad = (tab->is_playing_audio || tab->is_muted) ? 48.0f * s : 26.0f * s;
@@ -2303,7 +2340,7 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
             // Design 3: Bottom centered frosted status capsule with live RAM readout
             if (m_subFormat) {
                 m_scratchSub.clear();
-                m_scratchSub.append(L"BrowseBai v2.7.5  \u2022  ");
+                m_scratchSub.append(L"BrowseBai v2.8.0  \u2022  ");
                 if (state.total_ram_mb > 0) {
                     m_scratchSub.append(std::to_wstring(state.total_ram_mb));
                     m_scratchSub.append(L" MB RAM  \u2022  ");

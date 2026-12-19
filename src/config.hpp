@@ -1,5 +1,5 @@
 #pragma once
-// bb-internal-rev: 275-leebayouk
+// bb-internal-rev: 280-leebayouk
 
 #include <cstdint>
 #include <filesystem>
@@ -44,6 +44,7 @@ struct AppConfig {
     std::string idm_extensions = "zip,rar,7z,exe,msi,iso,mp4,mkv,pdf,bin,tar,gz";
     bool auto_detect_extensions = true;
     bool quick_links_customized = false;
+    bool never_sleep_customized = false;
     bool show_bookmarks_bar = false;
     bool auto_install_updates = true;
     bool ad_shield_enabled = true;
@@ -64,6 +65,7 @@ struct AppConfig {
     std::wstring home_url = L"browsebai://newtab";
     std::unordered_set<std::string> dismissed_extensions;
     std::unordered_set<std::string> shield_whitelist;
+    std::unordered_set<std::string> never_sleep_sites;
     std::unordered_set<std::string> custom_ad_domains;
     std::unordered_set<std::string> dark_mode_sites;
     std::unordered_map<std::string, bool> site_permissions;
@@ -79,6 +81,7 @@ struct AppConfig {
 };
 
 std::vector<QuickLinkItem> DefaultQuickLinks();
+std::unordered_set<std::string> DefaultNeverSleepSites();
 std::filesystem::path GetAppDataDir();
 std::filesystem::path GetExeDir();
 AppConfig LoadConfig();

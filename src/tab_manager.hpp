@@ -35,6 +35,7 @@ enum class DownloadStatus {
 
 struct DownloadItem {
     int id = 0;
+    int parent_tab_id = -1;
     std::wstring filename;
     std::wstring url;
     std::wstring save_path;
@@ -193,6 +194,11 @@ public:
     bool HasAutoRefreshTabs() const;
     void TickAutoRefresh();
     void ToggleActiveSiteShield();
+    bool IsTabProtectedFromSleep(const BrowserTab* tab) const;
+    bool IsActiveSiteProtected() const;
+    bool ToggleSiteProtectedForTab(int index);
+    bool SleepTab(int index);
+    const std::vector<std::wstring>& ClosedTabs() const { return m_closedTabs; }
 
     // Side-by-Side Split View
     bool HasSplitView() const;

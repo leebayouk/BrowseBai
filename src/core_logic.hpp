@@ -342,5 +342,11 @@ int ClampTabDragTargetIndex(int drag_index, int target_index, int tab_count, int
 float ComputeDraggedTabX(float pointer_x, float grab_offset_x, float min_x, float max_x);
 float StepSmoothPercent(float current, float target, float dt_sec, float rate = 10.0f);
 bool ShouldSkipHoverHitTest(double now_sec, double last_sec, double min_interval_sec = 0.008);
+bool IsHostProtectedFromSleep(std::string_view host, const std::unordered_set<std::string>& protected_sites);
+std::string NormalizeProtectedHost(std::string_view raw_input);
+float ComputeDraggedTabY(float pointer_y, float grab_offset_y, float min_y, float max_y);
+int ComputeActiveIndexAfterCloseWithParent(int active_index, int closed_index, int parent_index_after_erase, int new_count);
+std::string FormatCollapsedGroupLabel(std::string_view group_name, int hidden_count);
+int ScoreQuickSwitcherMatch(std::string_view query, std::string_view title, std::string_view subtitle);
 
 } // namespace browsebai

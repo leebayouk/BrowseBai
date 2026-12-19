@@ -1234,9 +1234,9 @@ int main() {
     // 104. v2.5.0: Version string bumped to 2.5.0 in UiPageSnapshot & Settings page
     {
         UiPageSnapshot s250;
-        assert(s250.app_version == "2.7.5");
+        assert(s250.app_version == "2.8.0");
         const std::string j250 = SerializeSnapshotJson(s250);
-        assert(j250.find("\"app_version\":\"2.7.5\"") != std::string::npos);
+        assert(j250.find("\"app_version\":\"2.8.0\"") != std::string::npos);
     }
 
     // 106. v2.5.0: All 6 toolbar flyouts still emit clean escJsAttr & render()
@@ -1536,6 +1536,88 @@ int main() {
         assert(IsBlockedAdOrTrackerUrl("https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js", "GitHub.COM"));
     }
 
-    std::cout << "All BrowseBai v2.7.5 pure-logic tests passed (127 suites).\n";
+    
+    // 132. v2.8.0: NormalizeProtectedHost extracts clean lowercase hosts from URLs and raw domains
+    {
+        assert(NormalizeProtectedHost("https://gemini.google.com/app/123") == "gemini.google.com");
+        assert(NormalizeProtectedHost("  WWW.Discord.COM  ") == "discord.com");
+        assert(NormalizeProtectedHost("music.youtube.com") == "music.youtube.com");
+        assert(NormalizeProtectedHost("localhost").empty());
+        assert(NormalizeProtectedHost("not a host").empty());
+    }
+
+    // 133. v2.8.0: IsHostProtectedFromSleep supports exact host and subdomain matching
+    {
+        const std::unordered_set<std::string> prot = {"gemini.google.com", "discord.com", "music.youtube.com"};
+        assert(IsHostProtectedFromSleep("gemini.google.com", prot));
+        assert(IsHostProtectedFromSleep("www.discord.com", prot));
+        assert(IsHostProtectedFromSleep("ptb.discord.com", prot));
+        assert(!IsHostProtectedFromSleep("google.com", prot));
+        assert(!IsHostProtectedFromSleep("youtube.com", prot));
+        assert(!IsHostProtectedFromSleep("example.com", prot));
+    }
+
+    // 134. v2.8.0: ComputeDraggedTabY tracks vertical pointer 1:1 and clamps inside sidebar bounds
+    {
+        assert(ComputeDraggedTabY(240.0f, 12.0f, 80.0f, 600.0f) == 228.0f);
+        assert(ComputeDraggedTabY(50.0f, 12.0f, 80.0f, 600.0f) == 80.0f);
+        assert(ComputeDraggedTabY(700.0f, 12.0f, 80.0f, 600.0f) == 600.0f);
+    }
+
+    // 135. v2.8.0: ComputeActiveIndexAfterCloseWithParent returns focus to parent tab when active child closes
+    {
+        assert(ComputeActiveIndexAfterCloseWithParent(3, 3, 1, 4) == 1);
+        assert(ComputeActiveIndexAfterCloseWithParent(3, 3, -1, 4) == 3);
+        assert(ComputeActiveIndexAfterCloseWithParent(0, 3, 1, 4) == 0);
+        assert(ComputeActiveIndexAfterCloseWithParent(0, 0, 0, 0) == -1);
+    }
+
+    // 136. v2.8.0: FormatCollapsedGroupLabel appends hidden tab count cleanly
+    {
+        assert(FormatCollapsedGroupLabel("Work", 3) == "Work 3");
+        assert(FormatCollapsedGroupLabel("Dev", 0) == "Dev");
+    }
+
+    // 137. v2.8.0: ScoreQuickSwitcherMatch ranks exact > prefix > substring > fuzzy > non-match
+    {
+        const int s_exact = ScoreQuickSwitcherMatch("github", "GitHub", "https://github.com");
+        const int s_pref = ScoreQuickSwitcherMatch("git", "GitHub", "https://github.com");
+        const int s_sub = ScoreQuickSwitcherMatch("hub", "GitHub", "https://github.com");
+        const int s_fuzzy = ScoreQuickSwitcherMatch("ghb", "GitHub", "https://github.com");
+        const int s_none = ScoreQuickSwitcherMatch("zzzz", "GitHub", "https://github.com");
+        assert(s_exact > s_pref && s_pref > s_sub && s_sub > s_fuzzy && s_fuzzy > 0 && s_none == 0);
+        assert(ScoreQuickSwitcherMatch("", "Anything", "") > 0);
+    }
+
+    // 138. v2.8.0: Settings & Shield Flyout expose RAM Guard exceptions (never_sleep_sites) & Clear Site Data & Reload
+    {
+        UiPageSnapshot s280;
+        s280.active_site_protected = true;
+        s280.never_sleep_sites = {"discord.com", "gemini.google.com"};
+        const std::string j280 = SerializeSnapshotJson(s280);
+        assert(j280.find("\"active_site_protected\":true") != std::string::npos);
+        assert(j280.find("\"never_sleep_sites\":[\"discord.com\",\"gemini.google.com\"]") != std::string::npos);
+        const std::string set_html = BuildInternalPageHtml(kSettingsUrl, s280);
+        assert(set_html.find("add_never_sleep") != std::string::npos);
+        assert(set_html.find("remove_never_sleep") != std::string::npos);
+        const std::string sh_html = BuildToolbarFlyoutHtml("shield", s280);
+        assert(sh_html.find("toggle_site_never_sleep") != std::string::npos);
+        assert(sh_html.find("Clear Site Data &amp; Reload") != std::string::npos);
+    }
+
+    // 139. v2.8.0: Downloads Flyout exposes live speed badge & Retry button
+    {
+        UiPageSnapshot s280;
+        const std::string dl_html = BuildToolbarFlyoutHtml("downloads", s280);
+        assert(dl_html.find("dl_retry") != std::string::npos);
+        assert(dl_html.find("liveSpd") != std::string::npos);
+    }
+
+    // 140. v2.8.0: Tracking strip preserves clean URLs for Ctrl+Shift+C Quick Copy
+    {
+        assert(StripTrackingParams("https://gemini.google.com/app?utm_source=x&fbclid=y") == "https://gemini.google.com/app");
+    }
+
+    std::cout << "All BrowseBai v2.8.0 pure-logic tests passed (136 suites).\n";
     return 0;
 }

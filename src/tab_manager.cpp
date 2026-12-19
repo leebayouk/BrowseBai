@@ -439,6 +439,7 @@ void TabManager::CloseTab(int index) {
     if (index < 0 || index >= static_cast<int>(m_tabs.size())) return;
     const bool was_fs = m_tabs[index]->contains_fullscreen;
     const int closed_id = m_tabs[index]->id;
+    const int parent_id = m_tabs[index]->parent_tab_id;
     if (closed_id == m_splitTabId) m_splitTabId = -1;
     if (!m_tabs[index]->is_private && IsRestorableTabUrl(WideToUtf8(m_tabs[index]->url))) {
         m_closedTabs.push_back(m_tabs[index]->url);
@@ -458,7 +459,16 @@ void TabManager::CloseTab(int index) {
         CreateTab(m_config.home_url, true, false);
         return;
     }
-    m_activeIndex = ComputeActiveIndexAfterClose(m_activeIndex, index, static_cast<int>(m_tabs.size()));
+    int parent_idx_after = -1;
+    if (parent_id >= 0) {
+        for (int pi = 0; pi < static_cast<int>(m_tabs.size()); ++pi) {
+            if (m_tabs[static_cast<size_t>(pi)] && m_tabs[static_cast<size_t>(pi)]->id == parent_id) {
+                parent_idx_after = pi;
+                break;
+            }
+        }
+    }
+    m_activeIndex = ComputeActiveIndexAfterCloseWithParent(m_activeIndex, index, parent_idx_after, static_cast<int>(m_tabs.size()));
     ActivateTab(m_activeIndex);
 }
 
@@ -561,7 +571,7 @@ void TabManager::ActivateTab(int index) {
                     wv19->put_MemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL);
                 }
             }
-        } else if (tab->webview && !tab->is_suspended) {
+        } else if (tab->webview && !tab->is_suspended && !IsTabProtectedFromSleep(tab.get())) {
             // Instant RAM Guard: immediately drop background tabs to LOW memory target
             ComPtr<ICoreWebView2_19> wv19;
             if (SUCCEEDED(tab->webview.As(&wv19)) && wv19) {
@@ -1677,7 +1687,7 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
                             target = uri_raw;
                             CoTaskMemFree(uri_raw);
                         }
-                        OpenTabForNewWindowRequest(args, priv, target);
+                        OpenTabForNewWindowRequest(args, priv, target, tab_id);
                         return S_OK;
                     }).Get(), &tab->tokens.new_win);
 
@@ -1706,7 +1716,7 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
 }
 
 void TabManager::OpenTabForNewWindowRequest(ICoreWebView2NewWindowRequestedEventArgs* args,
-                                            bool is_private, const std::wstring& target_url) {
+                                            bool is_private, const std::wstring& target_url, int parent_tab_id) {
     if (!args || !m_env) {
         if (args && !target_url.empty()) {
             args->put_Handled(TRUE);
@@ -1737,6 +1747,7 @@ void TabManager::OpenTabForNewWindowRequest(ICoreWebView2NewWindowRequestedEvent
 
     auto tab = std::make_unique<BrowserTab>();
     tab->id = m_nextTabId++;
+    tab->parent_tab_id = parent_tab_id;
     tab->is_private = is_private;
     tab->url = target_url.empty() ? L"about:blank" : target_url;
     tab->title = is_private ? L"InPrivate" : L"Loading...";
@@ -1943,6 +1954,7 @@ void TabManager::CheckIdleSuspension() {
 
         TabSuspendState st{};
         st.is_active = (i == m_activeIndex) || (m_splitTabId != -1 && tab->id == m_splitTabId);
+        if (IsTabProtectedFromSleep(tab.get())) continue;
         st.is_pinned = tab->is_pinned;
         st.is_audible = tab->is_playing_audio;
         st.is_suspended = tab->is_suspended;
@@ -2025,9 +2037,10 @@ void TabManager::SetWindowMinimized(bool minimized) {
     if (!tab || !tab->webview || tab->is_suspended) return;
     ComPtr<ICoreWebView2_19> wv19;
     if (SUCCEEDED(tab->webview.As(&wv19)) && wv19) {
+        const bool keep_normal = !minimized || IsTabProtectedFromSleep(tab);
         wv19->put_MemoryUsageTargetLevel(
-            minimized ? COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW
-                      : COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL);
+            keep_normal ? COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL
+                        : COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW);
     }
 }
 
@@ -2036,7 +2049,7 @@ size_t TabManager::DiscardAllBackgroundTabs() {
     for (int i = 0; i < static_cast<int>(m_tabs.size()); ++i) {
         auto& tab = m_tabs[i];
         if (!tab || !tab->controller || tab->is_native_start) continue;
-        if (i == m_activeIndex || tab->is_pinned || tab->is_playing_audio || tab->id == m_splitTabId) continue;
+        if (i == m_activeIndex || tab->is_pinned || tab->is_playing_audio || tab->id == m_splitTabId || IsTabProtectedFromSleep(tab.get())) continue;
 
         ApplyAdShieldFilters(*tab, false);
         UnregisterTabTokens(*tab);
@@ -2131,7 +2144,7 @@ void TabManager::ClearActiveSiteData(std::function<void(bool ok)> on_done) {
     auto finish_clear = [this, tid, on_done]() {
         if (BrowserTab* t = FindTabById(tid); t && t->webview && !t->is_internal_page && !t->is_native_start) {
             static constexpr const wchar_t* kClearStorageJs =
-                L"(() => { try { localStorage.clear(); sessionStorage.clear(); } catch(e) {} })();";
+                L"(() => { try { localStorage.clear(); sessionStorage.clear(); if (window.caches) caches.keys().then(ks => ks.forEach(k => caches.delete(k))); } catch(e) {} })();";
             t->webview->ExecuteScript(kClearStorageJs, nullptr);
             t->webview->Reload();
         }
@@ -3777,6 +3790,74 @@ void TabManager::NotifyChanged(bool sync_url_bar) {
     if (m_onStateChanged) {
         m_onStateChanged(sync_url_bar);
     }
+}
+
+
+bool TabManager::IsTabProtectedFromSleep(const BrowserTab* tab) const {
+    if (!tab || tab->is_internal_page || tab->is_native_start) return false;
+    const std::string host = !tab->cached_page_host.empty() ? tab->cached_page_host : ExtractHost(WideToUtf8(tab->url));
+    return IsHostProtectedFromSleep(host, m_config.never_sleep_sites);
+}
+
+bool TabManager::IsActiveSiteProtected() const {
+    return IsTabProtectedFromSleep(ActiveTab());
+}
+
+bool TabManager::ToggleSiteProtectedForTab(int index) {
+    if (index < 0 || index >= static_cast<int>(m_tabs.size())) return false;
+    const auto& tab = m_tabs[static_cast<size_t>(index)];
+    if (!tab || tab->is_internal_page || tab->is_native_start) return false;
+    const std::string host = NormalizeProtectedHost(WideToUtf8(tab->url));
+    if (host.empty()) return false;
+    m_config.never_sleep_customized = true;
+    bool now_protected = false;
+    if (m_config.never_sleep_sites.contains(host)) {
+        m_config.never_sleep_sites.erase(host);
+        now_protected = false;
+    } else {
+        m_config.never_sleep_sites.insert(host);
+        now_protected = true;
+        if (tab->webview) {
+            ComPtr<ICoreWebView2_19> wv19;
+            if (SUCCEEDED(tab->webview.As(&wv19)) && wv19) {
+                wv19->put_MemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL);
+            }
+        }
+    }
+    if (m_onConfigDirty) m_onConfigDirty();
+    NotifyChanged(false);
+    PushSnapshotToInternalTabs();
+    return now_protected;
+}
+
+bool TabManager::SleepTab(int index) {
+    if (index < 0 || index >= static_cast<int>(m_tabs.size())) return false;
+    if (index == m_activeIndex) return false;
+    auto& tab = m_tabs[static_cast<size_t>(index)];
+    if (!tab || !tab->webview || tab->is_internal_page || tab->is_native_start || tab->is_suspended) return false;
+    ComPtr<ICoreWebView2_19> wv19;
+    if (SUCCEEDED(tab->webview.As(&wv19)) && wv19) {
+        wv19->put_MemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW);
+    }
+    ComPtr<ICoreWebView2_3> wv3;
+    if (SUCCEEDED(tab->webview.As(&wv3)) && wv3) {
+        auto alive = m_alive;
+        const int tid = tab->id;
+        wv3->TrySuspend(Callback<ICoreWebView2TrySuspendCompletedHandler>(
+            [this, alive, tid](HRESULT err, BOOL ok) -> HRESULT {
+                if (!alive->load(std::memory_order_acquire)) return S_OK;
+                if (SUCCEEDED(err) && ok) {
+                    if (BrowserTab* t = FindTabById(tid); t && ActiveTab() != t) {
+                        t->is_suspended = true;
+                        NotifyChanged(false);
+                        PushSnapshotToInternalTabs();
+                    }
+                }
+                return S_OK;
+            }).Get());
+        return true;
+    }
+    return false;
 }
 
 } // namespace browsebai

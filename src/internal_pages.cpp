@@ -347,6 +347,10 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
       << "<div class='row set-row'><div><div class='row-title'>Memory Mode</div><div class='row-desc'>Balanced keeps a fast pool; Ultra-Light closes idle controllers immediately</div></div><div id='mem-mode-pills' class='pills'></div></div>"
       << "<div class='row set-row'><div><div class='row-title'>Auto-Suspend Idle Background Tabs</div><div class='row-desc'>Stage 1: pauses scripts via TrySuspend while preserving scroll state</div></div><div id='ram-pills' class='pills'></div></div>"
       << "<div class='row set-row'><div><div class='row-title'>Hard Discard Sleeping Tabs</div><div class='row-desc'>Stage 2: closes long-sleeping background WebViews to reclaim 100% renderer RAM</div></div><div id='discard-pills' class='pills'></div></div>"
+      << "</section>"
+      << "<section class='card'><h2>RAM Guard Exceptions (Never Sleep)</h2>"
+      << "<div class='row set-row' style='flex-direction:column;align-items:stretch;gap:6px'><div class='row-title'>Protect active web apps from RAM trimming &amp; tab sleep</div><div class='row-desc'>Sites listed here stay at full memory priority and never auto-suspend (e.g. gemini.google.com)</div><div class='actions'><input id='inp-never-sleep' class='inp' placeholder='e.g. gemini.google.com'><button class='btn primary' onclick=\"const el=document.getElementById('inp-never-sleep');send('add_never_sleep',el.value);el.value=''\">Protect Site</button></div><div class='pills' style='margin-top:4px'><button class='pill' onclick=\"send('add_never_sleep','gemini.google.com')\">+ gemini.google.com</button><button class='pill' onclick=\"send('add_never_sleep','discord.com')\">+ discord.com</button><button class='pill' onclick=\"send('add_never_sleep','music.youtube.com')\">+ music.youtube.com</button></div></div>"
+      << "<div id='never-sleep-list' class='list'></div>"
       << "</section></div>"
 
       // 4. PRIVACY & SHIELD
@@ -468,6 +472,8 @@ function render(){
   document.getElementById('chk-shield').checked=!!STATE.ad_shield_enabled;
   const stEl=document.getElementById('chk-strip-track'); if(stEl) stEl.checked=!!STATE.strip_tracking_params;
   const cseEl=document.getElementById('inp-custom-se'); if(cseEl && document.activeElement!==cseEl) cseEl.value=STATE.custom_search_url||'';
+  const nsEl=document.getElementById('never-sleep-list');
+  if(nsEl){const ns=STATE.never_sleep_sites||[];nsEl.innerHTML=ns.length?ns.map(d=>`<div class='row'><div class='row-main'><div class='row-title'>${esc(d)}</div><div class='row-desc'>Never suspended or RAM-trimmed</div></div><button class='btn danger' onclick="send('remove_never_sleep','${escJsAttr(d)}')">Remove</button></div>`).join(''):`<div class='empty'>No protected sites yet.</div>`;}
   const cbl=STATE.custom_ad_domains||[];
   const cblEl=document.getElementById('custom-block-list');
   if(cblEl) cblEl.innerHTML=cbl.length?cbl.map(d=>`<div class='list-item' style='margin-bottom:5px'><div class='list-main'><div class='list-title'>${esc(d)}</div></div><button class='btn danger' onclick="send('remove_custom_block','${escJsAttr(d)}')">Remove</button></div>`).join(''):'<div class="sub">No custom blocked domains yet.</div>';
@@ -729,6 +735,12 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
         j.push_back('}');
     }
     j.push_back(']');
+    j.append(",\"never_sleep_sites\":[");
+    for (size_t i = 0; i < snap.never_sleep_sites.size(); ++i) {
+        if (i) j.push_back(',');
+        append_str(snap.never_sleep_sites[i]);
+    }
+    j.push_back(']');
     j.append(",\"idle_suspend_minutes\":"); append_u64(snap.idle_suspend_minutes);
     j.append(",\"hard_discard_minutes\":"); append_u64(snap.hard_discard_minutes);
     j.append(",\"tracking_prevention_level\":"); j.append(std::to_string(snap.tracking_prevention_level));
@@ -830,6 +842,7 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
     j.append(",\"active_host\":"); append_str(snap.active_host);
     j.append(",\"active_site_shield_enabled\":"); append_bool(snap.active_site_shield_enabled);
     j.append(",\"active_site_dark_mode\":"); append_bool(snap.active_site_dark_mode);
+    j.append(",\"active_site_protected\":"); append_bool(snap.active_site_protected);
     j.append(",\"default_zoom_pct\":"); j.append(std::to_string(static_cast<int>(std::lround(ClampDefaultZoom(snap.default_zoom) * 100.0))));
     j.append(",\"site_zooms\":[");
     for (size_t i = 0; i < snap.site_zooms.size(); ++i) {
@@ -1004,11 +1017,12 @@ function render(){
         +(act?`<div class='bar'><div style='width:${pct}%'></div></div>`:'')+`</div>`
         +`<div class='row-acts'>`
         +(act?`<button class='ico-btn' title='Pause / Resume' onclick="send('dl_pause','${d.id}')">${d.status==='paused'?'&#9654;':'&#10074;&#10074;'}</button>`:'')
-        +(d.status==='interrupted'?`<button class='ico-btn' title='Retry' onclick="send('dl_retry','${d.id}')">&#8635;</button>`:'')
+        +(d.status==='interrupted'?`<button class='btn pri' title='Retry download' onclick="send('dl_retry','${d.id}')">Retry</button>`:'')
         +`<button class='ico-btn' title='Open folder' onclick="send('dl_folder','${d.id}')">&#128193;</button>`
         +`<button class='ico-btn' title='Remove' onclick="send('dl_dismiss','${d.id}')">&times;</button></div></div>`;
     }).join(''):`<div class='empty'>No downloads yet.</div>`;
-    app.innerHTML=`<div class='hd'><div class='hd-title'>Downloads <span class='cnt'>${dls.length}</span></div>`
+    const liveSpd=dls.find(d=>d.status==='in_progress'&&d.speed_text);
+    app.innerHTML=`<div class='hd'><div class='hd-title'>Downloads <span class='cnt'>${dls.length}</span>${liveSpd?`<span class='cnt' style='color:var(--ac)'>${esc(liveSpd.speed_text)}</span>`:''}</div>`
       +`<div class='hd-acts'><button class='hd-act' onclick="send('pick_download_dir')">Folder</button>`
       +`<button class='hd-act' onclick="send('open_internal','browsebai://downloads')">All</button></div></div>`
       +`<div class='list'>${rows}</div>`
@@ -1025,9 +1039,9 @@ function render(){
       +`<div class='hero'><div class='hero-info'><div class='hero-t'>${esc(host)}</div><div class='hero-u'>${siteOn?'Blocking ads &amp; trackers':'Paused for this site'}</div></div>`
       +`<button class='btn ${siteOn?'dg':'pri'}' onclick="send('toggle_site_shield')">${siteOn?'Pause':'Resume'}</button></div>`
       +`<div class='list'><div class='row'><div class='row-main'><div class='row-t'>Cosmetic Hiding</div></div><button class='btn ${cosOn?'pri':''}' onclick="send('toggle_cosmetic','${cosOn?'0':'1'}')">${cosOn?'On':'Off'}</button></div>`
-      +`<div class='row'><div class='row-main'><div class='row-t'>Native Dark Mode</div></div><button class='btn ${STATE.active_site_dark_mode?'pri':''}' onclick="send('toggle_site_dark')">${STATE.active_site_dark_mode?'On':'Off'}</button></div>`
+      +`<div class='row'><div class='row-main'><div class='row-t'>Native Dark Mode</div></div><button class='btn ${STATE.active_site_dark_mode?'pri':''}' onclick="send('toggle_site_dark')">${STATE.active_site_dark_mode?'On':'Off'}</button></div>`+`<div class='row'><div class='row-main'><div class='row-t'>Keep Awake (RAM Guard)</div><div class='row-sub'>Never sleep or trim this site</div></div><button class='btn ${STATE.active_site_protected?'pri':''}' onclick="send('toggle_site_never_sleep')">${STATE.active_site_protected?'Protected':'Auto'}</button></div>`
       +(STATE.active_blocked_domains||[]).slice(0,6).map(d=>`<div class='row'><div class='row-main'><div class='row-t'>${esc(d)}</div></div><button class='btn' onclick="send('add_custom_block','${escJsAttr(d)}')">Block</button></div>`).join('')
-      +`</div><div class='ft'><button class='ft-link' onclick="send('clear_site_data')">Clear Site Data</button>`
+      +`</div><div class='ft'><button class='ft-link' onclick="send('clear_site_data')">Clear Site Data &amp; Reload</button>`
       +`<button class='ft-link' onclick="send('open_internal','browsebai://settings')">Settings &rarr;</button></div>`;
   } else if(KIND==='media'){
     const mt=STATE.media_tabs||[];

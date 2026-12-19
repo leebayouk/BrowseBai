@@ -2595,4 +2595,83 @@ bool ShouldSkipHoverHitTest(double now_sec, double last_sec, double min_interval
     return last_sec > 0.0 && now_sec >= last_sec && (now_sec - last_sec) < min_interval_sec;
 }
 
+
+std::string NormalizeProtectedHost(std::string_view raw_input) {
+    std::string s = Trim(raw_input);
+    if (s.empty()) return {};
+    if (s.find("://") != std::string::npos || s.find('/') != std::string::npos) {
+        s = ExtractHost(s);
+    } else {
+        s = ToLowerAscii(s);
+        if (s.starts_with("www.")) s.erase(0, 4);
+    }
+    if (s.empty() || s.find('.') == std::string::npos) return {};
+    for (char c : s) {
+        const unsigned char uc = static_cast<unsigned char>(c);
+        if (uc <= 0x20u || c == '/' || c == '\\' || c == '?' || c == '#') return {};
+    }
+    return s;
+}
+
+bool IsHostProtectedFromSleep(std::string_view host, const std::unordered_set<std::string>& protected_sites) {
+    if (host.empty() || protected_sites.empty()) return false;
+    std::string h = ToLowerAscii(host);
+    if (h.starts_with("www.")) h.erase(0, 4);
+    if (protected_sites.contains(h)) return true;
+    std::string_view sv(h);
+    while (true) {
+        const size_t dot = sv.find('.');
+        if (dot == std::string_view::npos) break;
+        sv.remove_prefix(dot + 1);
+        if (sv.find('.') == std::string_view::npos) break;
+        if (protected_sites.contains(std::string(sv))) return true;
+    }
+    return false;
+}
+
+float ComputeDraggedTabY(float pointer_y, float grab_offset_y, float min_y, float max_y) {
+    if (max_y <= min_y) return min_y;
+    return std::clamp(pointer_y - grab_offset_y, min_y, max_y);
+}
+
+int ComputeActiveIndexAfterCloseWithParent(int active_index, int closed_index, int parent_index_after_erase, int new_count) {
+    if (new_count <= 0) return -1;
+    if (active_index == closed_index && parent_index_after_erase >= 0 && parent_index_after_erase < new_count) {
+        return parent_index_after_erase;
+    }
+    return ComputeActiveIndexAfterClose(active_index, closed_index, new_count);
+}
+
+std::string FormatCollapsedGroupLabel(std::string_view group_name, int hidden_count) {
+    std::string out(group_name);
+    if (hidden_count > 0) {
+        out.push_back(' ');
+        out.append(std::to_string(hidden_count));
+    }
+    return out;
+}
+
+int ScoreQuickSwitcherMatch(std::string_view query, std::string_view title, std::string_view subtitle) {
+    const std::string q = ToLowerAscii(Trim(query));
+    if (q.empty()) return 10;
+    const std::string t = ToLowerAscii(title);
+    const std::string sub = ToLowerAscii(subtitle);
+    if (t == q) return 1000;
+    if (t.starts_with(q)) return 800;
+    if (sub.starts_with(q)) return 650;
+    if (t.find(q) != std::string::npos) return 500;
+    if (sub.find(q) != std::string::npos) return 350;
+    size_t qi = 0;
+    for (size_t i = 0; i < t.size() && qi < q.size(); ++i) {
+        if (t[i] == q[qi]) ++qi;
+    }
+    if (qi == q.size()) return 200;
+    qi = 0;
+    for (size_t i = 0; i < sub.size() && qi < q.size(); ++i) {
+        if (sub[i] == q[qi]) ++qi;
+    }
+    if (qi == q.size()) return 120;
+    return 0;
+}
+
 } // namespace browsebai

@@ -65,7 +65,7 @@ struct UiDownloadEntry {
 };
 
 struct UiPageSnapshot {
-    std::string app_version = "2.7.5";
+    std::string app_version = "2.8.0";
     std::string search_engine = "google";
     std::string custom_search_url;
     std::string accent_color = "cyan";
@@ -106,6 +106,7 @@ struct UiPageSnapshot {
     std::vector<UiMediaTabEntry> media_tabs;
     std::vector<std::string> shield_whitelist;
     std::vector<std::string> custom_ad_domains;
+    std::vector<std::string> never_sleep_sites;
     std::string update_status;
     bool update_available = false;
     bool update_in_progress = false;
@@ -119,6 +120,7 @@ struct UiPageSnapshot {
     std::string active_host;
     bool active_site_shield_enabled = true;
     bool active_site_dark_mode = false;
+    bool active_site_protected = false;
     double default_zoom = 1.0;
     std::vector<std::pair<std::string, double>> site_zooms;
     std::vector<std::string> active_blocked_domains;
