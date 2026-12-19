@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Latest Releases & Downloads
+    url: https://github.com/leebayouk/BrowseBai/releases/latest
+    about: Download the newest BrowseBai build and verify SHA-256 checksums.
+  - name: Changelog
+    url: https://github.com/leebayouk/BrowseBai/blob/main/CHANGELOG.md
+    about: Check recent fixes and changes before opening a new issue.

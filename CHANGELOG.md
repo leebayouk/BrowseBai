@@ -1,0 +1,38 @@
+# Changelog
+
+All notable changes to BrowseBai are documented here.
+
+## v3.2.3
+- Moved PC Runtime & Dependency Health scans and installers onto the background worker pool (`WM_APP_RUNTIME_RESULT`) so the UI never freezes.
+- Expanded runtime health checks to 6 items: added D3D11/DirectComposition verification, `WebView2Loader.dll` PE version & size checks, and `%LocalAppData%\BrowseBai` storage writability probing.
+- Hardened runtime installer downloads with HTTPS-only redirects, atomic `.part` writes, `"MZ"` PE header checks, exit-code validation, and temp cleanup.
+- Added **Copy Diagnostics** button, dismissible Settings notice banner, Cosmetic Ad Element Hiding toggle, live RAM refresh, `Enter`-key submit on Settings inputs, and Registry-based IDM auto-detection.
+- Expanded pure-logic C++20 unit tests to 181 suites.
+
+## v3.2.2
+- Added targeted DXGI dirty-rect hover and press invalidation (`InvalidateChromeRect` / `InvalidateHoverTransition`) to avoid full-window repaints on mouse movement.
+- Upgraded hover hit-testing and active drag paint pacing to 250Hz (`4ms`) and tightened animation curves across tabs, sidebar, wheel scroll inertia, Start Page tiles, and 75ms popup fades.
+- Fixed `kAutoRefreshTimerId` routing so auto-refresh tabs tick properly in `WM_TIMER`.
+
+## v3.2.1
+- Fixed Start Page shortcut and search bar horizontal alignment when Vertical Tabs are open.
+- Added monitor refresh-rate-aware animation pacing (`DwmGetCompositionTimingInfo`), scoped 1ms timer precision (`timeBeginPeriod(1)` only while animating), and sub-millisecond QPC cubic ease-out popup fades.
+
+## v3.2.0
+- Added layered popup entrance animations across `AppMenuPopup`, `DarkContextMenuPopup`, `QuickSwitcherPopup`, and `MruStripPopup`.
+- Added binary `.bbic` disk-cached favicons with async background loading and bounded 256-file cache pruning.
+- Modularized `src/main.cpp` into `src/browser_window.hpp`, `src/window_actions.cpp`, and `src/window_input.cpp`.
+- Added Start Page 4-column / 5-column grid density and Light/Medium/Deep wallpaper dimmer presets.
+- Optimized JSON serialization (`AppendJsonEscaped` + `std::to_chars`), autocomplete filtering, and Release-safe CTest assertions.
+
+## v3.1.0 - v3.1.2
+- Upgraded chrome rendering to D3D11 + DirectComposition flip-model presentation with dirty-rect updates.
+- Added smooth wheel scroll inertia, visual tab detach cue, floating `Ctrl+Tab` MRU strip, and a 16-shortcut Start Page with 2D spring drag-to-arrange.
+- Restored `ExclusiveUserDataFolderAccess(TRUE)` with a non-blocking sharing-violation retry loop so WebView2 processes stay cleanly grouped under `BrowseBai.exe`.
+
+## v3.0.0
+- Rebuilt multi-window architecture into a true single-process model sharing one WebView2 environment and `AppConfig`.
+- Replaced `.detach()` threads with `GlobalBgWorker()` and added browser process crash recovery.
+
+## v1.x - v2.x
+- Initial Win32 + Direct2D + WebView2 browser, native Chromium extension installer & local detector, two-stage RAM Guard, built-in Ad & Tracker Shield, Vertical Tabs, Split View, Compact Mode, custom Start Page, and GitHub Releases CNG SHA-256 auto-updater.

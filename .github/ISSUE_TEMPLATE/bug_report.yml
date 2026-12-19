@@ -1,0 +1,56 @@
+name: Bug Report
+description: Report a crash, rendering glitch, or unexpected behavior in BrowseBai
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug in BrowseBai. For the fastest fix, open **Settings -> System & Updates -> Copy Diagnostics** inside BrowseBai and paste the output below.
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Describe the issue clearly and what you expected to happen instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: List the steps needed to trigger the bug.
+      placeholder: |
+        1. Open BrowseBai
+        2. Enable Vertical Tabs (Ctrl+Shift+Y)
+        3. ...
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Windows Version
+      options:
+        - Windows 10 (x64)
+        - Windows 11 (x64)
+    validations:
+      required: true
+
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: PC Runtime & Dependency Health Diagnostics
+      description: Paste the output from **Settings -> System & Updates -> Copy Diagnostics** (optional, but very helpful).
+      render: text
+    validations:
+      required: false
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: Screenshots or additional context
+      description: Drag and drop screenshots or add any extra notes here.
+    validations:
+      required: false

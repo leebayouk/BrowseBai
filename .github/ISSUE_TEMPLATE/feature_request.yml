@@ -1,0 +1,28 @@
+name: Feature Request
+description: Suggest an improvement, UI tweak, or new capability for BrowseBai
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem does this solve?
+      description: Describe the workflow gap or annoyance you ran into.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe how you would like this feature to work while keeping BrowseBai lightweight.
+    validations:
+      required: true
+
+  - type: textarea
+    id: notes
+    attributes:
+      label: Additional context or mockups
+      description: Add any screenshots, shortcuts, or references here.
+    validations:
+      required: false
