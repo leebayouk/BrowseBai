@@ -131,6 +131,8 @@ AppConfig LoadConfig() {
             cfg.start_bg_preset = NormalizeStartBgPreset(line.substr(9));
         } else if (line.starts_with("start_wallpaper=")) {
             cfg.start_wallpaper_path = Utf8ToWide(Trim(line.substr(16)));
+        } else if (line.starts_with("download_dir=")) {
+            cfg.custom_download_dir = Utf8ToWide(Trim(line.substr(13)));
         } else if (line.starts_with("active_ws=")) {
             cfg.active_workspace = NormalizeWorkspaceName(line.substr(10));
         } else if (line.starts_with("ws=")) {
@@ -273,6 +275,7 @@ void SaveConfig(const AppConfig& cfg) {
         out << "sidebar_collapsed=" << (cfg.sidebar_collapsed ? "1" : "0") << "\n";
         out << "start_bg=" << NormalizeStartBgPreset(cfg.start_bg_preset) << "\n";
         out << "start_wallpaper=" << Trim(WideToUtf8(cfg.start_wallpaper_path)) << "\n";
+        out << "download_dir=" << Trim(WideToUtf8(cfg.custom_download_dir)) << "\n";
         out << "active_ws=" << NormalizeWorkspaceName(cfg.active_workspace) << "\n";
         for (const auto& [ws_name, wurls] : cfg.workspaces) {
             std::vector<std::string> u8;

@@ -155,4 +155,35 @@ private:
     std::function<void(const std::wstring&)> m_onChange;
 };
 
+
+class ToastPopup {
+public:
+    ToastPopup() = default;
+    ~ToastPopup();
+
+    void Show(HINSTANCE hInst, HWND owner, float dpi_scale, uint32_t accent_rgb,
+              const std::wstring& message, int bottom_offset_px = 18);
+    void Hide();
+    bool IsVisible() const;
+
+private:
+    bool EnsureD2D();
+    void ReleaseD2D();
+    void Paint(HDC paint_dc);
+    static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
+
+    HWND m_hwnd = nullptr;
+    float m_scale = 1.0f;
+    uint32_t m_accentRgb = 0x38BDF8u;
+    int m_width = 280;
+    int m_height = 40;
+    std::wstring m_message;
+
+    Microsoft::WRL::ComPtr<ID2D1Factory> m_d2dFactory;
+    Microsoft::WRL::ComPtr<IDWriteFactory> m_dwFactory;
+    Microsoft::WRL::ComPtr<ID2D1DCRenderTarget> m_dcTarget;
+    Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> m_brDynamic;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> m_textFmt;
+};
+
 } // namespace browsebai

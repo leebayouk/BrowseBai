@@ -32,6 +32,7 @@ enum class AppMenuCommand {
     FindInPage,
     ToggleReaderMode,
     ToggleQuickNotes,
+    TaskManager,
     SavePage,
     SplitView,
     ToggleVerticalTabs,
@@ -113,6 +114,7 @@ private:
         ShieldCheck,
         ReaderBook,
         NotesPad,
+        TaskPulse,
     };
 
     struct QuickTile {

@@ -42,6 +42,10 @@ struct DownloadItem {
     int64_t total_bytes = 0;
     DownloadStatus status = DownloadStatus::InProgress;
     uint64_t last_ui_update_ms = 0;
+    uint64_t speed_sample_ms = 0;
+    int64_t speed_sample_bytes = 0;
+    double speed_bps = 0.0;
+    int64_t eta_seconds = -1;
     Microsoft::WRL::ComPtr<ICoreWebView2DownloadOperation> op;
     EventRegistrationToken bytes_token{};
     EventRegistrationToken state_token{};
@@ -155,6 +159,9 @@ public:
     void SetWindowMinimized(bool minimized);
     size_t SleepAllBackgroundTabs();
     size_t DiscardAllBackgroundTabs();
+    bool SleepTabByIndex(int index);
+    bool DiscardTabByIndex(int index);
+    void ReloadTabByIndex(int index);
     void FlushDirtyConfig();
     void PushSnapshotToInternalTabs(bool force = true);
     void ApplyProfilePreferences();
@@ -240,6 +247,7 @@ public:
     const std::vector<std::unique_ptr<DownloadItem>>& Downloads() const { return m_downloads; }
     const DownloadItem* LatestDownload() const;
     void ToggleDownloadPauseById(int dl_id);
+    bool RetryDownloadById(int dl_id);
     void OpenDownloadFileById(int dl_id);
     void OpenDownloadFolderById(int dl_id);
     void DismissDownloadById(int dl_id);

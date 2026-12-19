@@ -1244,6 +1244,23 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
                                 return S_OK;
                             }
 
+                            if (!m_config.custom_download_dir.empty()) {
+                                std::error_code dir_ec;
+                                std::filesystem::path custom_dir(m_config.custom_download_dir);
+                                std::filesystem::create_directories(custom_dir, dir_ec);
+                                if (std::filesystem::exists(custom_dir, dir_ec) && std::filesystem::is_directory(custom_dir, dir_ec)) {
+                                    std::filesystem::path candidate = custom_dir / fname;
+                                    const std::wstring stem = candidate.stem().wstring();
+                                    const std::wstring ext = candidate.extension().wstring();
+                                    for (int suffix = 1; suffix < 100 && std::filesystem::exists(candidate, dir_ec); ++suffix) {
+                                        candidate = custom_dir / (stem + L" (" + std::to_wstring(suffix) + L")" + ext);
+                                    }
+                                    save_path = candidate.wstring();
+                                    fname = candidate.filename().wstring();
+                                    args->put_ResultFilePath(save_path.c_str());
+                                }
+                            }
+
                             auto item = std::make_unique<DownloadItem>();
                             const int dl_id = m_nextDownloadId++;
                             item->id = dl_id;
@@ -1251,6 +1268,7 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
                             item->url = url;
                             item->save_path = save_path;
                             item->op = op;
+                            item->speed_sample_ms = GetTickCount64();
                             INT64 total = 0;
                             op->get_TotalBytesToReceive(&total);
                             item->total_bytes = total;
@@ -1266,6 +1284,18 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
                                             d->bytes_received = rec;
                                             if (tot > 0) d->total_bytes = tot;
                                             const uint64_t now = GetTickCount64();
+                                            if (d->speed_sample_ms == 0) {
+                                                d->speed_sample_ms = now;
+                                                d->speed_sample_bytes = rec;
+                                            } else if (now > d->speed_sample_ms + 250) {
+                                                const double dt_s = static_cast<double>(now - d->speed_sample_ms) / 1000.0;
+                                                const int64_t delta_b = std::max<int64_t>(0, rec - d->speed_sample_bytes);
+                                                const double inst_bps = (dt_s > 0.0) ? (static_cast<double>(delta_b) / dt_s) : 0.0;
+                                                d->speed_bps = (d->speed_bps > 0.0) ? (d->speed_bps * 0.65 + inst_bps * 0.35) : inst_bps;
+                                                d->eta_seconds = ComputeDownloadEtaSeconds(rec, d->total_bytes, d->speed_bps);
+                                                d->speed_sample_ms = now;
+                                                d->speed_sample_bytes = rec;
+                                            }
                                             if (!ShouldThrottleEvent(now, d->last_ui_update_ms, 150) || (tot > 0 && rec >= tot)) {
                                                 d->last_ui_update_ms = now;
                                                 NotifyChanged(false);
@@ -1284,6 +1314,8 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
                                             dop->get_State(&st);
                                             if (st == COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED) {
                                                 d->status = DownloadStatus::Completed;
+                                                d->speed_bps = 0.0;
+                                                d->eta_seconds = -1;
                                                 INT64 rec = 0;
                                                 dop->get_BytesReceived(&rec);
                                                 d->bytes_received = rec;
@@ -1292,6 +1324,8 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
                                                 BOOL can_resume = FALSE;
                                                 dop->get_CanResume(&can_resume);
                                                 d->status = can_resume ? DownloadStatus::Paused : DownloadStatus::Interrupted;
+                                                d->speed_bps = 0.0;
+                                                d->eta_seconds = -1;
                                             } else {
                                                 d->status = DownloadStatus::InProgress;
                                             }
@@ -1900,6 +1934,61 @@ size_t TabManager::DiscardAllBackgroundTabs() {
         PushSnapshotToInternalTabs();
     }
     return count;
+}
+
+bool TabManager::SleepTabByIndex(int index) {
+    if (index < 0 || index >= static_cast<int>(m_tabs.size()) || index == m_activeIndex) return false;
+    auto& tab = m_tabs[static_cast<size_t>(index)];
+    if (!tab || !tab->webview || tab->is_suspended || tab->id == m_splitTabId) return false;
+    ComPtr<ICoreWebView2_3> wv3;
+    if (FAILED(tab->webview.As(&wv3)) || !wv3) return false;
+    auto alive = m_alive;
+    const int tid = tab->id;
+    wv3->TrySuspend(Callback<ICoreWebView2TrySuspendCompletedHandler>(
+        [this, alive, tid](HRESULT err, BOOL is_successful) -> HRESULT {
+            if (!alive->load(std::memory_order_acquire)) return S_OK;
+            if (SUCCEEDED(err) && is_successful) {
+                if (BrowserTab* t = FindTabById(tid); t && ActiveTab() != t && t->id != m_splitTabId) {
+                    t->is_suspended = true;
+                    NotifyChanged(false);
+                    PushSnapshotToInternalTabs();
+                }
+            }
+            return S_OK;
+        }).Get());
+    return true;
+}
+
+bool TabManager::DiscardTabByIndex(int index) {
+    if (index < 0 || index >= static_cast<int>(m_tabs.size()) || index == m_activeIndex) return false;
+    auto& tab = m_tabs[static_cast<size_t>(index)];
+    if (!tab || !tab->controller || tab->is_native_start || tab->id == m_splitTabId) return false;
+    ApplyAdShieldFilters(*tab, false);
+    UnregisterTabTokens(*tab);
+    tab->controller->Close();
+    tab->controller.Reset();
+    tab->webview.Reset();
+    tab->is_suspended = true;
+    tab->is_discarded = true;
+    NotifyChanged(false);
+    PushSnapshotToInternalTabs();
+    return true;
+}
+
+void TabManager::ReloadTabByIndex(int index) {
+    if (index < 0 || index >= static_cast<int>(m_tabs.size())) return;
+    auto& tab = m_tabs[static_cast<size_t>(index)];
+    if (!tab || tab->is_native_start) return;
+    if (tab->webview) {
+        tab->webview->Reload();
+    } else if (tab->is_discarded) {
+        tab->is_discarded = false;
+        tab->is_suspended = false;
+        EnsureEnvironmentInitialized();
+        if (m_envReady) AttachWebViewToTab(tab->id);
+    }
+    NotifyChanged(false);
+    PushSnapshotToInternalTabs();
 }
 
 void TabManager::ApplySiteDarkMode(BrowserTab& tab) {
@@ -3168,6 +3257,28 @@ void TabManager::ToggleDownloadPauseById(int dl_id) {
             PushSnapshotToInternalTabs();
         }
     }
+}
+
+bool TabManager::RetryDownloadById(int dl_id) {
+    auto* d = FindDownloadById(dl_id);
+    if (!d) return false;
+    if (d->op) {
+        BOOL can_resume = FALSE;
+        if (SUCCEEDED(d->op->get_CanResume(&can_resume)) && can_resume) {
+            if (SUCCEEDED(d->op->Resume())) {
+                d->status = DownloadStatus::InProgress;
+                d->speed_sample_ms = GetTickCount64();
+                d->speed_sample_bytes = d->bytes_received;
+                NotifyChanged(false);
+                PushSnapshotToInternalTabs();
+                return true;
+            }
+        }
+    }
+    if (d->url.empty()) return false;
+    const std::wstring retry_url = d->url;
+    CreateTab(retry_url, false, false, false);
+    return true;
 }
 
 void TabManager::ShowPrintDialog() {

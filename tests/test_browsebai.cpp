@@ -828,6 +828,46 @@ int main() {
     assert(sh210.find("clear_site_data") != std::string::npos);
     assert(sh210.find("toggle_reader_mode") != std::string::npos);
 
-    std::cout << "All BrowseBai v2.1.0 pure-logic tests passed (72 suites).\n";
+    
+    // 73. v2.2.0: Download speed & ETA formatting and calculation
+    assert(FormatDownloadSpeed(0.0).empty());
+    assert(FormatDownloadSpeed(512.0) == "512 B/s");
+    assert(FormatDownloadSpeed(250.0 * 1024.0) == "250 KB/s");
+    assert(FormatDownloadSpeed(3.5 * 1024.0 * 1024.0) == "3.5 MB/s");
+    assert(FormatEtaSeconds(0).empty());
+    assert(FormatEtaSeconds(42) == "42s left");
+    assert(FormatEtaSeconds(135) == "2m 15s left");
+    assert(FormatEtaSeconds(3840) == "1h 4m left");
+    assert(ComputeDownloadEtaSeconds(1000, 5000, 1000.0) == 4);
+    assert(ComputeDownloadEtaSeconds(5000, 5000, 1000.0) == -1);
+    assert(ComputeDownloadEtaSeconds(1000, 0, 1000.0) == -1);
+
+    // 74. v2.2.0: browsebai://tasks internal page recognition & HTML/JSON rendering
+    assert(IsInternalPageUrl("browsebai://tasks"));
+    UiPageSnapshot s220;
+    s220.custom_download_dir = "D:\\Downloads";
+    s220.downloads.push_back({7, "game.zip", "https://example.com/game.zip", 1048576, 4194304, "in_progress", 1048576.0, 3});
+    s220.task_tabs.push_back({0, "GitHub", "https://github.com", "active", true, false, false, false, false, 4, 60});
+    s220.task_tabs.push_back({1, "YouTube", "https://youtube.com", "discarded", false, false, false, false, false, 12, 0});
+    const std::string j220 = SerializeSnapshotJson(s220);
+    assert(j220.find("\"custom_download_dir\":") != std::string::npos);
+    assert(j220.find("\"speed_text\":\"1.0 MB/s\"") != std::string::npos);
+    assert(j220.find("\"eta_text\":\"3s left\"") != std::string::npos);
+    assert(j220.find("\"task_tabs\":[") != std::string::npos);
+    assert(j220.find("\"state\":\"discarded\"") != std::string::npos);
+
+    // 75. v2.2.0: Tasks, Downloads, and Settings pages expose task actions, Retry, and Custom Download Folder
+    const std::string tk220 = BuildInternalPageHtml(kTasksUrl, s220);
+    assert(tk220.find("Tab Task Manager") != std::string::npos);
+    assert(tk220.find("task_discard") != std::string::npos);
+    assert(tk220.find("task_sleep") != std::string::npos);
+    const std::string dl220 = BuildInternalPageHtml(kDownloadsUrl, s220);
+    assert(dl220.find("dl_retry") != std::string::npos);
+    assert(dl220.find("pick_download_dir") != std::string::npos);
+    const std::string st220 = BuildInternalPageHtml(kSettingsUrl, s220);
+    assert(st220.find("pick_download_dir") != std::string::npos);
+    assert(st220.find("reset_download_dir") != std::string::npos);
+
+    std::cout << "All BrowseBai v2.2.0 pure-logic tests passed (75 suites).\n";
     return 0;
 }

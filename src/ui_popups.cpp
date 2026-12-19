@@ -743,4 +743,181 @@ LRESULT CALLBACK QuickNotesPopup::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM
     }
 }
 
+
+namespace {
+constexpr const wchar_t* kToastClassName = L"BrowseBaiToastPopupWindow";
+constexpr UINT_PTR kToastHideTimerId = 4201;
+} // namespace
+
+ToastPopup::~ToastPopup() {
+    ReleaseD2D();
+    if (m_hwnd) {
+        DestroyWindow(m_hwnd);
+        m_hwnd = nullptr;
+    }
+}
+
+bool ToastPopup::IsVisible() const {
+    return m_hwnd && IsWindowVisible(m_hwnd);
+}
+
+void ToastPopup::Hide() {
+    if (m_hwnd) {
+        KillTimer(m_hwnd, kToastHideTimerId);
+        ShowWindow(m_hwnd, SW_HIDE);
+    }
+}
+
+bool ToastPopup::EnsureD2D() {
+    if (!m_d2dFactory) {
+        if (FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, m_d2dFactory.GetAddressOf()))) return false;
+    }
+    if (!m_dwFactory) {
+        if (FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
+                                       reinterpret_cast<IUnknown**>(m_dwFactory.GetAddressOf())))) return false;
+    }
+    if (!m_dcTarget) {
+        const D2D1_RENDER_TARGET_PROPERTIES props = D2D1::RenderTargetProperties(
+            D2D1_RENDER_TARGET_TYPE_DEFAULT,
+            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE));
+        if (FAILED(m_d2dFactory->CreateDCRenderTarget(&props, m_dcTarget.GetAddressOf()))) return false;
+        m_dcTarget->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_CLEARTYPE);
+    }
+    if (!m_brDynamic && m_dcTarget) {
+        m_dcTarget->CreateSolidColorBrush(D2D1::ColorF(0xFFFFFFu), m_brDynamic.GetAddressOf());
+    }
+    if (!m_textFmt && m_dwFactory) {
+        m_dwFactory->CreateTextFormat(L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                                      DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
+                                      13.0f * m_scale, L"en-us", m_textFmt.GetAddressOf());
+        if (m_textFmt) {
+            m_textFmt->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+            m_textFmt->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+        }
+    }
+    return m_dcTarget && m_brDynamic;
+}
+
+void ToastPopup::ReleaseD2D() {
+    m_brDynamic.Reset();
+    m_textFmt.Reset();
+    m_dcTarget.Reset();
+}
+
+void ToastPopup::Paint(HDC paint_dc) {
+    if (!EnsureD2D()) return;
+    RECT rc{0, 0, m_width, m_height};
+    if (FAILED(m_dcTarget->BindDC(paint_dc, &rc))) return;
+
+    const float s = m_scale;
+    const float wf = static_cast<float>(m_width);
+    const float hf = static_cast<float>(m_height);
+
+    m_dcTarget->BeginDraw();
+    m_dcTarget->Clear(D2D1::ColorF(0x162033u));
+
+    m_brDynamic->SetColor(D2D1::ColorF(0x182338u));
+    m_dcTarget->FillRectangle(D2D1::RectF(0.0f, 0.0f, wf, hf), m_brDynamic.Get());
+
+    m_brDynamic->SetColor(D2D1::ColorF(m_accentRgb));
+    m_dcTarget->FillRoundedRectangle(
+        D2D1::RoundedRect(D2D1::RectF(12.0f * s, (hf - 8.0f * s) * 0.5f, 20.0f * s, (hf + 8.0f * s) * 0.5f), 4.0f * s, 4.0f * s),
+        m_brDynamic.Get());
+
+    if (m_textFmt && !m_message.empty()) {
+        m_brDynamic->SetColor(D2D1::ColorF(0xF1F5F9u));
+        m_dcTarget->DrawTextW(m_message.c_str(), static_cast<UINT32>(m_message.size()),
+                              m_textFmt.Get(), D2D1::RectF(28.0f * s, 0.0f, wf - 14.0f * s, hf), m_brDynamic.Get());
+    }
+
+    m_brDynamic->SetColor(D2D1::ColorF(0x334766u));
+    m_dcTarget->DrawRectangle(D2D1::RectF(0.5f, 0.5f, wf - 0.5f, hf - 0.5f), m_brDynamic.Get(), 1.0f);
+
+    const HRESULT hr = m_dcTarget->EndDraw();
+    if (hr == D2DERR_RECREATE_TARGET) ReleaseD2D();
+}
+
+void ToastPopup::Show(HINSTANCE hInst, HWND owner, float dpi_scale, uint32_t accent_rgb,
+                      const std::wstring& message, int bottom_offset_px) {
+    if (message.empty() || !owner || IsIconic(owner)) return;
+    const float next_scale = std::clamp(dpi_scale, 1.0f, 3.0f);
+    if (std::abs(next_scale - m_scale) > 0.01f) {
+        m_scale = next_scale;
+        m_textFmt.Reset();
+    }
+    m_accentRgb = accent_rgb;
+    m_message = message;
+
+    const float s = m_scale;
+    m_height = static_cast<int>(std::lround(38.0f * s));
+    const int est_w = static_cast<int>(std::lround(static_cast<float>(message.size()) * 7.6f * s + 52.0f * s));
+    m_width = std::clamp(est_w, static_cast<int>(std::lround(170.0f * s)), static_cast<int>(std::lround(460.0f * s)));
+
+    if (!m_hwnd) {
+        WNDCLASSEXW wc{};
+        wc.cbSize = sizeof(wc);
+        wc.style = CS_HREDRAW | CS_VREDRAW;
+        wc.lpfnWndProc = WndProc;
+        wc.hInstance = hInst;
+        wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+        wc.lpszClassName = kToastClassName;
+        RegisterClassExW(&wc);
+
+        m_hwnd = CreateWindowExW(
+            WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+            kToastClassName, L"",
+            WS_POPUP,
+            0, 0, m_width, m_height, owner, nullptr, hInst, this);
+        if (!m_hwnd) return;
+
+        DWORD corner = 2;
+        DwmSetWindowAttribute(m_hwnd, 33, &corner, sizeof(corner));
+    }
+
+    RECT rc{};
+    GetClientRect(owner, &rc);
+    POINT br{rc.right - m_width - static_cast<int>(std::lround(18.0f * s)),
+             rc.bottom - m_height - bottom_offset_px};
+    ClientToScreen(owner, &br);
+
+    SetWindowPos(m_hwnd, HWND_TOPMOST, br.x, br.y, m_width, m_height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    InvalidateRect(m_hwnd, nullptr, FALSE);
+    KillTimer(m_hwnd, kToastHideTimerId);
+    SetTimer(m_hwnd, kToastHideTimerId, 2600, nullptr);
+}
+
+LRESULT CALLBACK ToastPopup::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    ToastPopup* self = nullptr;
+    if (msg == WM_NCCREATE) {
+        auto* cs = reinterpret_cast<CREATESTRUCTW*>(lp);
+        self = reinterpret_cast<ToastPopup*>(cs->lpCreateParams);
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
+    } else {
+        self = reinterpret_cast<ToastPopup*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+    }
+    if (!self) return DefWindowProcW(hwnd, msg, wp, lp);
+
+    switch (msg) {
+        case WM_ERASEBKGND:
+            return 1;
+        case WM_PAINT: {
+            PAINTSTRUCT ps{};
+            HDC dc = BeginPaint(hwnd, &ps);
+            self->Paint(dc);
+            EndPaint(hwnd, &ps);
+            return 0;
+        }
+        case WM_LBUTTONUP:
+            self->Hide();
+            return 0;
+        case WM_TIMER:
+            if (wp == kToastHideTimerId) {
+                self->Hide();
+            }
+            return 0;
+        default:
+            return DefWindowProcW(hwnd, msg, wp, lp);
+    }
+}
+
 } // namespace browsebai

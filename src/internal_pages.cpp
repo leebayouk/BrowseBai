@@ -80,6 +80,7 @@ std::string TopNavHtml(std::string_view active_key) {
            btn("bookmarks", "browsebai://bookmarks", "Bookmarks") +
            btn("history", "browsebai://history", "History") +
            btn("downloads", "browsebai://downloads", "Downloads") +
+           btn("tasks", "browsebai://tasks", "Tasks") +
            "</nav></header>";
 }
 
@@ -304,6 +305,7 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
       << "<label class='switch'><input id='chk-darkweb' type='checkbox' onchange=\"send('toggle_darkweb',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
       << "<div class='row'><div><div class='row-title'>Clear Cache &amp; Cookies on Exit</div><div class='row-desc'>Wipes site cookies, disk cache, and storage when closing BrowseBai</div></div>"
       << "<label class='switch'><input id='chk-clear-exit' type='checkbox' onchange=\"send('toggle_clear_exit',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
+      << "<div class='row'><div><div class='row-title'>Download Folder</div><div class='row-desc' id='dl-dir-desc'>Windows Default Downloads folder</div></div><div class='actions'><button class='btn primary' onclick=\"send('pick_download_dir')\">Choose Folder...</button><button class='btn' id='btn-reset-dldir' onclick=\"send('reset_download_dir')\">Reset</button></div></div>"
       << "<div class='row'><div><div class='row-title'>Auto-Handoff Downloads to IDM</div><div class='row-desc'>Route file downloads to Internet Download Manager when installed</div></div>"
       << "<label class='switch'><input id='chk-idm' type='checkbox' onchange=\"send('toggle_idm',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
       << "<div class='row'><div><div class='row-title'>IDM Minimum File Size</div><div class='row-desc'>Keep tiny files inside BrowseBai and hand off larger files to IDM</div></div><div id='idm-size-pills' class='pills'></div></div>"
@@ -373,6 +375,8 @@ function render(){
   const bgEl=document.getElementById('startbg-pills'); if(bgEl) bgEl.innerHTML=START_BGS.map(([id,lbl])=>`<button class="pill ${(STATE.start_bg_preset||'slate')===id?'active':''}" onclick="send('set_start_bg','${id}')">${lbl}</button>`).join('');
   const wpDesc=document.getElementById('wp-desc');
   const wpClear=document.getElementById('btn-clear-wp');
+  const dldEl=document.getElementById('dl-dir-desc'); const dldReset=document.getElementById('btn-reset-dldir');
+  if(dldEl){const dd=STATE.custom_download_dir||''; dldEl.textContent=dd?('Saving to: '+dd):'Windows Default Downloads folder'; if(dldReset) dldReset.style.display=dd?'inline-block':'none';}
   if(wpDesc){const wp=STATE.start_wallpaper_path||''; wpDesc.textContent=wp?('Active: '+wp.split(/[\\/]/).pop()):'None (using frosted color preset)'; if(wpClear) wpClear.style.display=wp?'inline-block':'none';}
   const rtList=document.getElementById('rt-dep-list');
   const rtSum=document.getElementById('rt-summary');
@@ -550,21 +554,77 @@ std::string BuildDownloadsPage(const UiPageSnapshot& snap) {
       << kSharedCss << "</style></head><body>"
       << TopNavHtml("downloads")
       << "<main class='container'>"
-      << "<div class='page-head'><div><h1>Downloads</h1><div class='sub'>Active and completed downloads this session</div></div>"
-      << "<div class='actions'><button class='btn' onclick=\"send('toggle_idm',STATE.external_downloader_handoff?'0':'1')\" id='idm-btn'></button></div></div>"
+      << "<div class='page-head'><div><h1>Downloads</h1><div class='sub' id='dl-sub'>Active and completed downloads this session</div></div>"
+      << "<div class='actions'><button class='btn' onclick=\"send('pick_download_dir')\">Download Folder...</button>"
+      << "<button class='btn' onclick=\"send('toggle_idm',STATE.external_downloader_handoff?'0':'1')\" id='idm-btn'></button></div></div>"
       << "<div id='list'></div></main>"
       << SharedBridgeScript(snap)
       << R"JS(<script>
 function fmt(b){if(!b||b<=0)return '0 B';const u=['B','KB','MB','GB'];let i=0,v=b;while(v>=1024&&i<3){v/=1024;i++;}return (i?v.toFixed(1):v)+' '+u[i];}
 function render(){
   document.getElementById('idm-btn').textContent='IDM Auto-Handoff: '+(STATE.external_downloader_handoff?'ON':'OFF');
+  const sub=document.getElementById('dl-sub');
+  if(sub) sub.textContent=STATE.custom_download_dir?('Saving to: '+STATE.custom_download_dir):'Saving to Windows Default Downloads folder';
   const dls=[...(STATE.downloads||[])].reverse();
   const el=document.getElementById('list');
   if(!dls.length){el.innerHTML='<div class="empty">No downloads yet this session.</div>';return;}
   el.innerHTML=dls.map(d=>{
     const pct=d.status==='completed'||d.status==='handed_off'?100:(d.total_bytes>0?Math.min(100,Math.round(d.bytes_received*100/d.total_bytes)):0);
-    const meta=d.status==='completed'?`Completed (${fmt(d.bytes_received)})`:d.status==='handed_off'?'Sent to IDM':d.status==='paused'?`Paused (${fmt(d.bytes_received)})`:`${fmt(d.bytes_received)}${d.total_bytes>0?' / '+fmt(d.total_bytes):''}`;
-    return `<div class="list-item"><div class="list-main"><div class="list-title">${esc(d.filename)}</div><div class="list-url">${meta} &bull; ${esc(d.url)}</div><div class="prog ${d.status==='completed'?'done':''}"><div style="width:${pct}%"></div></div></div><div class="actions">${d.status==='completed'?`<button class="btn primary" onclick="send('dl_open','${d.id}')">Open</button>`:''}${d.status==='in_progress'||d.status==='paused'?`<button class="btn" onclick="send('dl_pause','${d.id}')">${d.status==='paused'?'Resume':'Pause'}</button>`:''}<button class="btn" onclick="send('dl_folder','${d.id}')">Folder</button><button class="btn danger" onclick="send('dl_dismiss','${d.id}')">Remove</button></div></div>`;
+    const spd=d.speed_text?(' &bull; '+d.speed_text):'';
+    const eta=d.eta_text?(' &bull; '+d.eta_text):'';
+    const meta=d.status==='completed'?`Completed (${fmt(d.bytes_received)})`:d.status==='handed_off'?'Sent to IDM':d.status==='interrupted'?`Interrupted (${fmt(d.bytes_received)})`:d.status==='paused'?`Paused (${fmt(d.bytes_received)})`:`${fmt(d.bytes_received)}${d.total_bytes>0?' / '+fmt(d.total_bytes):''}${spd}${eta}`;
+    return `<div class="list-item"><div class="list-main"><div class="list-title">${esc(d.filename)}</div><div class="list-url">${meta} &bull; ${esc(d.url)}</div><div class="prog ${d.status==='completed'?'done':''}"><div style="width:${pct}%"></div></div></div><div class="actions">${d.status==='completed'?`<button class="btn primary" onclick="send('dl_open','${d.id}')">Open</button>`:''}${d.status==='in_progress'||d.status==='paused'?`<button class="btn" onclick="send('dl_pause','${d.id}')">${d.status==='paused'?'Resume':'Pause'}</button>`:''}${d.status==='interrupted'?`<button class="btn primary" onclick="send('dl_retry','${d.id}')">Retry</button>`:''}<button class="btn" onclick="send('dl_folder','${d.id}')">Folder</button><button class="btn danger" onclick="send('dl_dismiss','${d.id}')">Remove</button></div></div>`;
+  }).join('');
+}
+render();
+</script></body></html>)JS";
+    return h.str();
+}
+
+std::string BuildTasksPage(const UiPageSnapshot& snap) {
+    std::ostringstream h;
+    h << "<!doctype html><html lang='en'><head><meta charset='utf-8'><title>Tab Task Manager - BrowseBai</title><style>"
+      << kSharedCss
+      << ".stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:16px}"
+      << ".st{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:12px 14px}"
+      << ".st-v{font-size:20px;font-weight:700;color:var(--text)}.st-l{font-size:12px;color:var(--muted);margin-top:2px}"
+      << "</style></head><body>"
+      << TopNavHtml("tasks")
+      << "<main class='container'>"
+      << "<div class='page-head'><div><h1>Tab Task Manager</h1><div class='sub'>Live tab states, memory actions, and blocked trackers</div></div>"
+      << "<div class='actions'><button class='btn' onclick=\"send('sleep_trim_ram')\">Sleep Background</button>"
+      << "<button class='btn' onclick=\"send('set_discard')\">Discard Background</button></div></div>"
+      << "<div class='stats' id='task-stats'></div>"
+      << "<div id='task-list'></div></main>"
+      << SharedBridgeScript(snap)
+      << R"JS(<script>
+function badgeFor(st){
+  if(st==='active') return '<span class="badge ok">Active</span>';
+  if(st==='sleeping') return '<span class="badge">Sleeping</span>';
+  if(st==='discarded') return '<span class="badge warn">Discarded (0 MB)</span>';
+  if(st==='start') return '<span class="badge ok">Native Start (0 MB)</span>';
+  return '<span class="badge">Loaded</span>';
+}
+function render(){
+  const tabs=STATE.task_tabs||[];
+  const loaded=tabs.filter(t=>t.state==='active'||t.state==='loaded').length;
+  const saved=tabs.filter(t=>t.state==='sleeping'||t.state==='discarded'||t.state==='start').length;
+  const totalBlk=tabs.reduce((a,t)=>a+(t.blocked_count||0),0);
+  const stEl=document.getElementById('task-stats');
+  if(stEl){
+    stEl.innerHTML=`<div class='st'><div class='st-v'>${tabs.length}</div><div class='st-l'>Open Tabs</div></div>`
+      +`<div class='st'><div class='st-v'>${loaded}</div><div class='st-l'>Loaded WebViews</div></div>`
+      +`<div class='st'><div class='st-v'>${saved}</div><div class='st-l'>Sleeping / 0 MB</div></div>`
+      +`<div class='st'><div class='st-v'>${STATE.total_ram_mb||0} MB</div><div class='st-l'>Browser RAM</div></div>`
+      +`<div class='st'><div class='st-v'>${totalBlk}</div><div class='st-l'>Blocked Requests</div></div>`;
+  }
+  const el=document.getElementById('task-list');
+  if(!tabs.length){el.innerHTML='<div class="empty">No tabs open.</div>';return;}
+  el.innerHTML=tabs.map(t=>{
+    const flags=[t.is_pinned?'Pinned':'',t.is_private?'InPrivate':'',t.is_audible?(t.is_muted?'Muted':'Audio'):'',t.auto_refresh_sec>0?('Auto-Refresh '+t.auto_refresh_sec+'s'):'',t.blocked_count>0?(t.blocked_count+' blocked'):''].filter(Boolean).join(' &bull; ');
+    const canSleep=!t.is_active && (t.state==='loaded');
+    const canDiscard=!t.is_active && (t.state==='loaded'||t.state==='sleeping');
+    return `<div class="list-item"><div class="list-main"><div class="list-title">${esc(t.title||'New Tab')} ${badgeFor(t.state)}</div><div class="list-url">${esc(t.url)}${flags?(' &bull; '+flags):''}</div></div><div class="actions"><button class="btn primary" onclick="send('task_focus','${t.index}')">Focus</button>${canSleep?`<button class="btn" onclick="send('task_sleep','${t.index}')">Sleep</button>`:''}${canDiscard?`<button class="btn" onclick="send('task_discard','${t.index}')">Discard</button>`:''}<button class="btn" onclick="send('task_reload','${t.index}')">Reload</button><button class="btn danger" onclick="send('task_close','${t.index}')">Close</button></div></div>`;
   }).join('');
 }
 render();
@@ -596,6 +656,7 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
     j.append(",\"memory_mode\":"); append_str(snap.memory_mode);
     j.append(",\"start_bg_preset\":"); append_str(snap.start_bg_preset);
     j.append(",\"start_wallpaper_path\":"); append_str(snap.start_wallpaper_path);
+    j.append(",\"custom_download_dir\":"); append_str(snap.custom_download_dir);
     j.append(",\"active_workspace\":"); append_str(snap.active_workspace);
     j.append(",\"workspace_counts\":{");
     for (size_t i = 0; i < snap.workspace_counts.size(); ++i) {
@@ -696,6 +757,25 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
         j.append(",\"bytes_received\":"); j.append(std::to_string(d.bytes_received));
         j.append(",\"total_bytes\":"); j.append(std::to_string(d.total_bytes));
         j.append(",\"status\":"); append_str(d.status);
+        j.append(",\"speed_text\":"); append_str(FormatDownloadSpeed(d.speed_bps));
+        j.append(",\"eta_text\":"); append_str(FormatEtaSeconds(d.eta_seconds));
+        j.push_back('}');
+    }
+    j.append("],\"task_tabs\":[");
+    for (size_t i = 0; i < snap.task_tabs.size(); ++i) {
+        if (i) j.push_back(',');
+        const auto& t = snap.task_tabs[i];
+        j.append("{\"index\":"); j.append(std::to_string(t.index));
+        j.append(",\"title\":"); append_str(t.title);
+        j.append(",\"url\":"); append_str(t.url);
+        j.append(",\"state\":"); append_str(t.state);
+        j.append(",\"is_active\":"); append_bool(t.is_active);
+        j.append(",\"is_pinned\":"); append_bool(t.is_pinned);
+        j.append(",\"is_private\":"); append_bool(t.is_private);
+        j.append(",\"is_audible\":"); append_bool(t.is_audible);
+        j.append(",\"is_muted\":"); append_bool(t.is_muted);
+        j.append(",\"blocked_count\":"); j.append(std::to_string(t.blocked_count));
+        j.append(",\"auto_refresh_sec\":"); j.append(std::to_string(t.auto_refresh_sec));
         j.push_back('}');
     }
     j.append("],\"permissions\":[");
@@ -763,6 +843,7 @@ std::string BuildInternalPageHtml(std::string_view internal_url, const UiPageSna
     if (internal_url == kHistoryUrl) return BuildHistoryPage(snap);
     if (internal_url == kExtensionsUrl) return BuildExtensionsPage(snap);
     if (internal_url == kDownloadsUrl) return BuildDownloadsPage(snap);
+    if (internal_url == kTasksUrl) return BuildTasksPage(snap);
     return BuildNewTabPage(snap);
 }
 
@@ -882,12 +963,15 @@ std::string BuildToolbarFlyoutHtml(std::string_view kind, const UiPageSnapshot& 
       << "  } else if(KIND==='downloads'){"
       << "    const dls=(STATE.downloads||[]).slice().reverse();"
       << "    const rows=dls.length?dls.slice(0,25).map(d=>{"
-      << "      const act=d.status==='Downloading'||d.status==='Paused';"
-      << "      const pct=d.total_bytes>0?Math.min(100,Math.round(d.bytes_received*100/d.total_bytes)):(d.status==='Completed'?100:0);"
-      << "      const sub=act?(fmtB(d.bytes_received)+(d.total_bytes>0?' / '+fmtB(d.total_bytes)+' ('+pct+'%)':'')+' · '+d.status):(d.status+(d.total_bytes>0?' · '+fmtB(d.total_bytes):''));"
+      << "      const act=d.status==='in_progress'||d.status==='paused';"
+      << "      const pct=d.total_bytes>0?Math.min(100,Math.round(d.bytes_received*100/d.total_bytes)):(d.status==='completed'?100:0);"
+      << "      const spd=d.speed_text?(' · '+d.speed_text):'';"
+      << "      const eta=d.eta_text?(' · '+d.eta_text):'';"
+      << "      const sub=act?(fmtB(d.bytes_received)+(d.total_bytes>0?' / '+fmtB(d.total_bytes)+' ('+pct+'%)':'')+spd+eta):(d.status+(d.total_bytes>0?' · '+fmtB(d.total_bytes):''));"
       << "      return `<div class='row'><div class='row-main' onclick=\"send('dl_open','${d.id}')\"><div class='row-t'>${esc(d.filename)}</div><div class='row-sub'>${esc(sub)}</div>"
       << "        ${act?`<div class='bar'><div style='width:${pct}%'></div></div>`:''}</div>"
-      << "        ${act?`<button class='ico-btn' title='Pause/Resume' onclick=\"send('dl_pause','${d.id}')\">${d.status==='Paused'?'&#9654;':'&#10074;&#10074;'}</button>`:''}"
+      << "        ${act?`<button class='ico-btn' title='Pause/Resume' onclick=\"send('dl_pause','${d.id}')\">${d.status==='paused'?'&#9654;':'&#10074;&#10074;'}</button>`:''}"
+      << "        ${d.status==='interrupted'?`<button class='ico-btn' title='Retry' onclick=\"send('dl_retry','${d.id}')\">&#8635;</button>`:''}"
       << "        <button class='ico-btn' title='Show in folder' onclick=\"send('dl_folder','${d.id}')\">&#128193;</button>"
       << "        <button class='ico-btn' title='Dismiss' onclick=\"send('dl_dismiss','${d.id}')\">&times;</button></div>`;"
       << "    }).join(''):`<div class='empty'>No downloads yet.</div>`;"

@@ -1,5 +1,5 @@
 #pragma once
-// bb-internal-rev: 210-leebayouk
+// bb-internal-rev: 220-leebayouk
 
 #include <cstdint>
 #include <filesystem>
@@ -56,6 +56,7 @@ struct AppConfig {
     std::string memory_mode = "balanced";
     std::string start_bg_preset = "slate";
     std::wstring start_wallpaper_path;
+    std::wstring custom_download_dir;
     std::string active_workspace = "Daily";
     std::string last_update_attempt_tag;
     std::wstring home_url = L"browsebai://newtab";

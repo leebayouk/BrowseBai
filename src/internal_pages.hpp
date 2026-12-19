@@ -60,15 +60,32 @@ struct UiDownloadEntry {
     int64_t bytes_received = 0;
     int64_t total_bytes = 0;
     std::string status;
+    double speed_bps = 0.0;
+    int64_t eta_seconds = -1;
+};
+
+struct UiTaskTabEntry {
+    int index = 0;
+    std::string title;
+    std::string url;
+    std::string state; // "active", "loaded", "sleeping", "discarded", "start"
+    bool is_active = false;
+    bool is_pinned = false;
+    bool is_private = false;
+    bool is_audible = false;
+    bool is_muted = false;
+    int blocked_count = 0;
+    int auto_refresh_sec = 0;
 };
 
 struct UiPageSnapshot {
-    std::string app_version = "2.1.0";
+    std::string app_version = "2.2.0";
     std::string search_engine = "google";
     std::string accent_color = "cyan";
     std::string memory_mode = "balanced";
     std::string start_bg_preset = "slate";
     std::string start_wallpaper_path;
+    std::string custom_download_dir;
     std::string active_workspace = "Daily";
     std::vector<std::pair<std::string, int>> workspace_counts;
     std::vector<RuntimeDependencyItem> runtime_deps;
@@ -98,6 +115,7 @@ struct UiPageSnapshot {
     std::vector<UiExtensionEntry> extensions;
     std::vector<UiDetectedExtensionEntry> detected_extensions;
     std::vector<UiDownloadEntry> downloads;
+    std::vector<UiTaskTabEntry> task_tabs;
     std::vector<UiPermissionEntry> permissions;
     std::vector<UiMediaTabEntry> media_tabs;
     std::vector<std::string> shield_whitelist;

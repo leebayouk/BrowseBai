@@ -168,6 +168,7 @@ void AppMenuPopup::BuildRows() {
     add_action(AppMenuCommand::SavePage, IconKind::SavePage, L"Save page as...", L"Ctrl+S");
     add_action(AppMenuCommand::ToggleMuteAll, IconKind::AudioMute,
                m_state.all_audible_muted ? L"Unmute all audio" : L"Mute all audio", L"Ctrl+Shift+M");
+    add_action(AppMenuCommand::TaskManager, IconKind::TaskPulse, L"Tab task manager", L"Shift+Esc");
     add_action(AppMenuCommand::DevTools, IconKind::DevCode, L"Developer tools", L"F12");
     add_action(AppMenuCommand::CheckDependencies, IconKind::ShieldCheck, L"Check PC requirements", L"");
 
@@ -597,6 +598,15 @@ void AppMenuPopup::DrawOriginalIcon(IconKind icon, const D2D1_RECT_F& r, ID2D1Br
             m_dcTarget->DrawLine({cx - 3.2f * s, cy - 2.2f * s}, {cx + 3.2f * s, cy - 2.2f * s}, m_brAccent.Get(), lw, st);
             m_dcTarget->DrawLine({cx - 3.2f * s, cy + 0.4f * s}, {cx + 3.2f * s, cy + 0.4f * s}, brush, lw, st);
             m_dcTarget->DrawLine({cx - 3.2f * s, cy + 3.0f * s}, {cx + 1.2f * s, cy + 3.0f * s}, brush, lw, st);
+            break;
+
+        case IconKind::TaskPulse:
+            m_dcTarget->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(cx - 6.0f * s, cy - 5.0f * s, cx + 6.0f * s, cy + 5.0f * s), 1.8f * s, 1.8f * s), brush, lw, st);
+            m_dcTarget->DrawLine({cx - 4.2f * s, cy + 0.5f * s}, {cx - 2.0f * s, cy + 0.5f * s}, m_brAccent.Get(), lw, st);
+            m_dcTarget->DrawLine({cx - 2.0f * s, cy + 0.5f * s}, {cx - 0.5f * s, cy - 2.8f * s}, m_brAccent.Get(), lw, st);
+            m_dcTarget->DrawLine({cx - 0.5f * s, cy - 2.8f * s}, {cx + 1.2f * s, cy + 2.8f * s}, m_brAccent.Get(), lw, st);
+            m_dcTarget->DrawLine({cx + 1.2f * s, cy + 2.8f * s}, {cx + 2.6f * s, cy + 0.5f * s}, m_brAccent.Get(), lw, st);
+            m_dcTarget->DrawLine({cx + 2.6f * s, cy + 0.5f * s}, {cx + 4.4f * s, cy + 0.5f * s}, m_brAccent.Get(), lw, st);
             break;
 
         case IconKind::NotesPad:

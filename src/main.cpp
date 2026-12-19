@@ -291,6 +291,25 @@ std::filesystem::path BrowseOpenImage(HWND owner) {
     return result;
 }
 
+std::filesystem::path BrowseSelectFolder(HWND owner, const wchar_t* title) {
+    ComPtr<IFileOpenDialog> dlg;
+    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg))) || !dlg) {
+        return {};
+    }
+    DWORD opts = 0;
+    dlg->GetOptions(&opts);
+    dlg->SetOptions(opts | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM);
+    dlg->SetTitle(title ? title : L"Select Folder");
+    if (FAILED(dlg->Show(owner))) return {};
+    ComPtr<IShellItem> item;
+    if (FAILED(dlg->GetResult(&item)) || !item) return {};
+    PWSTR path_raw = nullptr;
+    if (FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &path_raw)) || !path_raw) return {};
+    std::filesystem::path result(path_raw);
+    CoTaskMemFree(path_raw);
+    return result;
+}
+
 
 void SetHostEcoQoS(bool enable) {
     PROCESS_POWER_THROTTLING_STATE pts{};
@@ -938,6 +957,7 @@ private:
         TrimHostWorkingSet();
         m_sounds.Play(UiSoundKind::Notify);
         m_bannerNotice = L"Switched to workspace: " + Utf8ToWide(next);
+        ShowToast(m_bannerNotice);
         ScheduleConfigSave();
         LayoutControls();
         InvalidateAllChrome();
@@ -961,6 +981,7 @@ private:
         m_tabs->CloseTab(tab_index);
         TrimHostWorkingSet();
         m_bannerNotice = L"Moved tab to workspace: " + Utf8ToWide(next);
+        ShowToast(m_bannerNotice);
         ScheduleConfigSave();
         m_tabs->PushSnapshotToInternalTabs();
     }
@@ -968,6 +989,14 @@ private:
     void ToggleQuickNotes() {
         m_quickNotes.Toggle(m_hInst, m_hwnd, m_renderer.Metrics().scale, LoadQuickNotes(),
                             [](const std::wstring& txt) { SaveQuickNotes(txt); });
+    }
+
+    void ShowToast(const std::wstring& message) {
+        if (!m_hwnd || message.empty()) return;
+        const float s = m_renderer.Metrics().scale;
+        const int bot_h = m_renderer.BottomChromeHeight(m_isFullscreen, m_tabs && m_tabs->HasActiveDownloadBar());
+        const uint32_t acc_rgb = GetAccentPalette(m_config.accent_color).rgb;
+        m_toast.Show(m_hInst, m_hwnd, s, acc_rgb, message, bot_h + static_cast<int>(std::lround(16.0f * s)));
     }
 
     void ApplyAccentColor() {
@@ -1170,6 +1199,9 @@ private:
             case AppMenuCommand::CheckUpdates:
                 m_tabs->OpenOrFocusInternalTab(kSettingsUrlW);
                 StartUpdateCheckAsync(true);
+                break;
+            case AppMenuCommand::TaskManager:
+                if (m_tabs) m_tabs->OpenOrFocusInternalTab(kTasksUrlW);
                 break;
             case AppMenuCommand::DevTools:
                 m_tabs->OpenDevTools();
@@ -1543,6 +1575,7 @@ private:
         s.memory_mode = NormalizeMemoryMode(m_config.memory_mode);
         s.start_bg_preset = NormalizeStartBgPreset(m_config.start_bg_preset);
         s.start_wallpaper_path = WideToUtf8(m_config.start_wallpaper_path);
+        s.custom_download_dir = WideToUtf8(m_config.custom_download_dir);
         s.runtime_deps = m_runtimeReport.items;
         s.active_workspace = NormalizeWorkspaceName(m_config.active_workspace);
         for (const auto& wn : DefaultWorkspaceNames()) {
@@ -1602,7 +1635,24 @@ private:
                 else if (d->status == DownloadStatus::Interrupted) st = "interrupted";
                 else if (d->status == DownloadStatus::HandedOff) st = "handed_off";
                 s.downloads.push_back({d->id, WideToUtf8(d->filename), WideToUtf8(d->url),
-                                       d->bytes_received, d->total_bytes, st});
+                                       d->bytes_received, d->total_bytes, st, d->speed_bps, d->eta_seconds});
+            }
+        }
+        if (m_tabs) {
+            const int act_idx = m_tabs->ActiveIndex();
+            for (int ti = 0; ti < static_cast<int>(m_tabs->Tabs().size()); ++ti) {
+                const auto& t = m_tabs->Tabs()[static_cast<size_t>(ti)];
+                if (!t) continue;
+                std::string st_s = "loaded";
+                if (t->is_native_start) st_s = "start";
+                else if (ti == act_idx) st_s = "active";
+                else if (t->is_discarded) st_s = "discarded";
+                else if (t->is_suspended) st_s = "sleeping";
+                s.task_tabs.push_back({
+                    ti, WideToUtf8(t->title), WideToUtf8(t->url), st_s,
+                    ti == act_idx, t->is_pinned, t->is_private,
+                    t->is_playing_audio, t->is_muted, t->blocked_count, t->auto_refresh_sec
+                });
             }
         }
         s.update_status = m_updateInProgress ? WideToUtf8(m_updateStageText) : WideToUtf8(m_lastUpdate.message);
@@ -1939,6 +1989,7 @@ private:
             m_bannerNotice = n > 0
                 ? (L"Discarded " + std::to_wstring(n) + L" background tab(s) and trimmed host RAM.")
                 : L"No eligible background tabs to discard; trimmed host RAM.";
+            ShowToast(m_bannerNotice);
             InvalidateAllChrome();
             m_tabs->PushSnapshotToInternalTabs();
             return;
@@ -1995,6 +2046,7 @@ private:
         if (action == "clear_site_data") {
             m_tabs->ClearActiveSiteData([this](bool ok) {
                 m_bannerNotice = ok ? L"Cleared cookies and storage for this site." : L"Cannot clear data on this page.";
+                ShowToast(m_bannerNotice);
                 if (m_tabs) m_tabs->PushSnapshotToInternalTabs();
             });
             return;
@@ -2028,6 +2080,7 @@ private:
             const size_t slept = m_tabs->SleepAllBackgroundTabs();
             TrimHostWorkingSet();
             m_bannerNotice = L"Slept " + std::to_wstring(slept) + L" background tab(s) and trimmed host RAM.";
+            ShowToast(m_bannerNotice);
             InvalidateAllChrome();
             m_tabs->PushSnapshotToInternalTabs();
             return;
@@ -2418,6 +2471,61 @@ private:
             }
             return;
         }
+        if (action == "task_focus") {
+            try { m_tabs->ActivateTab(std::stoi(value)); } catch (...) {}
+            return;
+        }
+        if (action == "task_sleep") {
+            try {
+                if (m_tabs->SleepTabByIndex(std::stoi(value))) ShowToast(L"Tab put to sleep.");
+            } catch (...) {}
+            return;
+        }
+        if (action == "task_discard") {
+            try {
+                if (m_tabs->DiscardTabByIndex(std::stoi(value))) {
+                    TrimHostWorkingSet();
+                    ShowToast(L"Tab discarded to free RAM.");
+                }
+            } catch (...) {}
+            return;
+        }
+        if (action == "task_reload") {
+            try { m_tabs->ReloadTabByIndex(std::stoi(value)); } catch (...) {}
+            return;
+        }
+        if (action == "task_close") {
+            try {
+                m_tabs->CloseTab(std::stoi(value));
+                TrimHostWorkingSet();
+            } catch (...) {}
+            return;
+        }
+        if (action == "dl_retry") {
+            try {
+                if (m_tabs->RetryDownloadById(std::stoi(value))) ShowToast(L"Retrying download...");
+            } catch (...) {}
+            return;
+        }
+        if (action == "pick_download_dir") {
+            const auto dir = BrowseSelectFolder(m_hwnd, L"Select Default Download Folder");
+            if (!dir.empty()) {
+                m_config.custom_download_dir = dir.wstring();
+                ScheduleConfigSave();
+                m_bannerNotice = L"Download folder set to: " + dir.filename().wstring();
+                ShowToast(m_bannerNotice);
+                m_tabs->PushSnapshotToInternalTabs();
+            }
+            return;
+        }
+        if (action == "reset_download_dir") {
+            m_config.custom_download_dir.clear();
+            ScheduleConfigSave();
+            m_bannerNotice = L"Reset download folder to Windows default.";
+            ShowToast(m_bannerNotice);
+            m_tabs->PushSnapshotToInternalTabs();
+            return;
+        }
         if (action == "dl_open") { try { m_tabs->OpenDownloadFileById(std::stoi(value)); } catch (...) {} return; }
         if (action == "dl_pause") { try { m_tabs->ToggleDownloadPauseById(std::stoi(value)); } catch (...) {} return; }
         if (action == "dl_folder") { try { m_tabs->OpenDownloadFolderById(std::stoi(value)); } catch (...) {} return; }
@@ -2436,6 +2544,10 @@ private:
         if (vk == VK_F11) { SetFullscreenMode(!m_isFullscreen); return true; }
         if (vk == VK_F5 && m_tabs) { m_tabs->ReloadOrStop(); return true; }
         if (vk == VK_F12 && m_tabs) { m_tabs->OpenDevTools(); return true; }
+        if (vk == VK_ESCAPE && shift && !ctrl && !m_isFullscreen && m_tabs) {
+            m_tabs->OpenOrFocusInternalTab(kTasksUrlW);
+            return true;
+        }
         if (vk == VK_F6 && !m_isFullscreen && m_urlEdit) {
             SetFocus(m_urlEdit);
             SendMessageW(m_urlEdit, EM_SETSEL, 0, -1);
@@ -3146,7 +3258,7 @@ private:
                     else if (cmd == 5) m_tabs->CloseTabsToRight(hit.index);
                     else if (cmd == 6) m_tabs->CreateTab(m_config.home_url, true, true);
                     else if (cmd == 7) { m_tabs->ToggleSplitViewWithTab(hit.index); LayoutControls(); InvalidateAllChrome(); }
-                    else if (cmd == 8) { CopyTextToClipboard(m_hwnd, tab->url); m_bannerNotice = L"Copied page link to clipboard."; }
+                    else if (cmd == 8) { CopyTextToClipboard(m_hwnd, tab->url); m_bannerNotice = L"Copied page link to clipboard."; ShowToast(m_bannerNotice); }
                     else if (cmd == 20) m_tabs->SetTabAutoRefresh(hit.index, 0);
                     else if (cmd == 21) m_tabs->SetTabAutoRefresh(hit.index, 30);
                     else if (cmd == 22) m_tabs->SetTabAutoRefresh(hit.index, 60);
@@ -4046,6 +4158,7 @@ private:
     AutocompletePopup m_autoPopup;
     TabHoverCardPopup m_tabHoverCard;
     QuickNotesPopup m_quickNotes;
+    ToastPopup m_toast;
     bool m_lastShowZoomPill = false;
     UiSoundEngine m_sounds;
     AppConfig m_config;

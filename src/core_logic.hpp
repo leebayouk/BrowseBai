@@ -16,6 +16,7 @@ inline constexpr std::string_view kBookmarksUrl = "browsebai://bookmarks";
 inline constexpr std::string_view kHistoryUrl = "browsebai://history";
 inline constexpr std::string_view kExtensionsUrl = "browsebai://extensions";
 inline constexpr std::string_view kDownloadsUrl = "browsebai://downloads";
+inline constexpr std::string_view kTasksUrl = "browsebai://tasks";
 
 inline constexpr wchar_t kNewTabUrlW[] = L"browsebai://newtab";
 inline constexpr wchar_t kSettingsUrlW[] = L"browsebai://settings";
@@ -23,6 +24,7 @@ inline constexpr wchar_t kBookmarksUrlW[] = L"browsebai://bookmarks";
 inline constexpr wchar_t kHistoryUrlW[] = L"browsebai://history";
 inline constexpr wchar_t kExtensionsUrlW[] = L"browsebai://extensions";
 inline constexpr wchar_t kDownloadsUrlW[] = L"browsebai://downloads";
+inline constexpr wchar_t kTasksUrlW[] = L"browsebai://tasks";
 
 struct SemVer {
     int major = 0;
@@ -296,5 +298,10 @@ double ResolveZoomForHost(const std::string& host, double default_zoom,
                           const std::unordered_map<std::string, double>& zoom_by_host);
 std::string BuildCrashRecoveryHtml(std::string_view title, std::string_view url,
                                    std::string_view accent_hex = "#38bdf8");
+
+
+std::string FormatDownloadSpeed(double bytes_per_sec);
+std::string FormatEtaSeconds(int64_t seconds);
+int64_t ComputeDownloadEtaSeconds(int64_t bytes_received, int64_t total_bytes, double bytes_per_sec);
 
 } // namespace browsebai

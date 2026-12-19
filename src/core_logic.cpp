@@ -183,7 +183,8 @@ std::string_view GetSearchEngineName(std::string_view engine_id) {
 bool IsInternalPageUrl(std::string_view url) {
     const std::string lower = ToLowerAscii(Trim(url));
     return lower == kNewTabUrl || lower == kSettingsUrl || lower == kBookmarksUrl ||
-           lower == kHistoryUrl || lower == kExtensionsUrl || lower == kDownloadsUrl;
+           lower == kHistoryUrl || lower == kExtensionsUrl || lower == kDownloadsUrl ||
+           lower == kTasksUrl;
 }
 
 std::string NormalizeAddressInput(std::string_view raw_input, std::string_view search_template) {
@@ -2187,6 +2188,42 @@ std::string BuildCrashRecoveryHtml(std::string_view title, std::string_view url,
         << "<button class='btn' onclick=\"location.reload()\">Reload Tab</button>"
         << "</div></body></html>";
     return oss.str();
+}
+
+
+std::string FormatDownloadSpeed(double bytes_per_sec) {
+    if (bytes_per_sec < 1.0) return {};
+    char buf[48]{};
+    if (bytes_per_sec >= 1024.0 * 1024.0) {
+        std::snprintf(buf, sizeof(buf), "%.1f MB/s", bytes_per_sec / (1024.0 * 1024.0));
+    } else if (bytes_per_sec >= 1024.0) {
+        std::snprintf(buf, sizeof(buf), "%.0f KB/s", bytes_per_sec / 1024.0);
+    } else {
+        std::snprintf(buf, sizeof(buf), "%.0f B/s", bytes_per_sec);
+    }
+    return buf;
+}
+
+std::string FormatEtaSeconds(int64_t seconds) {
+    if (seconds <= 0) return {};
+    if (seconds < 60) {
+        return std::to_string(seconds) + "s left";
+    }
+    const int64_t mins = seconds / 60;
+    const int64_t secs = seconds % 60;
+    if (mins < 60) {
+        return std::to_string(mins) + "m " + std::to_string(secs) + "s left";
+    }
+    const int64_t hrs = mins / 60;
+    const int64_t rem_m = mins % 60;
+    return std::to_string(hrs) + "h " + std::to_string(rem_m) + "m left";
+}
+
+int64_t ComputeDownloadEtaSeconds(int64_t bytes_received, int64_t total_bytes, double bytes_per_sec) {
+    if (total_bytes <= 0 || bytes_received >= total_bytes || bytes_per_sec < 1.0) return -1;
+    const double rem = static_cast<double>(total_bytes - bytes_received);
+    const int64_t eta = static_cast<int64_t>(std::ceil(rem / bytes_per_sec));
+    return std::clamp<int64_t>(eta, 1, 86400 * 7);
 }
 
 } // namespace browsebai
