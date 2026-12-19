@@ -35,7 +35,6 @@ enum class DownloadStatus {
 
 struct DownloadItem {
     int id = 0;
-    int parent_tab_id = -1;
     std::wstring filename;
     std::wstring url;
     std::wstring save_path;
@@ -93,6 +92,7 @@ struct PendingPermissionPrompt {
 
 struct BrowserTab {
     int id = 0;
+    int parent_tab_id = -1;
     std::wstring title = L"New Tab";
     std::wstring url = L"browsebai://newtab";
     bool is_loading = false;
@@ -286,7 +286,7 @@ private:
     void NavigateTabToCurrentUrl(BrowserTab* tab);
     void AttachWebViewToTab(int tab_id);
     void ConfigureAttachedController(int tab_id, ICoreWebView2Controller* controller, bool skip_initial_navigate = false);
-    void OpenTabForNewWindowRequest(ICoreWebView2NewWindowRequestedEventArgs* args, bool is_private, const std::wstring& target_url);
+    void OpenTabForNewWindowRequest(ICoreWebView2NewWindowRequestedEventArgs* args, bool is_private, const std::wstring& target_url, int parent_tab_id = -1);
     void ApplyAdShieldFilters(BrowserTab& tab, bool enable);
     void ApplySiteDarkMode(BrowserTab& tab);
     void RecycleOrCloseController(BrowserTab& tab);
