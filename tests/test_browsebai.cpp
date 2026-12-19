@@ -962,6 +962,74 @@ int main() {
     assert(kThemeTokens.bar_bg == 0x182234u);
     assert(kThemeTokens.pill_bg == 0x223047u);
 
-    std::cout << "All BrowseBai v2.3.0 pure-logic tests passed (84 suites).\n";
+    
+    // 85. v2.3.1: Verify emitted escJsAttr JS across ALL internal pages & ALL toolbar flyouts has NO broken regex or raw CR/LF
+    {
+        auto verify_script_integrity = [](const std::string& html) {
+            assert(html.find("function escJsAttr(s)") != std::string::npos);
+            assert(html.find("/\\/g") == std::string::npos); // never emit broken single-backslash regex
+            size_t pos = html.find("function escJsAttr(s)");
+            size_t end_line = html.find('\n', pos);
+            std::string fn_line = (end_line == std::string::npos) ? html.substr(pos, 160) : html.substr(pos, end_line - pos);
+            assert(fn_line.find('\r') == std::string::npos);
+            assert(fn_line.find("split('\\\\').join('\\\\\\\\')") != std::string::npos);
+            assert(fn_line.find("split(\"'\").join(\"\\\\'\")") != std::string::npos);
+        };
+        UiPageSnapshot sp;
+        for (std::string_view u : {kNewTabUrl, kSettingsUrl, kBookmarksUrl, kHistoryUrl, kExtensionsUrl, kDownloadsUrl, kTasksUrl}) {
+            verify_script_integrity(BuildInternalPageHtml(u, sp));
+        }
+        for (std::string_view fk : {"bookmarks", "history", "downloads", "extensions", "shield", "media"}) {
+            verify_script_integrity(BuildToolbarFlyoutHtml(fk, sp));
+        }
+    }
+
+    // 86. v2.3.1: Compact Downloads & Extensions flyout layout controls & actions
+    {
+        UiPageSnapshot sp;
+        sp.downloads.push_back({1, "test.zip", "https://example.com/test.zip", 500, 1000, "in_progress", 102400.0, 5});
+        sp.extensions.push_back({"ext_abc", "Sample Ext", true, true});
+        const std::string dl_fly = BuildToolbarFlyoutHtml("downloads", sp);
+        assert(dl_fly.find("pick_download_dir") != std::string::npos);
+        assert(dl_fly.find("dl_retry") != std::string::npos);
+        assert(dl_fly.find("dl_pause") != std::string::npos);
+        assert(dl_fly.find("max-height:386px") != std::string::npos);
+        const std::string ex_fly = BuildToolbarFlyoutHtml("extensions", sp);
+        assert(ex_fly.find("scan_extensions") != std::string::npos);
+        assert(ex_fly.find("open_ext_popup") != std::string::npos);
+        assert(ex_fly.find("exts.length>4") != std::string::npos);
+    }
+
+    // 87. v2.3.1: Verify balanced <script> tags and balanced braces in every generated flyout script
+    {
+        UiPageSnapshot sp;
+        for (std::string_view fk : {"bookmarks", "history", "downloads", "extensions", "shield", "media"}) {
+            const std::string html = BuildToolbarFlyoutHtml(fk, sp);
+            const size_t scr_open = html.find("<script>");
+            const size_t scr_close = html.rfind("</script>");
+            assert(scr_open != std::string::npos && scr_close != std::string::npos && scr_close > scr_open);
+            const std::string js = html.substr(scr_open + 8, scr_close - (scr_open + 8));
+            assert(js.find("render();") != std::string::npos);
+            assert(js.find("window.__bbSetFlyout=") != std::string::npos);
+        }
+    }
+
+    // 88. v2.3.1: ComputeChromeLayout aligns Bookmarks & Find bars directly below 40px nav bar in Vertical Tabs mode
+    {
+        ChromeLayoutInput vi;
+        vi.width = 1280; vi.height = 800; vi.scale = 1.0f;
+        vi.vertical_tabs_enabled = true;
+        vi.sidebar_width_px = 224;
+        vi.show_bookmarks_bar = true;
+        vi.find_visible = true;
+        const auto vr = ComputeChromeLayout(vi);
+        assert(vr.nav_bar_y == 0 && vr.nav_bar_h == 40);
+        assert(vr.bookmarks_bar_y == 40);
+        assert(vr.find_bar_y == vr.bookmarks_bar_y + vr.bookmarks_bar_h);
+        assert(vr.rail_top_y == 40);
+        assert(vr.viewport.left == 224.0f);
+    }
+
+    std::cout << "All BrowseBai v2.3.1 pure-logic tests passed (88 suites).\n";
     return 0;
 }

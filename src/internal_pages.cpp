@@ -85,11 +85,14 @@ std::string TopNavHtml(std::string_view active_key) {
 }
 
 std::string SharedBridgeScript(const UiPageSnapshot& snap) {
-    return "<script>let STATE=" + SerializeSnapshotJson(snap) + ";"
-           "function send(action,value=''){if(window.chrome&&window.chrome.webview){window.chrome.webview.postMessage(action+'|'+value);}}"
-           "function esc(s){return String(s==null?'':s).replace(/[&<>\"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',\"'\":'&#39;'}[c]));}"
-           "function escJsAttr(s){return esc(String(s==null?'':s).replace(/\\/g,'\\\\').replace(/'/g,'\\\'').replace(/\r/g,'\\r').replace(/\n/g,'\\n'));}"
-           "const ACCENTS={cyan:['#38bdf8','#7dd3fc'],neon:['#22d3ee','#c084fc'],indigo:['#818cf8','#a5b4fc'],emerald:['#34d399','#6ee7b7'],amber:['#fbbf24','#fde68a'],rose:['#fb7185','#fda4af']};function applyAccent(){const a=ACCENTS[STATE.accent_color]||ACCENTS.cyan;document.documentElement.style.setProperty('--accent',a[0]);document.documentElement.style.setProperty('--accent-hover',a[1]);}applyAccent();window.__bbUpdate=function(next){STATE=next;applyAccent();if(typeof render==='function')render();};"
+    return "<script>let STATE=" + SerializeSnapshotJson(snap) + ";" +
+           std::string(R"JS(function send(action,value=''){if(window.chrome&&window.chrome.webview){window.chrome.webview.postMessage(action+'|'+value);}}
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function escJsAttr(s){return esc(String(s==null?'':s).split('\\').join('\\\\').split("'").join("\\'").split('\r').join('\\r').split('\n').join('\\n'));}
+const ACCENTS={cyan:['#38bdf8','#7dd3fc'],neon:['#22d3ee','#c084fc'],indigo:['#818cf8','#a5b4fc'],emerald:['#34d399','#6ee7b7'],amber:['#fbbf24','#fde68a'],rose:['#fb7185','#fda4af']};
+function applyAccent(){const a=ACCENTS[STATE.accent_color]||ACCENTS.cyan;document.documentElement.style.setProperty('--accent',a[0]);document.documentElement.style.setProperty('--accent-hover',a[1]);}
+applyAccent();
+window.__bbUpdate=function(next){STATE=next;applyAccent();if(typeof render==='function')render();};)JS") +
            "</script>";
 }
 
@@ -858,176 +861,173 @@ std::string BuildToolbarFlyoutHtml(std::string_view kind, const UiPageSnapshot& 
     }
 
     std::ostringstream h;
-    h << "<!doctype html><html lang='en'><head><meta charset='utf-8'>"
-      << "<style>"
+    h << "<!doctype html><html lang='en'><head><meta charset='utf-8'><style>"
       << ":root{--bg:#141c2b;--card:#182234;--card2:#223047;--bd:#293548;--tx:#e2e8f0;--mu:#94a3b8;--ac:" << acc << ";--ok:#34d399;--dg:#f43f5e}"
-      << "*{box-sizing:border-box;margin:0;padding:0;font-family:'Segoe UI',system-ui,sans-serif}"
-      << "body{background:var(--bg);color:var(--tx);width:100%;overflow-x:hidden;user-select:none}"
-      << ".wrap{display:flex;flex-direction:column;min-height:130px;max-height:470px}"
-      << ".hd{display:flex;align-items:center;justify-content:space-between;padding:11px 13px;border-bottom:1px solid var(--bd)}"
-      << ".hd-title{font-size:13.5px;font-weight:700;display:flex;align-items:center;gap:7px}"
-      << ".cnt{font-size:11px;font-weight:600;background:var(--card2);color:var(--mu);padding:1px 7px;border-radius:999px}"
-      << ".hd-act{background:var(--card);color:var(--tx);border:1px solid var(--bd);border-radius:7px;padding:4px 9px;font-size:11.5px;font-weight:600;cursor:pointer}"
-      << ".hd-act.on{border-color:var(--ac);color:var(--ac)}"
-      << ".hd-act:hover{background:var(--card2)}"
-      << ".qwrap{padding:8px 9px 2px}"
-      << ".qbox{width:100%;background:#0e1420;color:var(--tx);border:1px solid var(--bd);border-radius:8px;padding:6px 10px;font-size:12px;outline:none}"
-      << ".qbox:focus{border-color:var(--ac)}"
-      << ".list{flex:1;overflow-y:auto;padding:8px 9px;display:flex;flex-direction:column;gap:5px;max-height:330px}"
-      << ".list::-webkit-scrollbar{width:5px}.list::-webkit-scrollbar-thumb{background:#2c3a52;border-radius:99px}"
-      << ".hero{margin:8px 9px 2px;background:var(--card);border:1px solid var(--bd);border-radius:9px;padding:9px 11px;display:flex;align-items:center;justify-content:space-between;gap:8px}"
-      << ".hero-info{min-width:0;flex:1}.hero-t{font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}"
-      << ".hero-u{font-size:11px;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}"
-      << ".stat-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:8px 9px 2px}"
-      << ".stat{background:var(--card);border:1px solid var(--bd);border-radius:9px;padding:9px 11px}"
-      << ".stat-v{font-size:18px;font-weight:700;color:var(--ac)}.stat-l{font-size:11px;color:var(--mu);margin-top:2px}"
-      << ".btn{background:var(--card2);color:var(--tx);border:1px solid var(--bd);border-radius:7px;padding:5px 10px;font-size:11.5px;font-weight:600;cursor:pointer;white-space:nowrap}"
-      << ".btn.pri{background:var(--ac);color:#0b0f17;border-color:var(--ac)}"
-      << ".btn.dg{color:#fda4af;border-color:rgba(244,63,94,.35)}"
-      << ".btn:hover{filter:brightness(1.1)}"
-      << ".row{background:var(--card);border:1px solid transparent;border-radius:8px;padding:7px 9px;display:flex;align-items:center;gap:8px;transition:background .12s,border-color .12s}"
-      << ".row:hover{background:var(--card2);border-color:var(--bd)}"
-      << ".row-main{min-width:0;flex:1;cursor:pointer}"
-      << ".row-t{font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}"
-      << ".row-sub{font-size:11px;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}"
-      << ".ico-btn{background:transparent;color:var(--mu);border:1px solid transparent;border-radius:6px;width:24px;height:24px;display:inline-flex;align-items:center;justify-content:center;font-size:12px;cursor:pointer;flex-shrink:0}"
-      << ".ico-btn:hover{background:rgba(255,255,255,.07);color:var(--tx);border-color:var(--bd)}"
-      << ".ico-btn.on{color:var(--ac);border-color:rgba(56,189,248,.35);background:rgba(56,189,248,.1)}"
-      << ".dot{width:7px;height:7px;border-radius:50%;flex-shrink:0}"
-      << ".dot.on{background:var(--ok)}.dot.off{background:#64748b}"
-      << ".bar{height:4px;background:#0e1420;border-radius:99px;overflow:hidden;margin-top:5px}"
-      << ".bar>div{height:100%;background:var(--ac);border-radius:99px;transition:width .15s}"
-      << ".empty{padding:24px 14px;text-align:center;font-size:12px;color:var(--mu)}"
-      << ".ft{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 11px;border-top:1px solid var(--bd);background:#0f1520}"
-      << ".ft-link{background:transparent;border:none;color:var(--ac);font-size:12px;font-weight:600;cursor:pointer;padding:3px 4px;border-radius:6px}"
-      << ".ft-link:hover{background:rgba(255,255,255,.06)}"
-      << "</style></head><body><div class='wrap' id='app'></div>"
-      << "<script>"
+      << R"CSS(*{box-sizing:border-box;margin:0;padding:0;font-family:'Segoe UI',system-ui,sans-serif}
+body{background:var(--bg);color:var(--tx);width:100%;overflow-x:hidden;user-select:none}
+.wrap{display:flex;flex-direction:column;max-height:386px}
+.hd{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:8px 10px;border-bottom:1px solid var(--bd)}
+.hd-title{font-size:12.5px;font-weight:700;display:flex;align-items:center;gap:6px;letter-spacing:.1px}
+.hd-acts{display:flex;align-items:center;gap:4px}
+.cnt{font-size:10.5px;font-weight:600;background:var(--card2);color:var(--mu);padding:1px 6px;border-radius:999px}
+.hd-act{background:transparent;color:var(--mu);border:1px solid var(--bd);border-radius:6px;padding:2px 7px;font-size:11px;font-weight:600;cursor:pointer}
+.hd-act:hover{background:var(--card2);color:var(--tx)}
+.hd-act.on{border-color:var(--ac);color:var(--ac)}
+.qwrap{padding:6px 8px 0}
+.qbox{width:100%;background:#0f172a;color:var(--tx);border:1px solid var(--bd);border-radius:6px;padding:4px 8px;font-size:11.5px;outline:none}
+.qbox:focus{border-color:var(--ac)}
+.list{flex:1;overflow-y:auto;padding:6px 8px;display:flex;flex-direction:column;gap:4px;max-height:282px}
+.list::-webkit-scrollbar{width:4px}.list::-webkit-scrollbar-thumb{background:#2c3a52;border-radius:99px}
+.hero{margin:6px 8px 0;background:var(--card);border:1px solid var(--bd);border-radius:7px;padding:7px 9px;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.hero-info{min-width:0;flex:1}.hero-t{font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hero-u{font-size:10.5px;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
+.stat-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:6px 8px 0}
+.stat{background:var(--card);border:1px solid var(--bd);border-radius:7px;padding:6px 9px}
+.stat-v{font-size:15px;font-weight:700;color:var(--ac)}.stat-l{font-size:10.5px;color:var(--mu);margin-top:1px}
+.btn{background:var(--card2);color:var(--tx);border:1px solid var(--bd);border-radius:6px;padding:3px 8px;font-size:11px;font-weight:600;cursor:pointer;white-space:nowrap}
+.btn.pri{background:var(--ac);color:#0f172a;border-color:var(--ac)}
+.btn.dg{color:#fda4af;border-color:rgba(244,63,94,.35)}
+.btn:hover{filter:brightness(1.08)}
+.row{background:var(--card);border:1px solid transparent;border-radius:7px;padding:6px 8px;display:flex;align-items:center;gap:6px}
+.row:hover{background:var(--card2);border-color:var(--bd)}
+.row-main{min-width:0;flex:1;cursor:pointer}
+.row-t{font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.25}
+.row-sub{font-size:10.5px;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
+.row-acts{display:flex;align-items:center;gap:3px;flex-shrink:0}
+.ico-btn{background:transparent;color:var(--mu);border:1px solid transparent;border-radius:5px;width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;font-size:11px;cursor:pointer;flex-shrink:0}
+.ico-btn:hover{background:rgba(255,255,255,.08);color:var(--tx);border-color:var(--bd)}
+.ico-btn.on{color:var(--ac);border-color:rgba(56,189,248,.38);background:rgba(56,189,248,.12)}
+.dot{width:6px;height:6px;border-radius:50%;flex-shrink:0}
+.dot.on{background:var(--ok)}.dot.off{background:#64748b}
+.bar{height:3px;background:#0f172a;border-radius:99px;overflow:hidden;margin-top:4px}
+.bar>div{height:100%;background:var(--ac);border-radius:99px}
+.empty{padding:16px 10px;text-align:center;font-size:11.5px;color:var(--mu)}
+.ft{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 10px;border-top:1px solid var(--bd);background:#101725}
+.ft-link{background:transparent;border:none;color:var(--ac);font-size:11px;font-weight:600;cursor:pointer;padding:2px 4px;border-radius:5px}
+.ft-link:hover{background:rgba(255,255,255,.06)})CSS"
+      << "</style></head><body><div class='wrap' id='app'></div><script>"
       << "let KIND='" << kind_s << "';"
       << "let STATE=" << snap_json << ";"
       << "let FILTER='';"
-      << "function esc(s){return String(s==null?'':s).replace(/[&<>\"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',\"'\":'&#39;'}[c]));}"
-      << "function escJsAttr(s){return esc(String(s==null?'':s).replace(/\\/g,'\\\\').replace(/'/g,'\\\'').replace(/\r/g,'\\r').replace(/\n/g,'\\n'));}"
-      << "function fmtB(b){if(!b||b<=0)return '0 B';const u=['B','KB','MB','GB'];let i=0,v=b;while(v>=1024&&i<3){v/=1024;i++;}return (i?v.toFixed(1):v)+' '+u[i];}"
-      << "function send(act,val=''){window.chrome.webview.postMessage('flyout:'+act+'::'+val);}"
-      << "function onFilter(el){FILTER=el.value.trim().toLowerCase();renderListOnly();}"
-      << "function renderListOnly(){"
-      << "  const listEl=document.getElementById('fly-list'); if(!listEl) return;"
-      << "  if(KIND==='bookmarks'){"
-      << "    const bms=(STATE.bookmarks||[]).filter(b=>!FILTER||(b.title||'').toLowerCase().includes(FILTER)||(b.url||'').toLowerCase().includes(FILTER));"
-      << "    listEl.innerHTML=bms.length?bms.slice(0,50).map(b=>`<div class='row'>"
-      << "      <div class='row-main' onclick=\"send('nav','${escJsAttr(b.url)}')\"><div class='row-t'>${esc(b.title||b.url)}</div><div class='row-sub'>${esc(b.url)}</div></div>"
-      << "      <button class='ico-btn' title='Open in new tab' onclick=\"send('open_url','${escJsAttr(b.url)}')\">+</button>"
-      << "      <button class='ico-btn' title='Delete' onclick=\"send('delete_bookmark','${escJsAttr(b.url)}')\">&times;</button></div>`).join('')"
-      << "      :`<div class='empty'>${FILTER?'No matching bookmarks.':'No bookmarks saved yet.'}</div>`;"
-      << "  } else if(KIND==='history'){"
-      << "    const hist=(STATE.history||[]).slice().reverse().filter(x=>!FILTER||(x.title||'').toLowerCase().includes(FILTER)||(x.url||'').toLowerCase().includes(FILTER));"
-      << "    listEl.innerHTML=hist.length?hist.slice(0,50).map(x=>`<div class='row'>"
-      << "      <div class='row-main' onclick=\"send('nav','${escJsAttr(x.url)}')\"><div class='row-t'>${esc(x.title||x.url)}</div><div class='row-sub'>${esc(x.url)}</div></div>"
-      << "      <button class='ico-btn' title='Open in new tab' onclick=\"send('open_url','${escJsAttr(x.url)}')\">+</button></div>`).join('')"
-      << "      :`<div class='empty'>${FILTER?'No matching history.':'No browsing history yet.'}</div>`;"
-      << "  } else if(KIND==='extensions'){"
-      << "    const exts=(STATE.extensions||[]).filter(e=>!FILTER||(e.name||'').toLowerCase().includes(FILTER)||(e.id||'').toLowerCase().includes(FILTER));"
-      << "    listEl.innerHTML=exts.length?exts.map(e=>`<div class='row'>"
-      << "      <span class='dot ${e.enabled?'on':'off'}'></span>"
-      << "      <div class='row-main' onclick=\"send('open_ext_popup','${escJsAttr(e.id)}')\"><div class='row-t'>${esc(e.name||e.id)}</div>"
-      << "        <div class='row-sub'>${e.enabled?'Active · Click to open UI':'Disabled'}</div></div>"
-      << "      <button class='ico-btn ${e.pinned?'on':''}' title='${e.pinned?'Unpin from toolbar':'Pin to toolbar'}' onclick=\"send('pin_ext','${escJsAttr(e.id)}::${e.pinned?'0':'1'}')\">&#128204;</button>"
-      << "      <button class='btn ${e.enabled?'':'pri'}' onclick=\"send('toggle_ext','${escJsAttr(e.id)}::${e.enabled?'0':'1'}')\">${e.enabled?'Off':'On'}</button></div>`).join('')"
-      << "      :`<div class='empty'>${FILTER?'No matching extensions.':'No extensions installed yet.'}</div>`;"
-      << "  }"
-      << "}"
-      << "function render(){"
-      << "  const app=document.getElementById('app');"
-      << "  if(KIND==='bookmarks'){"
-      << "    const bms=STATE.bookmarks||[];"
-      << "    let hero='';"
-      << "    if(STATE.active_bookmarkable){"
-      << "      hero=`<div class='hero'><div class='hero-info'><div class='hero-t'>${esc(STATE.active_title||STATE.active_url)}</div><div class='hero-u'>${esc(STATE.active_url)}</div></div>"
-      << "      <button class='btn ${STATE.active_bookmarked?'dg':'pri'}' onclick=\"send('toggle_active_bookmark')\">${STATE.active_bookmarked?'Remove':'Bookmark'}</button></div>`;"
-      << "    }"
-      << "    app.innerHTML=`<div class='hd'><div class='hd-title'>Bookmarks <span class='cnt'>${bms.length}</span></div>"
-      << "      <button class='hd-act ${STATE.show_bookmarks_bar?'on':''}' onclick=\"send('toggle_bmbar','${STATE.show_bookmarks_bar?'0':'1'}')\">${STATE.show_bookmarks_bar?'Bar: On':'Bar: Off'}</button></div>"
-      << "      ${hero}<div class='qwrap'><input class='qbox' placeholder='Filter bookmarks...' value='${esc(FILTER)}' oninput='onFilter(this)'></div>"
-      << "      <div class='list' id='fly-list'></div>"
-      << "      <div class='ft'><button class='ft-link' onclick=\"send('open_internal','browsebai://bookmarks')\">All Bookmarks &rarr;</button>"
-      << "      <button class='ft-link' onclick=\"send('import_bookmarks')\">Import</button></div>`;"
-      << "    renderListOnly();"
-      << "  } else if(KIND==='history'){"
-      << "    const hist=STATE.history||[];"
-      << "    app.innerHTML=`<div class='hd'><div class='hd-title'>History <span class='cnt'>${hist.length}</span></div>"
-      << "      <button class='hd-act' onclick=\"send('clear_history')\">Clear</button></div>"
-      << "      <div class='qwrap'><input class='qbox' placeholder='Search recent history...' value='${esc(FILTER)}' oninput='onFilter(this)'></div>"
-      << "      <div class='list' id='fly-list'></div>"
-      << "      <div class='ft'><button class='ft-link' onclick=\"send('open_internal','browsebai://history')\">All History &rarr;</button>"
-      << "      <button class='ft-link' onclick=\"send('reopen_tab')\">Reopen Tab</button></div>`;"
-      << "    renderListOnly();"
-      << "  } else if(KIND==='downloads'){"
-      << "    const dls=(STATE.downloads||[]).slice().reverse();"
-      << "    const rows=dls.length?dls.slice(0,25).map(d=>{"
-      << "      const act=d.status==='in_progress'||d.status==='paused';"
-      << "      const pct=d.total_bytes>0?Math.min(100,Math.round(d.bytes_received*100/d.total_bytes)):(d.status==='completed'?100:0);"
-      << "      const spd=d.speed_text?(' · '+d.speed_text):'';"
-      << "      const eta=d.eta_text?(' · '+d.eta_text):'';"
-      << "      const sub=act?(fmtB(d.bytes_received)+(d.total_bytes>0?' / '+fmtB(d.total_bytes)+' ('+pct+'%)':'')+spd+eta):(d.status+(d.total_bytes>0?' · '+fmtB(d.total_bytes):''));"
-      << "      return `<div class='row'><div class='row-main' onclick=\"send('dl_open','${d.id}')\"><div class='row-t'>${esc(d.filename)}</div><div class='row-sub'>${esc(sub)}</div>"
-      << "        ${act?`<div class='bar'><div style='width:${pct}%'></div></div>`:''}</div>"
-      << "        ${act?`<button class='ico-btn' title='Pause/Resume' onclick=\"send('dl_pause','${d.id}')\">${d.status==='paused'?'&#9654;':'&#10074;&#10074;'}</button>`:''}"
-      << "        ${d.status==='interrupted'?`<button class='ico-btn' title='Retry' onclick=\"send('dl_retry','${d.id}')\">&#8635;</button>`:''}"
-      << "        <button class='ico-btn' title='Show in folder' onclick=\"send('dl_folder','${d.id}')\">&#128193;</button>"
-      << "        <button class='ico-btn' title='Dismiss' onclick=\"send('dl_dismiss','${d.id}')\">&times;</button></div>`;"
-      << "    }).join(''):`<div class='empty'>No downloads yet.</div>`;"
-      << "    app.innerHTML=`<div class='hd'><div class='hd-title'>Downloads <span class='cnt'>${dls.length}</span></div>"
-      << "      <button class='hd-act' onclick=\"send('open_internal','browsebai://downloads')\">Full View</button></div>"
-      << "      <div class='list'>${rows}</div>"
-      << "      <div class='ft'><button class='ft-link' onclick=\"send('open_internal','browsebai://downloads')\">All Downloads &rarr;</button></div>`;"
-      << "  } else if(KIND==='shield'){"
-      << "    const host=STATE.active_host||'Internal Page';"
-      << "    const siteOn=!!STATE.active_site_shield_enabled;"
-      << "    const globOn=!!STATE.ad_shield_enabled;"
-      << "    const cosOn=!!STATE.cosmetic_hiding_enabled;"
-      << "    app.innerHTML=`<div class='hd'><div class='hd-title'>Ad &amp; Tracker Shield <span class='cnt'>${siteOn?'Active':'Paused'}</span></div>"
-      << "      <button class='hd-act ${globOn?'on':''}' onclick=\"send('toggle_shield','${globOn?'0':'1'}')\">Global: ${globOn?'On':'Off'}</button></div>"
-      << "      <div class='stat-grid'><div class='stat'><div class='stat-v'>${STATE.active_blocked_count||0}</div><div class='stat-l'>Blocked on this tab</div></div>"
-      << "      <div class='stat'><div class='stat-v'>${STATE.total_ram_mb||0} MB</div><div class='stat-l'>Browser RAM</div></div></div>"
-      << "      <div class='hero'><div class='hero-info'><div class='hero-t'>${esc(host)}</div><div class='hero-u'>${siteOn?'Blocking 3rd-party ads &amp; trackers':'Shield paused for this site'}</div></div>"
-      << "      <button class='btn ${siteOn?'dg':'pri'}' onclick=\"send('toggle_site_shield')\">${siteOn?'Pause Site':'Resume Site'}</button></div>"
-      << "      <div class='list'><div class='row'><div class='row-main'><div class='row-t'>Cosmetic Ad Hiding</div><div class='row-sub'>Collapses empty ad frames left after network blocking</div></div>"
-      << "      <button class='btn ${cosOn?'pri':''}' onclick=\"send('toggle_cosmetic','${cosOn?'0':'1'}')\">${cosOn?'On':'Off'}</button></div>"
-      << "      <div class='row'><div class='row-main'><div class='row-t'>Native Dark Mode</div><div class='row-sub'>Instant per-site dark theme without heavy extensions</div></div>"
-      << "      <button class='btn ${STATE.active_site_dark_mode?'pri':''}' onclick=\"send('toggle_site_dark')\">${STATE.active_site_dark_mode?'On':'Off'}</button></div>"
-      << "      <div class='row'><div class='row-main'><div class='row-t'>Native Reader Mode</div><div class='row-sub'>Clean distraction-free dark reading view</div></div>"
-      << "      <button class='btn ${STATE.active_reader_mode?'pri':''}' onclick=\"send('toggle_reader_mode')\">${STATE.active_reader_mode?'On':'Off'}</button></div>"
-      << "      ${(STATE.active_blocked_domains||[]).slice(0,8).map(d=>`<div class='row'><div class='row-main'><div class='row-t'>${esc(d)}</div><div class='row-sub'>Blocked on this tab</div></div><button class='btn' onclick=\"send('add_custom_block','${escJsAttr(d)}')\">Pin Block</button></div>`).join('')}</div>"
-      << "      <div class='ft'><button class='ft-link' onclick=\"send('clear_site_data')\">Clear Site Data</button>"
-      << "      <button class='ft-link' onclick=\"send('open_internal','browsebai://settings')\">Shield Settings &rarr;</button></div>`;"
-      << "  } else if(KIND==='media'){"
-      << "    const mt=STATE.media_tabs||[];"
-      << "    const rows=mt.length?mt.map(m=>`<div class='row'>"
-      << "      <span class='dot ${m.muted?'off':'on'}'></span>"
-      << "      <div class='row-main' onclick=\"send('jump_tab','${m.tab_index}')\"><div class='row-t'>${esc(m.title||m.url)}</div>"
-      << "        <div class='row-sub'>${m.muted?'Muted':'Playing audio'} · Click to switch tab</div></div>"
-      << "      <button class='btn ${m.muted?'pri':''}' onclick=\"send('toggle_tab_mute','${m.tab_index}')\">${m.muted?'Unmute':'Mute'}</button></div>`).join('')"
-      << "      :`<div class='empty'>No tabs are currently playing audio.</div>`;"
-      << "    app.innerHTML=`<div class='hd'><div class='hd-title'>Audio &amp; Media Tabs <span class='cnt'>${mt.length}</span></div>"
-      << "      <button class='hd-act' onclick=\"send('toggle_mute_all')\">Mute / Unmute All</button></div>"
-      << "      <div class='list'>${rows}</div>"
-      << "      <div class='ft'><button class='ft-link' onclick=\"send('sleep_trim_ram')\">Sleep Other Tabs</button></div>`;"
-      << "  } else {"
-      << "    const exts=STATE.extensions||[];"
-      << "    app.innerHTML=`<div class='hd'><div class='hd-title'>Extensions <span class='cnt'>${exts.length}</span></div>"
-      << "      <button class='hd-act' onclick=\"send('open_url','https://chromewebstore.google.com/')\">+ Store</button></div>"
-      << "      <div class='qwrap'><input class='qbox' placeholder='Filter extensions...' value='${esc(FILTER)}' oninput='onFilter(this)'></div>"
-      << "      <div class='list' id='fly-list'></div>"
-      << "      <div class='ft'><button class='ft-link' onclick=\"send('open_internal','browsebai://extensions')\">Manage Extensions &rarr;</button>"
-      << "      <button class='ft-link' onclick=\"send('scan_extensions')\">Scan PC</button></div>`;"
-      << "    renderListOnly();"
-      << "  }"
-      << "}"
-      << "window.__bbUpdate=function(next){STATE=next;const q=document.querySelector('.qbox');const hadFocus=q&&(document.activeElement===q);if(hadFocus&&document.getElementById('fly-list')){renderListOnly();return;}render();};window.__bbSetFlyout=function(k,next){KIND=k;STATE=next;FILTER='';render();};"
-      << "render();"
+      << R"JS(
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function escJsAttr(s){return esc(String(s==null?'':s).split('\\').join('\\\\').split("'").join("\\'").split('\r').join('\\r').split('\n').join('\\n'));}
+function fmtB(b){if(!b||b<=0)return '0 B';const u=['B','KB','MB','GB'];let i=0,v=b;while(v>=1024&&i<3){v/=1024;i++;}return (i?v.toFixed(1):v)+' '+u[i];}
+function send(act,val=''){if(window.chrome&&window.chrome.webview){window.chrome.webview.postMessage('flyout:'+act+'::'+val);}}
+function onFilter(el){FILTER=el.value.trim().toLowerCase();renderListOnly();}
+function renderListOnly(){
+  const listEl=document.getElementById('fly-list'); if(!listEl) return;
+  if(KIND==='bookmarks'){
+    const bms=(STATE.bookmarks||[]).filter(b=>!FILTER||(b.title||'').toLowerCase().includes(FILTER)||(b.url||'').toLowerCase().includes(FILTER));
+    listEl.innerHTML=bms.length?bms.slice(0,40).map(b=>`<div class='row'>`
+      +`<div class='row-main' onclick="send('nav','${escJsAttr(b.url)}')"><div class='row-t'>${esc(b.title||b.url)}</div><div class='row-sub'>${esc(b.url)}</div></div>`
+      +`<div class='row-acts'><button class='ico-btn' title='Open in new tab' onclick="send('open_url','${escJsAttr(b.url)}')">+</button>`
+      +`<button class='ico-btn' title='Delete' onclick="send('delete_bookmark','${escJsAttr(b.url)}')">&times;</button></div></div>`).join('')
+      :`<div class='empty'>${FILTER?'No matching bookmarks.':'No bookmarks saved yet.'}</div>`;
+  } else if(KIND==='history'){
+    const hist=(STATE.history||[]).slice().reverse().filter(x=>!FILTER||(x.title||'').toLowerCase().includes(FILTER)||(x.url||'').toLowerCase().includes(FILTER));
+    listEl.innerHTML=hist.length?hist.slice(0,40).map(x=>`<div class='row'>`
+      +`<div class='row-main' onclick="send('nav','${escJsAttr(x.url)}')"><div class='row-t'>${esc(x.title||x.url)}</div><div class='row-sub'>${esc(x.url)}</div></div>`
+      +`<button class='ico-btn' title='Open in new tab' onclick="send('open_url','${escJsAttr(x.url)}')">+</button></div>`).join('')
+      :`<div class='empty'>${FILTER?'No matching history.':'No browsing history yet.'}</div>`;
+  } else if(KIND==='extensions'){
+    const exts=(STATE.extensions||[]).filter(e=>!FILTER||(e.name||'').toLowerCase().includes(FILTER)||(e.id||'').toLowerCase().includes(FILTER));
+    listEl.innerHTML=exts.length?exts.map(e=>`<div class='row'>`
+      +`<span class='dot ${e.enabled?'on':'off'}'></span>`
+      +`<div class='row-main' onclick="send('open_ext_popup','${escJsAttr(e.id)}')"><div class='row-t'>${esc(e.name||e.id)}</div></div>`
+      +`<div class='row-acts'><button class='ico-btn ${e.pinned?'on':''}' title='${e.pinned?'Unpin':'Pin to bar'}' onclick="send('pin_ext','${escJsAttr(e.id)}::${e.pinned?'0':'1'}')">&#9733;</button>`
+      +`<button class='btn ${e.enabled?'':'pri'}' onclick="send('toggle_ext','${escJsAttr(e.id)}::${e.enabled?'0':'1'}')">${e.enabled?'On':'Off'}</button></div></div>`).join('')
+      :`<div class='empty'>${FILTER?'No matching extensions.':'No extensions installed yet.'}</div>`;
+  }
+}
+function render(){
+  const app=document.getElementById('app'); if(!app) return;
+  if(KIND==='bookmarks'){
+    const bms=STATE.bookmarks||[];
+    const hero=STATE.active_bookmarkable?`<div class='hero'><div class='hero-info'><div class='hero-t'>${esc(STATE.active_title||STATE.active_url)}</div><div class='hero-u'>${esc(STATE.active_url)}</div></div>`
+      +`<button class='btn ${STATE.active_bookmarked?'dg':'pri'}' onclick="send('toggle_active_bookmark')">${STATE.active_bookmarked?'Remove':'Save'}</button></div>`:'';
+    app.innerHTML=`<div class='hd'><div class='hd-title'>Bookmarks <span class='cnt'>${bms.length}</span></div>`
+      +`<button class='hd-act ${STATE.show_bookmarks_bar?'on':''}' onclick="send('toggle_bmbar','${STATE.show_bookmarks_bar?'0':'1'}')">${STATE.show_bookmarks_bar?'Bar On':'Bar Off'}</button></div>`
+      +hero+(bms.length>4?`<div class='qwrap'><input class='qbox' placeholder='Filter bookmarks...' value='${esc(FILTER)}' oninput='onFilter(this)'></div>`:'')
+      +`<div class='list' id='fly-list'></div>`
+      +`<div class='ft'><button class='ft-link' onclick="send('open_internal','browsebai://bookmarks')">All Bookmarks &rarr;</button>`
+      +`<button class='ft-link' onclick="send('import_bookmarks')">Import</button></div>`;
+    renderListOnly();
+  } else if(KIND==='history'){
+    const hist=STATE.history||[];
+    app.innerHTML=`<div class='hd'><div class='hd-title'>History <span class='cnt'>${hist.length}</span></div>`
+      +`<button class='hd-act' onclick="send('clear_history')">Clear</button></div>`
+      +(hist.length>4?`<div class='qwrap'><input class='qbox' placeholder='Search recent history...' value='${esc(FILTER)}' oninput='onFilter(this)'></div>`:'')
+      +`<div class='list' id='fly-list'></div>`
+      +`<div class='ft'><button class='ft-link' onclick="send('open_internal','browsebai://history')">All History &rarr;</button>`
+      +`<button class='ft-link' onclick="send('reopen_tab')">Reopen Tab</button></div>`;
+    renderListOnly();
+  } else if(KIND==='downloads'){
+    const dls=(STATE.downloads||[]).slice().reverse();
+    const rows=dls.length?dls.slice(0,15).map(d=>{
+      const act=d.status==='in_progress'||d.status==='paused';
+      const pct=d.total_bytes>0?Math.min(100,Math.round(d.bytes_received*100/d.total_bytes)):(d.status==='completed'?100:0);
+      const spd=d.speed_text?(' · '+d.speed_text):'';
+      const eta=d.eta_text?(' · '+d.eta_text):'';
+      const lbl=d.status==='completed'?'Done':d.status==='handed_off'?'IDM':d.status==='interrupted'?'Failed':d.status==='paused'?'Paused':'';
+      const sub=act?(fmtB(d.bytes_received)+(d.total_bytes>0?' / '+fmtB(d.total_bytes):'')+spd+eta):(lbl+(d.total_bytes>0?' · '+fmtB(d.total_bytes):''));
+      return `<div class='row'><div class='row-main' onclick="send('dl_open','${d.id}')"><div class='row-t'>${esc(d.filename)}</div><div class='row-sub'>${esc(sub)}</div>`
+        +(act?`<div class='bar'><div style='width:${pct}%'></div></div>`:'')+`</div>`
+        +`<div class='row-acts'>`
+        +(act?`<button class='ico-btn' title='Pause / Resume' onclick="send('dl_pause','${d.id}')">${d.status==='paused'?'&#9654;':'&#10074;&#10074;'}</button>`:'')
+        +(d.status==='interrupted'?`<button class='ico-btn' title='Retry' onclick="send('dl_retry','${d.id}')">&#8635;</button>`:'')
+        +`<button class='ico-btn' title='Open folder' onclick="send('dl_folder','${d.id}')">&#128193;</button>`
+        +`<button class='ico-btn' title='Remove' onclick="send('dl_dismiss','${d.id}')">&times;</button></div></div>`;
+    }).join(''):`<div class='empty'>No downloads yet.</div>`;
+    app.innerHTML=`<div class='hd'><div class='hd-title'>Downloads <span class='cnt'>${dls.length}</span></div>`
+      +`<div class='hd-acts'><button class='hd-act' onclick="send('pick_download_dir')">Folder</button>`
+      +`<button class='hd-act' onclick="send('open_internal','browsebai://downloads')">All</button></div></div>`
+      +`<div class='list'>${rows}</div>`
+      +`<div class='ft'><button class='ft-link' onclick="send('open_internal','browsebai://downloads')">All Downloads &rarr;</button></div>`;
+  } else if(KIND==='shield'){
+    const host=STATE.active_host||'Internal Page';
+    const siteOn=!!STATE.active_site_shield_enabled;
+    const globOn=!!STATE.ad_shield_enabled;
+    const cosOn=!!STATE.cosmetic_hiding_enabled;
+    app.innerHTML=`<div class='hd'><div class='hd-title'>Shield <span class='cnt'>${siteOn?'On':'Paused'}</span></div>`
+      +`<button class='hd-act ${globOn?'on':''}' onclick="send('toggle_shield','${globOn?'0':'1'}')">Global: ${globOn?'On':'Off'}</button></div>`
+      +`<div class='stat-grid'><div class='stat'><div class='stat-v'>${STATE.active_blocked_count||0}</div><div class='stat-l'>Blocked on tab</div></div>`
+      +`<div class='stat'><div class='stat-v'>${STATE.total_ram_mb||0} MB</div><div class='stat-l'>Browser RAM</div></div></div>`
+      +`<div class='hero'><div class='hero-info'><div class='hero-t'>${esc(host)}</div><div class='hero-u'>${siteOn?'Blocking ads &amp; trackers':'Paused for this site'}</div></div>`
+      +`<button class='btn ${siteOn?'dg':'pri'}' onclick="send('toggle_site_shield')">${siteOn?'Pause':'Resume'}</button></div>`
+      +`<div class='list'><div class='row'><div class='row-main'><div class='row-t'>Cosmetic Hiding</div></div><button class='btn ${cosOn?'pri':''}' onclick="send('toggle_cosmetic','${cosOn?'0':'1'}')">${cosOn?'On':'Off'}</button></div>`
+      +`<div class='row'><div class='row-main'><div class='row-t'>Native Dark Mode</div></div><button class='btn ${STATE.active_site_dark_mode?'pri':''}' onclick="send('toggle_site_dark')">${STATE.active_site_dark_mode?'On':'Off'}</button></div>`
+      +`<div class='row'><div class='row-main'><div class='row-t'>Native Reader Mode</div></div><button class='btn ${STATE.active_reader_mode?'pri':''}' onclick="send('toggle_reader_mode')">${STATE.active_reader_mode?'On':'Off'}</button></div>`
+      +(STATE.active_blocked_domains||[]).slice(0,6).map(d=>`<div class='row'><div class='row-main'><div class='row-t'>${esc(d)}</div></div><button class='btn' onclick="send('add_custom_block','${escJsAttr(d)}')">Block</button></div>`).join('')
+      +`</div><div class='ft'><button class='ft-link' onclick="send('clear_site_data')">Clear Site Data</button>`
+      +`<button class='ft-link' onclick="send('open_internal','browsebai://settings')">Settings &rarr;</button></div>`;
+  } else if(KIND==='media'){
+    const mt=STATE.media_tabs||[];
+    const rows=mt.length?mt.map(m=>`<div class='row'><span class='dot ${m.muted?'off':'on'}'></span>`
+      +`<div class='row-main' onclick="send('jump_tab','${m.tab_index}')"><div class='row-t'>${esc(m.title||m.url)}</div>`
+      +`<div class='row-sub'>${m.muted?'Muted':'Playing'}</div></div>`
+      +`<button class='btn ${m.muted?'pri':''}' onclick="send('toggle_tab_mute','${m.tab_index}')">${m.muted?'Unmute':'Mute'}</button></div>`).join('')
+      :`<div class='empty'>No tabs playing audio.</div>`;
+    app.innerHTML=`<div class='hd'><div class='hd-title'>Media <span class='cnt'>${mt.length}</span></div>`
+      +`<button class='hd-act' onclick="send('toggle_mute_all')">Mute All</button></div>`
+      +`<div class='list'>${rows}</div>`
+      +`<div class='ft'><button class='ft-link' onclick="send('sleep_trim_ram')">Sleep Background Tabs</button></div>`;
+  } else {
+    const exts=STATE.extensions||[];
+    app.innerHTML=`<div class='hd'><div class='hd-title'>Extensions <span class='cnt'>${exts.length}</span></div>`
+      +`<div class='hd-acts'><button class='hd-act' onclick="send('scan_extensions')">Scan</button>`
+      +`<button class='hd-act' onclick="send('open_url','https://chromewebstore.google.com/')">+ Store</button></div></div>`
+      +(exts.length>4?`<div class='qwrap'><input class='qbox' placeholder='Filter extensions...' value='${esc(FILTER)}' oninput='onFilter(this)'></div>`:'')
+      +`<div class='list' id='fly-list'></div>`
+      +`<div class='ft'><button class='ft-link' onclick="send('open_internal','browsebai://extensions')">Manage Extensions &rarr;</button></div>`;
+    renderListOnly();
+  }
+}
+window.__bbUpdate=function(next){STATE=next;const q=document.querySelector('.qbox');const hadFocus=q&&(document.activeElement===q);if(hadFocus&&document.getElementById('fly-list')){renderListOnly();return;}render();};
+window.__bbSetFlyout=function(k,next){KIND=k;STATE=next;FILTER='';render();};
+render();
+)JS"
       << "</script></body></html>";
     return h.str();
 }
-
 } // namespace browsebai

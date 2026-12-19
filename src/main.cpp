@@ -1921,8 +1921,9 @@ private:
             const auto info = FindExtensionLaunchInfo(eid, ename);
             RECT rc{};
             GetClientRect(m_hwnd, &rc);
+            const auto ext_lay = m_renderer.ComputeLayout(BuildRenderState(), MeasureEditTextHeight());
             POINT anc{rc.right - static_cast<LONG>(std::lround(44.0f * m_renderer.Metrics().scale)),
-                      m_renderer.Metrics().tab_bar_h + m_renderer.Metrics().nav_bar_h + 4};
+                      ext_lay.nav_bar_y + ext_lay.nav_bar_h + 4};
             ClientToScreen(m_hwnd, &anc);
             m_tabs->OpenExtensionPopup(m_hInst, anc.x, anc.y, eid, ename, enabled, info.url, m_renderer.Metrics().scale);
             return;
@@ -2773,9 +2774,15 @@ private:
         }
         RECT rc{};
         GetClientRect(m_hwnd, &rc);
-        const int top_h = m_renderer.TopChromeTotalHeight(false, m_config.show_bookmarks_bar, HasUpdateBanner(), HasPermissionBanner(), HasExtensionPromptBar(), m_findVisible);
+        const int top_h = m_renderer.TopChromeTotalHeight(false, m_config.show_bookmarks_bar, HasUpdateBanner(), HasPermissionBanner(), HasExtensionPromptBar(), m_findVisible, m_config.vertical_tabs_enabled);
         RECT top_rc{0, 0, rc.right, top_h};
         InvalidateRect(m_hwnd, &top_rc, FALSE);
+        const int left_w = static_cast<int>(std::lround(m_sidebarAnimW));
+        if (left_w > 0) {
+            const int rail_top = m_config.vertical_tabs_enabled ? static_cast<int>(std::lround(40.0f * m_renderer.Metrics().scale)) : m_renderer.Metrics().chrome_h;
+            RECT left_rc{0, rail_top, left_w, rc.bottom};
+            InvalidateRect(m_hwnd, &left_rc, FALSE);
+        }
         const int bot_h = m_renderer.BottomChromeHeight(false, m_tabs && m_tabs->HasActiveDownloadBar());
         if (bot_h > 0) {
             RECT bot_rc{0, rc.bottom - bot_h, rc.right, rc.bottom};
@@ -2805,7 +2812,7 @@ private:
         const int h = std::max<int>(200, rc.bottom - rc.top);
 
         m_tabScrollX = std::clamp(m_tabScrollX, 0.0f, m_renderer.MaxTabScrollX(w, m_tabs.get()));
-        const int v_top_h = m_renderer.TopChromeTotalHeight(m_isFullscreen, m_config.show_bookmarks_bar, HasUpdateBanner(), HasPermissionBanner(), HasExtensionPromptBar(), m_findVisible);
+        const int v_top_h = m_renderer.TopChromeTotalHeight(m_isFullscreen, m_config.show_bookmarks_bar, HasUpdateBanner(), HasPermissionBanner(), HasExtensionPromptBar(), m_findVisible, m_config.vertical_tabs_enabled);
         const int v_bot_h = m_renderer.BottomChromeHeight(m_isFullscreen, m_tabs && m_tabs->HasActiveDownloadBar());
         m_vertTabScrollY = std::clamp(m_vertTabScrollY, 0.0f, m_renderer.MaxVerticalTabScrollY(std::max<int>(1, h - v_top_h - v_bot_h), m_tabs.get()));
 
@@ -3016,10 +3023,10 @@ private:
                 RECT rc{};
                 GetClientRect(m_hwnd, &rc);
                 const int left_w = m_renderer.LeftChromeWidth(false, m_config.vertical_tabs_enabled, m_config.sidebar_collapsed);
-                const int top_h = m_renderer.TopChromeTotalHeight(false, m_config.show_bookmarks_bar, HasUpdateBanner(), HasPermissionBanner(), HasExtensionPromptBar(), m_findVisible);
+                const int rail_top = m_config.vertical_tabs_enabled ? static_cast<int>(std::lround(40.0f * m_renderer.Metrics().scale)) : m_renderer.Metrics().chrome_h;
                 const int bot_h = m_renderer.BottomChromeHeight(false, m_tabs && m_tabs->HasActiveDownloadBar());
-                if (left_w > 0 && pt.x >= 0 && pt.x < left_w && pt.y >= top_h && pt.y < (rc.bottom - rc.top - bot_h)) {
-                    const float max_v = m_renderer.MaxVerticalTabScrollY(std::max<int>(1, (rc.bottom - rc.top) - top_h - bot_h), m_tabs.get());
+                if (left_w > 0 && pt.x >= 0 && pt.x < left_w && pt.y >= rail_top && pt.y < (rc.bottom - rc.top - bot_h)) {
+                    const float max_v = m_renderer.MaxVerticalTabScrollY(std::max<int>(1, (rc.bottom - rc.top) - rail_top - bot_h), m_tabs.get());
                     const int delta = GET_WHEEL_DELTA_WPARAM(wp);
                     m_vertTabScrollY = std::clamp(m_vertTabScrollY - static_cast<float>(delta) * 0.45f, 0.0f, max_v);
                     m_renderer.RebuildHitRegions(BuildRenderState());
@@ -3423,7 +3430,7 @@ private:
                     POINT anc{static_cast<LONG>(hit.rect.right), static_cast<LONG>(hit.rect.bottom + 4.0f)};
                     ClientToScreen(m_hwnd, &anc);
                     m_tabs->OpenToolbarFlyout(m_hInst, anc.x, anc.y, "downloads", m_renderer.Metrics().scale);
-                } else if (hit.kind == HitKind::Extensions && m_tabs) {
+                } else if ((hit.kind == HitKind::Extensions || hit.kind == HitKind::ExtensionsOverflow) && m_tabs) {
                     RefreshExtensionsAndMaybeDetect(false);
                     POINT anc{static_cast<LONG>(hit.rect.right), static_cast<LONG>(hit.rect.bottom + 4.0f)};
                     ClientToScreen(m_hwnd, &anc);
@@ -3455,7 +3462,7 @@ private:
                 } else if (hit.kind == HitKind::StartAddQuickLink) {
                     ShowAddQuickLinkPopup();
                 } else if (hit.kind == HitKind::ShieldToggle && m_tabs) {
-                    POINT anc{static_cast<LONG>(hit.rect.left + 350.0f * m_renderer.Metrics().scale), static_cast<LONG>(hit.rect.bottom + 4.0f)};
+                    POINT anc{static_cast<LONG>(hit.rect.left + 304.0f * m_renderer.Metrics().scale), static_cast<LONG>(hit.rect.bottom + 4.0f)};
                     ClientToScreen(m_hwnd, &anc);
                     m_tabs->OpenToolbarFlyout(m_hInst, anc.x, anc.y, "shield", m_renderer.Metrics().scale);
                 } else if (hit.kind == HitKind::TabGroupPill && m_tabs && !hit.group_name.empty()) {

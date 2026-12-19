@@ -2367,15 +2367,23 @@ void TabManager::ResizeExtPopupToContent() {
     if (!m_extPopupHwnd || !m_extPopupWebView) return;
     auto alive = m_alive;
     HWND target_hwnd = m_extPopupHwnd;
+    const bool is_flyout = m_extPopupIsFlyout;
+    const wchar_t* measure_js = is_flyout
+        ? L"(() => {"
+          L"  const a = document.getElementById('app');"
+          L"  const h = a ? Math.ceil(a.getBoundingClientRect().height) : (document.body ? document.body.scrollHeight : 140);"
+          L"  return '304x' + Math.max(92, h);"
+          L"})();"
+        : L"(() => {"
+          L"  const b = document.body, d = document.documentElement;"
+          L"  const w = Math.max(b ? b.scrollWidth : 0, d ? d.scrollWidth : 0, 340);"
+          L"  const h = Math.max(b ? b.scrollHeight : 0, d ? d.scrollHeight : 0, 260);"
+          L"  return w + 'x' + h;"
+          L"})();";
     m_extPopupWebView->ExecuteScript(
-        L"(() => {"
-        L"  const b = document.body, d = document.documentElement;"
-        L"  const w = Math.max(b ? b.scrollWidth : 0, d ? d.scrollWidth : 0, 340);"
-        L"  const h = Math.max(b ? b.scrollHeight : 0, d ? d.scrollHeight : 0, 260);"
-        L"  return w + 'x' + h;"
-        L"})();",
+        measure_js,
         Callback<ICoreWebView2ExecuteScriptCompletedHandler>(
-            [this, alive, target_hwnd](HRESULT err, LPCWSTR res_json) -> HRESULT {
+            [this, alive, target_hwnd, is_flyout](HRESULT err, LPCWSTR res_json) -> HRESULT {
                 if (!alive->load(std::memory_order_acquire) || FAILED(err) || !res_json ||
                     !m_extPopupHwnd || m_extPopupHwnd != target_hwnd) return S_OK;
                 std::wstring s(res_json);
@@ -2384,10 +2392,12 @@ void TabManager::ResizeExtPopupToContent() {
                 if (x == std::wstring::npos) return S_OK;
                 try {
                     const float sc = std::clamp(m_extPopupScale, 1.0f, 3.0f);
-                    int pw = std::clamp(static_cast<int>(std::lround(std::stoi(s.substr(0, x)) * sc)) + 4,
-                                        static_cast<int>(330 * sc), static_cast<int>(460 * sc));
-                    int ph = std::clamp(static_cast<int>(std::lround(std::stoi(s.substr(x + 1)) * sc)) + 4,
-                                        static_cast<int>(240 * sc), static_cast<int>(580 * sc));
+                    const int min_w = static_cast<int>(std::lround((is_flyout ? 296.0f : 330.0f) * sc));
+                    const int max_w = static_cast<int>(std::lround((is_flyout ? 316.0f : 460.0f) * sc));
+                    const int min_h = static_cast<int>(std::lround((is_flyout ? 96.0f : 240.0f) * sc));
+                    const int max_h = static_cast<int>(std::lround((is_flyout ? 392.0f : 580.0f) * sc));
+                    int pw = std::clamp(static_cast<int>(std::lround(std::stoi(s.substr(0, x)) * sc)) + 2, min_w, max_w);
+                    int ph = std::clamp(static_cast<int>(std::lround(std::stoi(s.substr(x + 1)) * sc)) + 2, min_h, max_h);
                     POINT anchor{m_extPopupAnchorX, m_extPopupAnchorY};
                     HMONITOR mon = MonitorFromPoint(anchor, MONITOR_DEFAULTTONEAREST);
                     MONITORINFO mi{sizeof(mi)};
@@ -2456,8 +2466,8 @@ void TabManager::OpenToolbarFlyout(HINSTANCE hInst, int anchor_right_x, int anch
         m_extPopupScale = dpi_scale;
         m_extPopupOpenedMs = GetTickCount64();
 
-        const int init_w = static_cast<int>(std::lround(350.0f * dpi_scale));
-        const int init_h = static_cast<int>(std::lround(360.0f * dpi_scale));
+        const int init_w = static_cast<int>(std::lround(304.0f * dpi_scale));
+        const int init_h = static_cast<int>(std::lround(196.0f * dpi_scale));
         POINT anchor{anchor_right_x, anchor_top_y};
         HMONITOR mon = MonitorFromPoint(anchor, MONITOR_DEFAULTTONEAREST);
         MONITORINFO mi{sizeof(mi)};
@@ -2517,8 +2527,8 @@ void TabManager::OpenToolbarFlyout(HINSTANCE hInst, int anchor_right_x, int anch
     m_extPopupScale = dpi_scale;
     m_extPopupOpenedMs = GetTickCount64();
 
-    const int init_w = static_cast<int>(std::lround(350.0f * dpi_scale));
-    const int init_h = static_cast<int>(std::lround(360.0f * dpi_scale));
+    const int init_w = static_cast<int>(std::lround(304.0f * dpi_scale));
+    const int init_h = static_cast<int>(std::lround(196.0f * dpi_scale));
     POINT anchor{anchor_right_x, anchor_top_y};
     HMONITOR mon = MonitorFromPoint(anchor, MONITOR_DEFAULTTONEAREST);
     MONITORINFO mi{sizeof(mi)};
@@ -2567,7 +2577,7 @@ void TabManager::OpenToolbarFlyout(HINSTANCE hInst, int anchor_right_x, int anch
 
                 ComPtr<ICoreWebView2Controller2> ctrl2;
                 if (SUCCEEDED(ctrl->QueryInterface(IID_PPV_ARGS(&ctrl2))) && ctrl2) {
-                    COREWEBVIEW2_COLOR dark_bg{255, 18, 24, 36};
+                    COREWEBVIEW2_COLOR dark_bg{255, 20, 28, 43};
                     ctrl2->put_DefaultBackgroundColor(dark_bg);
                 }
 
@@ -2594,7 +2604,7 @@ void TabManager::OpenToolbarFlyout(HINSTANCE hInst, int anchor_right_x, int anch
                                     const bool should_close =
                                         (act == "nav" || act == "open_url" || act == "open_internal" ||
                                          act == "open_ext_popup" || act == "import_bookmarks" ||
-                                         act == "jump_tab" || act == "reopen_tab");
+                                         act == "jump_tab" || act == "reopen_tab" || act == "pick_download_dir");
                                     if (should_close) {
                                         CloseExtensionPopup();
                                     }

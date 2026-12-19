@@ -768,10 +768,11 @@ void ChromeRenderer::RebuildHitRegions(const ChromeRenderState& state) {
         push_right(HitKind::ZoomReset, -1, 48.0f * s);
     }
 
+    const float bar_left = static_cast<float>(lay.left_rail_w);
     if (state.show_bookmarks_bar && state.bookmarks) {
-        const float by1 = static_cast<float>(BookmarksBarTopY()) + 3.0f * s;
-        const float by2 = static_cast<float>(BookmarksBarTopY() + m_metrics.bookmarks_bar_h) - 3.0f * s;
-        float bx = 10.0f * s;
+        const float by1 = static_cast<float>(lay.bookmarks_bar_y) + 3.0f * s;
+        const float by2 = static_cast<float>(lay.bookmarks_bar_y + lay.bookmarks_bar_h) - 3.0f * s;
+        float bx = bar_left + 10.0f * s;
         const float max_bx = static_cast<float>(w) - 16.0f * s;
         for (int i = 0; i < static_cast<int>(state.bookmarks->size()); ++i) {
             const auto& bm = (*state.bookmarks)[static_cast<size_t>(i)];
@@ -784,39 +785,39 @@ void ChromeRenderer::RebuildHitRegions(const ChromeRenderState& state) {
     }
 
     if (state.has_update_banner && !state.update_in_progress) {
-        const float uy_top = static_cast<float>(UpdateBarTopY(state.show_bookmarks_bar));
+        const float uy_top = static_cast<float>(lay.update_bar_y);
         const float uy1 = uy_top + 6.0f * s;
-        const float uy2 = uy_top + static_cast<float>(m_metrics.update_bar_h) - 6.0f * s;
+        const float uy2 = uy_top + static_cast<float>(lay.update_bar_h) - 6.0f * s;
         m_hits.push_back({HitKind::UpdateInstall, -1, D2D1::RectF(w - 274.0f * s, uy1, w - 166.0f * s, uy2)});
         m_hits.push_back({HitKind::UpdateSettings, -1, D2D1::RectF(w - 160.0f * s, uy1, w - 88.0f * s, uy2)});
         m_hits.push_back({HitKind::UpdateDismiss, -1, D2D1::RectF(w - 82.0f * s, uy1, w - 12.0f * s, uy2)});
     }
 
     if (state.has_perm_banner) {
-        const float ry_top = static_cast<float>(PermBarTopY(state.show_bookmarks_bar, state.has_update_banner));
+        const float ry_top = static_cast<float>(lay.perm_bar_y);
         const float ry1 = ry_top + 5.0f * s;
-        const float ry2 = ry_top + static_cast<float>(m_metrics.perm_bar_h) - 5.0f * s;
+        const float ry2 = ry_top + static_cast<float>(lay.perm_bar_h) - 5.0f * s;
         m_hits.push_back({HitKind::PermAllow, -1, D2D1::RectF(w - 236.0f * s, ry1, w - 166.0f * s, ry2)});
         m_hits.push_back({HitKind::PermOnce, -1, D2D1::RectF(w - 160.0f * s, ry1, w - 90.0f * s, ry2)});
         m_hits.push_back({HitKind::PermBlock, -1, D2D1::RectF(w - 84.0f * s, ry1, w - 12.0f * s, ry2)});
     }
 
     if (state.has_prompt_bar) {
-        const float py_top = static_cast<float>(PromptBarTopY(state.show_bookmarks_bar, state.has_update_banner, state.has_perm_banner));
+        const float py_top = static_cast<float>(lay.prompt_bar_y);
         const float py1 = py_top + 5.0f * s;
-        const float py2 = py_top + static_cast<float>(m_metrics.prompt_bar_h) - 5.0f * s;
+        const float py2 = py_top + static_cast<float>(lay.prompt_bar_h) - 5.0f * s;
         m_hits.push_back({HitKind::PromptEnable, -1, D2D1::RectF(w - 236.0f * s, py1, w - 166.0f * s, py2)});
         m_hits.push_back({HitKind::PromptDisable, -1, D2D1::RectF(w - 160.0f * s, py1, w - 90.0f * s, py2)});
         m_hits.push_back({HitKind::PromptReview, -1, D2D1::RectF(w - 84.0f * s, py1, w - 12.0f * s, py2)});
     }
 
     if (state.find_visible) {
-        const float fy = static_cast<float>(FindBarTopY(state.show_bookmarks_bar, state.has_update_banner, state.has_perm_banner, state.has_prompt_bar));
-        const float fy1 = fy + 5.0f * s;
-        const float fy2 = fy + static_cast<float>(m_metrics.find_bar_h) - 5.0f * s;
-        m_hits.push_back({HitKind::FindPrev, -1, D2D1::RectF(w - 110.0f * s, fy1, w - 80.0f * s, fy2)});
-        m_hits.push_back({HitKind::FindNext, -1, D2D1::RectF(w - 76.0f * s, fy1, w - 46.0f * s, fy2)});
-        m_hits.push_back({HitKind::FindClose, -1, D2D1::RectF(w - 40.0f * s, fy1, w - 12.0f * s, fy2)});
+        const float fy1 = lay.find_pill.top + 2.0f * s;
+        const float fy2 = lay.find_pill.bottom - 2.0f * s;
+        const float fr = lay.find_pill.right;
+        m_hits.push_back({HitKind::FindPrev, -1, D2D1::RectF(fr - 98.0f * s, fy1, fr - 68.0f * s, fy2)});
+        m_hits.push_back({HitKind::FindNext, -1, D2D1::RectF(fr - 64.0f * s, fy1, fr - 34.0f * s, fy2)});
+        m_hits.push_back({HitKind::FindClose, -1, D2D1::RectF(fr - 30.0f * s, fy1, fr - 4.0f * s, fy2)});
     }
 
     if (state.has_download_bar) {
@@ -1412,34 +1413,37 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
                            {lay.toolbar_divider_x, chrome_h - 10.0f * s}, m_brPillBorder.Get(), 1.0f);
         }
 
+        const float bar_l = static_cast<float>(lay.left_rail_w);
         // Bookmarks Bar strip
         if (state.show_bookmarks_bar) {
-            const float by1 = static_cast<float>(BookmarksBarTopY());
-            const float by2 = by1 + static_cast<float>(m_metrics.bookmarks_bar_h);
-            m_rt->FillRectangle(D2D1::RectF(0, by1, wf, by2), m_brNav.Get());
-            m_rt->DrawLine({0, by2 - 0.5f}, {wf, by2 - 0.5f}, m_brPillBorder.Get(), 1.0f);
+            const float by1 = static_cast<float>(lay.bookmarks_bar_y);
+            const float by2 = by1 + static_cast<float>(lay.bookmarks_bar_h);
+            m_rt->FillRectangle(D2D1::RectF(bar_l, by1, wf, by2), m_brNav.Get());
+            m_rt->DrawLine({bar_l, SnapHalfPx(by2 - 1.0f)}, {wf, SnapHalfPx(by2 - 1.0f)}, m_brPillBorder.Get(), 1.0f);
             if ((!state.bookmarks || state.bookmarks->empty()) && m_textFormat) {
                 m_rt->DrawTextW(L"Bookmarks Bar (Ctrl+D to bookmark any page, Ctrl+Shift+B to hide)", 64,
-                                      m_textFormat.Get(), D2D1::RectF(12.0f * s, by1, wf - 12.0f * s, by2), m_brMuted.Get());
+                                      m_textFormat.Get(), D2D1::RectF(bar_l + 12.0f * s, by1, wf - 12.0f * s, by2), m_brMuted.Get());
             }
         }
 
         // Update Available / Live Updating Progress Bar banner
         if (state.has_update_banner) {
-            const float uy1 = static_cast<float>(UpdateBarTopY(state.show_bookmarks_bar));
-            const float uy2 = uy1 + static_cast<float>(m_metrics.update_bar_h);
-            m_rt->FillRectangle(D2D1::RectF(0, uy1, wf, uy2), m_brUpdateBg.Get());
-            m_rt->DrawLine({0, uy2 - 0.5f}, {wf, uy2 - 0.5f}, m_brOk.Get(), 1.0f);
+            const float uy1 = static_cast<float>(lay.update_bar_y);
+            const float uy2 = uy1 + static_cast<float>(lay.update_bar_h);
+            m_rt->FillRectangle(D2D1::RectF(bar_l, uy1, wf, uy2), m_brUpdateBg.Get());
+            m_rt->DrawLine({bar_l, SnapHalfPx(uy2 - 1.0f)}, {wf, SnapHalfPx(uy2 - 1.0f)}, m_brOk.Get(), 1.0f);
 
             if (state.update_in_progress) {
                 const float frac = std::clamp(static_cast<float>(state.update_percent) / 100.0f, 0.0f, 1.0f);
+                const float tr_l = bar_l + 14.0f * s;
+                const float tr_w = std::max<float>(40.0f * s, wf - tr_l - 14.0f * s);
                 const D2D1_ROUNDED_RECT track = D2D1::RoundedRect(
-                    D2D1::RectF(14.0f * s, uy1 + 6.0f * s, wf - 14.0f * s, uy2 - 6.0f * s), 7.0f * s, 7.0f * s);
+                    D2D1::RectF(tr_l, uy1 + 6.0f * s, tr_l + tr_w, uy2 - 6.0f * s), 7.0f * s, 7.0f * s);
                 m_rt->FillRoundedRectangle(track, m_brPill.Get());
                 if (frac > 0.0f) {
-                    const float fill_r = 14.0f * s + (wf - 28.0f * s) * frac;
+                    const float fill_r = tr_l + tr_w * frac;
                     const D2D1_ROUNDED_RECT fill = D2D1::RoundedRect(
-                        D2D1::RectF(14.0f * s, uy1 + 6.0f * s, std::max<float>(22.0f * s, fill_r), uy2 - 6.0f * s),
+                        D2D1::RectF(tr_l, uy1 + 6.0f * s, std::max<float>(tr_l + 8.0f * s, fill_r), uy2 - 6.0f * s),
                         7.0f * s, 7.0f * s);
                     m_rt->FillRoundedRectangle(fill, m_brOk.Get());
                 }
@@ -1448,7 +1452,7 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
                     : state.update_stage_text;
                 if (m_textFormat) {
                     m_rt->DrawTextW(umsg.c_str(), static_cast<UINT32>(umsg.size()), m_textFormat.Get(),
-                                          D2D1::RectF(24.0f * s, uy1 + 6.0f * s, wf - 24.0f * s, uy2 - 6.0f * s), m_brText.Get());
+                                          D2D1::RectF(tr_l + 10.0f * s, uy1 + 6.0f * s, wf - 24.0f * s, uy2 - 6.0f * s), m_brText.Get());
                 }
             } else {
                 std::wstring umsg = !state.update_error_text.empty()
@@ -1456,29 +1460,29 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
                     : (L"New BrowseBai update available: " + state.update_tag + L"  (SHA-256 verified)");
                 if (m_textFormat) {
                     m_rt->DrawTextW(umsg.c_str(), static_cast<UINT32>(umsg.size()), m_textFormat.Get(),
-                                          D2D1::RectF(14.0f * s, uy1, wf - 284.0f * s, uy2), m_brText.Get());
+                                          D2D1::RectF(bar_l + 14.0f * s, uy1, wf - 284.0f * s, uy2), m_brText.Get());
                 }
             }
         }
 
         // Inline Site Permission Request banner
         if (state.has_perm_banner) {
-            const float ry1 = static_cast<float>(PermBarTopY(state.show_bookmarks_bar, state.has_update_banner));
-            const float ry2 = ry1 + static_cast<float>(m_metrics.perm_bar_h);
-            m_rt->FillRectangle(D2D1::RectF(0, ry1, wf, ry2), m_brTabActive.Get());
-            m_rt->DrawLine({0, ry2 - 0.5f}, {wf, ry2 - 0.5f}, m_brWarn.Get(), 1.0f);
+            const float ry1 = static_cast<float>(lay.perm_bar_y);
+            const float ry2 = ry1 + static_cast<float>(lay.perm_bar_h);
+            m_rt->FillRectangle(D2D1::RectF(bar_l, ry1, wf, ry2), m_brTabActive.Get());
+            m_rt->DrawLine({bar_l, SnapHalfPx(ry2 - 1.0f)}, {wf, SnapHalfPx(ry2 - 1.0f)}, m_brWarn.Get(), 1.0f);
             if (m_textFormat) {
                 m_rt->DrawTextW(state.perm_prompt_text.c_str(), static_cast<UINT32>(state.perm_prompt_text.size()),
-                                      m_textFormat.Get(), D2D1::RectF(14.0f * s, ry1, wf - 246.0f * s, ry2), m_brText.Get());
+                                      m_textFormat.Get(), D2D1::RectF(bar_l + 14.0f * s, ry1, wf - 246.0f * s, ry2), m_brText.Get());
             }
         }
 
         // Auto-detected extension prompt banner
         if (state.has_prompt_bar && state.detected_extensions && !state.detected_extensions->empty()) {
-            const float py1 = static_cast<float>(PromptBarTopY(state.show_bookmarks_bar, state.has_update_banner, state.has_perm_banner));
-            const float py2 = py1 + static_cast<float>(m_metrics.prompt_bar_h);
-            m_rt->FillRectangle(D2D1::RectF(0, py1, wf, py2), m_brPromptBg.Get());
-            m_rt->DrawLine({0, py2 - 0.5f}, {wf, py2 - 0.5f}, m_brAccent.Get(), 1.0f);
+            const float py1 = static_cast<float>(lay.prompt_bar_y);
+            const float py2 = py1 + static_cast<float>(lay.prompt_bar_h);
+            m_rt->FillRectangle(D2D1::RectF(bar_l, py1, wf, py2), m_brPromptBg.Get());
+            m_rt->DrawLine({bar_l, SnapHalfPx(py2 - 1.0f)}, {wf, SnapHalfPx(py2 - 1.0f)}, m_brAccent.Get(), 1.0f);
             const auto& first = state.detected_extensions->front();
             std::wstring msg = L"Extension detected (" + Utf8ToWide(first.source) + L"): " + Utf8ToWide(first.name);
             if (state.detected_extensions->size() > 1) {
@@ -1486,19 +1490,18 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
             }
             if (m_textFormat) {
                 m_rt->DrawTextW(msg.c_str(), static_cast<UINT32>(msg.size()), m_textFormat.Get(),
-                                      D2D1::RectF(14.0f * s, py1, wf - 246.0f * s, py2), m_brText.Get());
+                                      D2D1::RectF(bar_l + 14.0f * s, py1, wf - 246.0f * s, py2), m_brText.Get());
             }
         }
 
-        // Find bar with match count ("1 / 8")
+        // Find bar aligned to lay.find_pill
         if (state.find_visible) {
-            const float fy1 = static_cast<float>(FindBarTopY(state.show_bookmarks_bar, state.has_update_banner, state.has_perm_banner, state.has_prompt_bar));
-            const float fy2 = fy1 + static_cast<float>(m_metrics.find_bar_h);
-            m_rt->FillRectangle(D2D1::RectF(0, fy1, wf, fy2), m_brNav.Get());
-            m_rt->DrawLine({0, fy2 - 0.5f}, {wf, fy2 - 0.5f}, m_brPillBorder.Get(), 1.0f);
-            const float fx = std::max<float>(16.0f * s, wf - 340.0f * s);
+            const float fy1 = static_cast<float>(lay.find_bar_y);
+            const float fy2 = fy1 + static_cast<float>(lay.find_bar_h);
+            m_rt->FillRectangle(D2D1::RectF(bar_l, fy1, wf, fy2), m_brNav.Get());
+            m_rt->DrawLine({bar_l, SnapHalfPx(fy2 - 1.0f)}, {wf, SnapHalfPx(fy2 - 1.0f)}, m_brPillBorder.Get(), 1.0f);
             const D2D1_ROUNDED_RECT fpill = D2D1::RoundedRect(
-                D2D1::RectF(fx, fy1 + 5.0f * s, wf - 116.0f * s, fy2 - 5.0f * s), 8.0f * s, 8.0f * s);
+                D2D1::RectF(lay.find_pill.left, lay.find_pill.top, lay.find_pill.right, lay.find_pill.bottom), 8.0f * s, 8.0f * s);
             m_rt->FillRoundedRectangle(fpill, m_brPill.Get());
             m_rt->DrawRoundedRectangle(fpill, m_brAccent.Get(), 1.0f);
             if (m_textFormat) {
@@ -1506,7 +1509,7 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
                     ? (L"Match " + std::to_wstring(state.find_current) + L" / " + std::to_wstring(state.find_total))
                     : L"Find in page (Enter: next, Shift+Enter: prev, Esc: close)";
                 m_rt->DrawTextW(flbl.c_str(), static_cast<UINT32>(flbl.size()),
-                                      m_textFormat.Get(), D2D1::RectF(14.0f * s, fy1, fx - 12.0f * s, fy2), m_brMuted.Get());
+                                      m_textFormat.Get(), D2D1::RectF(bar_l + 14.0f * s, fy1, lay.find_pill.left - 12.0f * s, fy2), m_brMuted.Get());
             }
         }
 
@@ -2153,7 +2156,7 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
             // Design 3: Bottom centered frosted status capsule with live RAM readout
             if (m_subFormat) {
                 m_scratchSub.clear();
-                m_scratchSub.append(L"BrowseBai v2.3.0  \u2022  ");
+                m_scratchSub.append(L"BrowseBai v2.3.1  \u2022  ");
                 if (state.total_ram_mb > 0) {
                     m_scratchSub.append(std::to_wstring(state.total_ram_mb));
                     m_scratchSub.append(L" MB RAM  \u2022  ");
