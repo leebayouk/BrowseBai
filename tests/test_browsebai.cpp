@@ -1253,6 +1253,58 @@ int main() {
         assert(st100.find("<div class='row set-row' style='padding:6px 0'>") != std::string::npos);
     }
 
-    std::cout << "All BrowseBai v2.4.0 pure-logic tests passed (100 suites).\n";
+    
+    // 101. v2.5.0: ComputeTabStripScrollStep clamps horizontal scroll chevron steps cleanly
+    {
+        assert(ComputeTabStripScrollStep(0.0f, -180.0f, 400.0f) == 0.0f);
+        assert(ComputeTabStripScrollStep(100.0f, 180.0f, 400.0f) == 280.0f);
+        assert(ComputeTabStripScrollStep(300.0f, 180.0f, 400.0f) == 400.0f);
+        assert(ComputeTabStripScrollStep(50.0f, 100.0f, 0.0f) == 0.0f);
+    }
+
+    // 102. v2.5.0: FormatQuickNotesCount pluralization
+    {
+        assert(FormatQuickNotesCount(0) == "0 chars");
+        assert(FormatQuickNotesCount(1) == "1 char");
+        assert(FormatQuickNotesCount(42) == "42 chars");
+    }
+
+    // 103. v2.5.0: SelectLruEvictionIndex picks least-recently-used cache slot
+    {
+        assert(SelectLruEvictionIndex({}) == 0);
+        assert(SelectLruEvictionIndex({50, 12, 99, 13}) == 1);
+        assert(SelectLruEvictionIndex({10, 20, 30}) == 0);
+        assert(SelectLruEvictionIndex({100, 90, 80, 5}) == 3);
+    }
+
+    // 104. v2.5.0: Version string bumped to 2.5.0 in UiPageSnapshot & Settings page
+    {
+        UiPageSnapshot s250;
+        assert(s250.app_version == "2.5.0");
+        const std::string j250 = SerializeSnapshotJson(s250);
+        assert(j250.find("\"app_version\":\"2.5.0\"") != std::string::npos);
+    }
+
+    // 105. v2.5.0: Floating Find-in-Page keeps viewport top unchanged when find_visible=false
+    {
+        ChromeLayoutInput in;
+        in.width = 1280; in.height = 800; in.scale = 1.0f;
+        in.find_visible = false;
+        const auto r = ComputeChromeLayout(in);
+        assert(r.find_bar_h == 0);
+        assert(r.viewport.top == static_cast<float>(r.nav_bar_y + r.nav_bar_h));
+    }
+
+    // 106. v2.5.0: All 6 toolbar flyouts still emit clean escJsAttr & render()
+    {
+        UiPageSnapshot sp;
+        for (std::string_view fk : {"bookmarks", "history", "downloads", "extensions", "shield", "media"}) {
+            const std::string html = BuildToolbarFlyoutHtml(fk, sp);
+            assert(html.find("function escJsAttr(s)") != std::string::npos);
+            assert(html.find("render();") != std::string::npos);
+        }
+    }
+
+    std::cout << "All BrowseBai v2.5.0 pure-logic tests passed (106 suites).\n";
     return 0;
 }

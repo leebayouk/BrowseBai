@@ -159,6 +159,7 @@ public:
     void ResizeViewport(const RECT& bounds);
     void CheckIdleSuspension();
     void SetWindowMinimized(bool minimized);
+    void ApplyBackgroundEcoQoS(bool enable_eco);
     size_t SleepAllBackgroundTabs();
     size_t DiscardAllBackgroundTabs();
     bool SleepTabByIndex(int index);

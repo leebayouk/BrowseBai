@@ -2434,4 +2434,27 @@ bool ValidateZipFilePaths(const std::filesystem::path& zip_path, std::string* ba
     return ValidateZipCentralDirectory(cd.data(), cd.size(), eocd.total_entries, bad_entry_out);
 }
 
+
+float ComputeTabStripScrollStep(float current_scroll, float delta, float max_scroll) {
+    if (max_scroll <= 0.0f) return 0.0f;
+    return std::clamp(current_scroll + delta, 0.0f, max_scroll);
+}
+
+std::string FormatQuickNotesCount(size_t char_count) {
+    return std::to_string(char_count) + (char_count == 1 ? " char" : " chars");
+}
+
+size_t SelectLruEvictionIndex(const std::vector<uint64_t>& last_used_stamps) {
+    if (last_used_stamps.empty()) return 0;
+    size_t best_idx = 0;
+    uint64_t best_stamp = last_used_stamps[0];
+    for (size_t i = 1; i < last_used_stamps.size(); ++i) {
+        if (last_used_stamps[i] < best_stamp) {
+            best_stamp = last_used_stamps[i];
+            best_idx = i;
+        }
+    }
+    return best_idx;
+}
+
 } // namespace browsebai

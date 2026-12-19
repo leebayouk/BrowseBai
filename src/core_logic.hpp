@@ -322,4 +322,9 @@ bool ValidateZipCentralDirectory(const uint8_t* cd_data, size_t cd_size,
 bool ValidateZipArchiveBytes(const uint8_t* data, size_t size, std::string* bad_entry_out = nullptr);
 bool ValidateZipFilePaths(const std::filesystem::path& zip_path, std::string* bad_entry_out = nullptr);
 
+
+float ComputeTabStripScrollStep(float current_scroll, float delta, float max_scroll);
+std::string FormatQuickNotesCount(size_t char_count);
+size_t SelectLruEvictionIndex(const std::vector<uint64_t>& last_used_stamps);
+
 } // namespace browsebai

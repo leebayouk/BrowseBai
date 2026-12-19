@@ -464,6 +464,7 @@ public:
             [this](int cur, int tot) {
                 m_findCurrent = cur;
                 m_findTotal = tot;
+                m_findPopup.SetMatchCounts(cur, tot);
                 InvalidateAllChrome();
             },
             [this](int closed_tab_id) {
@@ -2639,7 +2640,7 @@ private:
             if (vk == VK_RIGHT) { m_tabs->GoForward(); return true; }
             if (vk == VK_HOME) { m_tabs->NavigateActive(m_config.home_url); return true; }
         }
-        if (vk == VK_ESCAPE && m_findVisible) { SetFindBarVisible(false); return true; }
+        if (vk == VK_ESCAPE && (m_findVisible || m_findPopup.IsVisible())) { SetFindBarVisible(false); return true; }
         if (!ctrl || !m_tabs) return false;
 
         if (vk == 'N' && shift) {
@@ -2714,26 +2715,46 @@ private:
         return false;
     }
 
+    void RepositionFindPopup() {
+        if (!m_findPopup.IsVisible() || !m_hwnd) return;
+        RECT rc{};
+        GetClientRect(m_hwnd, &rc);
+        const ChromeLayoutResult lay = m_renderer.ComputeLayout(BuildRenderState(), MeasureEditTextHeight());
+        POINT anc{rc.right - static_cast<LONG>(std::lround(14.0f * m_renderer.Metrics().scale)),
+                  static_cast<LONG>(std::lround(lay.viewport.top + 10.0f * m_renderer.Metrics().scale))};
+        ClientToScreen(m_hwnd, &anc);
+        m_findPopup.Reposition(anc.x, anc.y, m_renderer.Metrics().scale);
+    }
+
     void SetFindBarVisible(bool visible) {
-        if (m_findVisible == visible) {
-            if (visible && m_findEdit) {
-                SetFocus(m_findEdit);
-                SendMessageW(m_findEdit, EM_SETSEL, 0, -1);
-            }
+        if (visible) {
+            if (m_findEdit) ShowWindow(m_findEdit, SW_HIDE);
+            RECT rc{};
+            GetClientRect(m_hwnd, &rc);
+            const ChromeLayoutResult lay = m_renderer.ComputeLayout(BuildRenderState(), MeasureEditTextHeight());
+            POINT anc{rc.right - static_cast<LONG>(std::lround(14.0f * m_renderer.Metrics().scale)),
+                      static_cast<LONG>(std::lround(lay.viewport.top + 10.0f * m_renderer.Metrics().scale))};
+            ClientToScreen(m_hwnd, &anc);
+            m_findPopup.Show(
+                m_hInst, m_hwnd, anc.x, anc.y,
+                m_renderer.Metrics().scale,
+                GetAccentPalette(m_config.accent_color).rgb,
+                [this](const std::wstring& q, bool forward) {
+                    if (m_tabs) m_tabs->FindInActivePage(q, !forward);
+                },
+                [this]() {
+                    m_findCurrent = 0;
+                    m_findTotal = 0;
+                    if (m_tabs) m_tabs->ClearFindInActivePage();
+                });
             return;
         }
-        m_findVisible = visible;
-        if (m_findEdit) {
-            ShowWindow(m_findEdit, visible ? SW_SHOW : SW_HIDE);
-            if (visible) {
-                SetFocus(m_findEdit);
-                SendMessageW(m_findEdit, EM_SETSEL, 0, -1);
-            } else if (m_tabs) {
-                m_tabs->ClearFindInActivePage();
-            }
-        }
-        LayoutControls();
-        InvalidateAllChrome();
+        m_findVisible = false;
+        m_findPopup.Hide();
+        if (m_findEdit) ShowWindow(m_findEdit, SW_HIDE);
+        if (m_tabs) m_tabs->ClearFindInActivePage();
+        m_findCurrent = 0;
+        m_findTotal = 0;
     }
 
     void TriggerFind(bool backwards) {
@@ -2882,6 +2903,7 @@ private:
                 ShowWindow(m_vertFilterEdit, SW_HIDE);
             }
         }
+        RepositionFindPopup();
         if (m_tabs) {
             RECT vp{
                 static_cast<LONG>(std::lround(lay.viewport.left)),
@@ -3434,6 +3456,13 @@ private:
                 else if (hit.kind == HitKind::Maximize) ShowWindow(m_hwnd, IsZoomed(m_hwnd) ? SW_RESTORE : SW_MAXIMIZE);
                 else if (hit.kind == HitKind::Close) PostMessageW(m_hwnd, WM_CLOSE, 0, 0);
                 else if (hit.kind == HitKind::NewTab && m_tabs) m_tabs->CreateTab(m_config.home_url, true, false);
+                else if ((hit.kind == HitKind::TabScrollLeft || hit.kind == HitKind::TabScrollRight) && m_tabs) {
+                    RECT wrc{}; GetClientRect(m_hwnd, &wrc);
+                    const float max_s = m_renderer.MaxTabScrollX(wrc.right - wrc.left, m_tabs.get());
+                    const float step = (hit.kind == HitKind::TabScrollLeft ? -180.0f : 180.0f) * m_renderer.Metrics().scale;
+                    m_tabScrollX = ComputeTabStripScrollStep(m_tabScrollX, step, max_s);
+                    m_renderer.MarkHitsDirty(); InvalidateAllChrome();
+                }
                 else if (hit.kind == HitKind::TabClose && m_tabs) m_tabs->CloseTab(hit.index);
                 else if (hit.kind == HitKind::TabMute && m_tabs) m_tabs->ToggleTabMute(hit.index);
                 else if (hit.kind == HitKind::Tab && m_tabs) m_tabs->ActivateTab(hit.index);
@@ -3889,6 +3918,7 @@ private:
                 m_tabHoverCard.Hide();
                 m_quickNotes.Hide();
                 m_toast.Hide();
+                m_findPopup.Hide();
                 m_tabs.reset();
                 m_renderer.ReleaseResources();
                 ScheduleConfigSave();
@@ -4278,6 +4308,7 @@ private:
     TabHoverCardPopup m_tabHoverCard;
     QuickNotesPopup m_quickNotes;
     ToastPopup m_toast;
+    FindBarPopup m_findPopup;
     bool m_lastShowZoomPill = false;
     UiSoundEngine m_sounds;
     AppConfig m_config;

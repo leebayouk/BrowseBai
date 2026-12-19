@@ -1,7 +1,9 @@
 #pragma once
 
 #include <windows.h>
-#include <d2d1.h>
+#include <d2d1_1.h>
+#include <d3d11.h>
+#include <dxgi1_2.h>
 #include <dwrite.h>
 #include <wrl/client.h>
 
@@ -25,6 +27,8 @@ enum class HitKind {
     TabMute,
     TabGroupPill,
     NewTab,
+    TabScrollLeft,
+    TabScrollRight,
     SidebarCollapse,
     WorkspacePill,
     Minimize,
@@ -260,12 +264,23 @@ private:
     OffscreenStrip m_leftStrip;
 
     Microsoft::WRL::ComPtr<ID2D1Factory> m_d2dFactory;
+    Microsoft::WRL::ComPtr<ID2D1Factory1> m_d2dFactory1;
+    Microsoft::WRL::ComPtr<ID3D11Device> m_d3dDevice;
+    Microsoft::WRL::ComPtr<ID2D1Device> m_d2dDevice;
+    Microsoft::WRL::ComPtr<ID2D1DeviceContext> m_d2dCtx;
+    Microsoft::WRL::ComPtr<IDXGISwapChain1> m_swapChain;
+    Microsoft::WRL::ComPtr<ID2D1Bitmap1> m_swapBitmap;
+    UINT m_swapW = 0;
+    UINT m_swapH = 0;
     HWND m_hwnd = nullptr;
     Microsoft::WRL::ComPtr<ID2D1RenderTarget> m_rt;
     Microsoft::WRL::ComPtr<ID2D1HwndRenderTarget> m_hwndTarget;
     Microsoft::WRL::ComPtr<ID2D1DCRenderTarget> m_dcTarget;
     Microsoft::WRL::ComPtr<IDWriteFactory> m_dwrite;
+    std::wstring m_uiFontFamily = L"Segoe UI";
+    Microsoft::WRL::ComPtr<IDWriteInlineObject> m_ellipsisSign;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> m_textFormat;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> m_tabActiveFormat;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> m_badgeFormat;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> m_brandFormat;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> m_subFormat;
@@ -306,7 +321,15 @@ private:
     bool m_wallpaperAttempted = false;
     bool m_brandLogoAttempted = false;
     std::unordered_map<int, float> m_tabAnimX;
-    std::unordered_map<std::wstring, Microsoft::WRL::ComPtr<IDWriteTextLayout>> m_textLayoutCache;
+    struct CachedTextLayout {
+        Microsoft::WRL::ComPtr<IDWriteTextLayout> layout;
+        uint64_t last_used = 0;
+    };
+    std::unordered_map<std::wstring, CachedTextLayout> m_textLayoutCache;
+    uint64_t m_layoutUseSeq = 0;
+    void EnsureBrandFormat();
+    void DrawTabFadeMask(const D2D1_RECT_F& fade_rc, uint32_t bg_rgb);
+    bool BindSwapChainTarget();
     HitKind m_lastHoverKind = HitKind::None;
     int m_lastHoverIdx = -1;
     float m_hoverAlpha = 0.0f;

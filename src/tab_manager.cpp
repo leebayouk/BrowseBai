@@ -332,6 +332,14 @@ void TabManager::EnsureEnvironmentInitialized() {
         L"--no-first-run --disk-cache-size=104857600 --enable-smooth-scrolling "
         L"--disable-features=msEdgeSidebarV2,msEdgeCollections,msEdgeShoppingAssistant,msEdgeReadAloud,msEdgeDiscover,Translate");
 
+    ComPtr<ICoreWebView2EnvironmentOptions2> options2;
+    if (SUCCEEDED(options.As(&options2)) && options2) {
+        options2->put_ExclusiveUserDataFolderAccess(TRUE);
+    }
+    ComPtr<ICoreWebView2EnvironmentOptions3> options3;
+    if (SUCCEEDED(options.As(&options3)) && options3) {
+        options3->put_IsCustomCrashReportingEnabled(TRUE);
+    }
     ComPtr<ICoreWebView2EnvironmentOptions6> options6;
     if (SUCCEEDED(options.As(&options6)) && options6) {
         options6->put_AreBrowserExtensionsEnabled(TRUE);
@@ -1890,7 +1898,40 @@ void TabManager::CheckIdleSuspension() {
     }
 }
 
+void TabManager::ApplyBackgroundEcoQoS(bool enable_eco) {
+#ifdef PROCESS_POWER_THROTTLING_EXECUTION_SPEED
+    if (!m_env) return;
+    ComPtr<ICoreWebView2Environment8> env8;
+    if (FAILED(m_env.As(&env8)) || !env8) return;
+    ComPtr<ICoreWebView2ProcessInfoCollection> infos;
+    if (FAILED(env8->GetProcessInfos(&infos)) || !infos) return;
+    UINT32 count = 0;
+    if (FAILED(infos->get_Count(&count))) return;
+    PROCESS_POWER_THROTTLING_STATE pts{};
+    pts.Version = PROCESS_POWER_THROTTLING_CURRENT_VERSION;
+    pts.ControlMask = PROCESS_POWER_THROTTLING_EXECUTION_SPEED;
+    pts.StateMask = enable_eco ? PROCESS_POWER_THROTTLING_EXECUTION_SPEED : 0;
+    for (UINT32 i = 0; i < count; ++i) {
+        ComPtr<ICoreWebView2ProcessInfo> info;
+        if (FAILED(infos->GetValueAtIndex(i, &info)) || !info) continue;
+        COREWEBVIEW2_PROCESS_KIND kind{};
+        INT32 pid = 0;
+        if (SUCCEEDED(info->get_Kind(&kind)) && kind == COREWEBVIEW2_PROCESS_KIND_RENDERER &&
+            SUCCEEDED(info->get_ProcessId(&pid)) && pid > 0) {
+            HANDLE hp = OpenProcess(PROCESS_SET_INFORMATION, FALSE, static_cast<DWORD>(pid));
+            if (hp) {
+                SetProcessInformation(hp, ProcessPowerThrottling, &pts, sizeof(pts));
+                CloseHandle(hp);
+            }
+        }
+    }
+#else
+    (void)enable_eco;
+#endif
+}
+
 void TabManager::SetWindowMinimized(bool minimized) {
+    ApplyBackgroundEcoQoS(minimized);
     if (minimized) {
         DestroyPooledFlyout();
         EvictStalePooledController(true);
@@ -1948,6 +1989,7 @@ size_t TabManager::DiscardAllBackgroundTabs() {
         tab->webview.Reset();
         tab->is_suspended = true;
         tab->is_discarded = true;
+        if (m_onTabClosed) m_onTabClosed(tab->id);
         ++count;
     }
     EvictStalePooledController(true);
@@ -1995,6 +2037,7 @@ bool TabManager::DiscardTabByIndex(int index) {
     tab->webview.Reset();
     tab->is_suspended = true;
     tab->is_discarded = true;
+    if (m_onTabClosed) m_onTabClosed(tab->id);
     NotifyChanged(false);
     PushSnapshotToInternalTabs();
     return true;

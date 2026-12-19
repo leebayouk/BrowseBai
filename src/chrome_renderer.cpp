@@ -84,7 +84,12 @@ ChromeRenderer::~ChromeRenderer() {
 void ChromeRenderer::Initialize(HWND hwnd, UINT dpi) {
     m_hwnd = hwnd;
     m_metrics = ChromeLayoutMetrics::ForDpi(dpi);
-    D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, m_d2dFactory.GetAddressOf());
+    if (SUCCEEDED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, __uuidof(ID2D1Factory1), nullptr,
+                                    reinterpret_cast<void**>(m_d2dFactory1.GetAddressOf()))) && m_d2dFactory1) {
+        m_d2dFactory = m_d2dFactory1;
+    } else {
+        D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, m_d2dFactory.GetAddressOf());
+    }
     DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
                         reinterpret_cast<IUnknown**>(m_dwrite.GetAddressOf()));
     RecreateTextFormats();
@@ -108,37 +113,63 @@ void ChromeRenderer::SetDpi(UINT dpi) {
     m_leftStrip.Release();
 }
 
-void ChromeRenderer::RecreateTextFormats() {
-    m_textFormat.Reset();
-    m_badgeFormat.Reset();
-    m_brandFormat.Reset();
-    m_subFormat.Reset();
-    if (!m_dwrite) return;
-
-    m_dwrite->CreateTextFormat(L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_NORMAL,
-                               DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
-                               12.5f * m_metrics.scale, L"en-us", m_textFormat.GetAddressOf());
-    if (m_textFormat) {
-        m_textFormat->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-        m_textFormat->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
-        DWRITE_TRIMMING trim{DWRITE_TRIMMING_GRANULARITY_CHARACTER, 0, 0};
-        m_textFormat->SetTrimming(&trim, nullptr);
-    }
-    m_dwrite->CreateTextFormat(L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_SEMI_BOLD,
-                               DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
-                               11.0f * m_metrics.scale, L"en-us", m_badgeFormat.GetAddressOf());
-    if (m_badgeFormat) {
-        m_badgeFormat->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-        m_badgeFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
-    }
-    m_dwrite->CreateTextFormat(L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_BOLD,
+void ChromeRenderer::EnsureBrandFormat() {
+    if (m_brandFormat || !m_dwrite) return;
+    m_dwrite->CreateTextFormat(m_uiFontFamily.c_str(), nullptr, DWRITE_FONT_WEIGHT_BOLD,
                                DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
                                34.0f * m_metrics.scale, L"en-us", m_brandFormat.GetAddressOf());
     if (m_brandFormat) {
         m_brandFormat->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
         m_brandFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
     }
-    m_dwrite->CreateTextFormat(L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_NORMAL,
+}
+
+void ChromeRenderer::RecreateTextFormats() {
+    m_ellipsisSign.Reset();
+    m_textFormat.Reset();
+    m_tabActiveFormat.Reset();
+    m_badgeFormat.Reset();
+    m_brandFormat.Reset();
+    m_subFormat.Reset();
+    if (!m_dwrite) return;
+
+    m_uiFontFamily = L"Segoe UI";
+    ComPtr<IDWriteFontCollection> sys_fonts;
+    if (SUCCEEDED(m_dwrite->GetSystemFontCollection(&sys_fonts)) && sys_fonts) {
+        UINT32 idx = 0;
+        BOOL exists = FALSE;
+        if (SUCCEEDED(sys_fonts->FindFamilyName(L"Segoe UI Variable Text", &idx, &exists)) && exists) {
+            m_uiFontFamily = L"Segoe UI Variable Text";
+        }
+    }
+
+    m_dwrite->CreateTextFormat(m_uiFontFamily.c_str(), nullptr, DWRITE_FONT_WEIGHT_NORMAL,
+                               DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
+                               12.5f * m_metrics.scale, L"en-us", m_textFormat.GetAddressOf());
+    if (m_textFormat) {
+        m_textFormat->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+        m_textFormat->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+        m_dwrite->CreateEllipsisTrimmingSign(m_textFormat.Get(), m_ellipsisSign.GetAddressOf());
+        DWRITE_TRIMMING trim{DWRITE_TRIMMING_GRANULARITY_CHARACTER, 0, 0};
+        m_textFormat->SetTrimming(&trim, m_ellipsisSign.Get());
+    }
+    m_dwrite->CreateTextFormat(m_uiFontFamily.c_str(), nullptr, DWRITE_FONT_WEIGHT_MEDIUM,
+                               DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
+                               12.5f * m_metrics.scale, L"en-us", m_tabActiveFormat.GetAddressOf());
+    if (m_tabActiveFormat) {
+        m_tabActiveFormat->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+        m_tabActiveFormat->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+        DWRITE_TRIMMING trim{DWRITE_TRIMMING_GRANULARITY_CHARACTER, 0, 0};
+        m_tabActiveFormat->SetTrimming(&trim, m_ellipsisSign.Get());
+    }
+    m_dwrite->CreateTextFormat(m_uiFontFamily.c_str(), nullptr, DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                               DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
+                               11.0f * m_metrics.scale, L"en-us", m_badgeFormat.GetAddressOf());
+    if (m_badgeFormat) {
+        m_badgeFormat->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+        m_badgeFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+    }
+    m_dwrite->CreateTextFormat(m_uiFontFamily.c_str(), nullptr, DWRITE_FONT_WEIGHT_NORMAL,
                                DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
                                13.0f * m_metrics.scale, L"en-us", m_subFormat.GetAddressOf());
     if (m_subFormat) {
@@ -248,7 +279,6 @@ void ChromeRenderer::ReleaseResources() {
     m_extIconCache.clear();
     m_qlIconCache.clear();
     m_brandLogoBitmap.Reset();
-    m_textLayoutCache.clear();
     m_startWallpaperBitmap.Reset();
     m_wallpaperAttempted = false;
     m_brandLogoAttempted = false;
@@ -268,6 +298,14 @@ void ChromeRenderer::ReleaseResources() {
     m_brUpdateBg.Reset();
     m_brDynamic.Reset();
     m_brStartGlow.Reset();
+    if (m_d2dCtx) m_d2dCtx->SetTarget(nullptr);
+    m_swapBitmap.Reset();
+    m_swapChain.Reset();
+    m_d2dCtx.Reset();
+    m_d2dDevice.Reset();
+    m_d3dDevice.Reset();
+    m_swapW = 0;
+    m_swapH = 0;
     m_rt.Reset();
     m_hwndTarget.Reset();
     m_dcTarget.Reset();
@@ -277,9 +315,41 @@ void ChromeRenderer::ReleaseResources() {
     m_leftStrip.Release();
 }
 
+bool ChromeRenderer::BindSwapChainTarget() {
+    if (!m_d2dCtx || !m_swapChain) return false;
+    ComPtr<IDXGISurface> surface;
+    if (FAILED(m_swapChain->GetBuffer(0, IID_PPV_ARGS(&surface))) || !surface) return false;
+    D2D1_BITMAP_PROPERTIES1 bp = D2D1::BitmapProperties1(
+        D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
+        D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE),
+        96.0f, 96.0f);
+    m_swapBitmap.Reset();
+    if (FAILED(m_d2dCtx->CreateBitmapFromDxgiSurface(surface.Get(), &bp, m_swapBitmap.GetAddressOf())) || !m_swapBitmap) {
+        return false;
+    }
+    m_d2dCtx->SetTarget(m_swapBitmap.Get());
+    return true;
+}
+
 bool ChromeRenderer::EnsureRenderTarget(int w, int h) {
     if (m_rt) {
-        if (m_hwndTarget && w > 0 && h > 0) {
+        if (m_d2dCtx && m_swapChain && w > 0 && h > 0) {
+            const UINT uw = static_cast<UINT>(w);
+            const UINT uh = static_cast<UINT>(h);
+            if (m_swapW != uw || m_swapH != uh) {
+                m_d2dCtx->SetTarget(nullptr);
+                m_swapBitmap.Reset();
+                if (FAILED(m_swapChain->ResizeBuffers(0, uw, uh, DXGI_FORMAT_UNKNOWN, 0)) || !BindSwapChainTarget()) {
+                    ReleaseResources();
+                } else {
+                    m_swapW = uw;
+                    m_swapH = uh;
+                    return true;
+                }
+            } else {
+                return true;
+            }
+        } else if (m_hwndTarget && w > 0 && h > 0) {
             const D2D1_SIZE_U cur = m_hwndTarget->GetPixelSize();
             if (cur.width != static_cast<UINT32>(w) || cur.height != static_cast<UINT32>(h)) {
                 if (FAILED(m_hwndTarget->Resize(D2D1::SizeU(static_cast<UINT32>(w), static_cast<UINT32>(h))))) {
@@ -296,6 +366,54 @@ bool ChromeRenderer::EnsureRenderTarget(int w, int h) {
     }
     if (!m_d2dFactory) return false;
 
+    // Tier 1 GPU path: D3D11 + DXGI Flip-Model SwapChain (zero resize flicker, zero tearing)
+    if (m_hwnd && m_d2dFactory1 && w > 0 && h > 0) {
+        static constexpr D3D_FEATURE_LEVEL kLevels[] = {
+            D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0,
+            D3D_FEATURE_LEVEL_10_1, D3D_FEATURE_LEVEL_10_0
+        };
+        if (SUCCEEDED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr,
+                                        D3D11_CREATE_DEVICE_BGRA_SUPPORT, kLevels, 4,
+                                        D3D11_SDK_VERSION, m_d3dDevice.GetAddressOf(), nullptr, nullptr)) && m_d3dDevice) {
+            ComPtr<IDXGIDevice> dxgi_dev;
+            ComPtr<IDXGIAdapter> adapter;
+            ComPtr<IDXGIFactory2> dxgi_fac;
+            if (SUCCEEDED(m_d3dDevice.As(&dxgi_dev)) && dxgi_dev &&
+                SUCCEEDED(m_d2dFactory1->CreateDevice(dxgi_dev.Get(), m_d2dDevice.GetAddressOf())) && m_d2dDevice &&
+                SUCCEEDED(m_d2dDevice->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, m_d2dCtx.GetAddressOf())) && m_d2dCtx &&
+                SUCCEEDED(dxgi_dev->GetAdapter(&adapter)) && adapter &&
+                SUCCEEDED(adapter->GetParent(IID_PPV_ARGS(&dxgi_fac))) && dxgi_fac) {
+                DXGI_SWAP_CHAIN_DESC1 sd{};
+                sd.Width = static_cast<UINT>(w);
+                sd.Height = static_cast<UINT>(h);
+                sd.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+                sd.SampleDesc.Count = 1;
+                sd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+                sd.BufferCount = 2;
+                sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
+                sd.Scaling = DXGI_SCALING_NONE;
+                sd.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
+                HRESULT schr = dxgi_fac->CreateSwapChainForHwnd(m_d3dDevice.Get(), m_hwnd, &sd, nullptr, nullptr, m_swapChain.GetAddressOf());
+                if (FAILED(schr)) {
+                    sd.Scaling = DXGI_SCALING_STRETCH;
+                    schr = dxgi_fac->CreateSwapChainForHwnd(m_d3dDevice.Get(), m_hwnd, &sd, nullptr, nullptr, m_swapChain.GetAddressOf());
+                }
+                if (SUCCEEDED(schr) && m_swapChain && BindSwapChainTarget()) {
+                    m_swapW = static_cast<UINT>(w);
+                    m_swapH = static_cast<UINT>(h);
+                    m_rt = m_d2dCtx;
+                }
+            }
+        }
+        if (!m_rt) {
+            m_swapBitmap.Reset();
+            m_swapChain.Reset();
+            m_d2dCtx.Reset();
+            m_d2dDevice.Reset();
+            m_d3dDevice.Reset();
+        }
+    }
+
     D2D1_RENDER_TARGET_PROPERTIES props = D2D1::RenderTargetProperties(
         D2D1_RENDER_TARGET_TYPE_DEFAULT,
         D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE),
@@ -303,8 +421,8 @@ bool ChromeRenderer::EnsureRenderTarget(int w, int h) {
         D2D1_RENDER_TARGET_USAGE_NONE,
         D2D1_FEATURE_LEVEL_DEFAULT);
 
-    // Primary GPU-backed path: ID2D1HwndRenderTarget (zero GDI DIB BitBlt, respects WS_CLIPCHILDREN)
-    if (m_hwnd && w > 0 && h > 0) {
+    // Tier 2 fallback: ID2D1HwndRenderTarget
+    if (!m_rt && m_hwnd && w > 0 && h > 0) {
         D2D1_HWND_RENDER_TARGET_PROPERTIES hwnd_props = D2D1::HwndRenderTargetProperties(
             m_hwnd,
             D2D1::SizeU(static_cast<UINT32>(w), static_cast<UINT32>(h)),
@@ -332,6 +450,7 @@ bool ChromeRenderer::EnsureRenderTarget(int w, int h) {
     m_rt->CreateSolidColorBrush(D2D1::ColorF(0xE2E8F0), m_brText.GetAddressOf());
     m_rt->CreateSolidColorBrush(D2D1::ColorF(0x94A3B8), m_brMuted.GetAddressOf());
     m_rt->CreateSolidColorBrush(D2D1::ColorF(0xE11D48), m_brDanger.GetAddressOf());
+    m_rt->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
     m_rt->CreateSolidColorBrush(D2D1::ColorF(0xF59E0B), m_brWarn.GetAddressOf());
     m_rt->CreateSolidColorBrush(D2D1::ColorF(0x10B981), m_brOk.GetAddressOf());
     m_rt->CreateSolidColorBrush(D2D1::ColorF(0x122536), m_brPromptBg.GetAddressOf());
@@ -382,17 +501,43 @@ ChromeLayoutResult ChromeRenderer::ComputeLayout(const ChromeRenderState& state,
 IDWriteTextLayout* ChromeRenderer::GetOrCreateTextLayout(const std::wstring& text, IDWriteTextFormat* fmt, float max_w, float max_h) {
     if (!m_dwrite || !fmt || text.empty() || max_w <= 4.0f || max_h <= 4.0f) return nullptr;
     const int wb = static_cast<int>(std::lround(max_w / 4.0f));
-    std::wstring key = text + L"|" + std::to_wstring(wb) + L"|" + std::to_wstring(reinterpret_cast<uintptr_t>(fmt));
+    const int hb = static_cast<int>(std::lround(max_h / 2.0f));
+    std::wstring key = text + L"|" + std::to_wstring(wb) + L"|" + std::to_wstring(hb) + L"|" + std::to_wstring(reinterpret_cast<uintptr_t>(fmt));
     auto it = m_textLayoutCache.find(key);
-    if (it != m_textLayoutCache.end()) return it->second.Get();
-    if (m_textLayoutCache.size() >= 128) m_textLayoutCache.clear();
+    if (it != m_textLayoutCache.end()) {
+        it->second.last_used = ++m_layoutUseSeq;
+        return it->second.layout.Get();
+    }
+    if (m_textLayoutCache.size() >= 128) {
+        auto victim = m_textLayoutCache.begin();
+        for (auto cit = m_textLayoutCache.begin(); cit != m_textLayoutCache.end(); ++cit) {
+            if (cit->second.last_used < victim->second.last_used) victim = cit;
+        }
+        m_textLayoutCache.erase(victim);
+    }
     ComPtr<IDWriteTextLayout> layout;
     if (FAILED(m_dwrite->CreateTextLayout(text.c_str(), static_cast<UINT32>(text.size()), fmt, max_w, max_h, layout.GetAddressOf())) || !layout) {
         return nullptr;
     }
     IDWriteTextLayout* raw = layout.Get();
-    m_textLayoutCache.emplace(std::move(key), std::move(layout));
+    m_textLayoutCache.emplace(std::move(key), CachedTextLayout{std::move(layout), ++m_layoutUseSeq});
     return raw;
+}
+
+void ChromeRenderer::DrawTabFadeMask(const D2D1_RECT_F& fade_rc, uint32_t bg_rgb) {
+    if (!m_rt || fade_rc.right <= fade_rc.left) return;
+    D2D1_GRADIENT_STOP stops[2] = {
+        {0.0f, D2D1::ColorF(bg_rgb, 0.0f)},
+        {1.0f, D2D1::ColorF(bg_rgb, 0.95f)},
+    };
+    ComPtr<ID2D1GradientStopCollection> coll;
+    if (FAILED(m_rt->CreateGradientStopCollection(stops, 2, coll.GetAddressOf())) || !coll) return;
+    ComPtr<ID2D1LinearGradientBrush> grad;
+    const D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES props = D2D1::LinearGradientBrushProperties(
+        {fade_rc.left, fade_rc.top}, {fade_rc.right, fade_rc.top});
+    if (SUCCEEDED(m_rt->CreateLinearGradientBrush(props, coll.Get(), grad.GetAddressOf())) && grad) {
+        m_rt->FillRectangle(fade_rc, grad.Get());
+    }
 }
 
 int ChromeRenderer::UpdateBarTopY(bool show_bm) const {
@@ -725,6 +870,15 @@ void ChromeRenderer::RebuildHitRegions(const ChromeRenderState& state) {
             x += tw;
         }
 
+        const float max_scroll_x = MaxTabScrollX(w, state.tabs);
+        if (max_scroll_x > 1.0f) {
+            if (state.tab_scroll_x > 1.0f) {
+                m_hits.push_back({HitKind::TabScrollLeft, -1, D2D1::RectF(strip_left, 5.0f * s, strip_left + 20.0f * s, tab_h - 5.0f * s)});
+            }
+            if (state.tab_scroll_x < max_scroll_x - 1.0f) {
+                m_hits.push_back({HitKind::TabScrollRight, -1, D2D1::RectF(strip_right_limit - 20.0f * s, 5.0f * s, strip_right_limit, tab_h - 5.0f * s)});
+            }
+        }
         const float plus_x = std::min<float>(x + 4.0f * s, strip_right_limit + 4.0f * s);
         m_hits.push_back({HitKind::NewTab, -1, D2D1::RectF(plus_x, 5.0f * s, plus_x + 28.0f * s, tab_h - 5.0f * s)});
     }
@@ -899,6 +1053,8 @@ const wchar_t* ChromeRenderer::TooltipForHit(HitKind kind) const {
         case HitKind::StartSearch: return L"Search or enter URL (Ctrl+L)";
         case HitKind::StartAddQuickLink: return L"Add a custom Quick Link";
         case HitKind::NewTab: return L"New Tab (Ctrl+T)";
+        case HitKind::TabScrollLeft: return L"Scroll Tabs Left";
+        case HitKind::TabScrollRight: return L"Scroll Tabs Right";
         case HitKind::SidebarCollapse: return L"Collapse / Expand Vertical Sidebar";
         case HitKind::WorkspacePill: return L"Switch Workspace (Ctrl+Shift+W)";
         case HitKind::TabClose: return L"Close Tab (Ctrl+W)";
@@ -1626,12 +1782,33 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
                     if (tab->is_private) label += L"[P] ";
                     if (tab->is_suspended) label += L"[zZ] ";
                     label += tab->title;
-                    m_rt->DrawTextW(label.c_str(), static_cast<UINT32>(label.size()), m_textFormat.Get(),
-                                          text_rc, active ? m_brText.Get() : m_brMuted.Get());
+                    IDWriteTextFormat* tfmt = (active && m_tabActiveFormat) ? m_tabActiveFormat.Get() : m_textFormat.Get();
+                    const float tw = std::max<float>(4.0f, text_rc.right - text_rc.left);
+                    const float th = std::max<float>(4.0f, text_rc.bottom - text_rc.top);
+                    if (IDWriteTextLayout* tl = GetOrCreateTextLayout(label, tfmt, tw, th)) {
+                        m_rt->DrawTextLayout({text_rc.left, text_rc.top}, tl, active ? m_brText.Get() : m_brMuted.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                        if (tw > 28.0f * s) {
+                            DrawTabFadeMask(D2D1::RectF(text_rc.right - 14.0f * s, text_rc.top + 3.0f * s, text_rc.right, text_rc.bottom - 3.0f * s),
+                                            active ? 0x263348u : (tab_hovered ? 0x233046u : 0x182131u));
+                        }
+                    } else {
+                        m_rt->DrawTextW(label.c_str(), static_cast<UINT32>(label.size()), tfmt,
+                                        text_rc, active ? m_brText.Get() : m_brMuted.Get());
+                    }
+                    if (tab->auto_refresh_sec > 0) {
+                        m_rt->FillEllipse(D2D1::Ellipse({hreg.rect.left + 6.0f * s, hreg.rect.top + 6.0f * s}, 2.4f * s, 2.4f * s), m_brAccent.Get());
+                    }
                 }
             } else if (hreg.kind == HitKind::NewTab) {
                 if (hovered) m_rt->FillRoundedRectangle(D2D1::RoundedRect(hreg.rect, 6.0f * s, 6.0f * s), m_brTabHover.Get());
                 DrawGlyph(hreg.kind, hreg.rect, hovered ? m_brText.Get() : m_brMuted.Get());
+            } else if (hreg.kind == HitKind::TabScrollLeft || hreg.kind == HitKind::TabScrollRight) {
+                m_rt->FillRoundedRectangle(D2D1::RoundedRect(hreg.rect, 6.0f * s, 6.0f * s), hovered ? m_brTabActive.Get() : m_brNav.Get());
+                m_rt->DrawRoundedRectangle(D2D1::RoundedRect(hreg.rect, 6.0f * s, 6.0f * s), hovered ? m_brAccent.Get() : m_brPillBorder.Get(), 1.0f);
+                if (m_badgeFormat) {
+                    const wchar_t* ch = (hreg.kind == HitKind::TabScrollLeft) ? L"\u2039" : L"\u203A";
+                    m_rt->DrawTextW(ch, 1, m_badgeFormat.Get(), hreg.rect, hovered ? m_brAccent.Get() : m_brText.Get());
+                }
             } else if (hreg.kind == HitKind::Minimize || hreg.kind == HitKind::Maximize || hreg.kind == HitKind::Close) {
                 if (hovered) {
                     m_rt->FillRectangle(hreg.rect, hreg.kind == HitKind::Close ? m_brDanger.Get() : m_brTabHover.Get());
@@ -1917,9 +2094,19 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
                     m_scratchLabel.clear();
                     if (tab->is_private) m_scratchLabel.append(L"[P] ");
                     m_scratchLabel.append(tab->title.empty() ? L"New Tab" : tab->title);
-                    m_rt->DrawTextW(m_scratchLabel.c_str(), static_cast<UINT32>(m_scratchLabel.size()), m_textFormat.Get(),
-                                    D2D1::RectF(ix + isz + 8.0f * s, local.top, local.right - right_pad, local.bottom),
-                                    (active || tab_hov) ? m_brText.Get() : m_brMuted.Get());
+                    const float vt_l = ix + isz + 8.0f * s;
+                    const float vt_r = local.right - right_pad;
+                    IDWriteTextFormat* vfmt = (active && m_tabActiveFormat) ? m_tabActiveFormat.Get() : m_textFormat.Get();
+                    if (IDWriteTextLayout* vtl = GetOrCreateTextLayout(m_scratchLabel, vfmt, std::max<float>(4.0f, vt_r - vt_l), std::max<float>(4.0f, local.bottom - local.top))) {
+                        m_rt->DrawTextLayout({vt_l, local.top}, vtl, (active || tab_hov) ? m_brText.Get() : m_brMuted.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                    } else {
+                        m_rt->DrawTextW(m_scratchLabel.c_str(), static_cast<UINT32>(m_scratchLabel.size()), vfmt,
+                                        D2D1::RectF(vt_l, local.top, vt_r, local.bottom),
+                                        (active || tab_hov) ? m_brText.Get() : m_brMuted.Get());
+                    }
+                    if (tab->auto_refresh_sec > 0) {
+                        m_rt->FillEllipse(D2D1::Ellipse({local.left + 6.0f * s, local.top + 6.0f * s}, 2.4f * s, 2.4f * s), m_brAccent.Get());
+                    }
                 }
             }
         }
@@ -1947,6 +2134,7 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
 
     // Native Direct2D Start Page (0 WebView2 processes & 0 MB Chromium RAM until you open a site)
     auto draw_start = [&]() {
+        EnsureBrandFormat();
             const StartBgPreset bg_preset = GetStartBgPreset(state.start_bg_preset);
             if (m_lastStartBgPreset != bg_preset.id) {
                 m_lastStartBgPreset = bg_preset.id;
@@ -2159,7 +2347,7 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
             // Design 3: Bottom centered frosted status capsule with live RAM readout
             if (m_subFormat) {
                 m_scratchSub.clear();
-                m_scratchSub.append(L"BrowseBai v2.4.0  \u2022  ");
+                m_scratchSub.append(L"BrowseBai v2.5.0  \u2022  ");
                 if (state.total_ram_mb > 0) {
                     m_scratchSub.append(std::to_wstring(state.total_ram_mb));
                     m_scratchSub.append(L" MB RAM  \u2022  ");
@@ -2243,9 +2431,9 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
             }
     };
 
-    if (m_hwndTarget) {
-        // GPU-accelerated single-pass Direct2D frame (zero GDI DIB, zero BitBlt)
-        m_hwndTarget->BeginDraw();
+    if (m_d2dCtx || m_hwndTarget) {
+        // GPU-accelerated single-pass Direct2D frame (DXGI Flip-Model SwapChain or HWND RenderTarget)
+        m_rt->BeginDraw();
         m_rt->SetTransform(D2D1::Matrix3x2F::Identity());
 
         if (top_h > 0) {
@@ -2286,9 +2474,17 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
             m_rt->PopAxisAlignedClip();
         }
 
-        const HRESULT hr = m_hwndTarget->EndDraw();
+        const HRESULT hr = m_rt->EndDraw();
         if (hr == D2DERR_RECREATE_TARGET) {
             ReleaseResources();
+            return;
+        }
+        if (m_swapChain) {
+            DXGI_PRESENT_PARAMETERS pp{};
+            const HRESULT phr = m_swapChain->Present1(0, 0, &pp);
+            if (phr == DXGI_ERROR_DEVICE_REMOVED || phr == DXGI_ERROR_DEVICE_RESET) {
+                ReleaseResources();
+            }
         }
         return;
     }
