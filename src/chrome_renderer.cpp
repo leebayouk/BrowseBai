@@ -686,6 +686,64 @@ bool ChromeRenderer::StepTabAnimations(const ChromeRenderState& state, float dt_
         }
         if (moving) m_hitsDirty = true;
     }
+    // Smooth 2D spring easing for Start Page Quick Links
+    if (state.show_native_start && state.quick_links && !state.quick_links->empty()) {
+        const float s = m_metrics.scale;
+        const ChromeLayoutResult lay = ComputeLayout(state);
+        const int top_y = lay.top_total_h;
+        const int bot_h = lay.bottom_h;
+        const int left_w_px = lay.left_rail_w;
+        const float area_h = std::max<float>(240.0f, static_cast<float>(state.height - top_y - bot_h));
+        const float vp_w = std::max<float>(320.0f, static_cast<float>(state.width - left_w_px));
+        const float max_cw = std::min<float>(660.0f * s, vp_w - 48.0f * s);
+        const float cx_mid = static_cast<float>(left_w_px) + vp_w * 0.5f;
+        const float left_x = cx_mid - max_cw * 0.5f;
+        const int ql_n = std::min<int>(kMaxStartQuickLinks, static_cast<int>(state.quick_links->size()));
+        const bool show_add = (ql_n < kMaxStartQuickLinks);
+        const float content_h = ComputeStartPageContentHeight(ql_n, show_add, s);
+        const float base_y = static_cast<float>(top_y) + std::max<float>(20.0f * s, (area_h - content_h) * 0.40f);
+        const float grid_y = base_y + 218.0f * s;
+        const float gap = 14.0f * s;
+        const int cols = 4;
+        const float card_w = (max_cw - gap * static_cast<float>(cols - 1)) / static_cast<float>(cols);
+        const float card_h = 54.0f * s;
+        bool ql_moving = false;
+        for (int i = 0; i < ql_n; ++i) {
+            const auto& ql = (*state.quick_links)[static_cast<size_t>(i)];
+            const std::wstring key = ql.url + L"\t" + ql.title;
+            const int row = i / cols;
+            const int col = i % cols;
+            const float tx = left_x + static_cast<float>(col) * (card_w + gap);
+            const float ty = grid_y + static_cast<float>(row) * (card_h + gap);
+            if (state.is_dragging_ql && state.drag_ql_index == i && state.drag_ql_x >= 0.0f) {
+                const float dx = std::clamp(state.drag_ql_x, static_cast<float>(left_w_px) + 8.0f * s,
+                                            std::max<float>(static_cast<float>(left_w_px) + 8.0f * s, static_cast<float>(state.width) - card_w - 8.0f * s));
+                const float dy = std::clamp(state.drag_ql_y, static_cast<float>(top_y) + 8.0f * s,
+                                            std::max<float>(static_cast<float>(top_y) + 8.0f * s, static_cast<float>(state.height - bot_h) - card_h - 8.0f * s));
+                m_qlAnimPos[key] = {dx, dy};
+            } else {
+                auto it = m_qlAnimPos.find(key);
+                if (it == m_qlAnimPos.end()) {
+                    m_qlAnimPos[key] = {tx, ty};
+                } else {
+                    const float nx = StepQuickLinkAnimPos(it->second.x, tx, dt_sec, 22.0f);
+                    const float ny = StepQuickLinkAnimPos(it->second.y, ty, dt_sec, 22.0f);
+                    if (std::abs(nx - tx) > 0.35f || std::abs(ny - ty) > 0.35f) {
+                        it->second = {nx, ny};
+                        ql_moving = true;
+                    } else if (it->second.x != tx || it->second.y != ty) {
+                        it->second = {tx, ty};
+                        m_hitsDirty = true;
+                    }
+                }
+            }
+        }
+        if (ql_moving) {
+            moving = true;
+            m_hitsDirty = true;
+        }
+    }
+
     // Smooth 60fps eased hover fade for floating pills & cards
     if (state.hover.kind != m_lastHoverKind || state.hover.index != m_lastHoverIdx) {
         m_lastHoverKind = state.hover.kind;
@@ -1061,8 +1119,10 @@ void ChromeRenderer::RebuildHitRegions(const ChromeRenderState& state) {
         const float max_cw = std::min<float>(660.0f * s, vp_w - 48.0f * s);
         const float cx_mid = static_cast<float>(left_w_px) + vp_w * 0.5f;
         const float left_x = cx_mid - max_cw * 0.5f;
-        const float content_h = 382.0f * s;
-        const float base_y = static_cast<float>(top_y) + std::max<float>(28.0f * s, (area_h - content_h) * 0.40f);
+        const int ql_n = state.quick_links ? std::min<int>(kMaxStartQuickLinks, static_cast<int>(state.quick_links->size())) : 0;
+        const bool show_add = (ql_n < kMaxStartQuickLinks);
+        const float content_h = ComputeStartPageContentHeight(ql_n, show_add, s);
+        const float base_y = static_cast<float>(top_y) + std::max<float>(20.0f * s, (area_h - content_h) * 0.40f);
 
         // Design 3: Wide frosted rounded search bar with soft accent glow (below logo + title)
         const float sb_w = std::min<float>(580.0f * s, max_cw);
@@ -1070,28 +1130,74 @@ void ChromeRenderer::RebuildHitRegions(const ChromeRenderState& state) {
         const float sb_y = base_y + 136.0f * s;
         m_hits.push_back({HitKind::StartSearch, -1, D2D1::RectF(sb_x, sb_y, sb_x + sb_w, sb_y + 50.0f * s)});
 
-        // Design 3: 2x4 Horizontal Frosted Shortcut Pills (icon left + label right)
+        // Design 3: Up to 4x4 Horizontal Frosted Shortcut Pills (icon left + label right) with 2D spring drag
         const float grid_y = sb_y + 82.0f * s;
         const float gap = 14.0f * s;
         const int cols = 4;
         const float card_w = (max_cw - gap * static_cast<float>(cols - 1)) / static_cast<float>(cols);
         const float card_h = 54.0f * s;
-        const int ql_n = state.quick_links ? std::min<int>(7, static_cast<int>(state.quick_links->size())) : 0;
         for (int i = 0; i < ql_n; ++i) {
+            const auto& ql = (*state.quick_links)[static_cast<size_t>(i)];
+            const std::wstring key = ql.url + L"\t" + ql.title;
             const int row = i / cols;
             const int col = i % cols;
-            const float cx = left_x + static_cast<float>(col) * (card_w + gap);
-            const float cy = grid_y + static_cast<float>(row) * (card_h + gap);
+            float cx = left_x + static_cast<float>(col) * (card_w + gap);
+            float cy = grid_y + static_cast<float>(row) * (card_h + gap);
+            if (state.is_dragging_ql && state.drag_ql_index == i && state.drag_ql_x >= 0.0f) {
+                cx = std::clamp(state.drag_ql_x, static_cast<float>(left_w_px) + 8.0f * s,
+                                std::max<float>(static_cast<float>(left_w_px) + 8.0f * s, static_cast<float>(w) - card_w - 8.0f * s));
+                cy = std::clamp(state.drag_ql_y, static_cast<float>(top_y) + 8.0f * s,
+                                std::max<float>(static_cast<float>(top_y) + 8.0f * s, static_cast<float>(h - bot_h) - card_h - 8.0f * s));
+                m_qlAnimPos[key] = {cx, cy};
+            } else {
+                auto it = m_qlAnimPos.find(key);
+                if (it != m_qlAnimPos.end()) {
+                    cx = it->second.x;
+                    cy = it->second.y;
+                } else {
+                    m_qlAnimPos[key] = {cx, cy};
+                }
+            }
             m_hits.push_back({HitKind::StartQuickLink, i, D2D1::RectF(cx, cy, cx + card_w, cy + card_h)});
         }
-        const int add_slot = ql_n;
-        const int add_row = add_slot / cols;
-        const int add_col = add_slot % cols;
-        const float ax = left_x + static_cast<float>(add_col) * (card_w + gap);
-        const float ay = grid_y + static_cast<float>(add_row) * (card_h + gap);
-        m_hits.push_back({HitKind::StartAddQuickLink, -1, D2D1::RectF(ax, ay, ax + card_w, ay + card_h)});
+        if (show_add) {
+            const int add_slot = ql_n;
+            const int add_row = add_slot / cols;
+            const int add_col = add_slot % cols;
+            const float ax = left_x + static_cast<float>(add_col) * (card_w + gap);
+            const float ay = grid_y + static_cast<float>(add_row) * (card_h + gap);
+            m_hits.push_back({HitKind::StartAddQuickLink, -1, D2D1::RectF(ax, ay, ax + card_w, ay + card_h)});
+        }
     }
     m_hitsDirty = false;
+}
+
+
+int ChromeRenderer::QuickLinkDropIndexForPoint(const ChromeRenderState& state, float px, float py) const {
+    if (!state.show_native_start || !state.quick_links) return -1;
+    const int ql_n = std::min<int>(kMaxStartQuickLinks, static_cast<int>(state.quick_links->size()));
+    if (ql_n <= 1) return -1;
+    const float s = m_metrics.scale;
+    const ChromeLayoutResult lay = ComputeLayout(state);
+    const int top_y = lay.top_total_h;
+    const int bot_h = lay.bottom_h;
+    const int left_w_px = lay.left_rail_w;
+    const float area_h = std::max<float>(240.0f, static_cast<float>(state.height - top_y - bot_h));
+    const float vp_w = std::max<float>(320.0f, static_cast<float>(state.width - left_w_px));
+    const float max_cw = std::min<float>(660.0f * s, vp_w - 48.0f * s);
+    const float cx_mid = static_cast<float>(left_w_px) + vp_w * 0.5f;
+    const float left_x = cx_mid - max_cw * 0.5f;
+    const bool show_add = (ql_n < kMaxStartQuickLinks);
+    const float content_h = ComputeStartPageContentHeight(ql_n, show_add, s);
+    const float base_y = static_cast<float>(top_y) + std::max<float>(20.0f * s, (area_h - content_h) * 0.40f);
+    const float grid_y = base_y + 218.0f * s;
+    const float gap = 14.0f * s;
+    const int cols = 4;
+    const float card_w = (max_cw - gap * static_cast<float>(cols - 1)) / static_cast<float>(cols);
+    const float card_h = 54.0f * s;
+    const float probe_x = (state.is_dragging_ql && state.drag_ql_x >= 0.0f) ? (state.drag_ql_x + card_w * 0.5f) : px;
+    const float probe_y = (state.is_dragging_ql && state.drag_ql_y >= 0.0f) ? (state.drag_ql_y + card_h * 0.5f) : py;
+    return ComputeQuickLinkDropIndex(probe_x, probe_y, left_x, grid_y, card_w, card_h, gap, cols, ql_n);
 }
 
 HitRegion ChromeRenderer::HitTestPoint(float px, float py) const {
@@ -2356,8 +2462,9 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state, const R
             const float max_cw = std::min<float>(660.0f * s, swf - 48.0f * s);
             const float cx_mid = swf * 0.5f;
             const float left_x = cx_mid - max_cw * 0.5f;
-            const float content_h = 382.0f * s;
-            const float base_y = std::max<float>(28.0f * s, (static_cast<float>(start_h) - content_h) * 0.40f);
+            const int ql_n_draw = state.quick_links ? std::min<int>(kMaxStartQuickLinks, static_cast<int>(state.quick_links->size())) : 0;
+            const float content_h = ComputeStartPageContentHeight(ql_n_draw, ql_n_draw < kMaxStartQuickLinks, s);
+            const float base_y = std::max<float>(20.0f * s, (static_cast<float>(start_h) - content_h) * 0.40f);
             const float sb_y = base_y + 136.0f * s;
 
             // Design 3: Soft ambient radial glow behind the search bar (driven by Start Page preset)
@@ -2427,7 +2534,69 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state, const R
                                 D2D1::RectF(left_x, base_y + 68.0f * s, left_x + max_cw, base_y + 114.0f * s), m_brText.Get());
             }
 
-            // Paint Glowing Frosted Search Bar & 2x4 Horizontal Frosted Shortcut Pills
+            auto draw_ql_card = [&](const HitRegion& hreg, bool is_dragged) {
+                if (!state.quick_links || hreg.index < 0 || hreg.index >= static_cast<int>(state.quick_links->size())) return;
+                D2D1_RECT_F local = hreg.rect;
+                local.top -= static_cast<float>(top_h);
+                local.bottom -= static_cast<float>(top_h);
+                if (is_dragged) {
+                    local.top -= 2.0f * s;
+                    local.bottom -= 2.0f * s;
+                }
+                const bool hovered = is_dragged || (!state.is_dragging_ql && hreg.kind == state.hover.kind && hreg.index == state.hover.index);
+                const auto& ql = (*state.quick_links)[static_cast<size_t>(hreg.index)];
+                const D2D1_ROUNDED_RECT qr = D2D1::RoundedRect(local, 12.0f * s, 12.0f * s);
+                if (is_dragged && m_brDynamic) {
+                    m_brDynamic->SetColor(D2D1::ColorF(0x020617u, 0.48f));
+                    m_rt->FillRoundedRectangle(
+                        D2D1::RoundedRect(D2D1::RectF(local.left - 2.0f * s, local.top + 4.0f * s,
+                                                      local.right + 2.0f * s, local.bottom + 7.0f * s),
+                                          13.0f * s, 13.0f * s),
+                        m_brDynamic.Get());
+                }
+                if (m_brDynamic) {
+                    const uint32_t bg_c = is_dragged ? 0x2B3B55u : (hovered ? 0x28374Fu : 0x1E2A3Du);
+                    const float bg_a = is_dragged ? 0.96f : (hovered ? 0.92f : 0.78f);
+                    m_brDynamic->SetColor(D2D1::ColorF(bg_c, bg_a));
+                    m_rt->FillRoundedRectangle(qr, m_brDynamic.Get());
+                } else {
+                    m_rt->FillRoundedRectangle(qr, hovered ? m_brTabActive.Get() : m_brNav.Get());
+                }
+                m_rt->DrawRoundedRectangle(qr, hovered ? m_brAccent.Get() : m_brPillBorder.Get(), is_dragged ? 1.65f : (hovered ? 1.3f : 1.0f));
+                if (m_brDynamic) {
+                    m_brDynamic->SetColor(D2D1::ColorF(0xFFFFFFu, is_dragged ? 0.18f : (hovered ? 0.12f : 0.06f)));
+                    m_rt->DrawLine({local.left + 12.0f * s, local.top + 0.8f},
+                                   {local.right - 12.0f * s, local.top + 0.8f}, m_brDynamic.Get(), 1.0f);
+                }
+                const float isz = 24.0f * s;
+                const float ix = local.left + 14.0f * s;
+                const float iy = (local.top + local.bottom - isz) * 0.5f;
+                ID2D1Bitmap* ql_bmp = nullptr;
+                if (state.quick_link_icons && hreg.index < static_cast<int>(state.quick_link_icons->size())) {
+                    ql_bmp = GetOrUploadQuickLinkIcon((*state.quick_link_icons)[static_cast<size_t>(hreg.index)]);
+                }
+                if (ql_bmp) {
+                    m_rt->DrawBitmap(ql_bmp, D2D1::RectF(ix, iy, ix + isz, iy + isz), 1.0f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+                } else {
+                    const D2D1_ELLIPSE badge_el = D2D1::Ellipse({ix + isz * 0.5f, iy + isz * 0.5f}, isz * 0.5f, isz * 0.5f);
+                    m_rt->FillEllipse(badge_el, m_brPill.Get());
+                    m_rt->DrawEllipse(badge_el, m_brAccent.Get(), 1.1f * s);
+                    const std::wstring& src = ql.title.empty() ? ql.url : ql.title;
+                    wchar_t ch = src.empty() ? L'W' : src[0];
+                    if (m_badgeFormat) {
+                        m_rt->DrawTextW(&ch, 1, m_badgeFormat.Get(), D2D1::RectF(ix, iy, ix + isz, iy + isz), m_brAccent.Get());
+                    }
+                }
+                const std::wstring& lbl = ql.title.empty() ? ql.url : ql.title;
+                if (m_textFormat) {
+                    m_rt->DrawTextW(lbl.c_str(), static_cast<UINT32>(lbl.size()), m_textFormat.Get(),
+                                    D2D1::RectF(ix + isz + 10.0f * s, local.top, local.right - 10.0f * s, local.bottom),
+                                    m_brText.Get());
+                }
+            };
+
+            // Paint Glowing Frosted Search Bar & Horizontal Frosted Shortcut Pills
+            const HitRegion* dragged_ql_reg = nullptr;
             for (const auto& hreg : m_hits) {
                 if (hreg.kind != HitKind::StartSearch &&
                     hreg.kind != HitKind::StartQuickLink && hreg.kind != HitKind::StartAddQuickLink) {
@@ -2436,7 +2605,7 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state, const R
                 D2D1_RECT_F local = hreg.rect;
                 local.top -= static_cast<float>(top_h);
                 local.bottom -= static_cast<float>(top_h);
-                const bool hovered = (hreg.kind == state.hover.kind && hreg.index == state.hover.index);
+                const bool hovered = (!state.is_dragging_ql && hreg.kind == state.hover.kind && hreg.index == state.hover.index);
 
                 if (hreg.kind == HitKind::StartSearch) {
                     // Multi-layer soft outer accent glow
@@ -2479,47 +2648,10 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state, const R
                     }
                 } else if (hreg.kind == HitKind::StartQuickLink && state.quick_links &&
                            hreg.index >= 0 && hreg.index < static_cast<int>(state.quick_links->size())) {
-                    const auto& ql = (*state.quick_links)[static_cast<size_t>(hreg.index)];
-                    const D2D1_ROUNDED_RECT qr = D2D1::RoundedRect(local, 12.0f * s, 12.0f * s);
-                    if (m_brDynamic) {
-                        m_brDynamic->SetColor(D2D1::ColorF(hovered ? 0x28374Fu : 0x1E2A3Du, hovered ? 0.92f : 0.78f));
-                        m_rt->FillRoundedRectangle(qr, m_brDynamic.Get());
+                    if (state.is_dragging_ql && state.drag_ql_index == hreg.index) {
+                        dragged_ql_reg = &hreg;
                     } else {
-                        m_rt->FillRoundedRectangle(qr, hovered ? m_brTabActive.Get() : m_brNav.Get());
-                    }
-                    m_rt->DrawRoundedRectangle(qr, hovered ? m_brAccent.Get() : m_brPillBorder.Get(), hovered ? 1.3f : 1.0f);
-                    if (m_brDynamic) {
-                        m_brDynamic->SetColor(D2D1::ColorF(0xFFFFFFu, hovered ? 0.12f : 0.06f));
-                        m_rt->DrawLine({local.left + 12.0f * s, local.top + 0.8f},
-                                       {local.right - 12.0f * s, local.top + 0.8f}, m_brDynamic.Get(), 1.0f);
-                    }
-
-                    // Horizontal frosted layout: icon on the left, label on the right
-                    const float isz = 24.0f * s;
-                    const float ix = local.left + 14.0f * s;
-                    const float iy = (local.top + local.bottom - isz) * 0.5f;
-                    ID2D1Bitmap* ql_bmp = nullptr;
-                    if (state.quick_link_icons && hreg.index < static_cast<int>(state.quick_link_icons->size())) {
-                        ql_bmp = GetOrUploadQuickLinkIcon((*state.quick_link_icons)[static_cast<size_t>(hreg.index)]);
-                    }
-                    if (ql_bmp) {
-                        m_rt->DrawBitmap(ql_bmp, D2D1::RectF(ix, iy, ix + isz, iy + isz), 1.0f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
-                    } else {
-                        const D2D1_ELLIPSE badge_el = D2D1::Ellipse({ix + isz * 0.5f, iy + isz * 0.5f}, isz * 0.5f, isz * 0.5f);
-                        m_rt->FillEllipse(badge_el, m_brPill.Get());
-                        m_rt->DrawEllipse(badge_el, m_brAccent.Get(), 1.1f * s);
-                        const std::wstring& src = ql.title.empty() ? ql.url : ql.title;
-                        wchar_t ch = src.empty() ? L'W' : src[0];
-                        if (m_badgeFormat) {
-                            m_rt->DrawTextW(&ch, 1, m_badgeFormat.Get(), D2D1::RectF(ix, iy, ix + isz, iy + isz), m_brAccent.Get());
-                        }
-                    }
-
-                    const std::wstring& lbl = ql.title.empty() ? ql.url : ql.title;
-                    if (m_textFormat) {
-                        m_rt->DrawTextW(lbl.c_str(), static_cast<UINT32>(lbl.size()), m_textFormat.Get(),
-                                        D2D1::RectF(ix + isz + 10.0f * s, local.top, local.right - 10.0f * s, local.bottom),
-                                        m_brText.Get());
+                        draw_ql_card(hreg, false);
                     }
                 } else if (hreg.kind == HitKind::StartAddQuickLink) {
                     const D2D1_ROUNDED_RECT ar = D2D1::RoundedRect(local, 12.0f * s, 12.0f * s);
@@ -2542,11 +2674,14 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state, const R
                     }
                 }
             }
+            if (dragged_ql_reg) {
+                draw_ql_card(*dragged_ql_reg, true);
+            }
 
             // Design 3: Bottom centered frosted status capsule with live RAM readout
             if (m_subFormat) {
                 m_scratchSub.clear();
-                m_scratchSub.append(L"BrowseBai v3.1.1  \u2022  ");
+                m_scratchSub.append(L"BrowseBai v3.1.2  \u2022  ");
                 if (state.total_ram_mb > 0) {
                     m_scratchSub.append(std::to_wstring(state.total_ram_mb));
                     m_scratchSub.append(L" MB RAM  \u2022  ");

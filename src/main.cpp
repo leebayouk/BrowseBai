@@ -777,6 +777,10 @@ private:
         st.drag_tab_x = m_isDraggingTab ? (m_dragPointerX - m_dragGrabOffsetX) : -1.0f;
         st.drag_tab_y = m_isDraggingTab ? (m_dragPointerY - m_dragGrabOffsetY) : -1.0f;
         const float tab_strip_bot_st = (m_config.compact_mode ? 30.0f : 34.0f) * m_renderer.Metrics().scale;
+        st.is_dragging_ql = m_isDraggingQuickLink;
+        st.drag_ql_index = m_dragQuickLinkIndex;
+        st.drag_ql_x = m_isDraggingQuickLink ? (m_dragQlPointerX - m_dragQlGrabOffsetX) : -1.0f;
+        st.drag_ql_y = m_isDraggingQuickLink ? (m_dragQlPointerY - m_dragQlGrabOffsetY) : -1.0f;
         st.show_detach_cue = m_isDraggingTab && m_tabs &&
             ShouldShowDetachCue(m_dragPointerY, tab_strip_bot_st, m_renderer.Metrics().scale,
                                 static_cast<int>(m_tabs->Tabs().size()), m_config.vertical_tabs_enabled);
@@ -3174,6 +3178,10 @@ private:
                     m_dragQuickLinkIndex = hit.index;
                     m_dragStartX = px;
                     m_dragStartY = py;
+                    m_dragQlPointerX = px;
+                    m_dragQlPointerY = py;
+                    m_dragQlGrabOffsetX = std::clamp(px - hit.rect.left, 0.0f, std::max<float>(1.0f, hit.rect.right - hit.rect.left));
+                    m_dragQlGrabOffsetY = std::clamp(py - hit.rect.top, 0.0f, std::max<float>(1.0f, hit.rect.bottom - hit.rect.top));
                     m_isDraggingQuickLink = false;
                     SetCapture(m_hwnd);
                 }
@@ -3221,26 +3229,50 @@ private:
                 }
                 if (m_dragQuickLinkIndex >= 0 && (wp & MK_LBUTTON)) {
                     const float qd = std::hypot(px - m_dragStartX, py - m_dragStartY);
-                    if (!m_isDraggingQuickLink && qd > 6.0f * m_renderer.Metrics().scale) {
+                    if (!m_isDraggingQuickLink && qd >= 3.0f * m_renderer.Metrics().scale) {
                         m_isDraggingQuickLink = true;
+                        m_lastDragPaintSec = 0.0;
+                        m_lastTabAnimSec = QueryNowSec();
+                        SetDragTimerPrecision(true);
+                        StartTabAnimTimer(8);
                     }
                     if (m_isDraggingQuickLink) {
-                        const auto over = m_renderer.HitTestPoint(px, py);
-                        if (over.kind == HitKind::StartQuickLink && over.index >= 0 &&
-                            over.index != m_dragQuickLinkIndex &&
-                            over.index < static_cast<int>(m_config.quick_links.size()) &&
+                        m_dragQlPointerX = px;
+                        m_dragQlPointerY = py;
+                        const double now_s = QueryNowSec();
+                        if (m_lastDragPaintSec > 0.0 && (now_s - m_lastDragPaintSec) < 0.008) {
+                            StartTabAnimTimer(8);
+                            return 0;
+                        }
+                        const float dt = (m_lastTabAnimSec > 0.0)
+                            ? static_cast<float>(std::clamp(now_s - m_lastTabAnimSec, 0.001, 0.05))
+                            : 0.008f;
+                        m_lastDragPaintSec = now_s;
+                        m_lastTabAnimSec = now_s;
+                        auto rs = BuildRenderState();
+                        const int dest_cand = m_renderer.QuickLinkDropIndexForPoint(rs, px, py);
+                        if (dest_cand >= 0 && dest_cand != m_dragQuickLinkIndex &&
+                            dest_cand < static_cast<int>(m_config.quick_links.size()) &&
                             m_dragQuickLinkIndex < static_cast<int>(m_config.quick_links.size())) {
                             auto item = std::move(m_config.quick_links[static_cast<size_t>(m_dragQuickLinkIndex)]);
                             m_config.quick_links.erase(m_config.quick_links.begin() + m_dragQuickLinkIndex);
-                            const int dest = ClampReorderIndex(m_config.quick_links.size() + 1, over.index);
+                            const int dest = ClampReorderIndex(m_config.quick_links.size() + 1, dest_cand);
                             m_config.quick_links.insert(m_config.quick_links.begin() + dest, std::move(item));
+                            if (m_dragQuickLinkIndex < static_cast<int>(m_quickLinkIcons.size()) &&
+                                dest < static_cast<int>(m_quickLinkIcons.size())) {
+                                auto icon_item = std::move(m_quickLinkIcons[static_cast<size_t>(m_dragQuickLinkIndex)]);
+                                m_quickLinkIcons.erase(m_quickLinkIcons.begin() + m_dragQuickLinkIndex);
+                                m_quickLinkIcons.insert(m_quickLinkIcons.begin() + dest, std::move(icon_item));
+                            }
                             m_dragQuickLinkIndex = dest;
+                            rs.drag_ql_index = dest;
                             m_config.quick_links_customized = true;
                             ScheduleConfigSave();
-                            RebuildQuickLinkIcons();
-                            m_renderer.RebuildHitRegions(BuildRenderState());
-                            InvalidateAllChrome();
                         }
+                        m_renderer.StepTabAnimations(rs, dt);
+                        m_renderer.RebuildHitRegions(rs);
+                        InvalidateAllChrome();
+                        UpdateWindow(m_hwnd);
                         return 0;
                     }
                     return 0;
@@ -3932,15 +3964,16 @@ private:
                         m_renderer.MarkHitsDirty();
                     }
                     const bool tabs_moving = m_renderer.StepTabAnimations(rs_anim, dt);
-                    if (m_isDraggingTab || scroll_moving) {
+                    const bool on_start_page = (m_tabs && m_tabs->IsActiveTabNativeStart());
+                    if (m_isDraggingTab || m_isDraggingQuickLink || scroll_moving || (tabs_moving && on_start_page)) {
                         m_renderer.RebuildHitRegions(rs_anim);
                     }
-                    if (!tabs_moving && !sidebar_moving && !update_moving && !scroll_moving && !m_isDraggingTab) {
+                    if (!tabs_moving && !sidebar_moving && !update_moving && !scroll_moving && !m_isDraggingTab && !m_isDraggingQuickLink) {
                         KillTimer(m_hwnd, kTabAnimTimerId);
                         m_tabAnimActive = false;
                         m_tabAnimIntervalMs = 0;
                     }
-                    if (sidebar_moving || update_moving || (scroll_moving && m_config.vertical_tabs_enabled)) {
+                    if (sidebar_moving || update_moving || m_isDraggingQuickLink || (tabs_moving && on_start_page) || (scroll_moving && m_config.vertical_tabs_enabled)) {
                         InvalidateAllChrome();
                     } else {
                         InvalidateTabStrip();
@@ -4670,6 +4703,10 @@ private:
     std::wstring m_renamingGroupName;
     int m_dragQuickLinkIndex = -1;
     bool m_isDraggingQuickLink = false;
+    float m_dragQlPointerX = 0.0f;
+    float m_dragQlPointerY = 0.0f;
+    float m_dragQlGrabOffsetX = 0.0f;
+    float m_dragQlGrabOffsetY = 0.0f;
     mutable std::wstring m_cachedPermUrlW;
     mutable size_t m_cachedPermCount = 0;
     mutable bool m_cachedSiteHasPerms = false;

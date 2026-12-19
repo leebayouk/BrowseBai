@@ -367,5 +367,10 @@ float StepSmoothScroll(float current, float target, float dt_sec, float rate = 1
 bool ShouldShowDetachCue(float pointer_y, float tab_strip_bottom_y, float scale, int tab_count, bool vertical_tabs);
 bool ShouldRetryWebViewEnvError(uint32_t hresult_u32, int attempt, int max_retries = 4);
 uint32_t ComputeWebViewEnvRetryDelayMs(int attempt);
+inline constexpr int kMaxStartQuickLinks = 16;
+float ComputeStartPageContentHeight(int ql_count, bool show_add_tile, float scale);
+int ComputeQuickLinkDropIndex(float probe_x, float probe_y, float grid_left, float grid_top,
+                              float card_w, float card_h, float gap, int cols, int ql_count);
+float StepQuickLinkAnimPos(float current, float target, float dt_sec, float rate = 22.0f);
 
 } // namespace browsebai

@@ -1236,9 +1236,9 @@ int main() {
     // 104. v2.5.0: Version string bumped to 2.5.0 in UiPageSnapshot & Settings page
     {
         UiPageSnapshot s250;
-        assert(s250.app_version == "3.1.1");
+        assert(s250.app_version == "3.1.2");
         const std::string j250 = SerializeSnapshotJson(s250);
-        assert(j250.find("\"app_version\":\"3.1.1\"") != std::string::npos);
+        assert(j250.find("\"app_version\":\"3.1.2\"") != std::string::npos);
     }
 
     // 106. v2.5.0: All 6 toolbar flyouts still emit clean escJsAttr & render()
@@ -1837,6 +1837,35 @@ int main() {
         assert(ComputeWebViewEnvRetryDelayMs(10) == 500u);
     }
 
-    std::cout << "All BrowseBai v3.1.1 pure-logic tests passed (159 suites).\n";
+    
+    // 164. v3.1.2: kMaxStartQuickLinks is 16 and ComputeStartPageContentHeight scales cleanly across 1..4 rows
+    {
+        assert(kMaxStartQuickLinks == 16);
+        assert(std::abs(ComputeStartPageContentHeight(7, true, 1.0f) - 382.0f) < 0.01f);   // 2 rows (8 tiles)
+        assert(ComputeStartPageContentHeight(11, true, 1.0f) > ComputeStartPageContentHeight(7, true, 1.0f)); // 3 rows
+        assert(ComputeStartPageContentHeight(16, false, 1.0f) > ComputeStartPageContentHeight(11, true, 1.0f)); // 4 rows
+    }
+
+    // 165. v3.1.2: ComputeQuickLinkDropIndex maps 2D grid coordinates across columns and rows cleanly
+    {
+        // Grid at (100, 300), card 150x54, gap 14 -> step_x=164, step_y=68, 4 cols, 10 items
+        assert(ComputeQuickLinkDropIndex(120.0f, 320.0f, 100.0f, 300.0f, 150.0f, 54.0f, 14.0f, 4, 10) == 0);
+        assert(ComputeQuickLinkDropIndex(290.0f, 320.0f, 100.0f, 300.0f, 150.0f, 54.0f, 14.0f, 4, 10) == 1);
+        assert(ComputeQuickLinkDropIndex(120.0f, 390.0f, 100.0f, 300.0f, 150.0f, 54.0f, 14.0f, 4, 10) == 4);
+        assert(ComputeQuickLinkDropIndex(290.0f, 460.0f, 100.0f, 300.0f, 150.0f, 54.0f, 14.0f, 4, 10) == 9);
+        assert(ComputeQuickLinkDropIndex(999.0f, 999.0f, 100.0f, 300.0f, 150.0f, 54.0f, 14.0f, 4, 10) == 9); // clamped
+        assert(ComputeQuickLinkDropIndex(120.0f, 320.0f, 100.0f, 300.0f, 150.0f, 54.0f, 14.0f, 4, 1) == -1);
+    }
+
+    // 166. v3.1.2: StepQuickLinkAnimPos eases smoothly toward target and snaps within 0.35px
+    {
+        const float q1 = StepQuickLinkAnimPos(0.0f, 164.0f, 0.016f, 22.0f);
+        assert(q1 > 30.0f && q1 < 90.0f);
+        const float q2 = StepQuickLinkAnimPos(q1, 164.0f, 0.016f, 22.0f);
+        assert(q2 > q1 && q2 < 164.0f);
+        assert(StepQuickLinkAnimPos(163.8f, 164.0f, 0.016f, 22.0f) == 164.0f);
+    }
+
+    std::cout << "All BrowseBai v3.1.2 pure-logic tests passed (162 suites).\n";
     return 0;
 }

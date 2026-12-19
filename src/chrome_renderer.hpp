@@ -147,6 +147,10 @@ struct ChromeRenderState {
     float drag_tab_x = -1.0f;
     float drag_tab_y = -1.0f;
     bool show_detach_cue = false;
+    bool is_dragging_ql = false;
+    int drag_ql_index = -1;
+    float drag_ql_x = -1.0f;
+    float drag_ql_y = -1.0f;
     bool vertical_tabs_enabled = false;
     bool sidebar_collapsed = false;
     bool compact_mode = false;
@@ -215,6 +219,7 @@ public:
     void RebuildHitRegions(const ChromeRenderState& state);
     HitRegion HitTestPoint(float px, float py) const;
     int TabDropIndexForPoint(const ChromeRenderState& state, float px, float py) const;
+    int QuickLinkDropIndexForPoint(const ChromeRenderState& state, float px, float py) const;
     const wchar_t* TooltipForHit(HitKind kind) const;
 
     void Paint(HDC paint_dc, const ChromeRenderState& state, const RECT* dirty_rc = nullptr);
@@ -309,6 +314,8 @@ private:
     bool m_brandLogoAttempted = false;
     std::unordered_map<int, float> m_tabAnimX;
     std::unordered_map<int, float> m_tabAnimY;
+    struct QlAnimPos { float x = 0.0f; float y = 0.0f; };
+    std::unordered_map<std::wstring, QlAnimPos> m_qlAnimPos;
     int m_cachedStartDateKey = -1;
     std::wstring m_cachedStartDateW;
     struct TextLayoutKey {

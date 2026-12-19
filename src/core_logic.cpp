@@ -2885,4 +2885,31 @@ uint32_t ComputeWebViewEnvRetryDelayMs(int attempt) {
     return 500u;
 }
 
+
+float ComputeStartPageContentHeight(int ql_count, bool show_add_tile, float scale) {
+    const int clamped_ql = std::clamp(ql_count, 0, kMaxStartQuickLinks);
+    const int slots = std::max<int>(1, clamped_ql + (show_add_tile ? 1 : 0));
+    const int rows = (slots + 3) / 4;
+    const float grid_h = static_cast<float>(rows) * 54.0f + static_cast<float>(std::max<int>(0, rows - 1)) * 14.0f;
+    return (260.0f + grid_h) * std::max<float>(1.0f, scale);
+}
+
+int ComputeQuickLinkDropIndex(float probe_x, float probe_y, float grid_left, float grid_top,
+                              float card_w, float card_h, float gap, int cols, int ql_count) {
+    if (ql_count <= 1 || cols <= 0 || card_w <= 0.0f || card_h <= 0.0f) return -1;
+    const float step_x = card_w + gap;
+    const float step_y = card_h + gap;
+    const int rows = (ql_count + cols - 1) / cols;
+    const int col = std::clamp<int>(static_cast<int>(std::floor((probe_x - grid_left) / step_x)), 0, cols - 1);
+    const int row = std::clamp<int>(static_cast<int>(std::floor((probe_y - grid_top) / step_y)), 0, std::max<int>(0, rows - 1));
+    return std::clamp<int>(row * cols + col, 0, ql_count - 1);
+}
+
+float StepQuickLinkAnimPos(float current, float target, float dt_sec, float rate) {
+    if (std::abs(target - current) <= 0.35f) return target;
+    const float alpha = ComputeExpSmoothAlpha(dt_sec, rate);
+    const float next = current + (target - current) * alpha;
+    return (std::abs(target - next) <= 0.35f) ? target : next;
+}
+
 } // namespace browsebai
