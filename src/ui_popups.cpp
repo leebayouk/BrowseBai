@@ -265,15 +265,26 @@ void AutocompletePopup::Paint(HDC paint_dc) {
             const float bx = 14.0f * s;
             const float by = (y1 + y2 - bsz) * 0.5f;
             const D2D1_ROUNDED_RECT badge_rr = D2D1::RoundedRect(D2D1::RectF(bx, by, bx + bsz, by + bsz), 6.0f * s, 6.0f * s);
+            const bool is_open_tab = (row.kind == "opentab");
             const bool is_bm = (row.kind == "bookmark");
             const bool is_search = (row.kind == "search");
-            m_brDynamic->SetColor(D2D1::ColorF(is_bm ? m_accentRgb : (is_search ? 0x6366F1u : 0x334155u), is_bm ? 0.20f : 0.45f));
+            const uint32_t badge_bg = is_open_tab ? 0x10B981u : (is_bm ? m_accentRgb : (is_search ? 0x6366F1u : 0x334155u));
+            m_brDynamic->SetColor(D2D1::ColorF(badge_bg, (is_bm || is_open_tab) ? 0.24f : 0.45f));
             m_dcTarget->FillRoundedRectangle(badge_rr, m_brDynamic.Get());
 
             if (m_badgeFmt) {
-                const wchar_t* glyph = is_bm ? L"\u2605" : (is_search ? L"Q" : L"\u25CF");
-                m_brDynamic->SetColor(D2D1::ColorF(is_bm ? m_accentRgb : (is_search ? 0xA5B4FCu : 0x94A3B8u)));
+                const wchar_t* glyph = is_open_tab ? L"\u21B3" : (is_bm ? L"\u2605" : (is_search ? L"Q" : L"\u25CF"));
+                const uint32_t glyph_fg = is_open_tab ? 0x34D399u : (is_bm ? m_accentRgb : (is_search ? 0xA5B4FCu : 0x94A3B8u));
+                m_brDynamic->SetColor(D2D1::ColorF(glyph_fg));
                 m_dcTarget->DrawTextW(glyph, 1, m_badgeFmt.Get(), badge_rr.rect, m_brDynamic.Get());
+            }
+            if (is_open_tab && m_badgeFmt) {
+                const D2D1_ROUNDED_RECT sw_rr = D2D1::RoundedRect(
+                    D2D1::RectF(wf - 92.0f * s, ry + 9.0f * s, wf - 12.0f * s, ry + rh - 9.0f * s), 6.0f * s, 6.0f * s);
+                m_brDynamic->SetColor(D2D1::ColorF(0x10B981u, 0.20f));
+                m_dcTarget->FillRoundedRectangle(sw_rr, m_brDynamic.Get());
+                m_brDynamic->SetColor(D2D1::ColorF(0x34D399u));
+                m_dcTarget->DrawTextW(L"Switch tab", 10, m_badgeFmt.Get(), sw_rr.rect, m_brDynamic.Get());
             }
 
             const float text_x = bx + bsz + 10.0f * s;
@@ -601,6 +612,135 @@ LRESULT CALLBACK TabHoverCardPopup::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPAR
         }
     }
     return DefWindowProcW(hwnd, msg, wp, lp);
+}
+
+
+namespace {
+constexpr const wchar_t* kNotesClassName = L"BrowseBaiQuickNotesWindow";
+constexpr int kNotesEditId = 4101;
+} // namespace
+
+QuickNotesPopup::~QuickNotesPopup() {
+    if (m_hwnd) {
+        DestroyWindow(m_hwnd);
+        m_hwnd = nullptr;
+    }
+    if (m_font) { DeleteObject(m_font); m_font = nullptr; }
+    if (m_bgBrush) { DeleteObject(m_bgBrush); m_bgBrush = nullptr; }
+}
+
+bool QuickNotesPopup::IsVisible() const {
+    return m_hwnd && IsWindowVisible(m_hwnd);
+}
+
+void QuickNotesPopup::Hide() {
+    if (m_hwnd) ShowWindow(m_hwnd, SW_HIDE);
+}
+
+void QuickNotesPopup::Toggle(HINSTANCE hInst, HWND owner, float dpi_scale,
+                             const std::wstring& initial_text,
+                             std::function<void(const std::wstring&)> on_change) {
+    m_onChange = std::move(on_change);
+    if (m_hwnd && IsWindowVisible(m_hwnd)) {
+        ShowWindow(m_hwnd, SW_HIDE);
+        return;
+    }
+    const float s = std::clamp(dpi_scale, 1.0f, 3.0f);
+    const int w = static_cast<int>(std::lround(330.0f * s));
+    const int h = static_cast<int>(std::lround(380.0f * s));
+
+    if (!m_hwnd) {
+        WNDCLASSEXW wc{};
+        wc.cbSize = sizeof(wc);
+        wc.style = CS_HREDRAW | CS_VREDRAW;
+        wc.lpfnWndProc = WndProc;
+        wc.hInstance = hInst;
+        wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+        wc.hbrBackground = CreateSolidBrush(RGB(20, 28, 43));
+        wc.lpszClassName = kNotesClassName;
+        RegisterClassExW(&wc);
+
+        m_hwnd = CreateWindowExW(
+            WS_EX_TOOLWINDOW,
+            kNotesClassName, L"Quick Notes",
+            WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME,
+            0, 0, w, h, owner, nullptr, hInst, this);
+        if (!m_hwnd) return;
+
+        BOOL dark = TRUE;
+        DwmSetWindowAttribute(m_hwnd, 20, &dark, sizeof(dark));
+        DWORD corner = 2;
+        DwmSetWindowAttribute(m_hwnd, 33, &corner, sizeof(corner));
+
+        m_bgBrush = CreateSolidBrush(RGB(20, 28, 43));
+        m_font = CreateFontW(-static_cast<int>(std::lround(14.0f * s)), 0, 0, 0, FW_NORMAL,
+                             FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+                             CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
+        m_edit = CreateWindowExW(
+            0, L"EDIT", L"",
+            WS_CHILD | WS_VISIBLE | WS_VSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN,
+            10, 10, w - 20, h - 20, m_hwnd,
+            reinterpret_cast<HMENU>(static_cast<INT_PTR>(kNotesEditId)), hInst, nullptr);
+        if (m_edit && m_font) {
+            SendMessageW(m_edit, WM_SETFONT, reinterpret_cast<WPARAM>(m_font), TRUE);
+        }
+    }
+
+    if (m_edit) {
+        m_suppressChange = true;
+        SetWindowTextW(m_edit, initial_text.c_str());
+        m_suppressChange = false;
+    }
+
+    RECT owner_rc{};
+    GetWindowRect(owner, &owner_rc);
+    const int x = std::max<int>(owner_rc.left + 16, owner_rc.right - w - 24);
+    const int y = owner_rc.top + static_cast<int>(std::lround(84.0f * s));
+    SetWindowPos(m_hwnd, HWND_TOP, x, y, w, h, SWP_SHOWWINDOW);
+    if (m_edit) SetFocus(m_edit);
+}
+
+LRESULT CALLBACK QuickNotesPopup::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    QuickNotesPopup* self = nullptr;
+    if (msg == WM_NCCREATE) {
+        auto* cs = reinterpret_cast<CREATESTRUCTW*>(lp);
+        self = reinterpret_cast<QuickNotesPopup*>(cs->lpCreateParams);
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
+    } else {
+        self = reinterpret_cast<QuickNotesPopup*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+    }
+    if (!self) return DefWindowProcW(hwnd, msg, wp, lp);
+
+    switch (msg) {
+        case WM_SIZE: {
+            if (self->m_edit) {
+                RECT rc{};
+                GetClientRect(hwnd, &rc);
+                MoveWindow(self->m_edit, 10, 8, std::max<int>(40, rc.right - 20), std::max<int>(40, rc.bottom - 16), TRUE);
+            }
+            return 0;
+        }
+        case WM_CTLCOLOREDIT: {
+            HDC hdc = reinterpret_cast<HDC>(wp);
+            SetTextColor(hdc, RGB(226, 232, 240));
+            SetBkColor(hdc, RGB(20, 28, 43));
+            return reinterpret_cast<LRESULT>(self->m_bgBrush);
+        }
+        case WM_COMMAND: {
+            if (LOWORD(wp) == kNotesEditId && HIWORD(wp) == EN_CHANGE && !self->m_suppressChange && self->m_edit) {
+                const int len = GetWindowTextLengthW(self->m_edit);
+                std::wstring buf(static_cast<size_t>(std::max(0, len)), L'\0');
+                if (len > 0) GetWindowTextW(self->m_edit, buf.data(), len + 1);
+                if (self->m_onChange) self->m_onChange(buf);
+            }
+            return 0;
+        }
+        case WM_CLOSE:
+            ShowWindow(hwnd, SW_HIDE);
+            return 0;
+        default:
+            return DefWindowProcW(hwnd, msg, wp, lp);
+    }
 }
 
 } // namespace browsebai

@@ -105,6 +105,11 @@ struct BrowserTab {
     double zoom_factor = 1.0;
     uint64_t last_active_ms = 0;
     int blocked_count = 0;
+    std::vector<std::string> blocked_domains;
+    bool reader_mode = false;
+    bool favicon_pending = false;
+    int auto_refresh_sec = 0;
+    uint64_t next_refresh_ms = 0;
     uint64_t last_block_ui_ms = 0;
     std::wstring group_name;
     uint32_t group_color = 0;
@@ -181,6 +186,12 @@ public:
     bool IsActiveSiteDarkModeEnabled() const;
     void ToggleActiveSiteDarkMode();
     int ActiveTabBlockedCount() const;
+    std::vector<std::string> ActiveTabBlockedDomains() const;
+    void ClearActiveSiteData(std::function<void(bool ok)> on_done = nullptr);
+    bool IsActiveReaderModeEnabled() const;
+    void ToggleActiveReaderMode();
+    void SetTabAutoRefresh(int index, int seconds);
+    void TickAutoRefresh();
     void ToggleActiveSiteShield();
 
     // Side-by-Side Split View
@@ -214,6 +225,8 @@ public:
     void AdjustZoom(double delta);
     void ResetZoom();
     double ActiveZoomFactor() const;
+    void SetDefaultZoom(double factor);
+    void ClearSiteZoom(const std::string& host);
 
     // Smarter Find in Page
     void FindInActivePage(const std::wstring& query, bool backwards);
@@ -344,6 +357,7 @@ private:
     std::wstring m_extPopupRetryUrl;
     std::vector<std::function<void()>> m_onExtensionsReady;
     bool m_historyDirty = false;
+    bool m_applyingZoom = false;
     std::shared_ptr<std::atomic<bool>> m_alive;
     std::function<void(bool)> m_onStateChanged;
     std::function<void(bool)> m_onFullscreenChanged;

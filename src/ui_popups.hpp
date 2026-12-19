@@ -17,7 +17,8 @@ namespace browsebai {
 struct AutocompletePopupRow {
     std::wstring title;
     std::wstring url;
-    std::string kind; // "bookmark", "url", "search"
+    std::string kind; // "opentab", "bookmark", "url", "search"
+    int open_tab_index = -1;
 };
 
 class AutocompletePopup {
@@ -129,6 +130,29 @@ private:
     Microsoft::WRL::ComPtr<IDWriteTextFormat> m_hostFmt;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> m_pillFmt;
     Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> m_brDynamic;
+};
+
+
+class QuickNotesPopup {
+public:
+    QuickNotesPopup() = default;
+    ~QuickNotesPopup();
+
+    void Toggle(HINSTANCE hInst, HWND owner, float dpi_scale,
+                const std::wstring& initial_text,
+                std::function<void(const std::wstring&)> on_change);
+    void Hide();
+    bool IsVisible() const;
+
+private:
+    static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
+
+    HWND m_hwnd = nullptr;
+    HWND m_edit = nullptr;
+    HFONT m_font = nullptr;
+    HBRUSH m_bgBrush = nullptr;
+    bool m_suppressChange = false;
+    std::function<void(const std::wstring&)> m_onChange;
 };
 
 } // namespace browsebai

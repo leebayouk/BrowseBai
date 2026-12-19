@@ -543,6 +543,10 @@ void TabManager::ActivateTab(int index) {
                     }
                 }
             }
+            if (tab->favicon_pending && tab->webview && !tab->is_internal_page) {
+                tab->favicon_pending = false;
+                FetchFaviconForTab(tab->id);
+            }
             if (tab->webview) {
                 ComPtr<ICoreWebView2_19> wv19;
                 if (SUCCEEDED(tab->webview.As(&wv19)) && wv19) {
@@ -604,6 +608,12 @@ void TabManager::ApplyProfilePreferences() {
 void TabManager::FetchFaviconForTab(int tab_id) {
     BrowserTab* tab = FindTabById(tab_id);
     if (!tab || !tab->webview || tab->is_internal_page) return;
+    const BrowserTab* act = ActiveTab();
+    if (act && act->id != tab->id && tab->id != m_splitTabId) {
+        tab->favicon_pending = true;
+        return;
+    }
+    tab->favicon_pending = false;
     ComPtr<ICoreWebView2_15> wv15;
     if (FAILED(tab->webview.As(&wv15)) || !wv15) return;
 
@@ -828,7 +838,13 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
                 ctrl2->put_DefaultBackgroundColor(dark_bg);
             }
             LayoutVisibleControllers();
-            controller->put_ZoomFactor(tab->zoom_factor);
+            {
+                const std::string init_host = tab->is_internal_page ? std::string{} : ExtractHost(WideToUtf8(tab->url));
+                tab->zoom_factor = tab->is_internal_page ? 1.0 : ResolveZoomForHost(init_host, m_config.default_zoom, m_config.zoom_by_host);
+                m_applyingZoom = true;
+                controller->put_ZoomFactor(tab->zoom_factor);
+                m_applyingZoom = false;
+            }
 
             controller->add_AcceleratorKeyPressed(
                 Callback<ICoreWebView2AcceleratorKeyPressedEventHandler>(
@@ -856,7 +872,20 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
                         if (BrowserTab* t = FindTabById(tab_id)) {
                             double z = 1.0;
                             if (SUCCEEDED(sender->get_ZoomFactor(&z))) {
-                                t->zoom_factor = z;
+                                const double rounded = ClampZoomFactor(std::round(z * 100.0) / 100.0);
+                                t->zoom_factor = rounded;
+                                if (!m_applyingZoom && !t->is_internal_page && !t->is_native_start) {
+                                    const std::string host = ExtractHost(WideToUtf8(t->url));
+                                    if (!host.empty()) {
+                                        const double def_z = ClampDefaultZoom(m_config.default_zoom);
+                                        if (std::abs(rounded - def_z) <= 0.005) {
+                                            m_config.zoom_by_host.erase(host);
+                                        } else {
+                                            m_config.zoom_by_host[host] = rounded;
+                                        }
+                                        if (m_onConfigDirty) m_onConfigDirty();
+                                    }
+                                }
                                 NotifyChanged(false);
                             }
                         }
@@ -899,6 +928,11 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
                                     nullptr, 204, L"Blocked", L"Content-Type: text/plain", &empty_resp)) && empty_resp) {
                                 args->put_Response(empty_resp.Get());
                                 ++t->blocked_count;
+                                const std::string blk_host = ExtractHost(req_url);
+                                if (!blk_host.empty() && t->blocked_domains.size() < 20 &&
+                                    std::find(t->blocked_domains.begin(), t->blocked_domains.end(), blk_host) == t->blocked_domains.end()) {
+                                    t->blocked_domains.push_back(blk_host);
+                                }
                                 const uint64_t now = GetTickCount64();
                                 if (!ShouldThrottleEvent(now, t->last_block_ui_ms, 200)) {
                                     t->last_block_ui_ms = now;
@@ -1051,9 +1085,13 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
                         COREWEBVIEW2_PROCESS_FAILED_KIND kind{};
                         args->get_ProcessFailedKind(&kind);
                         if (kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED ||
-                            kind == COREWEBVIEW2_PROCESS_FAILED_KIND_FRAME_RENDER_PROCESS_EXITED) {
+                            kind == COREWEBVIEW2_PROCESS_FAILED_KIND_FRAME_RENDER_PROCESS_EXITED ||
+                            kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE) {
                             if (BrowserTab* t = FindTabById(tab_id); t && t->webview) {
-                                NavigateTabToCurrentUrl(t);
+                                const std::string acc_hex = GetAccentPalette(m_config.accent_color).hex;
+                                const std::string html = BuildCrashRecoveryHtml(WideToUtf8(t->title), WideToUtf8(t->url), acc_hex);
+                                t->webview->NavigateToString(Utf8ToWide(html).c_str());
+                                NotifyChanged(false);
                             }
                         }
                         return S_OK;
@@ -1309,7 +1347,7 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
                             }
                         }
                         t->is_loading = true;
-                        t->blocked_count = 0;
+                        t->blocked_count = 0; t->blocked_domains.clear(); t->reader_mode = false;
                         NotifyChanged(true);
                         return S_OK;
                     }).Get(), &tab->tokens.nav_start);
@@ -1398,11 +1436,12 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
 
                         if (!t->is_internal_page && t->controller) {
                             const std::string host = ExtractHost(WideToUtf8(t->url));
-                            auto zit = m_config.zoom_by_host.find(host);
-                            const double target_z = (zit != m_config.zoom_by_host.end()) ? zit->second : 1.0;
+                            const double target_z = ResolveZoomForHost(host, m_config.default_zoom, m_config.zoom_by_host);
                             if (std::abs(t->zoom_factor - target_z) > 0.005) {
                                 t->zoom_factor = target_z;
+                                m_applyingZoom = true;
                                 t->controller->put_ZoomFactor(target_z);
+                                m_applyingZoom = false;
                             }
                         }
                         FetchFaviconForTab(tab_id);
@@ -1621,7 +1660,7 @@ void TabManager::NavigateActive(const std::wstring& raw_input) {
         tab->is_native_start = true;
         tab->title = L"New Tab";
         tab->is_loading = false;
-        tab->blocked_count = 0;
+        tab->blocked_count = 0; tab->blocked_domains.clear(); tab->reader_mode = false;
         tab->favicon = {};
         if (tab->controller) {
             RecycleOrCloseController(*tab);
@@ -1702,11 +1741,20 @@ void TabManager::LayoutVisibleControllers() {
     for (auto& tab : m_tabs) {
         if (!tab || !tab->controller) continue;
         if (tab->id == active_id) {
-            tab->controller->put_IsVisible(TRUE);
             tab->controller->put_Bounds(has_split ? left_rc : m_viewport);
-        } else if (has_split && tab->id == m_splitTabId) {
+            if (!tab->is_internal_page) {
+                const double tz = ResolveZoomForHost(ExtractHost(WideToUtf8(tab->url)), m_config.default_zoom, m_config.zoom_by_host);
+                if (std::abs(tab->zoom_factor - tz) > 0.005) {
+                    tab->zoom_factor = tz;
+                    m_applyingZoom = true;
+                    tab->controller->put_ZoomFactor(tz);
+                    m_applyingZoom = false;
+                }
+            }
             tab->controller->put_IsVisible(TRUE);
+        } else if (has_split && tab->id == m_splitTabId) {
             tab->controller->put_Bounds(right_rc);
+            tab->controller->put_IsVisible(TRUE);
         } else {
             tab->controller->put_IsVisible(FALSE);
         }
@@ -1903,6 +1951,97 @@ bool TabManager::IsActiveSiteShieldEnabled() const {
     if (!tab || tab->is_internal_page) return true;
     const std::string host = ExtractHost(WideToUtf8(tab->url));
     return host.empty() || !m_config.shield_whitelist.contains(host);
+}
+
+std::vector<std::string> TabManager::ActiveTabBlockedDomains() const {
+    const auto* tab = ActiveTab();
+    return tab ? tab->blocked_domains : std::vector<std::string>{};
+}
+
+void TabManager::ClearActiveSiteData(std::function<void(bool ok)> on_done) {
+    auto* tab = ActiveTab();
+    if (!tab || !tab->webview || tab->is_internal_page || tab->is_native_start) {
+        if (on_done) on_done(false);
+        return;
+    }
+    const std::string host = ExtractHost(WideToUtf8(tab->url));
+    if (host.empty()) {
+        if (on_done) on_done(false);
+        return;
+    }
+    ComPtr<ICoreWebView2_2> wv2;
+    if (SUCCEEDED(tab->webview.As(&wv2)) && wv2) {
+        ComPtr<ICoreWebView2CookieManager> cm;
+        if (SUCCEEDED(wv2->get_CookieManager(&cm)) && cm) {
+            cm->DeleteCookiesWithDomainAndPath(L"", Utf8ToWide(host).c_str(), L"/");
+        }
+    }
+    static constexpr const wchar_t* kClearStorageJs =
+        L"(() => { try { localStorage.clear(); sessionStorage.clear(); } catch(e) {} })();";
+    tab->webview->ExecuteScript(kClearStorageJs, nullptr);
+    ReloadOrStop();
+    if (on_done) on_done(true);
+}
+
+bool TabManager::IsActiveReaderModeEnabled() const {
+    const auto* tab = ActiveTab();
+    return tab && tab->reader_mode;
+}
+
+void TabManager::ToggleActiveReaderMode() {
+    auto* tab = ActiveTab();
+    if (!tab || !tab->webview || tab->is_internal_page || tab->is_native_start) return;
+    tab->reader_mode = !tab->reader_mode;
+    if (tab->reader_mode) {
+        static constexpr const wchar_t* kReaderJs =
+            L"(() => {"
+            L"  if (document.getElementById('bb-reader-overlay')) return;"
+            L"  const root = document.querySelector('article, main, [role=\"main\"]') || document.body;"
+            L"  const paras = Array.from(root.querySelectorAll('h1,h2,h3,p,blockquote,li')).filter(el => (el.innerText||'').trim().length > 25);"
+            L"  const ov = document.createElement('div');"
+            L"  ov.id = 'bb-reader-overlay';"
+            L"  ov.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:#0f172a;color:#e2e8f0;overflow:auto;padding:48px 20px;font-family:Georgia,serif;line-height:1.75';"
+            L"  const box = document.createElement('div');"
+            L"  box.style.cssText = 'max-width:720px;margin:0 auto;font-size:19px';"
+            L"  const h = document.createElement('h1');"
+            L"  h.textContent = document.title || 'Reader Mode';"
+            L"  h.style.cssText = 'font-family:Segoe UI,sans-serif;font-size:30px;line-height:1.25;margin:0 0 24px;color:#f8fafc';"
+            L"  box.appendChild(h);"
+            L"  if (paras.length) { paras.slice(0, 120).forEach(el => { const p = document.createElement(el.tagName==='H2'||el.tagName==='H3'?el.tagName:'p'); p.textContent = el.innerText.trim(); p.style.margin = '0 0 18px'; box.appendChild(p); }); }"
+            L"  else { const p = document.createElement('p'); p.textContent = (document.body.innerText||'').slice(0, 15000); box.appendChild(p); }"
+            L"  ov.appendChild(box);"
+            L"  document.documentElement.appendChild(ov);"
+            L"})();";
+        tab->webview->ExecuteScript(kReaderJs, nullptr);
+    } else {
+        static constexpr const wchar_t* kRemoveReaderJs =
+            L"(() => { const el = document.getElementById('bb-reader-overlay'); if (el) el.remove(); })();";
+        tab->webview->ExecuteScript(kRemoveReaderJs, nullptr);
+    }
+    NotifyChanged(false);
+    PushSnapshotToInternalTabs();
+}
+
+void TabManager::SetTabAutoRefresh(int index, int seconds) {
+    if (index < 0 || index >= static_cast<int>(m_tabs.size())) return;
+    auto& tab = m_tabs[static_cast<size_t>(index)];
+    tab->auto_refresh_sec = std::max(0, seconds);
+    tab->next_refresh_ms = (tab->auto_refresh_sec > 0)
+        ? (GetTickCount64() + static_cast<uint64_t>(tab->auto_refresh_sec) * 1000ULL)
+        : 0;
+}
+
+void TabManager::TickAutoRefresh() {
+    const uint64_t now = GetTickCount64();
+    for (auto& tab : m_tabs) {
+        if (!tab || tab->auto_refresh_sec <= 0 || !tab->webview || tab->is_internal_page || tab->is_native_start || tab->is_suspended || tab->is_discarded) {
+            continue;
+        }
+        if (tab->next_refresh_ms > 0 && now >= tab->next_refresh_ms) {
+            tab->next_refresh_ms = now + static_cast<uint64_t>(tab->auto_refresh_sec) * 1000ULL;
+            tab->webview->Reload();
+        }
+    }
 }
 
 int TabManager::ActiveTabBlockedCount() const {
@@ -2809,17 +2948,79 @@ void TabManager::CloseTabsToRight(int index) {
 void TabManager::AdjustZoom(double delta) {
     auto* tab = ActiveTab();
     if (!tab || !tab->controller) return;
-    tab->zoom_factor = ClampZoomFactor(std::round((tab->zoom_factor + delta) * 100.0) / 100.0);
-    tab->controller->put_ZoomFactor(tab->zoom_factor);
+    const double next_z = ClampZoomFactor(std::round((tab->zoom_factor + delta) * 100.0) / 100.0);
+    tab->zoom_factor = next_z;
+    m_applyingZoom = true;
+    tab->controller->put_ZoomFactor(next_z);
+    m_applyingZoom = false;
+    if (!tab->is_internal_page && !tab->is_native_start) {
+        const std::string host = ExtractHost(WideToUtf8(tab->url));
+        if (!host.empty()) {
+            const double def_z = ClampDefaultZoom(m_config.default_zoom);
+            if (std::abs(next_z - def_z) <= 0.005) {
+                m_config.zoom_by_host.erase(host);
+            } else {
+                m_config.zoom_by_host[host] = next_z;
+            }
+            if (m_onConfigDirty) m_onConfigDirty();
+        }
+    }
     NotifyChanged(false);
+    PushSnapshotToInternalTabs();
 }
 
 void TabManager::ResetZoom() {
     auto* tab = ActiveTab();
     if (!tab || !tab->controller) return;
-    tab->zoom_factor = 1.0;
-    tab->controller->put_ZoomFactor(1.0);
+    const double def_z = tab->is_internal_page ? 1.0 : ClampDefaultZoom(m_config.default_zoom);
+    tab->zoom_factor = def_z;
+    m_applyingZoom = true;
+    tab->controller->put_ZoomFactor(def_z);
+    m_applyingZoom = false;
+    if (!tab->is_internal_page && !tab->is_native_start) {
+        const std::string host = ExtractHost(WideToUtf8(tab->url));
+        if (!host.empty()) {
+            m_config.zoom_by_host.erase(host);
+            if (m_onConfigDirty) m_onConfigDirty();
+        }
+    }
     NotifyChanged(false);
+    PushSnapshotToInternalTabs();
+}
+
+void TabManager::SetDefaultZoom(double factor) {
+    m_config.default_zoom = ClampDefaultZoom(factor);
+    for (auto& tab : m_tabs) {
+        if (!tab || !tab->controller || tab->is_internal_page || tab->is_native_start) continue;
+        const std::string host = ExtractHost(WideToUtf8(tab->url));
+        if (!m_config.zoom_by_host.contains(host)) {
+            tab->zoom_factor = m_config.default_zoom;
+            m_applyingZoom = true;
+            tab->controller->put_ZoomFactor(tab->zoom_factor);
+            m_applyingZoom = false;
+        }
+    }
+    if (m_onConfigDirty) m_onConfigDirty();
+    NotifyChanged(false);
+    PushSnapshotToInternalTabs();
+}
+
+void TabManager::ClearSiteZoom(const std::string& host) {
+    if (host.empty()) return;
+    m_config.zoom_by_host.erase(host);
+    const double def_z = ClampDefaultZoom(m_config.default_zoom);
+    for (auto& tab : m_tabs) {
+        if (!tab || !tab->controller || tab->is_internal_page || tab->is_native_start) continue;
+        if (ExtractHost(WideToUtf8(tab->url)) == host) {
+            tab->zoom_factor = def_z;
+            m_applyingZoom = true;
+            tab->controller->put_ZoomFactor(def_z);
+            m_applyingZoom = false;
+        }
+    }
+    if (m_onConfigDirty) m_onConfigDirty();
+    NotifyChanged(false);
+    PushSnapshotToInternalTabs();
 }
 
 double TabManager::ActiveZoomFactor() const {

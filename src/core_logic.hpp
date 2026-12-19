@@ -4,6 +4,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -138,6 +139,7 @@ struct AutocompleteCandidate {
     std::string title;
     std::string url;
     bool is_bookmark = false;
+    int open_tab_index = -1;
 };
 
 UrlSecurityKind ClassifyUrlSecurity(std::string_view url);
@@ -287,5 +289,12 @@ struct CoverCropRect {
 bool MatchesTabFilter(std::string_view title, std::string_view url, std::string_view query);
 CoverCropRect ComputeCoverCropRect(float img_w, float img_h, float dest_w, float dest_h);
 float StepSidebarAnimWidth(float current_w, float target_w, float dt_sec, bool& moving_out);
+
+
+double ClampDefaultZoom(double factor);
+double ResolveZoomForHost(const std::string& host, double default_zoom,
+                          const std::unordered_map<std::string, double>& zoom_by_host);
+std::string BuildCrashRecoveryHtml(std::string_view title, std::string_view url,
+                                   std::string_view accent_hex = "#38bdf8");
 
 } // namespace browsebai

@@ -1,5 +1,5 @@
 #pragma once
-// bb-internal-rev: 202-leebayouk
+// bb-internal-rev: 210-leebayouk
 
 #include <cstdint>
 #include <filesystem>
@@ -64,6 +64,7 @@ struct AppConfig {
     std::unordered_set<std::string> custom_ad_domains;
     std::unordered_set<std::string> dark_mode_sites;
     std::unordered_map<std::string, bool> site_permissions;
+    double default_zoom = 1.0;
     std::unordered_map<std::string, double> zoom_by_host;
     std::vector<std::string> pinned_extensions;
     std::vector<std::wstring> saved_extension_folders;
@@ -80,6 +81,8 @@ std::filesystem::path GetAppDataDir();
 std::filesystem::path GetExeDir();
 AppConfig LoadConfig();
 void SaveConfig(const AppConfig& cfg);
+std::wstring LoadQuickNotes();
+void SaveQuickNotes(const std::wstring& text);
 
 std::string WideToUtf8(const std::wstring& w);
 std::wstring Utf8ToWide(const std::string& s);

@@ -30,6 +30,8 @@ enum class AppMenuCommand {
     ToggleFullscreen,
     Print,
     FindInPage,
+    ToggleReaderMode,
+    ToggleQuickNotes,
     SavePage,
     SplitView,
     ToggleVerticalTabs,
@@ -106,6 +108,11 @@ private:
         SettingsGear,
         UpdateSpark,
         ExitDoor,
+        VerticalRail,
+        WorkspaceCards,
+        ShieldCheck,
+        ReaderBook,
+        NotesPad,
     };
 
     struct QuickTile {

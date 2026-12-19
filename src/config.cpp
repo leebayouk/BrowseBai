@@ -174,6 +174,8 @@ AppConfig LoadConfig() {
             if (eq != std::string::npos && eq > 0) {
                 cfg.site_permissions[body.substr(0, eq)] = (body.substr(eq + 1) == "allow");
             }
+        } else if (line.starts_with("default_zoom=")) {
+            try { cfg.default_zoom = ClampDefaultZoom(std::stod(line.substr(13))); } catch (...) {}
         } else if (line.starts_with("zoom=")) {
             const auto body = line.substr(5);
             const auto eq = body.rfind('=');
@@ -300,6 +302,11 @@ void SaveConfig(const AppConfig& cfg) {
         for (const auto& [pkey, allow] : cfg.site_permissions) {
             out << "perm=" << pkey << "=" << (allow ? "allow" : "block") << "\n";
         }
+        {
+            char dz_buf[32]{};
+            std::snprintf(dz_buf, sizeof(dz_buf), "%.2f", ClampDefaultZoom(cfg.default_zoom));
+            out << "default_zoom=" << dz_buf << "\n";
+        }
         for (const auto& [host, z] : cfg.zoom_by_host) {
             char buf[32]{};
             std::snprintf(buf, sizeof(buf), "%.2f", ClampZoomFactor(z));
@@ -337,6 +344,32 @@ void SaveConfig(const AppConfig& cfg) {
         if (!out.good()) return;
     }
 
+    MoveFileExW(tmp.c_str(), dst.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+}
+
+
+std::wstring LoadQuickNotes() {
+    const auto path = GetConfigDir() / L"notes.txt";
+    std::ifstream in(path, std::ios::binary);
+    if (!in) return {};
+    std::string raw((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    return Utf8ToWide(raw);
+}
+
+void SaveQuickNotes(const std::wstring& text) {
+    const auto dir = GetConfigDir();
+    std::error_code ec;
+    std::filesystem::create_directories(dir, ec);
+    const auto dst = dir / L"notes.txt";
+    const auto tmp = dir / L"notes.txt.tmp";
+    {
+        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+        if (!out) return;
+        const std::string utf8 = WideToUtf8(text);
+        out.write(utf8.data(), static_cast<std::streamsize>(utf8.size()));
+        out.flush();
+        if (!out.good()) return;
+    }
     MoveFileExW(tmp.c_str(), dst.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
 }
 

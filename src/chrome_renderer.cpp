@@ -208,11 +208,16 @@ void ChromeRenderer::BuildCachedGeometries() {
     if (SUCCEEDED(m_d2dFactory->CreatePathGeometry(&m_bookmarkGeom)) && m_bookmarkGeom) {
         ComPtr<ID2D1GeometrySink> sink;
         if (SUCCEEDED(m_bookmarkGeom->Open(&sink)) && sink) {
-            sink->BeginFigure({-4.4f, -5.6f}, D2D1_FIGURE_BEGIN_FILLED);
-            sink->AddLine({4.4f, -5.6f});
-            sink->AddLine({4.4f, 5.6f});
-            sink->AddLine({0.0f, 2.2f});
-            sink->AddLine({-4.4f, 5.6f});
+            sink->BeginFigure({0.0f, -6.2f}, D2D1_FIGURE_BEGIN_FILLED);
+            sink->AddLine({1.85f, -2.05f});
+            sink->AddLine({6.2f, -1.55f});
+            sink->AddLine({2.95f, 1.45f});
+            sink->AddLine({3.85f, 5.8f});
+            sink->AddLine({0.0f, 3.55f});
+            sink->AddLine({-3.85f, 5.8f});
+            sink->AddLine({-2.95f, 1.45f});
+            sink->AddLine({-6.2f, -1.55f});
+            sink->AddLine({-1.85f, -2.05f});
             sink->EndFigure(D2D1_FIGURE_END_CLOSED);
             sink->Close();
         }
@@ -1180,37 +1185,48 @@ void ChromeRenderer::DrawGlyph(HitKind kind, const D2D1_RECT_F& r, ID2D1Brush* b
         }
         m_rt->SetTransform(prev_xf);
     } else if (kind == HitKind::HistoryBtn) {
-        m_rt->DrawEllipse(D2D1::Ellipse({cx, cy}, 5.8f * s, 5.8f * s), brush, 1.4f * s, st);
-        m_rt->DrawLine({cx, cy - 3.5f * s}, {cx, cy}, brush, 1.4f * s, st);
-        m_rt->DrawLine({cx, cy}, {cx + 2.8f * s, cy + 2.0f * s}, brush, 1.4f * s, st);
+        // Clock with counter-clockwise rewind arrow
+        m_rt->DrawEllipse(D2D1::Ellipse({cx + 0.5f * s, cy}, 5.4f * s, 5.4f * s), brush, 1.45f * s, st);
+        m_rt->DrawLine({cx - 6.0f * s, cy - 3.6f * s}, {cx - 3.6f * s, cy - 1.2f * s}, m_brAccent.Get(), 1.5f * s, st);
+        m_rt->DrawLine({cx - 6.0f * s, cy - 3.6f * s}, {cx - 2.6f * s, cy - 4.7f * s}, m_brAccent.Get(), 1.5f * s, st);
+        m_rt->DrawLine({cx + 0.5f * s, cy - 3.0f * s}, {cx + 0.5f * s, cy}, brush, 1.45f * s, st);
+        m_rt->DrawLine({cx + 0.5f * s, cy}, {cx + 3.1f * s, cy + 1.8f * s}, m_brAccent.Get(), 1.45f * s, st);
     } else if (kind == HitKind::Downloads) {
-        m_rt->DrawLine({cx, cy - 5.5f * s}, {cx, cy + 2.2f * s}, brush, 1.55f * s, st);
-        m_rt->DrawLine({cx - 3.4f * s, cy - 0.8f * s}, {cx, cy + 2.6f * s}, brush, 1.55f * s, st);
-        m_rt->DrawLine({cx + 3.4f * s, cy - 0.8f * s}, {cx, cy + 2.6f * s}, brush, 1.55f * s, st);
-        m_rt->DrawLine({cx - 5.5f * s, cy + 5.4f * s}, {cx + 5.5f * s, cy + 5.4f * s}, brush, 1.55f * s, st);
+        // Down arrow into open U-shaped tray
+        m_rt->DrawLine({cx, cy - 5.8f * s}, {cx, cy + 1.4f * s}, brush, 1.55f * s, st);
+        m_rt->DrawLine({cx - 3.2f * s, cy - 1.4f * s}, {cx, cy + 1.8f * s}, brush, 1.55f * s, st);
+        m_rt->DrawLine({cx + 3.2f * s, cy - 1.4f * s}, {cx, cy + 1.8f * s}, brush, 1.55f * s, st);
+        m_rt->DrawLine({cx - 5.6f * s, cy + 2.4f * s}, {cx - 5.6f * s, cy + 5.5f * s}, brush, 1.55f * s, st);
+        m_rt->DrawLine({cx - 5.6f * s, cy + 5.5f * s}, {cx + 5.6f * s, cy + 5.5f * s}, brush, 1.55f * s, st);
+        m_rt->DrawLine({cx + 5.6f * s, cy + 5.5f * s}, {cx + 5.6f * s, cy + 2.4f * s}, brush, 1.55f * s, st);
     } else if (kind == HitKind::Extensions) {
-        m_rt->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(cx - 5.5f * s, cy - 5.5f * s, cx - 1.0f * s, cy - 1.0f * s), 1.3f * s, 1.3f * s), brush, 1.35f * s, st);
-        m_rt->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(cx + 1.0f * s, cy - 5.5f * s, cx + 5.5f * s, cy - 1.0f * s), 1.3f * s, 1.3f * s), m_brAccent.Get(), 1.35f * s, st);
-        m_rt->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(cx - 5.5f * s, cy + 1.0f * s, cx - 1.0f * s, cy + 5.5f * s), 1.3f * s, 1.3f * s), brush, 1.35f * s, st);
-        m_rt->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(cx + 1.0f * s, cy + 1.0f * s, cx + 5.5f * s, cy + 5.5f * s), 1.3f * s, 1.3f * s), brush, 1.35f * s, st);
+        // Classic puzzle piece outline with accent tabs
+        m_rt->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(cx - 5.4f * s, cy - 2.8f * s, cx + 2.6f * s, cy + 5.4f * s), 1.5f * s, 1.5f * s), brush, 1.45f * s, st);
+        m_rt->DrawEllipse(D2D1::Ellipse({cx - 1.4f * s, cy - 4.5f * s}, 1.85f * s, 1.85f * s), m_brAccent.Get(), 1.45f * s, st);
+        m_rt->DrawEllipse(D2D1::Ellipse({cx + 4.3f * s, cy + 1.3f * s}, 1.85f * s, 1.85f * s), m_brAccent.Get(), 1.45f * s, st);
         if (state_flag) {
             m_rt->FillEllipse(D2D1::Ellipse({r.right - 5.5f * s, r.top + 5.5f * s}, 3.4f * s, 3.4f * s), m_brAccent.Get());
         }
     } else if (kind == HitKind::AppMenu) {
-        // Original BrowseBai staggered 3-bar menu icon with round caps
-        m_rt->DrawLine({cx - 6.0f * s, cy - 4.2f * s}, {cx + 6.0f * s, cy - 4.2f * s}, brush, 1.65f * s, st);
-        m_rt->DrawLine({cx - 3.2f * s, cy}, {cx + 6.0f * s, cy}, m_brAccent.Get(), 1.65f * s, st);
-        m_rt->DrawLine({cx - 6.0f * s, cy + 4.2f * s}, {cx + 6.0f * s, cy + 4.2f * s}, brush, 1.65f * s, st);
+        // Clean 3 equal horizontal bars with crisp contrast
+        m_rt->DrawLine({cx - 6.0f * s, cy - 4.2f * s}, {cx + 6.0f * s, cy - 4.2f * s}, brush, 1.7f * s, st);
+        m_rt->DrawLine({cx - 6.0f * s, cy}, {cx + 6.0f * s, cy}, brush, 1.7f * s, st);
+        m_rt->DrawLine({cx - 6.0f * s, cy + 4.2f * s}, {cx + 6.0f * s, cy + 4.2f * s}, brush, 1.7f * s, st);
         if (state_flag) {
             m_rt->FillEllipse(D2D1::Ellipse({r.right - 5.5f * s, r.top + 5.5f * s}, 3.4f * s, 3.4f * s), m_brOk.Get());
         }
     } else if (kind == HitKind::Settings) {
-        m_rt->DrawEllipse(D2D1::Ellipse({cx, cy}, 3.0f * s, 3.0f * s), brush, 1.4f * s, st);
-        m_rt->DrawEllipse(D2D1::Ellipse({cx, cy}, 5.8f * s, 5.8f * s), brush, 1.2f * s, st);
-        m_rt->DrawLine({cx, cy - 7.3f * s}, {cx, cy - 5.3f * s}, brush, 1.7f * s, st);
-        m_rt->DrawLine({cx, cy + 5.3f * s}, {cx, cy + 7.3f * s}, brush, 1.7f * s, st);
-        m_rt->DrawLine({cx - 7.3f * s, cy}, {cx - 5.3f * s, cy}, brush, 1.7f * s, st);
-        m_rt->DrawLine({cx + 5.3f * s, cy}, {cx + 7.3f * s, cy}, brush, 1.7f * s, st);
+        // Crisp 8-tooth gear
+        m_rt->DrawEllipse(D2D1::Ellipse({cx, cy}, 2.5f * s, 2.5f * s), m_brAccent.Get(), 1.45f * s, st);
+        m_rt->DrawEllipse(D2D1::Ellipse({cx, cy}, 5.0f * s, 5.0f * s), brush, 1.4f * s, st);
+        static constexpr float kGearDirs[8][2] = {
+            {0.0f, -1.0f}, {0.707f, -0.707f}, {1.0f, 0.0f}, {0.707f, 0.707f},
+            {0.0f, 1.0f}, {-0.707f, 0.707f}, {-1.0f, 0.0f}, {-0.707f, -0.707f}
+        };
+        for (const auto& d : kGearDirs) {
+            m_rt->DrawLine({cx + d[0] * 5.0f * s, cy + d[1] * 5.0f * s},
+                           {cx + d[0] * 7.0f * s, cy + d[1] * 7.0f * s}, brush, 1.65f * s, st);
+        }
         if (state_flag) {
             m_rt->FillEllipse(D2D1::Ellipse({r.right - 6.0f * s, r.top + 6.0f * s}, 3.5f * s, 3.5f * s), m_brOk.Get());
         }
@@ -2014,7 +2030,7 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
             // Design 3: Bottom centered frosted status capsule with live RAM readout
             if (m_subFormat) {
                 m_scratchSub.clear();
-                m_scratchSub.append(L"BrowseBai v2.0.2  \u2022  ");
+                m_scratchSub.append(L"BrowseBai v2.1.0  \u2022  ");
                 if (state.total_ram_mb > 0) {
                     m_scratchSub.append(std::to_wstring(state.total_ram_mb));
                     m_scratchSub.append(L" MB RAM  \u2022  ");

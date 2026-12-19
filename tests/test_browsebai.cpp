@@ -794,6 +794,40 @@ int main() {
     assert(st202.find("rescan_runtime_deps") != std::string::npos);
     assert(st202.find("install_missing_deps") != std::string::npos);
 
-    std::cout << "All BrowseBai v2.0.2 pure-logic tests passed (69 suites).\n";
+    
+    // 70. v2.1.0: Global Default Zoom & Per-Site Zoom resolution
+    assert(ClampDefaultZoom(0.20) == 0.50);
+    assert(ClampDefaultZoom(1.104) == 1.10);
+    assert(ClampDefaultZoom(3.00) == 2.00);
+    std::unordered_map<std::string, double> zmap = {{"github.com", 1.25}, {"youtube.com", 0.90}};
+    assert(std::abs(ResolveZoomForHost("github.com", 1.10, zmap) - 1.25) < 0.001);
+    assert(std::abs(ResolveZoomForHost("example.com", 1.10, zmap) - 1.10) < 0.001);
+    assert(std::abs(ResolveZoomForHost("", 0.90, zmap) - 0.90) < 0.001);
+
+    // 71. v2.1.0: Crash Recovery HTML generation
+    const std::string crash_html = BuildCrashRecoveryHtml("YouTube", "https://youtube.com/watch?v=1", "#38bdf8");
+    assert(crash_html.find("YouTube stopped responding") != std::string::npos);
+    assert(crash_html.find("Reload Tab") != std::string::npos);
+    assert(crash_html.find("https://youtube.com/watch?v=1") != std::string::npos);
+
+    // 72. v2.1.0: Settings & Shield Flyout expose Default Zoom, Per-Site Zooms, Blocked Domains, Clear Site Data, Reader Mode
+    UiPageSnapshot s210;
+    s210.default_zoom = 1.10;
+    s210.site_zooms = {{"github.com", 1.25}};
+    s210.active_blocked_domains = {"doubleclick.net", "ads.example.com"};
+    s210.active_reader_mode = true;
+    const std::string j210 = SerializeSnapshotJson(s210);
+    assert(j210.find("\"default_zoom_pct\":110") != std::string::npos);
+    assert(j210.find("\"host\":\"github.com\",\"pct\":125") != std::string::npos);
+    assert(j210.find("\"doubleclick.net\"") != std::string::npos);
+    assert(j210.find("\"active_reader_mode\":true") != std::string::npos);
+    const std::string st210 = BuildInternalPageHtml(kSettingsUrl, s210);
+    assert(st210.find("set_default_zoom") != std::string::npos);
+    assert(st210.find("clear_site_zoom") != std::string::npos);
+    const std::string sh210 = BuildToolbarFlyoutHtml("shield", s210);
+    assert(sh210.find("clear_site_data") != std::string::npos);
+    assert(sh210.find("toggle_reader_mode") != std::string::npos);
+
+    std::cout << "All BrowseBai v2.1.0 pure-logic tests passed (72 suites).\n";
     return 0;
 }

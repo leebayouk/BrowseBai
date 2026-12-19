@@ -2146,4 +2146,47 @@ float StepSidebarAnimWidth(float current_w, float target_w, float dt_sec, bool& 
     return next_w;
 }
 
+
+double ClampDefaultZoom(double factor) {
+    return std::clamp(std::round(factor * 100.0) / 100.0, 0.50, 2.00);
+}
+
+double ResolveZoomForHost(const std::string& host, double default_zoom,
+                          const std::unordered_map<std::string, double>& zoom_by_host) {
+    const double def_z = ClampDefaultZoom(default_zoom);
+    if (!host.empty()) {
+        auto it = zoom_by_host.find(host);
+        if (it != zoom_by_host.end()) {
+            return ClampZoomFactor(it->second);
+        }
+    }
+    return def_z;
+}
+
+std::string BuildCrashRecoveryHtml(std::string_view title, std::string_view url,
+                                   std::string_view accent_hex) {
+    const std::string safe_title = HtmlEscape(title.empty() ? "This tab" : title);
+    const std::string safe_url = HtmlEscape(url);
+    const std::string acc = accent_hex.empty() ? std::string("#38bdf8") : std::string(accent_hex);
+    std::ostringstream oss;
+    oss << "<!doctype html><html><head><meta charset='utf-8'><title>Tab Crashed - BrowseBai</title>"
+        << "<style>*{box-sizing:border-box}body{margin:0;min-height:100vh;display:flex;align-items:center;"
+        << "justify-content:center;background:#0f172a;color:#e2e8f0;font-family:'Segoe UI',system-ui,sans-serif}"
+        << ".card{max-width:460px;width:92%;padding:28px;border-radius:16px;background:#162033;"
+        << "border:1px solid #2b3a55;box-shadow:0 18px 48px rgba(0,0,0,.45)}"
+        << ".badge{display:inline-block;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:600;"
+        << "background:rgba(248,113,113,.16);color:#fca5a5;margin-bottom:12px}"
+        << "h1{margin:0 0 8px;font-size:20px;font-weight:600}"
+        << "p{margin:0 0 14px;color:#94a3b8;font-size:13.5px;line-height:1.5;word-break:break-all}"
+        << ".btn{border:0;border-radius:10px;padding:10px 18px;font-size:13.5px;font-weight:600;cursor:pointer;"
+        << "background:" << acc << ";color:#0b1120}</style></head><body>"
+        << "<div class='card'><div class='badge'>Renderer Interrupted</div>"
+        << "<h1>" << safe_title << " stopped responding</h1>"
+        << "<p>BrowseBai caught a renderer crash or hang so the rest of your tabs stayed safe.</p>"
+        << "<p>" << safe_url << "</p>"
+        << "<button class='btn' onclick=\"location.reload()\">Reload Tab</button>"
+        << "</div></body></html>";
+    return oss.str();
+}
+
 } // namespace browsebai

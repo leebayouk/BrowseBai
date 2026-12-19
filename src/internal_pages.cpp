@@ -1,4 +1,5 @@
 #include "internal_pages.hpp"
+#include <cmath>
 #include "core_logic.hpp"
 
 #include <sstream>
@@ -282,6 +283,8 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
       << "<div class='row'><div><div class='row-title'>Start Page Background</div><div class='row-desc'>Custom frosted backdrop and ambient radial glow for the Native Start Page</div></div><div id='startbg-pills' class='pills'></div></div>"
       << "<div class='row'><div><div class='row-title'>Start Page Custom Wallpaper</div><div class='row-desc' id='wp-desc'>None (using frosted color preset)</div></div><div class='actions'><button class='btn primary' onclick=\"send('pick_start_wallpaper')\">Choose Image...</button><button class='btn' id='btn-clear-wp' onclick=\"send('clear_start_wallpaper')\">Clear</button></div></div>"
       << "<div class='row'><div><div class='row-title'>Tab Workspaces (Ctrl+Shift+W)</div><div class='row-desc'>Instantly swap saved tab groups without heavy multi-profile RAM overhead</div></div><div id='ws-pills' class='pills'></div></div>"
+      << "<div class='row'><div><div class='row-title'>Default Page Zoom</div><div class='row-desc'>Default zoom level applied to websites without a custom per-site zoom</div></div><div id='def-zoom-pills' class='pills'></div></div>"
+      << "<div class='row' style='flex-direction:column;align-items:stretch;gap:8px'><div class='row-title'>Saved Per-Site Zoom Levels</div><div id='site-zoom-list'></div></div>"
       << "<div class='row'><div><div class='row-title'>Auto-Detect Extensions on Startup</div><div class='row-desc'>Scan BrowseBai and local Chrome/Edge/Brave folders and prompt to enable or disable</div></div>"
       << "<label class='switch'><input id='chk-autodetect' type='checkbox' onchange=\"send('toggle_autodetect',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
       << "</section>"
@@ -338,6 +341,7 @@ const MEM_MODES=[['balanced','Balanced'],['ultralight','Ultra-Light']];
 const START_BGS=[['slate','Frosted Slate'],['indigo','Midnight Indigo'],['emerald','Aurora Emerald'],['crimson','Crimson Dusk'],['obsidian','Obsidian OLED']];
 const WORKSPACES=['Daily','Dev','Gaming','Study'];
 const IDM_SIZES=[[0,'All'],[5,'5 MB'],[10,'10 MB'],[25,'25 MB'],[50,'50 MB']];
+const ZOOM_OPTS=[80,90,100,110,125,150];
 const RAM_OPTS=[[5,'5 min'],[10,'10 min'],[30,'30 min'],[0,'Off']];
 const DISCARD_OPTS=[[15,'15 min'],[30,'30 min'],[60,'60 min'],[0,'Off']];
 const TRACK_OPTS=[[0,'Off'],[1,'Basic'],[2,'Balanced'],[3,'Strict']];
@@ -384,6 +388,8 @@ function render(){
   const wsEl=document.getElementById('ws-pills'); if(wsEl) wsEl.innerHTML=WORKSPACES.map(w=>{const c=wsCounts[w]||0;return `<button class="pill ${(STATE.active_workspace||'Daily')===w?'active':''}" onclick="send('switch_workspace','${w}')">${w}${c>0?' ('+c+')':''}</button>`;}).join('');
   const iszEl=document.getElementById('idm-size-pills'); if(iszEl) iszEl.innerHTML=IDM_SIZES.map(([mb,lbl])=>`<button class="pill ${(STATE.idm_min_size_mb??5)===mb?'active':''}" onclick="send('set_idm_min_mb','${mb}')">${lbl}</button>`).join('');
   const ieEl=document.getElementById('inp-idm-exts'); if(ieEl && document.activeElement!==ieEl) ieEl.value=STATE.idm_extensions||'';
+  const dzEl=document.getElementById('def-zoom-pills'); if(dzEl) dzEl.innerHTML=ZOOM_OPTS.map(p=>`<button class="pill ${(STATE.default_zoom_pct||100)===p?'active':''}" onclick="send('set_default_zoom','${p}')">${p}%</button>`).join('');
+  const szEl=document.getElementById('site-zoom-list'); if(szEl){const sz=STATE.site_zooms||[]; szEl.innerHTML=sz.length?sz.map(z=>`<div class='row' style='padding:6px 0'><div><div class='row-title'>${esc(z.host)}</div><div class='row-desc'>Saved at ${z.pct}%</div></div><button class='btn' onclick="send('clear_site_zoom','${esc(z.host)}')">Reset</button></div>`).join(''):`<div class='row-desc'>No custom per-site zoom overrides saved yet.</div>`;}
   document.getElementById('chk-autodetect').checked=!!STATE.auto_detect_extensions;
   document.getElementById('chk-autoupd').checked=!!STATE.auto_install_updates;
   document.getElementById('chk-clear-exit').checked=!!STATE.clear_on_exit;
@@ -709,6 +715,22 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
     j.append(",\"active_host\":"); append_str(snap.active_host);
     j.append(",\"active_site_shield_enabled\":"); append_bool(snap.active_site_shield_enabled);
     j.append(",\"active_site_dark_mode\":"); append_bool(snap.active_site_dark_mode);
+    j.append(",\"active_reader_mode\":"); append_bool(snap.active_reader_mode);
+    j.append(",\"default_zoom_pct\":"); j.append(std::to_string(static_cast<int>(std::lround(ClampDefaultZoom(snap.default_zoom) * 100.0))));
+    j.append(",\"site_zooms\":[");
+    for (size_t i = 0; i < snap.site_zooms.size(); ++i) {
+        if (i) j.push_back(',');
+        j.append("{\"host\":"); append_str(snap.site_zooms[i].first);
+        j.append(",\"pct\":"); j.append(std::to_string(static_cast<int>(std::lround(ClampZoomFactor(snap.site_zooms[i].second) * 100.0))));
+        j.push_back('}');
+    }
+    j.push_back(']');
+    j.append(",\"active_blocked_domains\":[");
+    for (size_t i = 0; i < snap.active_blocked_domains.size(); ++i) {
+        if (i) j.push_back(',');
+        append_str(snap.active_blocked_domains[i]);
+    }
+    j.push_back(']');
     j.append(",\"active_blocked_count\":"); j.append(std::to_string(snap.active_blocked_count));
     j.append(",\"media_tabs\":[");
     for (size_t i = 0; i < snap.media_tabs.size(); ++i) {
@@ -887,9 +909,12 @@ std::string BuildToolbarFlyoutHtml(std::string_view kind, const UiPageSnapshot& 
       << "      <div class='list'><div class='row'><div class='row-main'><div class='row-t'>Cosmetic Ad Hiding</div><div class='row-sub'>Collapses empty ad frames left after network blocking</div></div>"
       << "      <button class='btn ${cosOn?'pri':''}' onclick=\"send('toggle_cosmetic','${cosOn?'0':'1'}')\">${cosOn?'On':'Off'}</button></div>"
       << "      <div class='row'><div class='row-main'><div class='row-t'>Native Dark Mode</div><div class='row-sub'>Instant per-site dark theme without heavy extensions</div></div>"
-      << "      <button class='btn ${STATE.active_site_dark_mode?'pri':''}' onclick=\"send('toggle_site_dark')\">${STATE.active_site_dark_mode?'On':'Off'}</button></div></div>"
-      << "      <div class='ft'><button class='ft-link' onclick=\"send('open_internal','browsebai://settings')\">Shield Settings &rarr;</button>"
-      << "      <button class='ft-link' onclick=\"send('sleep_trim_ram')\">Trim RAM</button></div>`;"
+      << "      <button class='btn ${STATE.active_site_dark_mode?'pri':''}' onclick=\"send('toggle_site_dark')\">${STATE.active_site_dark_mode?'On':'Off'}</button></div>"
+      << "      <div class='row'><div class='row-main'><div class='row-t'>Native Reader Mode</div><div class='row-sub'>Clean distraction-free dark reading view</div></div>"
+      << "      <button class='btn ${STATE.active_reader_mode?'pri':''}' onclick=\"send('toggle_reader_mode')\">${STATE.active_reader_mode?'On':'Off'}</button></div>"
+      << "      ${(STATE.active_blocked_domains||[]).slice(0,8).map(d=>`<div class='row'><div class='row-main'><div class='row-t'>${esc(d)}</div><div class='row-sub'>Blocked on this tab</div></div><button class='btn' onclick=\"send('add_custom_block','${esc(d)}')\">Pin Block</button></div>`).join('')}</div>"
+      << "      <div class='ft'><button class='ft-link' onclick=\"send('clear_site_data')\">Clear Site Data</button>"
+      << "      <button class='ft-link' onclick=\"send('open_internal','browsebai://settings')\">Shield Settings &rarr;</button></div>`;"
       << "  } else if(KIND==='media'){"
       << "    const mt=STATE.media_tabs||[];"
       << "    const rows=mt.length?mt.map(m=>`<div class='row'>"

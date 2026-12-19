@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <cwctype>
 #include <filesystem>
 #include <fstream>
@@ -303,6 +304,24 @@ void TrimHostWorkingSet() {
     SetProcessWorkingSetSizeEx(GetCurrentProcess(), static_cast<SIZE_T>(-1), static_cast<SIZE_T>(-1), 0);
 }
 
+void CopyTextToClipboard(HWND owner, const std::wstring& text) {
+    if (text.empty() || !OpenClipboard(owner)) return;
+    EmptyClipboard();
+    const size_t bytes = (text.size() + 1) * sizeof(wchar_t);
+    HGLOBAL hMem = GlobalAlloc(GMEM_MOVEABLE, bytes);
+    if (hMem) {
+        void* ptr = GlobalLock(hMem);
+        if (ptr) {
+            std::memcpy(ptr, text.c_str(), bytes);
+            GlobalUnlock(hMem);
+            SetClipboardData(CF_UNICODETEXT, hMem);
+        } else {
+            GlobalFree(hMem);
+        }
+    }
+    CloseClipboard();
+}
+
 bool IsClickableHit(HitKind k) {
     return k != HitKind::None;
 }
@@ -381,13 +400,16 @@ public:
                 const bool aud_now = m_tabs->HasAnyAudibleTab();
                 const size_t tab_n = m_tabs->Tabs().size();
                 const bool blk_pos = (m_tabs->ActiveTabBlockedCount() > 0);
+                const bool zoom_now = ShowZoomPill();
                 if (dl_now != m_lastDownloadBarVisible || perm_now != m_lastPermBannerVisible ||
-                    aud_now != m_lastAudibleVisible || tab_n != m_lastTabCount || blk_pos != m_lastBlockedBadge) {
+                    aud_now != m_lastAudibleVisible || tab_n != m_lastTabCount ||
+                    blk_pos != m_lastBlockedBadge || zoom_now != m_lastShowZoomPill) {
                     m_lastDownloadBarVisible = dl_now;
                     m_lastPermBannerVisible = perm_now;
                     m_lastAudibleVisible = aud_now;
                     m_lastTabCount = tab_n;
                     m_lastBlockedBadge = blk_pos;
+                    m_lastShowZoomPill = zoom_now;
                     LayoutControls();
                     StartTabAnimTimer();
                 } else {
@@ -913,6 +935,7 @@ private:
         const auto it = m_config.workspaces.find(next);
         const std::vector<std::wstring> target_urls = (it != m_config.workspaces.end()) ? it->second : std::vector<std::wstring>{};
         m_tabs->RestoreWorkspaceUrls(target_urls);
+        TrimHostWorkingSet();
         m_sounds.Play(UiSoundKind::Notify);
         m_bannerNotice = L"Switched to workspace: " + Utf8ToWide(next);
         ScheduleConfigSave();
@@ -924,6 +947,27 @@ private:
     void CycleWorkspace() {
         const std::string next = NextWorkspaceName(m_config.active_workspace, DefaultWorkspaceNames());
         SwitchWorkspace(next);
+    }
+
+    void MoveTabToWorkspace(int tab_index, const std::string& target_raw) {
+        if (!m_tabs || tab_index < 0 || tab_index >= static_cast<int>(m_tabs->Tabs().size())) return;
+        const std::string cur = NormalizeWorkspaceName(m_config.active_workspace);
+        const std::string next = NormalizeWorkspaceName(target_raw);
+        if (cur == next) return;
+        const std::wstring url = m_tabs->Tabs()[static_cast<size_t>(tab_index)]->url;
+        if (!url.empty()) {
+            m_config.workspaces[next].push_back(url);
+        }
+        m_tabs->CloseTab(tab_index);
+        TrimHostWorkingSet();
+        m_bannerNotice = L"Moved tab to workspace: " + Utf8ToWide(next);
+        ScheduleConfigSave();
+        m_tabs->PushSnapshotToInternalTabs();
+    }
+
+    void ToggleQuickNotes() {
+        m_quickNotes.Toggle(m_hInst, m_hwnd, m_renderer.Metrics().scale, LoadQuickNotes(),
+                            [](const std::wstring& txt) { SaveQuickNotes(txt); });
     }
 
     void ApplyAccentColor() {
@@ -1078,6 +1122,12 @@ private:
                 break;
             case AppMenuCommand::FindInPage:
                 SetFindBarVisible(true);
+                break;
+            case AppMenuCommand::ToggleReaderMode:
+                if (m_tabs) m_tabs->ToggleActiveReaderMode();
+                break;
+            case AppMenuCommand::ToggleQuickNotes:
+                ToggleQuickNotes();
                 break;
             case AppMenuCommand::SavePage:
                 SaveCurrentPageDialog();
@@ -1372,7 +1422,8 @@ private:
         rows.reserve(m_autoItems.size());
         for (const auto& item : m_autoItems) {
             AutocompletePopupRow r;
-            r.kind = ClassifyAutocompleteKind(item.is_bookmark, item.url);
+            r.open_tab_index = item.open_tab_index;
+            r.kind = (item.open_tab_index >= 0) ? "opentab" : ClassifyAutocompleteKind(item.is_bookmark, item.url);
             r.title = Utf8ToWide(item.title.empty() ? item.url : item.title);
             r.url = Utf8ToWide(item.url);
             rows.push_back(std::move(r));
@@ -1418,7 +1469,23 @@ private:
             pool.push_back({WideToUtf8(it->title), WideToUtf8(it->url), false});
         }
 
-        m_autoItems = FilterAutocompleteSuggestions(query, pool, 4);
+        m_autoItems.clear();
+        if (m_tabs) {
+            const int active_i = m_tabs->ActiveIndex();
+            for (int ti = 0; ti < static_cast<int>(m_tabs->Tabs().size()) && m_autoItems.size() < 2; ++ti) {
+                if (ti == active_i) continue;
+                const auto& t = m_tabs->Tabs()[static_cast<size_t>(ti)];
+                if (!t || t->is_native_start) continue;
+                const std::string tu8 = WideToUtf8(t->title);
+                const std::string uu8 = WideToUtf8(t->url);
+                if (MatchesTabFilter(tu8, uu8, query)) {
+                    m_autoItems.push_back({tu8, uu8, false, ti});
+                }
+            }
+        }
+        for (auto& cand : FilterAutocompleteSuggestions(query, pool, 4)) {
+            if (m_autoItems.size() < 6) m_autoItems.push_back(std::move(cand));
+        }
 
         std::unordered_set<std::string> seen_urls;
         for (const auto& it : m_autoItems) {
@@ -1448,10 +1515,17 @@ private:
 
     bool AcceptAutocompleteAt(int sel) {
         if (sel < 0 || static_cast<size_t>(sel) >= m_autoItems.size()) return false;
+        const int open_idx = m_autoItems[static_cast<size_t>(sel)].open_tab_index;
         const std::wstring url = Utf8ToWide(m_autoItems[static_cast<size_t>(sel)].url);
         HideAutocomplete();
         m_sounds.Play(UiSoundKind::Click);
-        if (m_tabs) m_tabs->NavigateActive(url);
+        if (m_tabs) {
+            if (open_idx >= 0 && open_idx < static_cast<int>(m_tabs->Tabs().size())) {
+                m_tabs->ActivateTab(open_idx);
+            } else {
+                m_tabs->NavigateActive(url);
+            }
+        }
         SetFocus(m_hwnd);
         return true;
     }
@@ -1488,6 +1562,11 @@ private:
         s.clear_on_exit = m_config.clear_on_exit;
         s.external_downloader_handoff = m_config.external_downloader_handoff;
         s.idm_min_size_mb = m_config.idm_min_size_mb;
+        s.default_zoom = ClampDefaultZoom(m_config.default_zoom);
+        for (const auto& [zh, zf] : m_config.zoom_by_host) {
+            s.site_zooms.push_back({zh, zf});
+        }
+        std::sort(s.site_zooms.begin(), s.site_zooms.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
         s.idm_extensions = NormalizeIdmExtensions(m_config.idm_extensions);
         s.auto_detect_extensions = m_config.auto_detect_extensions;
         s.show_bookmarks_bar = m_config.show_bookmarks_bar;
@@ -1546,6 +1625,8 @@ private:
             s.active_host = ExtractHost(s.active_url);
             s.active_site_shield_enabled = m_tabs->IsActiveSiteShieldEnabled();
         s.active_site_dark_mode = m_tabs->IsActiveSiteDarkModeEnabled();
+        s.active_reader_mode = m_tabs->IsActiveReaderModeEnabled();
+        s.active_blocked_domains = m_tabs->ActiveTabBlockedDomains();
             s.active_blocked_count = m_tabs->ActiveTabBlockedCount();
         }
         if (m_tabs) {
@@ -1894,6 +1975,33 @@ private:
             LayoutControls();
             InvalidateAllChrome();
             m_tabs->PushSnapshotToInternalTabs();
+            return;
+        }
+        if (action == "set_default_zoom") {
+            try {
+                const int pct = std::clamp(std::stoi(value), 50, 200);
+                m_tabs->SetDefaultZoom(static_cast<double>(pct) / 100.0);
+                LayoutControls();
+                InvalidateAllChrome();
+            } catch (...) {}
+            return;
+        }
+        if (action == "clear_site_zoom") {
+            m_tabs->ClearSiteZoom(value);
+            LayoutControls();
+            InvalidateAllChrome();
+            return;
+        }
+        if (action == "clear_site_data") {
+            m_tabs->ClearActiveSiteData([this](bool ok) {
+                m_bannerNotice = ok ? L"Cleared cookies and storage for this site." : L"Cannot clear data on this page.";
+                if (m_tabs) m_tabs->PushSnapshotToInternalTabs();
+            });
+            return;
+        }
+        if (action == "toggle_reader_mode") {
+            m_tabs->ToggleActiveReaderMode();
+            m_sounds.Play(UiSoundKind::Click);
             return;
         }
         if (action == "toggle_site_dark") {
@@ -2356,6 +2464,8 @@ private:
         }
         if (vk == 'Y' && shift && !m_isFullscreen) { ToggleVerticalTabs(); return true; }
         if (vk == 'W' && shift && !m_isFullscreen) { CycleWorkspace(); return true; }
+        if (vk == 'R' && shift && !m_isFullscreen) { m_tabs->ToggleActiveReaderMode(); return true; }
+        if (vk == 'O' && shift && !m_isFullscreen) { ToggleQuickNotes(); return true; }
         if (vk == 'S' && shift) {
             m_tabs->SleepAllBackgroundTabs(); TrimHostWorkingSet(); return true;
         }
@@ -2993,7 +3103,23 @@ private:
                     AppendMenuW(menu, MF_STRING, 1, tab->is_pinned ? L"Unpin Tab" : L"Pin Tab");
                     AppendMenuW(menu, MF_STRING, 2, tab->is_muted ? L"Unmute Tab" : L"Mute Tab");
                     AppendMenuW(menu, MF_STRING, 3, L"Duplicate Tab");
+                    AppendMenuW(menu, MF_STRING, 8, L"Copy Page Link");
                     AppendMenuW(menu, MF_STRING, 7, (m_tabs->SplitTabIndex() == hit.index) ? L"Exit Split View" : L"Open in Split View");
+                    HMENU ref_menu = CreatePopupMenu();
+                    AppendMenuW(ref_menu, MF_STRING | (tab->auto_refresh_sec == 0 ? MF_CHECKED : 0), 20, L"Off");
+                    AppendMenuW(ref_menu, MF_STRING | (tab->auto_refresh_sec == 30 ? MF_CHECKED : 0), 21, L"Every 30 sec");
+                    AppendMenuW(ref_menu, MF_STRING | (tab->auto_refresh_sec == 60 ? MF_CHECKED : 0), 22, L"Every 1 min");
+                    AppendMenuW(ref_menu, MF_STRING | (tab->auto_refresh_sec == 300 ? MF_CHECKED : 0), 23, L"Every 5 min");
+                    AppendMenuW(ref_menu, MF_STRING | (tab->auto_refresh_sec == 900 ? MF_CHECKED : 0), 24, L"Every 15 min");
+                    AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(ref_menu), L"Auto-Refresh");
+                    HMENU ws_move_menu = CreatePopupMenu();
+                    const auto ws_all = DefaultWorkspaceNames();
+                    const std::string cur_ws_tab = NormalizeWorkspaceName(m_config.active_workspace);
+                    for (size_t wi = 0; wi < ws_all.size(); ++wi) {
+                        UINT wflags = MF_STRING | (ws_all[wi] == cur_ws_tab ? MF_GRAYED : 0);
+                        AppendMenuW(ws_move_menu, wflags, static_cast<UINT_PTR>(30 + wi), Utf8ToWide(ws_all[wi]).c_str());
+                    }
+                    AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(ws_move_menu), L"Move to Workspace");
                     HMENU grp_menu = CreatePopupMenu();
                     AppendMenuW(grp_menu, MF_STRING, 10, L"Work (Indigo)");
                     AppendMenuW(grp_menu, MF_STRING, 11, L"Media (Rose)");
@@ -3020,6 +3146,13 @@ private:
                     else if (cmd == 5) m_tabs->CloseTabsToRight(hit.index);
                     else if (cmd == 6) m_tabs->CreateTab(m_config.home_url, true, true);
                     else if (cmd == 7) { m_tabs->ToggleSplitViewWithTab(hit.index); LayoutControls(); InvalidateAllChrome(); }
+                    else if (cmd == 8) { CopyTextToClipboard(m_hwnd, tab->url); m_bannerNotice = L"Copied page link to clipboard."; }
+                    else if (cmd == 20) m_tabs->SetTabAutoRefresh(hit.index, 0);
+                    else if (cmd == 21) m_tabs->SetTabAutoRefresh(hit.index, 30);
+                    else if (cmd == 22) m_tabs->SetTabAutoRefresh(hit.index, 60);
+                    else if (cmd == 23) m_tabs->SetTabAutoRefresh(hit.index, 300);
+                    else if (cmd == 24) m_tabs->SetTabAutoRefresh(hit.index, 900);
+                    else if (cmd >= 30 && static_cast<size_t>(cmd - 30) < ws_all.size()) MoveTabToWorkspace(hit.index, ws_all[static_cast<size_t>(cmd - 30)]);
                     else if (cmd == 10) { m_tabs->SetTabGroup(hit.index, L"Work", 0x818CF8u); LayoutControls(); InvalidateAllChrome(); }
                     else if (cmd == 11) { m_tabs->SetTabGroup(hit.index, L"Media", 0xFB7185u); LayoutControls(); InvalidateAllChrome(); }
                     else if (cmd == 12) { m_tabs->SetTabGroup(hit.index, L"Dev", 0x34D399u); LayoutControls(); InvalidateAllChrome(); }
@@ -3045,6 +3178,9 @@ private:
                                                          static_cast<float>(GET_Y_LPARAM(lp)));
                 if (hit.kind == HitKind::Tab || hit.kind == HitKind::TabClose || hit.kind == HitKind::TabMute) {
                     m_tabs->CloseTab(hit.index);
+                    TrimHostWorkingSet();
+                } else if (hit.kind == HitKind::NewTab) {
+                    m_tabs->ReopenClosedTab();
                 } else if (hit.kind == HitKind::BookmarkBarItem && hit.index >= 0 &&
                            hit.index < static_cast<int>(m_config.bookmarks.size())) {
                     m_tabs->CreateTab(m_config.bookmarks[static_cast<size_t>(hit.index)].url, false, false);
@@ -3909,6 +4045,8 @@ private:
     AppMenuPopup m_appMenu;
     AutocompletePopup m_autoPopup;
     TabHoverCardPopup m_tabHoverCard;
+    QuickNotesPopup m_quickNotes;
+    bool m_lastShowZoomPill = false;
     UiSoundEngine m_sounds;
     AppConfig m_config;
     std::unique_ptr<TabManager> m_tabs;
