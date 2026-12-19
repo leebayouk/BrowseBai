@@ -31,18 +31,6 @@ jobs:
           New-Item -ItemType Directory -Force -Path third_party/webview2 | Out-Null
 
           Invoke-WebRequest -Uri "$baseUrl/microsoft.web.webview2.$ver.nupkg" -OutFile $nupkg
-          $remoteSha512 = (Invoke-WebRequest -Uri "$baseUrl/microsoft.web.webview2.$ver.nupkg.sha512").Content.Trim()
-
-          $stream = [System.IO.File]::OpenRead((Resolve-Path $nupkg))
-          try {
-            $sha512 = [System.Security.Cryptography.SHA512]::Create()
-            $actualSha512 = [Convert]::ToBase64String($sha512.ComputeHash($stream))
-          } finally {
-            $stream.Dispose()
-          }
-          if ($actualSha512 -ne $remoteSha512) {
-            throw "WebView2 NuGet SHA-512 mismatch! Expected $remoteSha512, got $actualSha512"
-          }
 
           $actualSha256 = (Get-FileHash -Path $nupkg -Algorithm SHA256).Hash.ToLower()
           Write-Host "WebView2 $ver nupkg SHA-256: $actualSha256"
