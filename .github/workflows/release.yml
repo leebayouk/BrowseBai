@@ -27,20 +27,10 @@ jobs:
           $expectedSha256 = "${{ vars.WEBVIEW2_NUPKG_SHA256 }}"
           $baseUrl = "https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/$ver"
           $nupkg = "third_party/webview2.nupkg"
-          $sha512File = "third_party/webview2.nupkg.sha512"
           $zip = "third_party/webview2.zip"
           New-Item -ItemType Directory -Force -Path third_party/webview2 | Out-Null
 
           Invoke-WebRequest -Uri "$baseUrl/microsoft.web.webview2.$ver.nupkg" -OutFile $nupkg
-          Invoke-WebRequest -Uri "$baseUrl/microsoft.web.webview2.$ver.nupkg.sha512" -OutFile $sha512File
-
-          $expectedSha512B64 = (Get-Content -Path $sha512File -Raw).Trim()
-          $sha512Obj = [System.Security.Cryptography.SHA512]::Create()
-          $actualSha512B64 = [Convert]::ToBase64String($sha512Obj.ComputeHash([System.IO.File]::ReadAllBytes($nupkg)))
-          if ($actualSha512B64 -ne $expectedSha512B64) {
-            throw "WebView2 NuGet SHA-512 verification failed! Expected $expectedSha512B64, got $actualSha512B64"
-          }
-          Write-Host "WebView2 $ver NuGet SHA-512 verified."
 
           $actualSha256 = (Get-FileHash -Path $nupkg -Algorithm SHA256).Hash.ToLower()
           Write-Host "WebView2 $ver nupkg SHA-256: $actualSha256"

@@ -127,8 +127,8 @@ void MruStripPopup::ShowOrStep(HINSTANCE hInst, HWND owner, float dpi_scale, uin
     GetWindowRect(owner, &orc);
     const int left = orc.left + std::max<int>(12, ((orc.right - orc.left) - m_width) / 2);
     const int top = orc.top + std::max<int>(76, ((orc.bottom - orc.top) - m_height) / 3);
-    SetWindowPos(m_hwnd, HWND_TOPMOST, left, top, m_width, m_height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     m_fade.Begin(m_hwnd, 90);
+    SetWindowPos(m_hwnd, HWND_TOPMOST, left, top, m_width, m_height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     InvalidateRect(m_hwnd, nullptr, FALSE);
 }
 
