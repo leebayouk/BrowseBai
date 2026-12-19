@@ -66,6 +66,7 @@ constexpr UINT WM_APP_EXT_ICONS_READY = WM_APP + 16;
 constexpr UINT WM_APP_QL_ICONS_READY = WM_APP + 17;
 constexpr UINT WM_APP_SUGGEST_READY = WM_APP + 18;
 constexpr UINT WM_APP_FAVICON_READY = WM_APP + 19;
+constexpr UINT WM_APP_RUNTIME_RESULT = WM_APP + 20;
 
 struct DecodedTabFaviconPayload {
     int tab_id = 0;
@@ -97,6 +98,13 @@ struct DecodedExtIcon {
 struct PendingInternalAction {
     std::string action;
     std::string value;
+};
+
+struct RuntimeCheckResultPayload {
+    RuntimeScanReport report;
+    std::wstring notice;
+    bool show_toast = false;
+    bool open_system_tab = false;
 };
 
 void ReleaseSingleInstanceMutex();
@@ -179,7 +187,6 @@ public:
         m_renderer.Initialize(m_hwnd, m_dpi);
         UpdateMonitorRefreshHz();
         m_sounds.SetEnabled(m_config.ui_sounds_enabled);
-        m_runtimeReport = ScanPcRuntimeDependencies();
         m_sidebarAnimW = static_cast<float>(m_renderer.LeftChromeWidth(false, m_config.vertical_tabs_enabled, m_config.sidebar_collapsed, m_config.compact_mode));
         ApplyAccentColor();
         CreateChildControls();
@@ -262,6 +269,7 @@ public:
             m_bannerNotice = L"Previous update failed: " + m_updateErrorText;
         }
         if (!m_skipAutoUpdate) StartUpdateCheckAsync(false);
+        StartRuntimeScanAsync(false, false);
 
         m_cachedRamMb = static_cast<uint64_t>(std::max<int64_t>(0, QueryCombinedJobRamBytes() / (1024LL * 1024LL)));
         SetTimer(m_hwnd, kSuspendTimerId, 30000, nullptr);
@@ -954,9 +962,11 @@ private:
                 m_tabs->OpenOrFocusInternalTab(kExtensionsUrlW);
                 break;
             case AppMenuCommand::ClearBrowsingData:
-                m_tabs->ClearBrowsingDataNow([this](bool ok) {
+                m_tabs->ClearBrowsingDataNow([this, alive = m_alive](bool ok) {
+                    if (!alive->load(std::memory_order_acquire)) return;
                     m_bannerNotice = ok ? L"Cleared cookies, cache, DOM storage, and download history."
                                         : L"Could not clear browsing data.";
+                    ShowToast(m_bannerNotice);
                     if (m_tabs) m_tabs->PushSnapshotToInternalTabs();
                 });
                 break;
@@ -997,17 +1007,11 @@ private:
                 InvalidateAllChrome();
                 break;
             case AppMenuCommand::CheckDependencies:
-                m_runtimeReport = ScanPcRuntimeDependencies();
-                if (m_runtimeReport.all_ok) {
-                    m_bannerNotice = L"PC Runtime Check passed: all required files (WebView2 Evergreen, VC++ x64, Direct2D) are installed.";
-                    m_tabs->OpenOrFocusInternalTab(kSettingsUrlW);
-                } else {
-                    std::wstring msg;
-                    PromptAndInstallMissingRuntimes(m_runtimeReport, m_hwnd, msg);
-                    m_runtimeReport = ScanPcRuntimeDependencies();
-                    m_bannerNotice = msg;
-                }
-                m_tabs->PushSnapshotToInternalTabs();
+                m_settingsCatTarget = "system";
+                ++m_settingsCatSeq;
+                RefreshCachedRamMb();
+                m_tabs->OpenOrFocusInternalTab(kSettingsUrlW);
+                StartRuntimeScanAsync(true, true);
                 break;
             case AppMenuCommand::CheckUpdates:
                 m_tabs->OpenOrFocusInternalTab(kSettingsUrlW);
@@ -1589,6 +1593,75 @@ private:
         if (m_tabs) m_tabs->PushSnapshotToInternalTabs();
     }
 
+
+    void RefreshCachedRamMb() {
+        m_cachedRamMb = static_cast<uint64_t>(std::max<int64_t>(0, QueryCombinedJobRamBytes() / (1024LL * 1024LL)));
+    }
+
+    void StartRuntimeScanAsync(bool announce, bool open_system_tab) {
+        if (m_runtimeOpInProgress || !m_hwnd) return;
+        m_runtimeOpInProgress = true;
+        if (open_system_tab) {
+            m_settingsCatTarget = "system";
+            ++m_settingsCatSeq;
+        }
+        if (announce) {
+            m_bannerNotice = L"Scanning PC runtime files and storage health...";
+            if (m_tabs) m_tabs->PushSnapshotToInternalTabs(true);
+        }
+        GlobalBgWorker().Enqueue([alive = m_alive, hwnd = m_hwnd, announce, open_system_tab]() {
+            if (!alive->load(std::memory_order_acquire)) return;
+            auto* p = new RuntimeCheckResultPayload();
+            p->report = ScanPcRuntimeDependencies();
+            p->open_system_tab = open_system_tab;
+            if (announce) {
+                p->show_toast = true;
+                p->notice = p->report.all_ok
+                    ? (L"PC Runtime Check passed: all " + std::to_wstring(p->report.items.size()) + L" required runtime & storage checks verified.")
+                    : (L"PC scan found " + std::to_wstring(p->report.missing_count) + L" runtime or storage issue(s).");
+            }
+            if (!alive->load(std::memory_order_acquire) || !PostMessageW(hwnd, WM_APP_RUNTIME_RESULT, 0, reinterpret_cast<LPARAM>(p))) {
+                delete p;
+            }
+        });
+    }
+
+    void StartRuntimeInstallAsync(const std::string& dep_id, bool install_all_missing) {
+        if (m_runtimeOpInProgress || !m_hwnd) return;
+        if (install_all_missing && !m_runtimeReport.all_ok) {
+            const std::wstring prompt = Utf8ToWide(FormatMissingRuntimePrompt(m_runtimeReport));
+            const int choice = MessageBoxW(m_hwnd, prompt.c_str(), L"BrowseBai - Missing PC Runtime Files",
+                                           MB_YESNO | MB_ICONWARNING | MB_SETFOREGROUND);
+            if (choice != IDYES) {
+                m_bannerNotice = L"Skipped runtime installation. You can install missing files anytime from Settings.";
+                if (m_tabs) m_tabs->PushSnapshotToInternalTabs(true);
+                return;
+            }
+        }
+        m_runtimeOpInProgress = true;
+        m_bannerNotice = install_all_missing
+            ? L"Downloading and running official Microsoft installer(s) in background..."
+            : L"Downloading and launching official runtime installer in background...";
+        if (m_tabs) m_tabs->PushSnapshotToInternalTabs(true);
+        GlobalBgWorker().Enqueue([alive = m_alive, hwnd = m_hwnd, dep_id, install_all_missing]() {
+            if (!alive->load(std::memory_order_acquire)) return;
+            auto* p = new RuntimeCheckResultPayload();
+            std::wstring msg;
+            if (install_all_missing) {
+                const auto before = ScanPcRuntimeDependencies();
+                InstallMissingRuntimesNow(before, nullptr, msg);
+            } else {
+                InstallRuntimeDependencyById(dep_id, nullptr, msg);
+            }
+            p->report = ScanPcRuntimeDependencies();
+            p->notice = msg;
+            p->show_toast = true;
+            if (!alive->load(std::memory_order_acquire) || !PostMessageW(hwnd, WM_APP_RUNTIME_RESULT, 0, reinterpret_cast<LPARAM>(p))) {
+                delete p;
+            }
+        });
+    }
+
     void StartUpdateCheckAsync(bool show_checking_status) {
         if (show_checking_status) {
             m_lastUpdate.message = L"Checking GitHub Releases...";
@@ -2154,6 +2227,9 @@ private:
     float m_sidebarAnimW = 0.0f;
     std::wstring m_vertTabFilter;
     RuntimeScanReport m_runtimeReport;
+    bool m_runtimeOpInProgress = false;
+    std::string m_settingsCatTarget;
+    uint64_t m_settingsCatSeq = 0;
     NavProgressState m_navAnim{};
     double m_lastLoadAnimSec = 0.0;
     double m_lastTabAnimSec = 0.0;

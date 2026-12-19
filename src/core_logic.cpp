@@ -3031,4 +3031,26 @@ uint32_t ComputeAnimTimerIntervalMs(int monitor_hz, bool high_precision_drag) {
     return 12u;
 }
 
+
+std::string NormalizeSearchEngineId(std::string_view raw, bool has_custom_url) {
+    const std::string low = ToLowerAscii(Trim(raw));
+    if (low == "google" || low == "duckduckgo" || low == "brave" || low == "bing" || low == "startpage") {
+        return low;
+    }
+    if (low == "custom" && has_custom_url) {
+        return "custom";
+    }
+    return "google";
+}
+
+bool IsSafeExternalDownloaderUrl(std::string_view url) {
+    if (url.size() < 10 || url.size() > 4096) return false;
+    const std::string low_scheme = ToLowerAscii(url.substr(0, 8));
+    if (!low_scheme.starts_with("https://") && !low_scheme.starts_with("http://")) return false;
+    for (unsigned char c : url) {
+        if (c < 0x20 || c == 0x7F || c == '"' || c == '`' || c == '\r' || c == '\n') return false;
+    }
+    return true;
+}
+
 } // namespace browsebai

@@ -1,6 +1,9 @@
 #pragma once
 
+#include <cstddef>
+#include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #ifdef _WIN32
@@ -26,13 +29,20 @@ struct RuntimeScanReport {
     int missing_critical_count = 0;
 };
 
-// Pure-logic builders & prompt formatter (tested cross-platform in BrowseBaiTests)
+// Pure-logic builders, validators & formatters (tested cross-platform in BrowseBaiTests)
 RuntimeScanReport BuildRuntimeScanReport(std::vector<RuntimeDependencyItem> items);
 std::string FormatMissingRuntimePrompt(const RuntimeScanReport& report);
+std::string FormatRuntimeVersionTag(std::string_view raw_ver);
+bool IsValidPeExecutablePrefix(const uint8_t* data, size_t len);
+bool IsAcceptableInstallerExitCode(uint32_t exit_code);
+std::string FormatRuntimeDiagnosticsText(const RuntimeScanReport& report,
+                                         std::string_view app_version,
+                                         uint64_t total_ram_mb);
 
 #ifdef _WIN32
 RuntimeScanReport ScanPcRuntimeDependencies();
 bool InstallRuntimeDependencyById(const std::string& dep_id, HWND owner, std::wstring& status_out);
+bool InstallMissingRuntimesNow(const RuntimeScanReport& report, HWND owner, std::wstring& summary_out);
 bool PromptAndInstallMissingRuntimes(const RuntimeScanReport& report, HWND owner, std::wstring& summary_out);
 #endif
 

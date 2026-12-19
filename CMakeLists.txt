@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(BrowseBai VERSION 3.2.2 LANGUAGES CXX)
+project(BrowseBai VERSION 3.2.3 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -23,7 +23,7 @@ add_executable(BrowseBaiTests
 target_include_directories(BrowseBaiTests PRIVATE src)
 if(WIN32)
     target_compile_definitions(BrowseBaiTests PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
-    target_link_libraries(BrowseBaiTests PRIVATE winmm winhttp shell32 advapi32 ole32 user32)
+    target_link_libraries(BrowseBaiTests PRIVATE winmm winhttp shell32 advapi32 ole32 uuid user32 version)
 endif()
 add_test(NAME BrowseBaiPureLogicTests COMMAND BrowseBaiTests)
 

@@ -25,8 +25,10 @@ a{color:var(--accent);text-decoration:none}
 .page-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:14px}
 .page-head h1{font-size:19px;font-weight:700;letter-spacing:-.2px}
 .sub{color:var(--muted);font-size:12px;margin-top:2px}
-.banner{background:#122536;border:1px solid #1e4b6e;color:#bae6fd;border-radius:8px;padding:8px 12px;margin-bottom:12px;font-size:12.5px;display:none}
-.banner.show{display:block}
+.banner{background:#122536;border:1px solid #1e4b6e;color:#bae6fd;border-radius:8px;padding:8px 12px;margin-bottom:12px;font-size:12.5px;display:none;align-items:center;justify-content:space-between;gap:10px}
+.banner.show{display:flex}
+.banner-close{background:transparent;border:none;color:#94a3b8;cursor:pointer;font-size:15px;line-height:1;padding:0 4px;border-radius:4px}
+.banner-close:hover{color:#f8fafc;background:rgba(255,255,255,.08)}
 .card{background:var(--panel);border:1px solid var(--border);border-radius:11px;padding:12px 15px;margin-bottom:12px}
 .card h2{font-size:12.5px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;margin-bottom:8px;color:var(--muted);display:flex;align-items:center;justify-content:space-between;gap:8px}
 .row{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:8px 0;border-top:1px solid rgba(41,53,72,.55)}
@@ -306,14 +308,14 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
       << "<button class='snav' data-cat='system' onclick=\"selectCat('system')\"><span>System &amp; Updates</span><span class='snav-dot'></span></button>"
       << "</aside>"
       << "<main class='set-main'>"
-      << "<div id='banner' class='banner'></div>"
+      << "<div id='banner' class='banner'><span id='banner-txt'></span><button class='banner-close' title='Dismiss' onclick=\"send('dismiss_banner')\">&times;</button></div>"
       << "<div id='set-empty' class='empty' style='display:none'>No settings match your search.</div>"
 
       // 1. GENERAL
       << "<div class='set-pane active' data-pane='general'>"
       << "<section class='card'><h2>Search &amp; Startup</h2>"
       << "<div class='row set-row'><div><div class='row-title'>Default Search Engine</div><div class='row-desc'>Address bar, New Tab, and @yt/@gh/@rd/@w quick search shortcuts</div></div><div id='se-pills' class='pills'></div></div>"
-      << "<div class='row set-row' style='flex-direction:column;align-items:stretch;gap:6px'><div class='row-title'>Custom Search Engine URL (use %s for query)</div><div class='actions'><input id='inp-custom-se' class='inp' placeholder='https://example.com/search?q=%s'><button class='btn primary' onclick=\"send('set_custom_search',document.getElementById('inp-custom-se').value)\">Save URL</button></div></div>"
+      << "<div class='row set-row' style='flex-direction:column;align-items:stretch;gap:6px'><div class='row-title'>Custom Search Engine URL (use %s for query)</div><div class='actions'><input id='inp-custom-se' class='inp' placeholder='https://example.com/search?q=%s' onkeydown=\"if(event.key==='Enter')send('set_custom_search',this.value)\"><button class='btn primary' onclick=\"send('set_custom_search',document.getElementById('inp-custom-se').value)\">Save URL</button></div></div>"
       << "<div class='row set-row'><div><div class='row-title'>Restore Open Tabs on Startup</div><div class='row-desc'>Reopen your previous tabs automatically</div></div><label class='switch'><input id='chk-restore' type='checkbox' onchange=\"send('toggle_restore',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
       << "</section>"
       << "<section class='card'><h2>Browser Defaults</h2>"
@@ -353,7 +355,7 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
       << "<div class='row set-row'><div><div class='row-title'>Hard Discard Sleeping Tabs</div><div class='row-desc'>Stage 2: closes long-sleeping background WebViews to reclaim 100% renderer RAM</div></div><div id='discard-pills' class='pills'></div></div>"
       << "</section>"
       << "<section class='card'><h2>RAM Guard Exceptions (Never Sleep)</h2>"
-      << "<div class='row set-row' style='flex-direction:column;align-items:stretch;gap:6px'><div class='row-title'>Protect active web apps from RAM trimming &amp; tab sleep</div><div class='row-desc'>Sites listed here stay at full memory priority and never auto-suspend (e.g. gemini.google.com)</div><div class='actions'><input id='inp-never-sleep' class='inp' placeholder='e.g. gemini.google.com'><button class='btn primary' onclick=\"const el=document.getElementById('inp-never-sleep');send('add_never_sleep',el.value);el.value=''\">Protect Site</button></div><div class='pills' style='margin-top:4px'><button class='pill' onclick=\"send('add_never_sleep','gemini.google.com')\">+ gemini.google.com</button><button class='pill' onclick=\"send('add_never_sleep','discord.com')\">+ discord.com</button><button class='pill' onclick=\"send('add_never_sleep','music.youtube.com')\">+ music.youtube.com</button></div></div>"
+      << "<div class='row set-row' style='flex-direction:column;align-items:stretch;gap:6px'><div class='row-title'>Protect active web apps from RAM trimming &amp; tab sleep</div><div class='row-desc'>Sites listed here stay at full memory priority and never auto-suspend (e.g. gemini.google.com)</div><div class='actions'><input id='inp-never-sleep' class='inp' placeholder='e.g. gemini.google.com' onkeydown=\"if(event.key==='Enter'&&this.value.trim()){send('add_never_sleep',this.value);this.value='';}\"><button class='btn primary' onclick=\"const el=document.getElementById('inp-never-sleep');send('add_never_sleep',el.value);el.value=''\">Protect Site</button></div><div class='pills' style='margin-top:4px'><button class='pill' onclick=\"send('add_never_sleep','gemini.google.com')\">+ gemini.google.com</button><button class='pill' onclick=\"send('add_never_sleep','discord.com')\">+ discord.com</button><button class='pill' onclick=\"send('add_never_sleep','music.youtube.com')\">+ music.youtube.com</button></div></div>"
       << "<div id='never-sleep-list' class='list'></div>"
       << "</section></div>"
 
@@ -361,6 +363,7 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
       << "<div class='set-pane' data-pane='privacy'>"
       << "<section class='card'><h2>Privacy &amp; Protection</h2>"
       << "<div class='row set-row'><div><div class='row-title'>Built-in Ad &amp; Tracker Shield</div><div class='row-desc'>Blocks third-party ad and telemetry requests natively</div></div><label class='switch'><input id='chk-shield' type='checkbox' onchange=\"send('toggle_shield',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
+      << "<div class='row set-row'><div><div class='row-title'>Cosmetic Ad Element Hiding</div><div class='row-desc'>Collapses empty ad frames and sponsored banners on supported sites</div></div><label class='switch'><input id='chk-cosmetic' type='checkbox' onchange=\"send('toggle_cosmetic',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
       << "<div class='row set-row'><div><div class='row-title'>Strip URL Tracking Parameters</div><div class='row-desc'>Automatically removes utm_*, fbclid, gclid, and si tags on navigation</div></div><label class='switch'><input id='chk-strip-track' type='checkbox' onchange=\"send('toggle_strip_tracking',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
       << "<div class='row set-row'><div><div class='row-title'>Tracking Prevention</div><div class='row-desc'>Native Chromium tracker blocking level</div></div><div id='track-pills' class='pills'></div></div>"
       << "<div class='row set-row'><div><div class='row-title'>Clear Cache &amp; Cookies on Exit</div><div class='row-desc'>Wipes site cookies, cache, and storage on close</div></div><label class='switch'><input id='chk-clear-exit' type='checkbox' onchange=\"send('toggle_clear_exit',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
@@ -368,7 +371,7 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
       << "</section>"
       << "<section class='card'><h2>Ad Shield Rules &amp; Custom Blocklist</h2>"
       << "<div class='row set-row' style='flex-direction:column;align-items:stretch;gap:6px'><div class='row-title'>Add Custom Blocked Domain</div>"
-      << "<div class='input-row'><input id='custom-block-in' type='text' placeholder='e.g. ads.example.com or tracker.net'>"
+      << "<div class='input-row'><input id='custom-block-in' type='text' placeholder='e.g. ads.example.com or tracker.net' onkeydown=\"if(event.key==='Enter'&&this.value.trim()){send('add_custom_block',this.value.trim());this.value='';}\">"
       << "<button class='btn primary' onclick=\"const el=document.getElementById('custom-block-in');if(el&&el.value.trim()){send('add_custom_block',el.value.trim());el.value='';}\">Block Domain</button></div>"
       << "<div id='custom-block-list' style='margin-top:4px'></div></div>"
       << "<div class='row set-row' style='flex-direction:column;align-items:stretch;gap:6px'><div class='row-title'>Paused Sites (Shield Whitelist)</div><div id='whitelist-list'></div></div>"
@@ -382,14 +385,14 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
       << "<div class='row set-row'><div><div class='row-title'>Download Folder</div><div class='row-desc' id='dl-dir-desc'>Windows Default Downloads folder</div></div><div class='actions'><button class='btn primary' onclick=\"send('pick_download_dir')\">Choose Folder...</button><button class='btn' id='btn-reset-dldir' onclick=\"send('reset_download_dir')\">Reset</button></div></div>"
       << "<div class='row set-row'><div><div class='row-title'>Auto-Handoff Downloads to IDM</div><div class='row-desc'>Route downloads to Internet Download Manager when installed</div></div><label class='switch'><input id='chk-idm' type='checkbox' onchange=\"send('toggle_idm',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
       << "<div class='row set-row'><div><div class='row-title'>IDM Minimum File Size</div><div class='row-desc'>Keep small files inside BrowseBai and hand off larger ones</div></div><div id='idm-size-pills' class='pills'></div></div>"
-      << "<div class='row set-row' style='flex-direction:column;align-items:stretch;gap:6px'><div class='row-title'>IDM File Types (comma-separated)</div><div class='actions'><input id='inp-idm-exts' class='inp' placeholder='zip,rar,7z,exe,msi,iso,mp4,mkv,pdf'><button class='btn primary' onclick=\"send('set_idm_exts',document.getElementById('inp-idm-exts').value)\">Save Types</button></div></div>"
+      << "<div class='row set-row' style='flex-direction:column;align-items:stretch;gap:6px'><div class='row-title'>IDM File Types (comma-separated)</div><div class='actions'><input id='inp-idm-exts' class='inp' placeholder='zip,rar,7z,exe,msi,iso,mp4,mkv,pdf' onkeydown=\"if(event.key==='Enter')send('set_idm_exts',this.value)\"><button class='btn primary' onclick=\"send('set_idm_exts',document.getElementById('inp-idm-exts').value)\">Save Types</button></div></div>"
       << "</section></div>"
 
       // 6. SYSTEM & UPDATES
       << "<div class='set-pane' data-pane='system'>"
       << "<section class='card'><h2>PC Runtime &amp; Dependency Health</h2>"
       << "<div class='row set-row'><div><div class='row-title'>Required Windows Files</div><div class='row-desc' id='rt-summary'>Scans WebView2 Evergreen, VC++ x64, Direct2D, and system DLLs</div></div>"
-      << "<div class='actions'><button class='btn' onclick=\"send('rescan_runtime_deps')\">Re-Scan PC</button><button id='btn-install-missing-rt' class='btn primary' style='display:none' onclick=\"send('install_missing_deps')\">Install Missing</button></div></div>"
+      << "<div class='actions'><button class='btn' onclick=\"send('copy_runtime_diag')\">Copy Diagnostics</button><button class='btn' onclick=\"send('rescan_runtime_deps')\">Re-Scan PC</button><button id='btn-install-missing-rt' class='btn primary' style='display:none' onclick=\"send('install_missing_deps')\">Install Missing</button></div></div>"
       << "<div id='rt-dep-list' style='margin-top:4px'></div></section>"
       << "<section class='card'><h2>Updates &amp; About</h2>"
       << "<div class='row set-row'><div><div class='row-title'>Auto-Update on Every Launch</div><div class='row-desc'>Checks GitHub Releases on launch, verifies SHA-256, and restarts</div></div><label class='switch'><input id='chk-autoupd' type='checkbox' onchange=\"send('toggle_autoupdate',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
@@ -412,6 +415,7 @@ const DISCARD_OPTS=[[15,'15m'],[30,'30m'],[60,'60m'],[0,'Off']];
 const TRACK_OPTS=[[0,'Off'],[1,'Basic'],[2,'Balanced'],[3,'Strict']];
 const ACCENT_OPTS=[['cyan','Cyan','#38bdf8'],['neon','Neon','#22d3ee'],['indigo','Indigo','#818cf8'],['emerald','Emerald','#34d399'],['amber','Amber','#fbbf24'],['rose','Rose','#fb7185']];
 let ACTIVE_CAT='general';
+let LAST_CAT_SEQ=0;
 
 function selectCat(cat){
   ACTIVE_CAT=cat;
@@ -440,9 +444,11 @@ function applySettingsFilter(){
   document.querySelectorAll('.set-pane .card').forEach(card=>{
     const rows=card.querySelectorAll('.set-row');
     let cardHits=0;
+    const h2=card.querySelector('h2');
+    const hdrMatch=h2 && (h2.innerText||'').toLowerCase().includes(q);
     if(rows.length){
       rows.forEach(r=>{
-        const m=(r.innerText||'').toLowerCase().includes(q);
+        const m=hdrMatch || (r.innerText||'').toLowerCase().includes(q);
         r.classList.toggle('hidden',!m);
         if(m){cardHits++;shown++;}
       });
@@ -457,7 +463,9 @@ function applySettingsFilter(){
 
 function render(){
   const b=document.getElementById('banner');
-  if(STATE.banner_notice){b.textContent=STATE.banner_notice;b.classList.add('show');}else{b.classList.remove('show');}
+  const bt=document.getElementById('banner-txt');
+  if(STATE.banner_notice){if(bt)bt.textContent=STATE.banner_notice;else b.textContent=STATE.banner_notice;b.classList.add('show');}else{b.classList.remove('show');}
+  if((STATE.settings_cat_seq||0)>LAST_CAT_SEQ && STATE.settings_cat_target){LAST_CAT_SEQ=STATE.settings_cat_seq;selectCat(STATE.settings_cat_target);}
   document.getElementById('se-pills').innerHTML=ENGINES.map(([id,lbl])=>`<button class="pill ${STATE.search_engine===id?'active':''}" onclick="send('set_search','${id}')">${lbl}</button>`).join('');
   const mmEl=document.getElementById('mem-mode-pills'); if(mmEl) mmEl.innerHTML=MEM_MODES.map(([id,lbl])=>`<button class="pill ${(STATE.memory_mode||'balanced')===id?'active':''}" onclick="send('set_memory_mode','${id}')">${lbl}</button>`).join('');
   document.getElementById('ram-pills').innerHTML=RAM_OPTS.map(([m,lbl])=>`<button class="pill ${STATE.idle_suspend_minutes===m?'active':''}" onclick="send('set_suspend','${m}')">${lbl}</button>`).join('');
@@ -474,6 +482,7 @@ function render(){
   if(rEl) rEl.textContent=`Total RAM: ${STATE.total_ram_mb||0} MB  ·  ${activeTabs} active  ·  ${STATE.suspended_tabs||0} sleeping  ·  ${STATE.discarded_tabs||0} hard-discarded`;
   document.getElementById('track-pills').innerHTML=TRACK_OPTS.map(([lvl,lbl])=>`<button class="pill ${STATE.tracking_prevention_level===lvl?'active':''}" onclick="send('set_tracking','${lvl}')">${lbl}</button>`).join('');
   document.getElementById('chk-shield').checked=!!STATE.ad_shield_enabled;
+  const cosEl=document.getElementById('chk-cosmetic'); if(cosEl) cosEl.checked=!!STATE.cosmetic_hiding_enabled;
   const stEl=document.getElementById('chk-strip-track'); if(stEl) stEl.checked=!!STATE.strip_tracking_params;
   const cseEl=document.getElementById('inp-custom-se'); if(cseEl && document.activeElement!==cseEl) cseEl.value=STATE.custom_search_url||'';
   const nsEl=document.getElementById('never-sleep-list');
@@ -505,7 +514,7 @@ function render(){
   if(rtList){
     const deps=STATE.runtime_deps||[];
     const miss=deps.filter(d=>!d.installed);
-    if(rtSum) rtSum.textContent=miss.length?(miss.length+' missing file(s) detected on this PC'):('All '+deps.length+' required PC runtime files verified');
+    if(rtSum) rtSum.textContent=!deps.length?'Scanning PC runtime & storage health...':(miss.length?(miss.length+' issue(s) detected on this PC'):('All '+deps.length+' required PC runtime & storage checks verified'));
     if(rtBtn) rtBtn.style.display=miss.length?'inline-block':'none';
     rtList.innerHTML=deps.map(d=>`<div class='row set-row' style='padding:6px 0'><div><div class='row-title'>${esc(d.name)} <span class='badge ${d.installed?'ok':'warn'}'>${d.installed?'Installed':'Missing'}</span></div><div class='row-desc'>${esc(d.detail)}</div></div>${(!d.installed&&d.can_install)?`<button class='btn primary' onclick="send('install_runtime_dep','${escJsAttr(d.id)}')">Install</button>`:''}</div>`).join('');
   }
@@ -527,6 +536,7 @@ function render(){
   const sq=document.getElementById('set-q');
   if(sq && sq.value.trim()) applySettingsFilter();
 }
+window.__bbSelectCat=selectCat;
 render();
 </script></body></html>)JS";
     return h.str();
@@ -808,6 +818,8 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
     j.append(",\"update_percent\":"); j.append(std::to_string(snap.update_percent));
     j.append(",\"latest_tag\":"); append_str(snap.latest_tag);
     j.append(",\"banner_notice\":"); append_str(snap.banner_notice);
+    j.append(",\"settings_cat_target\":"); append_str(snap.settings_cat_target);
+    j.append(",\"settings_cat_seq\":"); append_u64(snap.settings_cat_seq);
 
     j.append(",\"quick_links\":[");
     for (size_t i = 0; i < snap.quick_links.size(); ++i) {

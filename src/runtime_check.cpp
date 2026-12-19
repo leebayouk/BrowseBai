@@ -2,6 +2,7 @@
 #include "core_logic.hpp"
 
 #include <algorithm>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -10,6 +11,7 @@
 #include <windows.h>
 #include <objbase.h>
 #include <shellapi.h>
+#include <shlobj.h>
 #include <winhttp.h>
 #endif
 
@@ -57,6 +59,37 @@ std::string FormatMissingRuntimePrompt(const RuntimeScanReport& report) {
     return oss.str();
 }
 
+std::string FormatRuntimeVersionTag(std::string_view raw_ver) {
+    std::string trimmed = Trim(raw_ver);
+    while (!trimmed.empty() && (trimmed.front() == 'v' || trimmed.front() == 'V')) {
+        trimmed.erase(trimmed.begin());
+    }
+    if (trimmed.empty() || trimmed == "0.0.0.0") return {};
+    return "v" + trimmed;
+}
+
+bool IsValidPeExecutablePrefix(const uint8_t* data, size_t len) {
+    return data != nullptr && len >= 2 && data[0] == 'M' && data[1] == 'Z';
+}
+
+bool IsAcceptableInstallerExitCode(uint32_t exit_code) {
+    return exit_code == 0u || exit_code == 3010u || exit_code == 1641u;
+}
+
+std::string FormatRuntimeDiagnosticsText(const RuntimeScanReport& report,
+                                         std::string_view app_version,
+                                         uint64_t total_ram_mb) {
+    std::ostringstream oss;
+    oss << "BrowseBai " << FormatRuntimeVersionTag(app_version) << " - PC Runtime & Dependency Health\n";
+    oss << "Status: " << (report.all_ok ? "All Checks Passed" : (std::to_string(report.missing_count) + " issue(s) found"))
+        << " | Working Set: " << total_ram_mb << " MB\n";
+    for (const auto& it : report.items) {
+        oss << " - [" << (it.installed ? "OK" : (it.critical ? "MISSING" : "WARN")) << "] "
+            << it.name << ": " << it.detail << "\n";
+    }
+    return oss.str();
+}
+
 #ifdef _WIN32
 namespace {
 
@@ -85,6 +118,26 @@ bool FileExistsInSearchPath(const wchar_t* filename) {
     return SearchPathW(nullptr, filename, nullptr, MAX_PATH, buf, nullptr) != 0;
 }
 
+std::string ReadPeFileVersion(const std::filesystem::path& file_path) {
+    DWORD handle = 0;
+    const DWORD sz = GetFileVersionInfoSizeW(file_path.c_str(), &handle);
+    if (sz == 0 || sz > 262144u) return {};
+    std::vector<uint8_t> buf(sz);
+    if (!GetFileVersionInfoW(file_path.c_str(), 0, sz, buf.data())) return {};
+    VS_FIXEDFILEINFO* ffi = nullptr;
+    UINT len = 0;
+    if (!VerQueryValueW(buf.data(), L"\\", reinterpret_cast<void**>(&ffi), &len) || !ffi || len < sizeof(VS_FIXEDFILEINFO)) {
+        return {};
+    }
+    char out[64];
+    std::snprintf(out, sizeof(out), "%u.%u.%u.%u",
+                  static_cast<unsigned>(HIWORD(ffi->dwFileVersionMS)),
+                  static_cast<unsigned>(LOWORD(ffi->dwFileVersionMS)),
+                  static_cast<unsigned>(HIWORD(ffi->dwFileVersionLS)),
+                  static_cast<unsigned>(LOWORD(ffi->dwFileVersionLS)));
+    return FormatRuntimeVersionTag(out);
+}
+
 std::wstring ReadRegStringValue(HKEY root, const wchar_t* subkey, const wchar_t* value_name) {
     HKEY hKey = nullptr;
     if (RegOpenKeyExW(root, subkey, 0, KEY_READ, &hKey) != ERROR_SUCCESS || !hKey) return {};
@@ -94,6 +147,7 @@ std::wstring ReadRegStringValue(HKEY root, const wchar_t* subkey, const wchar_t*
     std::wstring out;
     if (RegQueryValueExW(hKey, value_name, nullptr, &type, reinterpret_cast<LPBYTE>(buf), &cb) == ERROR_SUCCESS &&
         (type == REG_SZ || type == REG_EXPAND_SZ)) {
+        buf[255] = L'\0';
         out = buf;
     }
     RegCloseKey(hKey);
@@ -115,8 +169,13 @@ DWORD ReadRegDwordValue(HKEY root, const wchar_t* subkey, const wchar_t* value_n
 }
 
 std::wstring DetectWebView2EvergreenVersion() {
-    // Method 1: Query official WebView2Loader.dll dynamically if present
-    HMODULE hLoader = LoadLibraryW(L"WebView2Loader.dll");
+    // Method 1: Prefer already-loaded WebView2Loader.dll to avoid LoadLibrary/FreeLibrary churn
+    HMODULE hLoader = GetModuleHandleW(L"WebView2Loader.dll");
+    bool loaded_here = false;
+    if (!hLoader) {
+        hLoader = LoadLibraryW(L"WebView2Loader.dll");
+        loaded_here = (hLoader != nullptr);
+    }
     if (hLoader) {
         using GetVerFn = HRESULT(STDAPICALLTYPE*)(PCWSTR, LPWSTR*);
         auto fn = reinterpret_cast<GetVerFn>(GetProcAddress(hLoader, "GetAvailableCoreWebView2BrowserVersionString"));
@@ -125,12 +184,12 @@ std::wstring DetectWebView2EvergreenVersion() {
             if (SUCCEEDED(fn(nullptr, &ver_raw)) && ver_raw && ver_raw[0]) {
                 std::wstring ver(ver_raw);
                 CoTaskMemFree(ver_raw);
-                FreeLibrary(hLoader);
+                if (loaded_here) FreeLibrary(hLoader);
                 if (ver != L"0.0.0.0") return ver;
             }
             if (ver_raw) CoTaskMemFree(ver_raw);
         }
-        FreeLibrary(hLoader);
+        if (loaded_here) FreeLibrary(hLoader);
     }
 
     // Method 2: Check standard EdgeUpdate Evergreen Runtime registry keys (HKLM WOW6432Node, HKLM, HKCU)
@@ -150,6 +209,42 @@ std::wstring DetectWebView2EvergreenVersion() {
     return {};
 }
 
+bool CheckProfileStorageWritable(std::string& detail_out) {
+    PWSTR local_app = nullptr;
+    std::filesystem::path base_dir;
+    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &local_app)) && local_app) {
+        base_dir = std::filesystem::path(local_app) / L"BrowseBai";
+        CoTaskMemFree(local_app);
+    } else {
+        wchar_t tmp[MAX_PATH]{};
+        GetTempPathW(MAX_PATH, tmp);
+        base_dir = std::filesystem::path(tmp) / L"BrowseBai";
+    }
+    std::error_code ec;
+    std::filesystem::create_directories(base_dir, ec);
+    if (ec) {
+        detail_out = "Cannot create %LocalAppData%\\BrowseBai (check folder permissions / antivirus)";
+        return false;
+    }
+    const auto probe = base_dir / (L".rw_probe_" + std::to_wstring(GetCurrentProcessId()) + L".tmp");
+    bool ok = false;
+    {
+        std::ofstream out(probe, std::ios::binary | std::ios::trunc);
+        if (out.is_open()) {
+            out.write("ok", 2);
+            out.flush();
+            ok = out.good();
+        }
+    }
+    std::filesystem::remove(probe, ec);
+    if (ok) {
+        detail_out = "Writable (%LocalAppData%\\BrowseBai)";
+        return true;
+    }
+    detail_out = "Write access blocked on %LocalAppData%\\BrowseBai (Controlled Folder Access?)";
+    return false;
+}
+
 struct ScopedWinHttpHandle {
     HINTERNET h = nullptr;
     explicit ScopedWinHttpHandle(HINTERNET handle = nullptr) : h(handle) {}
@@ -167,12 +262,12 @@ bool DownloadUrlToFile(const std::wstring& url, const std::filesystem::path& des
     uc.dwHostNameLength = 256;
     uc.lpszUrlPath = path;
     uc.dwUrlPathLength = 2048;
-    if (!WinHttpCrackUrl(url.c_str(), 0, 0, &uc)) return false;
+    if (!WinHttpCrackUrl(url.c_str(), 0, 0, &uc) || uc.nScheme != INTERNET_SCHEME_HTTPS) return false;
 
-    ScopedWinHttpHandle hSession(WinHttpOpen(L"BrowseBai-RuntimeCheck/2.0", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+    ScopedWinHttpHandle hSession(WinHttpOpen(L"BrowseBai-RuntimeCheck/3.2", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
                                              WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0));
     if (!hSession.h) {
-        hSession.h = WinHttpOpen(L"BrowseBai-RuntimeCheck/2.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+        hSession.h = WinHttpOpen(L"BrowseBai-RuntimeCheck/3.2", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
                                  WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     }
     if (!hSession.h) return false;
@@ -181,12 +276,11 @@ bool DownloadUrlToFile(const std::wstring& url, const std::filesystem::path& des
     ScopedWinHttpHandle hConnect(WinHttpConnect(hSession.h, host, uc.nPort, 0));
     if (!hConnect.h) return false;
 
-    const DWORD flags = (uc.nScheme == INTERNET_SCHEME_HTTPS) ? WINHTTP_FLAG_SECURE : 0;
     ScopedWinHttpHandle hRequest(WinHttpOpenRequest(hConnect.h, L"GET", path[0] ? path : L"/", nullptr,
-                                                    WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, flags));
+                                                    WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE));
     if (!hRequest.h) return false;
 
-    DWORD redirect = WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS;
+    DWORD redirect = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
     WinHttpSetOption(hRequest.h, WINHTTP_OPTION_REDIRECT_POLICY, &redirect, sizeof(redirect));
 
     if (!WinHttpSendRequest(hRequest.h, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
@@ -202,25 +296,45 @@ bool DownloadUrlToFile(const std::wstring& url, const std::filesystem::path& des
 
     std::error_code ec;
     std::filesystem::create_directories(dest_path.parent_path(), ec);
-    std::ofstream out(dest_path, std::ios::binary | std::ios::trunc);
-    if (!out) return false;
-
-    char buf[32768];
-    DWORD avail = 0;
+    const auto part_path = dest_path.wstring() + L".part";
+    uint8_t magic[2]{0, 0};
     size_t total = 0;
-    while (WinHttpQueryDataAvailable(hRequest.h, &avail) && avail > 0) {
-        DWORD to_read = std::min<DWORD>(avail, static_cast<DWORD>(sizeof(buf)));
-        DWORD got = 0;
-        if (!WinHttpReadData(hRequest.h, buf, to_read, &got) || got == 0) break;
-        out.write(buf, static_cast<std::streamsize>(got));
-        total += got;
+    bool write_ok = false;
+    {
+        std::ofstream out(part_path, std::ios::binary | std::ios::trunc);
+        if (!out) return false;
+
+        char buf[32768];
+        DWORD avail = 0;
+        while (WinHttpQueryDataAvailable(hRequest.h, &avail) && avail > 0) {
+            DWORD to_read = std::min<DWORD>(avail, static_cast<DWORD>(sizeof(buf)));
+            DWORD got = 0;
+            if (!WinHttpReadData(hRequest.h, buf, to_read, &got) || got == 0) break;
+            if (total == 0 && got >= 2) {
+                magic[0] = static_cast<uint8_t>(buf[0]);
+                magic[1] = static_cast<uint8_t>(buf[1]);
+            } else if (total == 1 && got >= 1) {
+                magic[1] = static_cast<uint8_t>(buf[0]);
+            }
+            out.write(buf, static_cast<std::streamsize>(got));
+            total += got;
+        }
+        out.flush();
+        write_ok = out.good();
     }
-    out.flush();
-    out.close();
-    return total > 10240;
+    if (!write_ok || total <= 10240u || !IsValidPeExecutablePrefix(magic, 2)) {
+        std::filesystem::remove(part_path, ec);
+        return false;
+    }
+    if (!MoveFileExW(part_path.c_str(), dest_path.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+        std::filesystem::remove(part_path, ec);
+        return false;
+    }
+    return true;
 }
 
-bool LaunchInstallerElevated(const std::filesystem::path& exe_path, const wchar_t* args, HWND owner) {
+bool LaunchInstallerElevated(const std::filesystem::path& exe_path, const wchar_t* args, HWND owner, DWORD& out_exit_code) {
+    out_exit_code = ERROR_GEN_FAILURE;
     SHELLEXECUTEINFOW sei{};
     sei.cbSize = sizeof(sei);
     sei.fMask = SEE_MASK_NOCLOSEPROCESS;
@@ -229,11 +343,21 @@ bool LaunchInstallerElevated(const std::filesystem::path& exe_path, const wchar_
     sei.lpFile = exe_path.c_str();
     sei.lpParameters = args;
     sei.nShow = SW_SHOWNORMAL;
-    if (!ShellExecuteExW(&sei)) return false;
-    if (sei.hProcess) {
-        WaitForSingleObject(sei.hProcess, 180000);
-        CloseHandle(sei.hProcess);
+    if (!ShellExecuteExW(&sei)) {
+        out_exit_code = GetLastError();
+        return false;
     }
+    if (sei.hProcess) {
+        const DWORD wait_rc = WaitForSingleObject(sei.hProcess, 180000);
+        if (wait_rc == WAIT_OBJECT_0) {
+            GetExitCodeProcess(sei.hProcess, &out_exit_code);
+        } else {
+            out_exit_code = WAIT_TIMEOUT;
+        }
+        CloseHandle(sei.hProcess);
+        return IsAcceptableInstallerExitCode(out_exit_code);
+    }
+    out_exit_code = 0;
     return true;
 }
 
@@ -241,6 +365,7 @@ bool LaunchInstallerElevated(const std::filesystem::path& exe_path, const wchar_
 
 RuntimeScanReport ScanPcRuntimeDependencies() {
     std::vector<RuntimeDependencyItem> items;
+    items.reserve(6);
 
     // 1. Microsoft Edge WebView2 Evergreen Runtime
     {
@@ -251,9 +376,10 @@ RuntimeScanReport ScanPcRuntimeDependencies() {
         it.fallback_page_url = kWebView2DownloadPageUrl;
         it.critical = true;
         const std::wstring ver = DetectWebView2EvergreenVersion();
-        if (!ver.empty()) {
+        const std::string tag = FormatRuntimeVersionTag(RtWideToUtf8(ver));
+        if (!tag.empty()) {
             it.installed = true;
-            it.detail = "Installed (v" + RtWideToUtf8(ver) + ")";
+            it.detail = "Installed (" + tag + ")";
         } else {
             it.installed = false;
             it.detail = "Missing - required to render websites";
@@ -261,7 +387,7 @@ RuntimeScanReport ScanPcRuntimeDependencies() {
         items.push_back(std::move(it));
     }
 
-    // 2. WebView2Loader.dll beside BrowseBai.exe
+    // 2. WebView2Loader.dll beside BrowseBai.exe (with file size & PE version verification)
     {
         RuntimeDependencyItem it;
         it.id = "webview2_loader";
@@ -272,9 +398,21 @@ RuntimeScanReport ScanPcRuntimeDependencies() {
         GetModuleFileNameW(nullptr, exe_buf, MAX_PATH);
         const auto beside = std::filesystem::path(exe_buf).parent_path() / L"WebView2Loader.dll";
         std::error_code ec;
-        const bool ok = std::filesystem::exists(beside, ec) || FileExistsInSearchPath(L"WebView2Loader.dll");
-        it.installed = ok;
-        it.detail = ok ? "Found next to BrowseBai.exe" : "Missing - re-extract the BrowseBai release ZIP";
+        const bool beside_ok = std::filesystem::exists(beside, ec) && !ec && std::filesystem::file_size(beside, ec) > 16384u && !ec;
+        wchar_t path_buf[MAX_PATH]{};
+        const bool path_ok = !beside_ok && (SearchPathW(nullptr, L"WebView2Loader.dll", nullptr, MAX_PATH, path_buf, nullptr) != 0);
+        it.installed = beside_ok || path_ok;
+        if (beside_ok) {
+            const std::string ver_tag = ReadPeFileVersion(beside);
+            it.detail = ver_tag.empty() ? "Found next to BrowseBai.exe"
+                                        : ("Found next to BrowseBai.exe (" + ver_tag + ")");
+        } else if (path_ok) {
+            const std::string ver_tag = ReadPeFileVersion(path_buf);
+            it.detail = ver_tag.empty() ? "Found in Windows PATH"
+                                        : ("Found in Windows PATH (" + ver_tag + ")");
+        } else {
+            it.detail = "Missing or incomplete - re-extract the BrowseBai release ZIP";
+        }
         items.push_back(std::move(it));
     }
 
@@ -289,29 +427,43 @@ RuntimeScanReport ScanPcRuntimeDependencies() {
         const bool dlls_ok = FileExistsInSearchPath(L"vcruntime140.dll") &&
                              FileExistsInSearchPath(L"vcruntime140_1.dll") &&
                              FileExistsInSearchPath(L"msvcp140.dll");
-        const DWORD reg_inst = ReadRegDwordValue(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\VisualStudio\\14.0\\VC\\Runtimes\\x64", L"Installed", 0);
-        const std::wstring reg_ver = ReadRegStringValue(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\VisualStudio\\14.0\\VC\\Runtimes\\x64", L"Version");
+        DWORD reg_inst = ReadRegDwordValue(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\VisualStudio\\14.0\\VC\\Runtimes\\x64", L"Installed", 0);
+        std::wstring reg_ver = ReadRegStringValue(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\VisualStudio\\14.0\\VC\\Runtimes\\x64", L"Version");
+        if (reg_ver.empty()) {
+            reg_inst = reg_inst ? reg_inst : ReadRegDwordValue(HKEY_LOCAL_MACHINE, L"SOFTWARE\\WOW6432Node\\Microsoft\\VisualStudio\\14.0\\VC\\Runtimes\\x64", L"Installed", 0);
+            reg_ver = ReadRegStringValue(HKEY_LOCAL_MACHINE, L"SOFTWARE\\WOW6432Node\\Microsoft\\VisualStudio\\14.0\\VC\\Runtimes\\x64", L"Version");
+        }
+        const std::string ver_tag = FormatRuntimeVersionTag(RtWideToUtf8(reg_ver));
         it.installed = dlls_ok;
         if (dlls_ok) {
-            it.detail = !reg_ver.empty() ? ("Installed (" + RtWideToUtf8(reg_ver) + ")")
-                                         : (reg_inst ? "Installed (x64)" : "Core DLLs found in System32");
+            it.detail = !ver_tag.empty() ? ("Installed (" + ver_tag + ")")
+                                         : (reg_inst ? "Installed (x64)" : "Core x64 DLLs found in System32");
         } else {
             it.detail = "Missing vcruntime140 / msvcp140 x64 DLLs";
         }
         items.push_back(std::move(it));
     }
 
-    // 4. Direct2D, DirectWrite & Windows Imaging Component (WIC)
+    // 4. Direct3D 11, DirectComposition, Direct2D, DirectWrite & WIC
     {
         RuntimeDependencyItem it;
         it.id = "d2d_dwrite";
-        it.name = "Direct2D, DirectWrite & WIC";
+        it.name = "Direct3D 11, DirectComposition & Direct2D";
         it.critical = true;
-        const bool ok = FileExistsInSearchPath(L"d2d1.dll") &&
-                        FileExistsInSearchPath(L"dwrite.dll") &&
-                        FileExistsInSearchPath(L"windowscodecs.dll");
-        it.installed = ok;
-        it.detail = ok ? "Available (Hardware UI ready)" : "Missing system graphics DLLs (d2d1 / dwrite / windowscodecs)";
+        const bool d2d_ok = FileExistsInSearchPath(L"d2d1.dll") &&
+                            FileExistsInSearchPath(L"dwrite.dll") &&
+                            FileExistsInSearchPath(L"windowscodecs.dll");
+        const bool dcomp_ok = FileExistsInSearchPath(L"d3d11.dll") &&
+                              FileExistsInSearchPath(L"dxgi.dll") &&
+                              FileExistsInSearchPath(L"dcomp.dll");
+        it.installed = d2d_ok;
+        if (d2d_ok && dcomp_ok) {
+            it.detail = "Hardware UI ready (D3D11 + DirectComposition Flip Model)";
+        } else if (d2d_ok) {
+            it.detail = "Hardware UI ready (Direct2D fallback; DirectComposition unavailable)";
+        } else {
+            it.detail = "Missing system graphics DLLs (d2d1 / dwrite / windowscodecs)";
+        }
         items.push_back(std::move(it));
     }
 
@@ -327,6 +479,18 @@ RuntimeScanReport ScanPcRuntimeDependencies() {
         items.push_back(std::move(it));
     }
 
+    // 6. Profile & Local Cache Storage writability
+    {
+        RuntimeDependencyItem it;
+        it.id = "profile_storage";
+        it.name = "Profile & Local Cache Storage";
+        it.critical = true;
+        std::string detail;
+        it.installed = CheckProfileStorageWritable(detail);
+        it.detail = std::move(detail);
+        items.push_back(std::move(it));
+    }
+
     return BuildRuntimeScanReport(std::move(items));
 }
 
@@ -334,25 +498,46 @@ bool InstallRuntimeDependencyById(const std::string& dep_id, HWND owner, std::ws
     wchar_t tmp_dir[MAX_PATH]{};
     GetTempPathW(MAX_PATH, tmp_dir);
     const auto deps_dir = std::filesystem::path(tmp_dir) / L"BrowseBaiDeps";
+    std::error_code ec;
 
     if (dep_id == "webview2") {
         const auto installer = deps_dir / L"MicrosoftEdgeWebview2Setup.exe";
-        if (DownloadUrlToFile(RtUtf8ToWide(kWebView2BootstrapperUrl), installer) &&
-            LaunchInstallerElevated(installer, L"/install", owner)) {
-            status_out = L"Ran Microsoft Edge WebView2 Evergreen installer. Re-scanning PC...";
-            return true;
+        if (DownloadUrlToFile(RtUtf8ToWide(kWebView2BootstrapperUrl), installer)) {
+            DWORD exit_code = 0;
+            const bool ok = LaunchInstallerElevated(installer, L"/install", owner, exit_code);
+            std::filesystem::remove(installer, ec);
+            if (ok) {
+                status_out = (exit_code == 3010u || exit_code == 1641u)
+                    ? L"Microsoft Edge WebView2 installed (restart PC if prompted)."
+                    : L"Microsoft Edge WebView2 Evergreen installed and verified.";
+                return true;
+            }
+            if (exit_code == ERROR_CANCELLED) {
+                status_out = L"WebView2 installation was cancelled at the UAC prompt.";
+                return false;
+            }
         }
         ShellExecuteW(owner, L"open", RtUtf8ToWide(kWebView2DownloadPageUrl).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-        status_out = L"Opened Microsoft Edge WebView2 Standalone download page in your browser.";
+        status_out = L"Opened Microsoft Edge WebView2 official download page in your browser.";
         return false;
     }
 
     if (dep_id == "vcpp_x64") {
         const auto installer = deps_dir / L"vc_redist.x64.exe";
-        if (DownloadUrlToFile(RtUtf8ToWide(kVcRedistX64Url), installer) &&
-            LaunchInstallerElevated(installer, L"/install /passive /norestart", owner)) {
-            status_out = L"Ran Visual C++ v14 Redistributable (x64) installer. Re-scanning PC...";
-            return true;
+        if (DownloadUrlToFile(RtUtf8ToWide(kVcRedistX64Url), installer)) {
+            DWORD exit_code = 0;
+            const bool ok = LaunchInstallerElevated(installer, L"/install /passive /norestart", owner, exit_code);
+            std::filesystem::remove(installer, ec);
+            if (ok) {
+                status_out = (exit_code == 3010u || exit_code == 1641u)
+                    ? L"Visual C++ v14 (x64) installed (reboot recommended to finalize)."
+                    : L"Visual C++ v14 Redistributable (x64) installed and verified.";
+                return true;
+            }
+            if (exit_code == ERROR_CANCELLED) {
+                status_out = L"Visual C++ installation was cancelled at the UAC prompt.";
+                return false;
+            }
         }
         ShellExecuteW(owner, L"open", RtUtf8ToWide(kVcRedistX64Url).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
         status_out = L"Opened official Visual C++ x64 Redistributable download link.";
@@ -369,19 +554,11 @@ bool InstallRuntimeDependencyById(const std::string& dep_id, HWND owner, std::ws
     return false;
 }
 
-bool PromptAndInstallMissingRuntimes(const RuntimeScanReport& report, HWND owner, std::wstring& summary_out) {
+bool InstallMissingRuntimesNow(const RuntimeScanReport& report, HWND owner, std::wstring& summary_out) {
     if (report.all_ok) {
         summary_out = L"All required PC runtime files are installed.";
         return true;
     }
-    const std::wstring prompt = RtUtf8ToWide(FormatMissingRuntimePrompt(report));
-    const int choice = MessageBoxW(owner, prompt.c_str(), L"BrowseBai - Missing PC Runtime Files",
-                                   MB_YESNO | MB_ICONWARNING | MB_SETFOREGROUND);
-    if (choice != IDYES) {
-        summary_out = L"Skipped runtime installation. You can install missing files anytime from Settings.";
-        return false;
-    }
-
     int attempted = 0;
     std::wstring last_msg;
     for (const auto& item : report.items) {
@@ -403,6 +580,21 @@ bool PromptAndInstallMissingRuntimes(const RuntimeScanReport& report, HWND owner
     }
     summary_out = last_msg.empty() ? L"Finished installer step. Restart BrowseBai if needed." : last_msg;
     return false;
+}
+
+bool PromptAndInstallMissingRuntimes(const RuntimeScanReport& report, HWND owner, std::wstring& summary_out) {
+    if (report.all_ok) {
+        summary_out = L"All required PC runtime files are installed.";
+        return true;
+    }
+    const std::wstring prompt = RtUtf8ToWide(FormatMissingRuntimePrompt(report));
+    const int choice = MessageBoxW(owner, prompt.c_str(), L"BrowseBai - Missing PC Runtime Files",
+                                   MB_YESNO | MB_ICONWARNING | MB_SETFOREGROUND);
+    if (choice != IDYES) {
+        summary_out = L"Skipped runtime installation. You can install missing files anytime from Settings.";
+        return false;
+    }
+    return InstallMissingRuntimesNow(report, owner, summary_out);
 }
 #endif
 

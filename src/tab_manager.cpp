@@ -41,20 +41,44 @@ void CopyTextToClipboard(HWND owner, const std::wstring& text) {
     CloseClipboard();
 }
 
-bool TryHandoffToExternalDownloader(const std::wstring& url) {
+std::wstring FindIdmExePath() {
+    std::error_code ec;
+    auto try_reg = [&](HKEY root, const wchar_t* subkey, const wchar_t* val_name) -> std::wstring {
+        HKEY hk = nullptr;
+        if (RegOpenKeyExW(root, subkey, 0, KEY_READ, &hk) != ERROR_SUCCESS || !hk) return {};
+        wchar_t buf[MAX_PATH]{};
+        DWORD cb = sizeof(buf);
+        DWORD type = 0;
+        std::wstring out;
+        if (RegQueryValueExW(hk, val_name, nullptr, &type, reinterpret_cast<LPBYTE>(buf), &cb) == ERROR_SUCCESS &&
+            (type == REG_SZ || type == REG_EXPAND_SZ)) {
+            buf[MAX_PATH - 1] = L'\0';
+            out = buf;
+        }
+        RegCloseKey(hk);
+        if (!out.empty() && std::filesystem::exists(out, ec)) return out;
+        return {};
+    };
+    if (auto p = try_reg(HKEY_CURRENT_USER, L"Software\\DownloadManager", L"ExePath"); !p.empty()) return p;
+    if (auto p = try_reg(HKEY_LOCAL_MACHINE, L"SOFTWARE\\WOW6432Node\\Internet Download Manager", L"ExePath"); !p.empty()) return p;
+    if (auto p = try_reg(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Internet Download Manager", L"ExePath"); !p.empty()) return p;
     static constexpr const wchar_t* kIdmPaths[] = {
         L"C:\\Program Files (x86)\\Internet Download Manager\\IDMan.exe",
         L"C:\\Program Files\\Internet Download Manager\\IDMan.exe",
     };
-    std::error_code ec;
     for (const wchar_t* exe : kIdmPaths) {
-        if (std::filesystem::exists(exe, ec)) {
-            std::wstring args = L"/d \"" + url + L"\"";
-            HINSTANCE res = ShellExecuteW(nullptr, L"open", exe, args.c_str(), nullptr, SW_SHOWNORMAL);
-            return reinterpret_cast<INT_PTR>(res) > 32;
-        }
+        if (std::filesystem::exists(exe, ec)) return exe;
     }
-    return false;
+    return {};
+}
+
+bool TryHandoffToExternalDownloader(const std::wstring& url) {
+    if (!IsSafeExternalDownloaderUrl(WideToUtf8(url))) return false;
+    const std::wstring exe = FindIdmExePath();
+    if (exe.empty()) return false;
+    std::wstring args = L"/d \"" + url + L"\"";
+    HINSTANCE res = ShellExecuteW(nullptr, L"open", exe.c_str(), args.c_str(), nullptr, SW_SHOWNORMAL);
+    return reinterpret_cast<INT_PTR>(res) > 32;
 }
 
 

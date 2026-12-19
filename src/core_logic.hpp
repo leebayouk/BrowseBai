@@ -382,5 +382,7 @@ bool DeserializeFaviconBbic(const std::vector<uint8_t>& bytes, uint32_t& out_w, 
 inline constexpr size_t kMaxFaviconCacheFiles = 256;
 bool ShouldPruneFaviconCache(size_t current_files, size_t max_files = kMaxFaviconCacheFiles);
 uint32_t ComputeAnimTimerIntervalMs(int monitor_hz, bool high_precision_drag = false);
+std::string NormalizeSearchEngineId(std::string_view raw, bool has_custom_url);
+bool IsSafeExternalDownloaderUrl(std::string_view url);
 
 } // namespace browsebai

@@ -118,6 +118,8 @@ UiPageSnapshot BrowserWindow::BuildSnapshot() const {
     }
     s.latest_tag = m_lastUpdate.latest_tag;
     s.banner_notice = WideToUtf8(m_bannerNotice);
+    s.settings_cat_target = m_settingsCatTarget;
+    s.settings_cat_seq = m_settingsCatSeq;
     if (const auto* tab = m_tabs ? m_tabs->ActiveTab() : nullptr) {
         s.active_bookmarked = m_tabs->IsActiveTabBookmarked();
         s.active_bookmarkable = (!tab->is_internal_page && !tab->is_native_start && !tab->url.empty());
@@ -154,6 +156,7 @@ void BrowserWindow::HandleInternalUiAction(const std::string& action, const std:
     if (action == "open_internal") {
         const std::wstring target = Utf8ToWide(value);
         if (target == kExtensionsUrlW) RefreshExtensionsAndMaybeDetect(false);
+        if (target == kSettingsUrlW || target == kTasksUrlW) RefreshCachedRamMb();
         m_tabs->OpenOrFocusInternalTab(target);
         return;
     }
@@ -257,9 +260,15 @@ void BrowserWindow::HandleInternalUiAction(const std::string& action, const std:
         return;
     }
     if (action == "set_search") {
-        m_config.search_engine = value;
+        if (ToLowerAscii(Trim(value)) == "custom" && m_config.custom_search_url.empty()) {
+            m_bannerNotice = L"Enter and save a Custom Search Engine URL (with %s) below first.";
+            ShowToast(m_bannerNotice);
+            m_tabs->PushSnapshotToInternalTabs();
+            return;
+        }
+        m_config.search_engine = NormalizeSearchEngineId(value, !m_config.custom_search_url.empty());
         ScheduleConfigSave();
-        m_bannerNotice = L"Search engine updated to " + Utf8ToWide(std::string(GetSearchEngineName(value))) + L".";
+        m_bannerNotice = L"Search engine updated to " + Utf8ToWide(std::string(GetSearchEngineName(m_config.search_engine))) + L".";
         m_tabs->PushSnapshotToInternalTabs();
         return;
     }
@@ -306,12 +315,17 @@ void BrowserWindow::HandleInternalUiAction(const std::string& action, const std:
                 m_renderer.SetAccentRgb(GetAccentPalette(m_config.accent_color).rgb);
                 m_sounds.SetEnabled(m_config.ui_sounds_enabled);
                 RebuildQuickLinkIcons();
+                m_sidebarAnimW = static_cast<float>(m_renderer.LeftChromeWidth(false, m_config.vertical_tabs_enabled, m_config.sidebar_collapsed, m_config.compact_mode));
                 if (m_tabs) {
                     m_tabs->SyncAdShieldFilters();
                     m_tabs->ApplyProfilePreferences();
+                    m_tabs->SetDefaultZoom(m_config.default_zoom);
                 }
+                UpdateAutoRefreshTimer();
+                m_renderer.MarkHitsDirty();
                 m_bannerNotice = L"Settings backup restored.";
                 ShowToast(m_bannerNotice);
+                StartTabAnimTimer();
                 LayoutControls();
                 InvalidateAllChrome();
                 m_tabs->PushSnapshotToInternalTabs();
@@ -348,6 +362,7 @@ void BrowserWindow::HandleInternalUiAction(const std::string& action, const std:
         if (m_config.memory_mode == "ultralight") {
             m_tabs->DestroyPooledFlyout();
             TrimHostWorkingSet();
+            RefreshCachedRamMb();
             m_bannerNotice = L"Memory Mode set to Ultra-Light (standby pools disabled).";
         } else {
             m_bannerNotice = L"Memory Mode set to Balanced.";
@@ -358,6 +373,7 @@ void BrowserWindow::HandleInternalUiAction(const std::string& action, const std:
     if (action == "discard_all_bg" || action == "trim_ram_now") {
         const size_t n = m_tabs->DiscardAllBackgroundTabs();
         TrimHostWorkingSet();
+        RefreshCachedRamMb();
         m_cachedRamMb = static_cast<uint64_t>(std::max<int64_t>(0, QueryCombinedJobRamBytes() / (1024LL * 1024LL)));
         m_bannerNotice = n > 0
             ? (L"Discarded " + std::to_wstring(n) + L" background tab(s) and trimmed host RAM.")
@@ -425,6 +441,7 @@ void BrowserWindow::HandleInternalUiAction(const std::string& action, const std:
         return;
     }
     if (action == "refresh_tasks") {
+        RefreshCachedRamMb();
         m_cachedRamMb = static_cast<uint64_t>(std::max<int64_t>(0, QueryCombinedJobRamBytes() / (1024LL * 1024LL)));
         m_tabs->PushSnapshotToInternalTabs(true);
         return;
@@ -581,9 +598,11 @@ void BrowserWindow::HandleInternalUiAction(const std::string& action, const std:
         return;
     }
     if (action == "clear_data_now") {
-        m_tabs->ClearBrowsingDataNow([this](bool ok) {
+        m_tabs->ClearBrowsingDataNow([this, alive = m_alive](bool ok) {
+            if (!alive->load(std::memory_order_acquire)) return;
             m_bannerNotice = ok ? L"Cleared cookies, cache, DOM storage, and download history."
                                 : L"Could not clear browsing data.";
+            ShowToast(m_bannerNotice);
             if (m_tabs) m_tabs->PushSnapshotToInternalTabs();
         });
         return;
@@ -613,6 +632,9 @@ void BrowserWindow::HandleInternalUiAction(const std::string& action, const std:
     if (action == "set_wallpaper_dim") {
         m_config.start_wallpaper_dim = NormalizeWallpaperDim(value);
         ScheduleConfigSave();
+        if (m_config.start_wallpaper_path.empty()) {
+            m_bannerNotice = L"Wallpaper dimmer saved (choose a custom Start Page wallpaper to preview).";
+        }
         InvalidateAllChrome();
         m_tabs->PushSnapshotToInternalTabs();
         return;
@@ -626,30 +648,32 @@ void BrowserWindow::HandleInternalUiAction(const std::string& action, const std:
         m_tabs->PushSnapshotToInternalTabs();
         return;
     }
-    if (action == "rescan_runtime_deps") {
-        m_runtimeReport = ScanPcRuntimeDependencies();
-        m_sounds.Play(UiSoundKind::Click);
-        m_bannerNotice = m_runtimeReport.all_ok
-            ? L"PC scan complete: all required runtime files are installed."
-            : (L"PC scan found " + std::to_wstring(m_runtimeReport.missing_count) + L" missing runtime file(s).");
+    if (action == "dismiss_banner") {
+        m_bannerNotice.clear();
         m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "copy_runtime_diag") {
+        RefreshCachedRamMb();
+        const std::string diag = FormatRuntimeDiagnosticsText(m_runtimeReport, kAppVersionUtf8, m_cachedRamMb);
+        CopyTextToClipboard(m_hwnd, Utf8ToWide(diag));
+        m_sounds.Play(UiSoundKind::Click);
+        m_bannerNotice = L"Copied PC Runtime & Dependency Health diagnostics to clipboard.";
+        ShowToast(m_bannerNotice);
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "rescan_runtime_deps") {
+        m_sounds.Play(UiSoundKind::Click);
+        StartRuntimeScanAsync(true, false);
         return;
     }
     if (action == "install_missing_deps") {
-        m_runtimeReport = ScanPcRuntimeDependencies();
-        std::wstring msg;
-        PromptAndInstallMissingRuntimes(m_runtimeReport, m_hwnd, msg);
-        m_runtimeReport = ScanPcRuntimeDependencies();
-        m_bannerNotice = msg;
-        m_tabs->PushSnapshotToInternalTabs();
+        StartRuntimeInstallAsync("", true);
         return;
     }
     if (action == "install_runtime_dep") {
-        std::wstring msg;
-        InstallRuntimeDependencyById(value, m_hwnd, msg);
-        m_runtimeReport = ScanPcRuntimeDependencies();
-        m_bannerNotice = msg;
-        m_tabs->PushSnapshotToInternalTabs();
+        StartRuntimeInstallAsync(value, false);
         return;
     }
     if (action == "toggle_compact_mode") {

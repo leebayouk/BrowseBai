@@ -1441,6 +1441,22 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
 
+        case WM_APP_RUNTIME_RESULT: {
+            std::unique_ptr<RuntimeCheckResultPayload> p(reinterpret_cast<RuntimeCheckResultPayload*>(lp));
+            m_runtimeOpInProgress = false;
+            if (p) {
+                m_runtimeReport = std::move(p->report);
+                if (!p->notice.empty()) {
+                    m_bannerNotice = std::move(p->notice);
+                    if (p->show_toast) ShowToast(m_bannerNotice);
+                }
+                if (m_tabs) {
+                    m_tabs->PushSnapshotToInternalTabs(true);
+                }
+            }
+            return 0;
+        }
+
         case WM_PAINT: {
             PAINTSTRUCT ps{};
             HDC dc = BeginPaint(m_hwnd, &ps);

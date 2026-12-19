@@ -85,7 +85,7 @@ struct UiProcessEntry {
 };
 
 struct UiPageSnapshot {
-    std::string app_version = "3.2.2";
+    std::string app_version = "3.2.3";
     std::string search_engine = "google";
     std::string custom_search_url;
     std::string accent_color = "cyan";
@@ -138,6 +138,8 @@ struct UiPageSnapshot {
     int update_percent = 0;
     std::string latest_tag;
     std::string banner_notice;
+    std::string settings_cat_target;
+    uint64_t settings_cat_seq = 0;
     bool active_bookmarked = false;
     bool active_bookmarkable = false;
     std::string active_title;

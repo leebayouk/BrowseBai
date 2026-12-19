@@ -1247,9 +1247,9 @@ int main() {
     // 104. v2.5.0: Version string bumped to 2.5.0 in UiPageSnapshot & Settings page
     {
         UiPageSnapshot s250;
-        assert(s250.app_version == "3.2.2");
+        assert(s250.app_version == "3.2.3");
         const std::string j250 = SerializeSnapshotJson(s250);
-        assert(j250.find("\"app_version\":\"3.2.2\"") != std::string::npos);
+        assert(j250.find("\"app_version\":\"3.2.3\"") != std::string::npos);
     }
 
     // 106. v2.5.0: All 6 toolbar flyouts still emit clean escJsAttr & render()
@@ -2030,6 +2030,79 @@ int main() {
         assert(ComputePopupFadeAlpha(75, 75) == 255u);
     }
 
-    std::cout << "All BrowseBai v3.2.2 pure-logic tests passed (175 suites).\n";
+    
+    // 180. v3.2.3: FormatRuntimeVersionTag normalizes leading v/V and rejects empty/0.0.0.0
+    {
+        assert(FormatRuntimeVersionTag("159.0.4402.72") == "v159.0.4402.72");
+        assert(FormatRuntimeVersionTag("v14.52.37029.00") == "v14.52.37029.00");
+        assert(FormatRuntimeVersionTag("VV1.0.4402.50 ") == "v1.0.4402.50");
+        assert(FormatRuntimeVersionTag("0.0.0.0").empty());
+        assert(FormatRuntimeVersionTag("   ").empty());
+    }
+
+    // 181. v3.2.3: IsValidPeExecutablePrefix & IsAcceptableInstallerExitCode validate installer safety
+    {
+        const uint8_t mz[4] = {'M', 'Z', 0x90, 0x00};
+        const uint8_t html[4] = {'<', '!', 'D', 'O'};
+        assert(IsValidPeExecutablePrefix(mz, sizeof(mz)));
+        assert(!IsValidPeExecutablePrefix(html, sizeof(html)));
+        assert(!IsValidPeExecutablePrefix(mz, 1));
+        assert(!IsValidPeExecutablePrefix(nullptr, 4));
+        assert(IsAcceptableInstallerExitCode(0u));
+        assert(IsAcceptableInstallerExitCode(3010u));
+        assert(IsAcceptableInstallerExitCode(1641u));
+        assert(!IsAcceptableInstallerExitCode(1602u));
+        assert(!IsAcceptableInstallerExitCode(1223u));
+    }
+
+    // 182. v3.2.3: FormatRuntimeDiagnosticsText emits version, status, RAM, and per-item health
+    {
+        const auto rep323 = BuildRuntimeScanReport({
+            {"webview2", "Microsoft Edge WebView2 Evergreen Runtime", "Installed (v159.0.4402.72)", "", "", true, true},
+            {"profile_storage", "Profile & Local Cache Storage", "Writable (%LocalAppData%\\BrowseBai)", "", "", true, true},
+        });
+        const std::string diag = FormatRuntimeDiagnosticsText(rep323, "3.2.3", 142u);
+        assert(diag.find("BrowseBai v3.2.3") != std::string::npos);
+        assert(diag.find("All Checks Passed") != std::string::npos);
+        assert(diag.find("142 MB") != std::string::npos);
+        assert(diag.find("[OK] Profile & Local Cache Storage") != std::string::npos);
+    }
+
+    // 183. v3.2.3: NormalizeSearchEngineId validates search engines and blocks empty custom engine
+    {
+        assert(NormalizeSearchEngineId("Google", false) == "google");
+        assert(NormalizeSearchEngineId("brave", false) == "brave");
+        assert(NormalizeSearchEngineId("custom", false) == "google");
+        assert(NormalizeSearchEngineId("custom", true) == "custom");
+        assert(NormalizeSearchEngineId("unknown_xyz", true) == "google");
+    }
+
+    // 184. v3.2.3: IsSafeExternalDownloaderUrl enforces http/https and rejects shell-injection quotes/control chars
+    {
+        assert(IsSafeExternalDownloaderUrl("https://cdn.example.com/file.zip?token=abc"));
+        assert(IsSafeExternalDownloaderUrl("http://downloads.site.org/a.iso"));
+        assert(!IsSafeExternalDownloaderUrl("file:///C:/Windows/calc.exe"));
+        assert(!IsSafeExternalDownloaderUrl("javascript:alert(1)"));
+        assert(!IsSafeExternalDownloaderUrl("https://example.com/a\" & calc.exe"));
+        assert(!IsSafeExternalDownloaderUrl("https://example.com/a\ncmd"));
+    }
+
+    // 185. v3.2.3: Settings HTML & JSON include dismissible banner, Cosmetic Ad Hiding, Copy Diagnostics, and category routing
+    {
+        UiPageSnapshot s323;
+        s323.cosmetic_hiding_enabled = true;
+        s323.settings_cat_target = "system";
+        s323.settings_cat_seq = 2;
+        const std::string j323 = SerializeSnapshotJson(s323);
+        assert(j323.find("\"settings_cat_target\":\"system\"") != std::string::npos);
+        assert(j323.find("\"settings_cat_seq\":2") != std::string::npos);
+        const std::string html323 = BuildInternalPageHtml(kSettingsUrl, s323);
+        assert(html323.find("dismiss_banner") != std::string::npos);
+        assert(html323.find("toggle_cosmetic") != std::string::npos);
+        assert(html323.find("copy_runtime_diag") != std::string::npos);
+        assert(html323.find("window.__bbSelectCat") != std::string::npos);
+    }
+
+    std::cout << "All BrowseBai v3.2.3 pure-logic tests passed (181 suites).\n";
     return 0;
 }

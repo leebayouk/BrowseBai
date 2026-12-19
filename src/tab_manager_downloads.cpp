@@ -1061,9 +1061,20 @@ void TabManager::ClearBrowsingDataNow(std::function<void(bool ok)> on_done) {
     profile2->ClearBrowsingData(
         kinds,
         Callback<ICoreWebView2ClearBrowsingDataCompletedHandler>(
-            [alive, on_done](HRESULT err) -> HRESULT {
+            [this, alive, on_done](HRESULT err) -> HRESULT {
                 if (!alive->load(std::memory_order_acquire)) return S_OK;
-                if (on_done) on_done(SUCCEEDED(err));
+                const bool ok = SUCCEEDED(err);
+                if (ok) {
+                    m_config.saved_downloads.clear();
+                    m_downloads.erase(
+                        std::remove_if(m_downloads.begin(), m_downloads.end(),
+                                       [](const std::unique_ptr<DownloadItem>& d) {
+                                           return !d || (d->status != DownloadStatus::InProgress && d->status != DownloadStatus::Paused);
+                                       }),
+                        m_downloads.end());
+                    if (m_onConfigDirty) m_onConfigDirty();
+                }
+                if (on_done) on_done(ok);
                 return S_OK;
             }).Get());
 }
