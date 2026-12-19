@@ -10,59 +10,61 @@ namespace {
 
 constexpr const char* kSharedCss = R"CSS(
 *{box-sizing:border-box;margin:0;padding:0;font-family:'Segoe UI',system-ui,-apple-system,sans-serif}
-:root{--bg:#0b0f17;--panel:#121824;--card:#171f2e;--border:#243044;--accent:#38bdf8;--accent-hover:#7dd3fc;--ok:#10b981;--warn:#f59e0b;--danger:#e11d48;--text:#e2e8f0;--muted:#94a3b8}
-body{background:var(--bg);color:var(--text);min-height:100vh;line-height:1.45}
+:root{--bg:#0f172a;--panel:#141c2b;--card:#182234;--card2:#223047;--border:#293548;--accent:#38bdf8;--accent-hover:#7dd3fc;--ok:#10b981;--warn:#f59e0b;--danger:#e11d48;--text:#e2e8f0;--muted:#94a3b8}
+body{background:var(--bg);color:var(--text);min-height:100vh;line-height:1.4;font-size:13px}
 a{color:var(--accent);text-decoration:none}
-.topbar{position:sticky;top:0;z-index:10;background:rgba(14,18,26,.94);backdrop-filter:blur(10px);border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;padding:12px 24px;gap:16px}
-.brand{font-size:18px;font-weight:700;letter-spacing:.3px;display:flex;align-items:center;gap:8px;cursor:pointer}
+.topbar{position:sticky;top:0;z-index:20;background:rgba(15,23,42,.92);backdrop-filter:blur(10px);border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;padding:8px 20px;gap:12px}
+.brand{font-size:15px;font-weight:700;letter-spacing:.2px;display:flex;align-items:center;gap:6px;cursor:pointer}
 .brand span{color:var(--accent)}
-.nav{display:flex;gap:6px;flex-wrap:wrap}
-.nav button{background:transparent;color:var(--muted);border:1px solid transparent;border-radius:9px;padding:7px 13px;font-size:13px;font-weight:500;cursor:pointer;transition:.15s;display:inline-flex;align-items:center;gap:6px}
+.nav{display:flex;gap:4px;flex-wrap:wrap}
+.nav button{background:transparent;color:var(--muted);border:1px solid transparent;border-radius:7px;padding:5px 10px;font-size:12.5px;font-weight:500;cursor:pointer;transition:.12s;display:inline-flex;align-items:center;gap:5px}
 .nav button:hover{background:var(--card);color:var(--text)}
 .nav button.active{background:var(--card);color:var(--accent);border-color:var(--border)}
-.container{max-width:960px;margin:28px auto;padding:0 24px 48px}
-.page-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:20px}
-.page-head h1{font-size:22px;font-weight:700}
-.sub{color:var(--muted);font-size:13px;margin-top:2px}
-.banner{background:#122536;border:1px solid #1e4b6e;color:#bae6fd;border-radius:10px;padding:10px 14px;margin-bottom:18px;font-size:13px;display:none}
+.container{max-width:960px;margin:20px auto;padding:0 20px 40px}
+.page-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:14px}
+.page-head h1{font-size:19px;font-weight:700;letter-spacing:-.2px}
+.sub{color:var(--muted);font-size:12px;margin-top:2px}
+.banner{background:#122536;border:1px solid #1e4b6e;color:#bae6fd;border-radius:8px;padding:8px 12px;margin-bottom:12px;font-size:12.5px;display:none}
 .banner.show{display:block}
-.card{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:18px 20px;margin-bottom:16px}
-.card h2{font-size:15px;font-weight:600;margin-bottom:12px;color:#f8fafc;display:flex;align-items:center;justify-content:space-between;gap:10px}
-.row{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:11px 0;border-top:1px solid rgba(37,48,68,.55)}
+.card{background:var(--panel);border:1px solid var(--border);border-radius:11px;padding:12px 15px;margin-bottom:12px}
+.card h2{font-size:12.5px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;margin-bottom:8px;color:var(--muted);display:flex;align-items:center;justify-content:space-between;gap:8px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:8px 0;border-top:1px solid rgba(41,53,72,.55)}
 .row:first-of-type{border-top:none;padding-top:2px}
-.row-title{font-size:14px;font-weight:500}
-.row-desc{font-size:12px;color:var(--muted);margin-top:2px}
-.btn{background:var(--card);color:var(--text);border:1px solid var(--border);border-radius:9px;padding:8px 14px;font-size:13px;font-weight:500;cursor:pointer;transition:.15s;display:inline-flex;align-items:center;gap:6px}
-.btn:hover{border-color:var(--accent);color:#fff}
+.row:last-of-type{padding-bottom:2px}
+.row-title{font-size:13px;font-weight:500;color:#f1f5f9}
+.row-desc{font-size:11.5px;color:var(--muted);margin-top:1px}
+.btn{background:var(--card);color:var(--text);border:1px solid var(--border);border-radius:7px;padding:5px 11px;font-size:12px;font-weight:500;cursor:pointer;transition:.12s;display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.btn:hover{border-color:var(--accent);background:var(--card2);color:#fff}
 .btn.primary{background:var(--accent);color:#0b111a;border-color:var(--accent);font-weight:600}
 .btn.primary:hover{background:var(--accent-hover)}
 .btn.ok{background:var(--ok);color:#052e1e;border-color:var(--ok);font-weight:600}
 .btn.danger{background:transparent;color:#fda4af;border-color:#4c1d2b}
 .btn.danger:hover{background:var(--danger);color:#fff;border-color:var(--danger)}
-.pills{display:flex;gap:8px;flex-wrap:wrap}
-.pill{background:var(--card);color:var(--muted);border:1px solid var(--border);border-radius:999px;padding:6px 14px;font-size:12.5px;font-weight:500;cursor:pointer;transition:.15s}
+.pills{display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end}
+.pill{background:var(--card);color:var(--muted);border:1px solid var(--border);border-radius:7px;padding:4px 10px;font-size:11.5px;font-weight:500;cursor:pointer;transition:.12s}
 .pill:hover{color:var(--text);border-color:var(--accent)}
 .pill.active{background:rgba(56,189,248,.16);color:var(--accent);border-color:var(--accent)}
-.switch{position:relative;width:44px;height:24px;flex-shrink:0}
+.switch{position:relative;width:36px;height:20px;flex-shrink:0}
 .switch input{opacity:0;width:0;height:0}
-.slider{position:absolute;inset:0;background:#263145;border-radius:999px;cursor:pointer;transition:.18s}
-.slider:before{content:'';position:absolute;width:18px;height:18px;left:3px;top:3px;background:#cbd5e1;border-radius:50%;transition:.18s}
+.slider{position:absolute;inset:0;background:#263145;border-radius:999px;cursor:pointer;transition:.15s}
+.slider:before{content:'';position:absolute;width:14px;height:14px;left:3px;top:3px;background:#cbd5e1;border-radius:50%;transition:.15s}
 .switch input:checked+.slider{background:var(--accent)}
-.switch input:checked+.slider:before{transform:translateX(20px);background:#0b111a}
-.input-row{display:flex;gap:8px;width:100%;flex-wrap:wrap}
-input[type=text],select{background:var(--card);border:1px solid var(--border);border-radius:9px;padding:8px 12px;color:var(--text);font-size:13px;outline:none}
-input[type=text]{flex:1;min-width:220px}
-input[type=text]:focus,select:focus{border-color:var(--accent)}
-.list-item{display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:12px 16px;margin-bottom:10px}
+.switch input:checked+.slider:before{transform:translateX(16px);background:#0b111a}
+.input-row{display:flex;gap:6px;width:100%;flex-wrap:wrap}
+input[type=text],.inp,select{background:var(--card);border:1px solid var(--border);border-radius:7px;padding:6px 10px;color:var(--text);font-size:12.5px;outline:none}
+input[type=text],.inp{flex:1;min-width:180px}
+input[type=text]:focus,.inp:focus,select:focus{border-color:var(--accent)}
+.list-item{display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--panel);border:1px solid var(--border);border-radius:9px;padding:9px 12px;margin-bottom:7px}
 .list-main{min-width:0;flex:1}
-.list-title{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:8px}
-.list-url{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
-.badge{font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;background:rgba(56,189,248,.15);color:var(--accent);border:1px solid rgba(56,189,248,.3)}
+.list-title{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:7px}
+.list-url{font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
+.badge{font-size:10.5px;font-weight:600;padding:1px 7px;border-radius:999px;background:rgba(56,189,248,.15);color:var(--accent);border:1px solid rgba(56,189,248,.3)}
 .badge.ok{background:rgba(16,185,129,.15);color:var(--ok);border-color:rgba(16,185,129,.3)}
+.badge.warn{background:rgba(245,158,11,.15);color:var(--warn);border-color:rgba(245,158,11,.3)}
 .badge.muted{background:var(--card);color:var(--muted);border-color:var(--border)}
-.actions{display:flex;gap:8px;flex-shrink:0;flex-wrap:wrap}
-.empty{text-align:center;color:var(--muted);padding:34px 16px;background:var(--panel);border:1px dashed var(--border);border-radius:14px;font-size:13.5px}
-.prog{height:6px;background:var(--card);border-radius:999px;overflow:hidden;margin-top:8px}
+.actions{display:flex;gap:6px;flex-shrink:0;flex-wrap:wrap;align-items:center}
+.empty{text-align:center;color:var(--muted);padding:24px 14px;background:var(--panel);border:1px dashed var(--border);border-radius:10px;font-size:12.5px}
+.prog{height:5px;background:var(--card);border-radius:999px;overflow:hidden;margin-top:6px}
 .prog>div{height:100%;background:var(--accent);transition:width .2s}
 .prog.done>div{background:var(--ok)}
 )CSS";
@@ -269,89 +271,182 @@ render();
 std::string BuildSettingsPage(const UiPageSnapshot& snap) {
     std::ostringstream h;
     h << "<!doctype html><html lang='en'><head><meta charset='utf-8'><title>Settings - BrowseBai</title><style>"
-      << kSharedCss << "</style></head><body>"
+      << kSharedCss
+      << R"CSS(
+.set-shell{max-width:1020px;margin:16px auto;padding:0 18px 40px;display:grid;grid-template-columns:192px minmax(0,1fr);gap:18px;align-items:start}
+.set-side{position:sticky;top:64px;display:flex;flex-direction:column;gap:4px}
+.set-search{width:100%;min-width:0!important;margin-bottom:8px;padding:6px 10px!important;font-size:12px!important;background:var(--panel)!important}
+.snav{display:flex;align-items:center;justify-content:space-between;background:transparent;border:1px solid transparent;border-radius:8px;padding:7px 10px;color:var(--muted);font-size:12.5px;font-weight:500;cursor:pointer;text-align:left;transition:.12s}
+.snav:hover{background:var(--panel);color:var(--text)}
+.snav.active{background:var(--card);color:var(--accent);border-color:var(--border);font-weight:600}
+.snav-dot{width:6px;height:6px;border-radius:99px;background:currentColor;opacity:.5}
+.snav.active .snav-dot{opacity:1}
+.set-pane{display:none}
+.set-pane.active{display:block}
+.set-shell.searching .set-pane{display:block}
+.set-row.hidden{display:none}
+.card.hidden{display:none}
+.ram-strip{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:10px}
+.ram-box{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:8px 10px}
+.ram-v{font-size:16px;font-weight:700;color:var(--accent)}
+.ram-l{font-size:11px;color:var(--muted);margin-top:1px}
+@media(max-width:720px){.set-shell{grid-template-columns:1fr}.set-side{position:static;flex-direction:row;flex-wrap:wrap}.set-search{flex-basis:100%}}
+)CSS"
+      << "</style></head><body>"
       << TopNavHtml("settings")
-      << "<main class='container'>"
-      << "<div class='page-head'><div><h1>Settings</h1><div class='sub'>Search, RAM Guard, extensions, privacy, and GitHub updates</div></div></div>"
+      << "<div class='set-shell' id='set-shell'>"
+      << "<aside class='set-side'>"
+      << "<input id='set-q' class='set-search' type='text' placeholder='Search settings...' oninput='applySettingsFilter()'>"
+      << "<button class='snav active' data-cat='general' onclick=\"selectCat('general')\"><span>General</span><span class='snav-dot'></span></button>"
+      << "<button class='snav' data-cat='appearance' onclick=\"selectCat('appearance')\"><span>Appearance</span><span class='snav-dot'></span></button>"
+      << "<button class='snav' data-cat='performance' onclick=\"selectCat('performance')\"><span>Performance</span><span class='snav-dot'></span></button>"
+      << "<button class='snav' data-cat='privacy' onclick=\"selectCat('privacy')\"><span>Privacy &amp; Shield</span><span class='snav-dot'></span></button>"
+      << "<button class='snav' data-cat='downloads' onclick=\"selectCat('downloads')\"><span>Downloads</span><span class='snav-dot'></span></button>"
+      << "<button class='snav' data-cat='system' onclick=\"selectCat('system')\"><span>System &amp; Updates</span><span class='snav-dot'></span></button>"
+      << "</aside>"
+      << "<main class='set-main'>"
       << "<div id='banner' class='banner'></div>"
+      << "<div id='set-empty' class='empty' style='display:none'>No settings match your search.</div>"
+
+      // 1. GENERAL
+      << "<div class='set-pane active' data-pane='general'>"
       << "<section class='card'><h2>Search &amp; Startup</h2>"
-      << "<div class='row'><div><div class='row-title'>Default Search Engine</div><div class='row-desc'>Used for address bar searches and the New Tab search box</div></div><div id='se-pills' class='pills'></div></div>"
-      << "<div class='row'><div><div class='row-title'>Restore Open Tabs on Startup</div><div class='row-desc'>Reopen your previous browsing session automatically</div></div>"
-      << "<label class='switch'><input id='chk-restore' type='checkbox' onchange=\"send('toggle_restore',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
-      << "<div class='row'><div><div class='row-title'>Accent Color</div><div class='row-desc'>Applies live to tabs, URL bar focus ring, App Menu, and internal pages</div></div><div id='accent-pills' class='pills'></div></div>"
-      << "<div class='row'><div><div class='row-title'>Show Bookmarks Bar (Ctrl+Shift+B)</div><div class='row-desc'>Compact bookmarks strip below the address bar for one-click access</div></div>"
-      << "<label class='switch'><input id='chk-bmbar' type='checkbox' onchange=\"send('toggle_bmbar',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
-      << "<div class='row'><div><div class='row-title'>UI Sound Effects</div><div class='row-desc'>Subtle synthesized chimes for opening/closing tabs and toolbar actions</div></div>"
-      << "<div class='actions'><button class='btn' onclick=\"send('test_ui_sound')\">Test</button><label class='switch'><input id='chk-sounds' type='checkbox' onchange=\"send('toggle_ui_sounds',this.checked?'1':'0')\"><span class='slider'></span></label></div></div>"
-      << "<div class='row'><div><div class='row-title'>Vertical Tabs Sidebar (Ctrl+Shift+Y)</div><div class='row-desc'>Move tabs into a collapsible frosted left sidebar rail</div></div>"
-      << "<label class='switch'><input id='chk-vtabs' type='checkbox' onchange=\"send('toggle_vertical_tabs',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
-      << "<div class='row'><div><div class='row-title'>Start Page Background</div><div class='row-desc'>Custom frosted backdrop and ambient radial glow for the Native Start Page</div></div><div id='startbg-pills' class='pills'></div></div>"
-      << "<div class='row'><div><div class='row-title'>Start Page Custom Wallpaper</div><div class='row-desc' id='wp-desc'>None (using frosted color preset)</div></div><div class='actions'><button class='btn primary' onclick=\"send('pick_start_wallpaper')\">Choose Image...</button><button class='btn' id='btn-clear-wp' onclick=\"send('clear_start_wallpaper')\">Clear</button></div></div>"
-      << "<div class='row'><div><div class='row-title'>Tab Workspaces (Ctrl+Shift+W)</div><div class='row-desc'>Instantly swap saved tab groups without heavy multi-profile RAM overhead</div></div><div id='ws-pills' class='pills'></div></div>"
-      << "<div class='row'><div><div class='row-title'>Default Page Zoom</div><div class='row-desc'>Default zoom level applied to websites without a custom per-site zoom</div></div><div id='def-zoom-pills' class='pills'></div></div>"
-      << "<div class='row' style='flex-direction:column;align-items:stretch;gap:8px'><div class='row-title'>Saved Per-Site Zoom Levels</div><div id='site-zoom-list'></div></div>"
-      << "<div class='row'><div><div class='row-title'>Auto-Detect Extensions on Startup</div><div class='row-desc'>Scan BrowseBai and local Chrome/Edge/Brave folders and prompt to enable or disable</div></div>"
-      << "<label class='switch'><input id='chk-autodetect' type='checkbox' onchange=\"send('toggle_autodetect',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
+      << "<div class='row set-row'><div><div class='row-title'>Default Search Engine</div><div class='row-desc'>Address bar and New Tab search provider</div></div><div id='se-pills' class='pills'></div></div>"
+      << "<div class='row set-row'><div><div class='row-title'>Restore Open Tabs on Startup</div><div class='row-desc'>Reopen your previous tabs automatically</div></div><label class='switch'><input id='chk-restore' type='checkbox' onchange=\"send('toggle_restore',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
+      << "<div class='row set-row'><div><div class='row-title'>Tab Workspaces (Ctrl+Shift+W)</div><div class='row-desc'>Swap saved tab groups with zero multi-profile overhead</div></div><div id='ws-pills' class='pills'></div></div>"
       << "</section>"
+      << "<section class='card'><h2>Browser Defaults</h2>"
+      << "<div class='row set-row'><div><div class='row-title'>Default Windows Browser</div><div class='row-desc'>Register BrowseBai for HTTP/HTTPS links</div></div><button class='btn primary' onclick=\"send('set_default_browser')\">Set as Default</button></div>"
+      << "<div class='row set-row'><div><div class='row-title'>Auto-Detect Extensions on Startup</div><div class='row-desc'>Scan local Chrome, Edge, and Brave extension folders</div></div><label class='switch'><input id='chk-autodetect' type='checkbox' onchange=\"send('toggle_autodetect',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
+      << "</section></div>"
+
+      // 2. APPEARANCE
+      << "<div class='set-pane' data-pane='appearance'>"
+      << "<section class='card'><h2>Theme &amp; Layout</h2>"
+      << "<div class='row set-row'><div><div class='row-title'>Accent Color</div><div class='row-desc'>Tabs, focus ring, menu, and internal pages</div></div><div id='accent-pills' class='pills'></div></div>"
+      << "<div class='row set-row'><div><div class='row-title'>Compact Mode</div><div class='row-desc'>Ultra-slim tab strip, nav bar, bookmarks bar, and vertical rail</div></div><label class='switch'><input id='chk-compact' type='checkbox' onchange=\"send('toggle_compact_mode',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
+      << "<div class='row set-row'><div><div class='row-title'>Vertical Tabs Sidebar (Ctrl+Shift+Y)</div><div class='row-desc'>Single-row top bar with a collapsible left tab rail</div></div><label class='switch'><input id='chk-vtabs' type='checkbox' onchange=\"send('toggle_vertical_tabs',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
+      << "<div class='row set-row'><div><div class='row-title'>Show Bookmarks Bar (Ctrl+Shift+B)</div><div class='row-desc'>Compact bookmarks strip below the address bar</div></div><label class='switch'><input id='chk-bmbar' type='checkbox' onchange=\"send('toggle_bmbar',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
+      << "<div class='row set-row'><div><div class='row-title'>Prefer Dark Theme on Websites</div><div class='row-desc'>Request dark mode from websites that support it</div></div><label class='switch'><input id='chk-darkweb' type='checkbox' onchange=\"send('toggle_darkweb',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
+      << "<div class='row set-row'><div><div class='row-title'>UI Sound Effects</div><div class='row-desc'>Subtle chimes for tabs and toolbar actions</div></div><div class='actions'><button class='btn' onclick=\"send('test_ui_sound')\">Test</button><label class='switch'><input id='chk-sounds' type='checkbox' onchange=\"send('toggle_ui_sounds',this.checked?'1':'0')\"><span class='slider'></span></label></div></div>"
+      << "</section>"
+      << "<section class='card'><h2>Start Page</h2>"
+      << "<div class='row set-row'><div><div class='row-title'>Start Page Background</div><div class='row-desc'>Frosted backdrop and radial glow preset</div></div><div id='startbg-pills' class='pills'></div></div>"
+      << "<div class='row set-row'><div><div class='row-title'>Start Page Custom Wallpaper</div><div class='row-desc' id='wp-desc'>None (using frosted color preset)</div></div><div class='actions'><button class='btn primary' onclick=\"send('pick_start_wallpaper')\">Choose Image...</button><button class='btn' id='btn-clear-wp' onclick=\"send('clear_start_wallpaper')\">Clear</button></div></div>"
+      << "</section>"
+      << "<section class='card'><h2>Page Zoom</h2>"
+      << "<div class='row set-row'><div><div class='row-title'>Default Page Zoom</div><div class='row-desc'>Applied to websites without a custom per-site zoom</div></div><div id='def-zoom-pills' class='pills'></div></div>"
+      << "<div class='row set-row' style='flex-direction:column;align-items:stretch;gap:6px'><div class='row-title'>Saved Per-Site Zoom Levels</div><div id='site-zoom-list'></div></div>"
+      << "</section></div>"
+
+      // 3. PERFORMANCE
+      << "<div class='set-pane' data-pane='performance'>"
       << "<section class='card'><h2>Performance &amp; RAM Guard</h2>"
-      << "<div class='row'><div><div class='row-title'>Memory Mode</div><div class='row-desc'>Balanced keeps a short-lived flyout/tab pool for instant opens; Ultra-Light closes standby controllers immediately</div></div><div id='mem-mode-pills' class='pills'></div></div>"
-      << "<div class='row'><div><div class='row-title'>Auto-Suspend Idle Background Tabs</div><div class='row-desc'>Stage 1: pauses scripts &amp; drops RAM via TrySuspend while preserving scroll state</div></div><div id='ram-pills' class='pills'></div></div>"
-      << "<div class='row'><div><div class='row-title'>Hard Discard Sleeping Tabs</div><div class='row-desc'>Stage 2: fully closes long-sleeping background WebView2 controllers to reclaim 100% renderer RAM (reloads on click)</div></div><div id='discard-pills' class='pills'></div></div>"
-      << "<div class='row'><div><div class='row-title'>Live Memory &amp; Tab State</div><div class='row-desc' id='ram-live-desc'>Calculating live RAM usage...</div></div><div class='actions'><button class='btn primary' onclick=\"send('sleep_trim_ram')\">Sleep Tabs</button><button class='btn danger' onclick=\"send('discard_all_bg')\">Discard All Background</button></div></div>"
-      << "</section>"
-      << "<section class='card'><h2>Privacy &amp; Downloads</h2>"
-      << "<div class='row'><div><div class='row-title'>Built-in Ad &amp; Tracker Shield</div><div class='row-desc'>Blocks third-party ad &amp; telemetry networks before requests leave BrowseBai (click the URL Shield to allow specific sites)</div></div>"
-      << "<label class='switch'><input id='chk-shield' type='checkbox' onchange=\"send('toggle_shield',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
-      << "<div class='row'><div><div class='row-title'>Default Windows Browser</div><div class='row-desc'>Register BrowseBai for HTTP/HTTPS links and open Windows Default Apps</div></div>"
-      << "<button class='btn primary' onclick=\"send('set_default_browser')\">Set as Default</button></div>"
-      << "<div class='row'><div><div class='row-title'>Tracking Prevention</div><div class='row-desc'>Native Chromium tracker blocking level (applies immediately)</div></div><div id='track-pills' class='pills'></div></div>"
-      << "<div class='row'><div><div class='row-title'>Prefer Dark Theme on Websites</div><div class='row-desc'>Requests dark mode, scrollbars, and menus from sites that support it</div></div>"
-      << "<label class='switch'><input id='chk-darkweb' type='checkbox' onchange=\"send('toggle_darkweb',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
-      << "<div class='row'><div><div class='row-title'>Clear Cache &amp; Cookies on Exit</div><div class='row-desc'>Wipes site cookies, disk cache, and storage when closing BrowseBai</div></div>"
-      << "<label class='switch'><input id='chk-clear-exit' type='checkbox' onchange=\"send('toggle_clear_exit',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
-      << "<div class='row'><div><div class='row-title'>Download Folder</div><div class='row-desc' id='dl-dir-desc'>Windows Default Downloads folder</div></div><div class='actions'><button class='btn primary' onclick=\"send('pick_download_dir')\">Choose Folder...</button><button class='btn' id='btn-reset-dldir' onclick=\"send('reset_download_dir')\">Reset</button></div></div>"
-      << "<div class='row'><div><div class='row-title'>Auto-Handoff Downloads to IDM</div><div class='row-desc'>Route file downloads to Internet Download Manager when installed</div></div>"
-      << "<label class='switch'><input id='chk-idm' type='checkbox' onchange=\"send('toggle_idm',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
-      << "<div class='row'><div><div class='row-title'>IDM Minimum File Size</div><div class='row-desc'>Keep tiny files inside BrowseBai and hand off larger files to IDM</div></div><div id='idm-size-pills' class='pills'></div></div>"
-      << "<div class='row' style='flex-direction:column;align-items:stretch;gap:8px'><div class='row-title'>IDM File Types (comma-separated)</div><div class='actions'><input id='inp-idm-exts' class='inp' placeholder='zip,rar,7z,exe,msi,iso,mp4,mkv,pdf'><button class='btn primary' onclick=\"send('set_idm_exts',document.getElementById('inp-idm-exts').value)\">Save Types</button></div></div>"
-      << "<div class='row'><div><div class='row-title'>Clear Browsing Data Now</div><div class='row-desc'>Immediately clears cookies, cache, DOM storage, and download history</div></div>"
-      << "<button class='btn danger' onclick=\"send('clear_data_now')\">Clear Data</button></div>"
+      << "<div class='ram-strip' id='ram-cards'></div>"
+      << "<div class='row set-row'><div><div class='row-title'>Live Memory &amp; Tab State</div><div class='row-desc' id='ram-live-desc'>Calculating live RAM usage...</div></div><div class='actions'><button class='btn primary' onclick=\"send('sleep_trim_ram')\">Sleep Tabs</button><button class='btn danger' onclick=\"send('discard_all_bg')\">Discard All Background</button></div></div>"
+      << "<div class='row set-row'><div><div class='row-title'>Memory Mode</div><div class='row-desc'>Balanced keeps a fast pool; Ultra-Light closes idle controllers immediately</div></div><div id='mem-mode-pills' class='pills'></div></div>"
+      << "<div class='row set-row'><div><div class='row-title'>Auto-Suspend Idle Background Tabs</div><div class='row-desc'>Stage 1: pauses scripts via TrySuspend while preserving scroll state</div></div><div id='ram-pills' class='pills'></div></div>"
+      << "<div class='row set-row'><div><div class='row-title'>Hard Discard Sleeping Tabs</div><div class='row-desc'>Stage 2: closes long-sleeping background WebViews to reclaim 100% renderer RAM</div></div><div id='discard-pills' class='pills'></div></div>"
+      << "</section></div>"
+
+      // 4. PRIVACY & SHIELD
+      << "<div class='set-pane' data-pane='privacy'>"
+      << "<section class='card'><h2>Privacy &amp; Protection</h2>"
+      << "<div class='row set-row'><div><div class='row-title'>Built-in Ad &amp; Tracker Shield</div><div class='row-desc'>Blocks third-party ad and telemetry requests natively</div></div><label class='switch'><input id='chk-shield' type='checkbox' onchange=\"send('toggle_shield',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
+      << "<div class='row set-row'><div><div class='row-title'>Tracking Prevention</div><div class='row-desc'>Native Chromium tracker blocking level</div></div><div id='track-pills' class='pills'></div></div>"
+      << "<div class='row set-row'><div><div class='row-title'>Clear Cache &amp; Cookies on Exit</div><div class='row-desc'>Wipes site cookies, cache, and storage on close</div></div><label class='switch'><input id='chk-clear-exit' type='checkbox' onchange=\"send('toggle_clear_exit',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
+      << "<div class='row set-row'><div><div class='row-title'>Clear Browsing Data Now</div><div class='row-desc'>Clears cookies, cache, DOM storage, and download history</div></div><button class='btn danger' onclick=\"send('clear_data_now')\">Clear Data</button></div>"
       << "</section>"
       << "<section class='card'><h2>Ad Shield Rules &amp; Custom Blocklist</h2>"
-      << "<div class='row' style='flex-direction:column;align-items:stretch;gap:8px'>"
-      << "<div class='row-title'>Add Custom Blocked Domain</div>"
+      << "<div class='row set-row' style='flex-direction:column;align-items:stretch;gap:6px'><div class='row-title'>Add Custom Blocked Domain</div>"
       << "<div class='input-row'><input id='custom-block-in' type='text' placeholder='e.g. ads.example.com or tracker.net'>"
       << "<button class='btn primary' onclick=\"const el=document.getElementById('custom-block-in');if(el&&el.value.trim()){send('add_custom_block',el.value.trim());el.value='';}\">Block Domain</button></div>"
-      << "<div id='custom-block-list' style='margin-top:6px'></div></div>"
-      << "<div class='row' style='flex-direction:column;align-items:stretch;gap:8px'>"
-      << "<div class='row-title'>Paused Sites (Shield Whitelist)</div>"
-      << "<div id='whitelist-list'></div></div>"
+      << "<div id='custom-block-list' style='margin-top:4px'></div></div>"
+      << "<div class='row set-row' style='flex-direction:column;align-items:stretch;gap:6px'><div class='row-title'>Paused Sites (Shield Whitelist)</div><div id='whitelist-list'></div></div>"
       << "</section>"
       << "<section class='card'><h2>Site Permissions</h2><div id='perm-list'></div></section>"
+      << "</div>"
+
+      // 5. DOWNLOADS
+      << "<div class='set-pane' data-pane='downloads'>"
+      << "<section class='card'><h2>Downloads &amp; IDM Handoff</h2>"
+      << "<div class='row set-row'><div><div class='row-title'>Download Folder</div><div class='row-desc' id='dl-dir-desc'>Windows Default Downloads folder</div></div><div class='actions'><button class='btn primary' onclick=\"send('pick_download_dir')\">Choose Folder...</button><button class='btn' id='btn-reset-dldir' onclick=\"send('reset_download_dir')\">Reset</button></div></div>"
+      << "<div class='row set-row'><div><div class='row-title'>Auto-Handoff Downloads to IDM</div><div class='row-desc'>Route downloads to Internet Download Manager when installed</div></div><label class='switch'><input id='chk-idm' type='checkbox' onchange=\"send('toggle_idm',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
+      << "<div class='row set-row'><div><div class='row-title'>IDM Minimum File Size</div><div class='row-desc'>Keep small files inside BrowseBai and hand off larger ones</div></div><div id='idm-size-pills' class='pills'></div></div>"
+      << "<div class='row set-row' style='flex-direction:column;align-items:stretch;gap:6px'><div class='row-title'>IDM File Types (comma-separated)</div><div class='actions'><input id='inp-idm-exts' class='inp' placeholder='zip,rar,7z,exe,msi,iso,mp4,mkv,pdf'><button class='btn primary' onclick=\"send('set_idm_exts',document.getElementById('inp-idm-exts').value)\">Save Types</button></div></div>"
+      << "</section></div>"
+
+      // 6. SYSTEM & UPDATES
+      << "<div class='set-pane' data-pane='system'>"
       << "<section class='card'><h2>PC Runtime &amp; Dependency Health</h2>"
-      << "<div class='row'><div><div class='row-title'>Required Windows Files</div><div class='row-desc' id='rt-summary'>Scans WebView2 Evergreen, VC++ x64, Direct2D, and system DLLs</div></div>"
+      << "<div class='row set-row'><div><div class='row-title'>Required Windows Files</div><div class='row-desc' id='rt-summary'>Scans WebView2 Evergreen, VC++ x64, Direct2D, and system DLLs</div></div>"
       << "<div class='actions'><button class='btn' onclick=\"send('rescan_runtime_deps')\">Re-Scan PC</button><button id='btn-install-missing-rt' class='btn primary' style='display:none' onclick=\"send('install_missing_deps')\">Install Missing</button></div></div>"
-      << "<div id='rt-dep-list' style='margin-top:8px'></div></section>"
+      << "<div id='rt-dep-list' style='margin-top:4px'></div></section>"
       << "<section class='card'><h2>Updates &amp; About</h2>"
-      << "<div class='row'><div><div class='row-title'>Auto-Update on Every Launch</div><div class='row-desc'>Automatically checks GitHub Releases on launch, downloads with a live progress bar, verifies SHA-256, and restarts</div></div>"
-      << "<label class='switch'><input id='chk-autoupd' type='checkbox' onchange=\"send('toggle_autoupdate',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
-      << "<div class='row' style='flex-direction:column;align-items:stretch;gap:8px'><div style='display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap'>"
+      << "<div class='row set-row'><div><div class='row-title'>Auto-Update on Every Launch</div><div class='row-desc'>Checks GitHub Releases on launch, verifies SHA-256, and restarts</div></div><label class='switch'><input id='chk-autoupd' type='checkbox' onchange=\"send('toggle_autoupdate',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
+      << "<div class='row set-row' style='flex-direction:column;align-items:stretch;gap:8px'><div style='display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap'>"
       << "<div><div class='row-title' id='ver-title'></div><div class='row-desc' id='upd-status'></div></div>"
       << "<div class='actions'><button class='btn' onclick=\"send('check_update')\">Check for Updates</button><button id='btn-install-upd' class='btn ok' style='display:none' onclick=\"send('apply_update')\">Install Update (SHA-256)</button></div></div>"
       << "<div id='upd-prog-wrap' class='prog' style='display:none'><div id='upd-prog-fill' style='width:0%'></div></div></div>"
-      << "</section></main>"
+      << "</section></div>"
+
+      << "</main></div>"
       << SharedBridgeScript(snap)
       << R"JS(<script>
 const ENGINES=[['google','Google'],['duckduckgo','DuckDuckGo'],['brave','Brave Search'],['bing','Bing'],['startpage','Startpage']];
 const MEM_MODES=[['balanced','Balanced'],['ultralight','Ultra-Light']];
-const START_BGS=[['slate','Frosted Slate'],['indigo','Midnight Indigo'],['emerald','Aurora Emerald'],['crimson','Crimson Dusk'],['obsidian','Obsidian OLED']];
+const START_BGS=[['slate','Slate'],['indigo','Indigo'],['emerald','Emerald'],['crimson','Crimson'],['obsidian','OLED']];
 const WORKSPACES=['Daily','Dev','Gaming','Study'];
 const IDM_SIZES=[[0,'All'],[5,'5 MB'],[10,'10 MB'],[25,'25 MB'],[50,'50 MB']];
 const ZOOM_OPTS=[80,90,100,110,125,150];
-const RAM_OPTS=[[5,'5 min'],[10,'10 min'],[30,'30 min'],[0,'Off']];
-const DISCARD_OPTS=[[15,'15 min'],[30,'30 min'],[60,'60 min'],[0,'Off']];
+const RAM_OPTS=[[5,'5m'],[10,'10m'],[30,'30m'],[0,'Off']];
+const DISCARD_OPTS=[[15,'15m'],[30,'30m'],[60,'60m'],[0,'Off']];
 const TRACK_OPTS=[[0,'Off'],[1,'Basic'],[2,'Balanced'],[3,'Strict']];
 const ACCENT_OPTS=[['cyan','Cyan','#38bdf8'],['neon','Neon','#22d3ee'],['indigo','Indigo','#818cf8'],['emerald','Emerald','#34d399'],['amber','Amber','#fbbf24'],['rose','Rose','#fb7185']];
+let ACTIVE_CAT='general';
+
+function selectCat(cat){
+  ACTIVE_CAT=cat;
+  const q=document.getElementById('set-q');
+  if(q && q.value){q.value='';}
+  document.getElementById('set-shell').classList.remove('searching');
+  document.querySelectorAll('.snav').forEach(b=>b.classList.toggle('active',b.getAttribute('data-cat')===cat));
+  document.querySelectorAll('.set-pane').forEach(p=>p.classList.toggle('active',p.getAttribute('data-pane')===cat));
+  document.querySelectorAll('.set-row,.card').forEach(el=>el.classList.remove('hidden'));
+  const emp=document.getElementById('set-empty'); if(emp) emp.style.display='none';
+}
+
+function applySettingsFilter(){
+  const qEl=document.getElementById('set-q');
+  const q=(qEl?qEl.value:'').trim().toLowerCase();
+  const shell=document.getElementById('set-shell');
+  const emp=document.getElementById('set-empty');
+  if(!q){
+    shell.classList.remove('searching');
+    document.querySelectorAll('.set-row,.card').forEach(el=>el.classList.remove('hidden'));
+    if(emp) emp.style.display='none';
+    return;
+  }
+  shell.classList.add('searching');
+  let shown=0;
+  document.querySelectorAll('.set-pane .card').forEach(card=>{
+    const rows=card.querySelectorAll('.set-row');
+    let cardHits=0;
+    if(rows.length){
+      rows.forEach(r=>{
+        const m=(r.innerText||'').toLowerCase().includes(q);
+        r.classList.toggle('hidden',!m);
+        if(m){cardHits++;shown++;}
+      });
+    } else {
+      const m=(card.innerText||'').toLowerCase().includes(q);
+      if(m){cardHits++;shown++;}
+    }
+    card.classList.toggle('hidden',cardHits===0);
+  });
+  if(emp) emp.style.display=shown?'none':'block';
+}
+
 function render(){
   const b=document.getElementById('banner');
   if(STATE.banner_notice){b.textContent=STATE.banner_notice;b.classList.add('show');}else{b.classList.remove('show');}
@@ -360,20 +455,28 @@ function render(){
   document.getElementById('ram-pills').innerHTML=RAM_OPTS.map(([m,lbl])=>`<button class="pill ${STATE.idle_suspend_minutes===m?'active':''}" onclick="send('set_suspend','${m}')">${lbl}</button>`).join('');
   document.getElementById('discard-pills').innerHTML=DISCARD_OPTS.map(([m,lbl])=>`<button class="pill ${STATE.hard_discard_minutes===m?'active':''}" onclick="send('set_discard','${m}')">${lbl}</button>`).join('');
   const activeTabs=Math.max(0,(STATE.open_tabs||0)-(STATE.suspended_tabs||0)-(STATE.discarded_tabs||0));
+  const rcEl=document.getElementById('ram-cards');
+  if(rcEl){
+    rcEl.innerHTML=`<div class='ram-box'><div class='ram-v'>${STATE.total_ram_mb||0} MB</div><div class='ram-l'>Total RAM</div></div>`
+      +`<div class='ram-box'><div class='ram-v'>${activeTabs}</div><div class='ram-l'>Active Tabs</div></div>`
+      +`<div class='ram-box'><div class='ram-v'>${STATE.suspended_tabs||0}</div><div class='ram-l'>Sleeping</div></div>`
+      +`<div class='ram-box'><div class='ram-v'>${STATE.discarded_tabs||0}</div><div class='ram-l'>Discarded</div></div>`;
+  }
   const rEl=document.getElementById('ram-live-desc');
   if(rEl) rEl.textContent=`Total RAM: ${STATE.total_ram_mb||0} MB  ·  ${activeTabs} active  ·  ${STATE.suspended_tabs||0} sleeping  ·  ${STATE.discarded_tabs||0} hard-discarded`;
   document.getElementById('track-pills').innerHTML=TRACK_OPTS.map(([lvl,lbl])=>`<button class="pill ${STATE.tracking_prevention_level===lvl?'active':''}" onclick="send('set_tracking','${lvl}')">${lbl}</button>`).join('');
   document.getElementById('chk-shield').checked=!!STATE.ad_shield_enabled;
   const cbl=STATE.custom_ad_domains||[];
   const cblEl=document.getElementById('custom-block-list');
-  if(cblEl) cblEl.innerHTML=cbl.length?cbl.map(d=>`<div class='list-item' style='margin-bottom:6px'><div class='list-main'><div class='list-title'>${esc(d)}</div></div><button class='btn danger' onclick="send('remove_custom_block','${escJsAttr(d)}')">Remove</button></div>`).join(''):'<div class="sub">No custom blocked domains yet.</div>';
+  if(cblEl) cblEl.innerHTML=cbl.length?cbl.map(d=>`<div class='list-item' style='margin-bottom:5px'><div class='list-main'><div class='list-title'>${esc(d)}</div></div><button class='btn danger' onclick="send('remove_custom_block','${escJsAttr(d)}')">Remove</button></div>`).join(''):'<div class="sub">No custom blocked domains yet.</div>';
   const wl=STATE.shield_whitelist||[];
   const wlEl=document.getElementById('whitelist-list');
-  if(wlEl) wlEl.innerHTML=wl.length?wl.map(h=>`<div class='list-item' style='margin-bottom:6px'><div class='list-main'><div class='list-title'>${esc(h)}</div></div><button class='btn' onclick="send('unwhitelist_site','${escJsAttr(h)}')">Resume Shield</button></div>`).join(''):'<div class="sub">No paused sites. Shield is active on all websites.</div>';
+  if(wlEl) wlEl.innerHTML=wl.length?wl.map(h=>`<div class='list-item' style='margin-bottom:5px'><div class='list-main'><div class='list-title'>${esc(h)}</div></div><button class='btn' onclick="send('unwhitelist_site','${escJsAttr(h)}')">Resume Shield</button></div>`).join(''):'<div class="sub">No paused sites. Shield is active on all websites.</div>';
   document.getElementById('chk-darkweb').checked=!!STATE.prefer_dark_web;
   document.getElementById('chk-restore').checked=!!STATE.restore_session;
-  document.getElementById('accent-pills').innerHTML=ACCENT_OPTS.map(([id,lbl,hex])=>`<button class="pill ${STATE.accent_color===id?'active':''}" onclick="send('set_accent','${id}')"><span style="display:inline-block;width:9px;height:9px;border-radius:999px;background:${hex};margin-right:6px;vertical-align:middle"></span>${lbl}</button>`).join('');
+  document.getElementById('accent-pills').innerHTML=ACCENT_OPTS.map(([id,lbl,hex])=>`<button class="pill ${STATE.accent_color===id?'active':''}" onclick="send('set_accent','${id}')"><span style="display:inline-block;width:8px;height:8px;border-radius:999px;background:${hex};margin-right:5px;vertical-align:middle"></span>${lbl}</button>`).join('');
   document.getElementById('chk-bmbar').checked=!!STATE.show_bookmarks_bar;
+  const cmpEl=document.getElementById('chk-compact'); if(cmpEl) cmpEl.checked=!!STATE.compact_mode;
   const sndEl=document.getElementById('chk-sounds'); if(sndEl) sndEl.checked=!!STATE.ui_sounds_enabled;
   const vtEl=document.getElementById('chk-vtabs'); if(vtEl) vtEl.checked=!!STATE.vertical_tabs_enabled;
   const bgEl=document.getElementById('startbg-pills'); if(bgEl) bgEl.innerHTML=START_BGS.map(([id,lbl])=>`<button class="pill ${(STATE.start_bg_preset||'slate')===id?'active':''}" onclick="send('set_start_bg','${id}')">${lbl}</button>`).join('');
@@ -390,14 +493,14 @@ function render(){
     const miss=deps.filter(d=>!d.installed);
     if(rtSum) rtSum.textContent=miss.length?(miss.length+' missing file(s) detected on this PC'):('All '+deps.length+' required PC runtime files verified');
     if(rtBtn) rtBtn.style.display=miss.length?'inline-block':'none';
-    rtList.innerHTML=deps.map(d=>`<div class='row' style='padding:8px 0'><div><div class='row-title'>${esc(d.name)} <span class='badge ${d.installed?'ok':'warn'}'>${d.installed?'Installed':'Missing'}</span></div><div class='row-desc'>${esc(d.detail)}</div></div>${(!d.installed&&d.can_install)?`<button class='btn primary' onclick="send('install_runtime_dep','${escJsAttr(d.id)}')">Install</button>`:''}</div>`).join('');
+    rtList.innerHTML=deps.map(d=>`<div class='row' style='padding:6px 0'><div><div class='row-title'>${esc(d.name)} <span class='badge ${d.installed?'ok':'warn'}'>${d.installed?'Installed':'Missing'}</span></div><div class='row-desc'>${esc(d.detail)}</div></div>${(!d.installed&&d.can_install)?`<button class='btn primary' onclick="send('install_runtime_dep','${escJsAttr(d.id)}')">Install</button>`:''}</div>`).join('');
   }
   const wsCounts=STATE.workspace_counts||{};
   const wsEl=document.getElementById('ws-pills'); if(wsEl) wsEl.innerHTML=WORKSPACES.map(w=>{const c=wsCounts[w]||0;return `<button class="pill ${(STATE.active_workspace||'Daily')===w?'active':''}" onclick="send('switch_workspace','${w}')">${w}${c>0?' ('+c+')':''}</button>`;}).join('');
   const iszEl=document.getElementById('idm-size-pills'); if(iszEl) iszEl.innerHTML=IDM_SIZES.map(([mb,lbl])=>`<button class="pill ${(STATE.idm_min_size_mb??5)===mb?'active':''}" onclick="send('set_idm_min_mb','${mb}')">${lbl}</button>`).join('');
   const ieEl=document.getElementById('inp-idm-exts'); if(ieEl && document.activeElement!==ieEl) ieEl.value=STATE.idm_extensions||'';
   const dzEl=document.getElementById('def-zoom-pills'); if(dzEl) dzEl.innerHTML=ZOOM_OPTS.map(p=>`<button class="pill ${(STATE.default_zoom_pct||100)===p?'active':''}" onclick="send('set_default_zoom','${p}')">${p}%</button>`).join('');
-  const szEl=document.getElementById('site-zoom-list'); if(szEl){const sz=STATE.site_zooms||[]; szEl.innerHTML=sz.length?sz.map(z=>`<div class='row' style='padding:6px 0'><div><div class='row-title'>${esc(z.host)}</div><div class='row-desc'>Saved at ${z.pct}%</div></div><button class='btn' onclick="send('clear_site_zoom','${escJsAttr(z.host)}')">Reset</button></div>`).join(''):`<div class='row-desc'>No custom per-site zoom overrides saved yet.</div>`;}
+  const szEl=document.getElementById('site-zoom-list'); if(szEl){const sz=STATE.site_zooms||[]; szEl.innerHTML=sz.length?sz.map(z=>`<div class='row' style='padding:5px 0'><div><div class='row-title'>${esc(z.host)}</div><div class='row-desc'>Saved at ${z.pct}%</div></div><button class='btn' onclick="send('clear_site_zoom','${escJsAttr(z.host)}')">Reset</button></div>`).join(''):`<div class='row-desc'>No custom per-site zoom overrides saved yet.</div>`;}
   document.getElementById('chk-autodetect').checked=!!STATE.auto_detect_extensions;
   document.getElementById('chk-autoupd').checked=!!STATE.auto_install_updates;
   document.getElementById('chk-clear-exit').checked=!!STATE.clear_on_exit;
@@ -408,7 +511,7 @@ function render(){
   const pw=document.getElementById('upd-prog-wrap');
   if(STATE.update_in_progress){pw.style.display='block';document.getElementById('upd-prog-fill').style.width=(STATE.update_percent||0)+'%';}else{pw.style.display='none';}
   const perms=STATE.permissions||[];
-  document.getElementById('perm-list').innerHTML=perms.length?perms.map(p=>`<div class='list-item' style='margin-bottom:8px'><div class='list-main'><div class='list-title'>${esc(p.host)} <span class='badge ${p.allow?'ok':'muted'}'>${esc(p.kind)}: ${p.allow?'Allowed':'Blocked'}</span></div></div><button class='btn danger' onclick="send('revoke_perm','${escJsAttr(p.key)}')">Revoke</button></div>`).join(''):'<div class="sub">No saved site permissions yet. Camera, Microphone, Location, and Notification prompts will appear inline.</div>';
+  document.getElementById('perm-list').innerHTML=perms.length?perms.map(p=>`<div class='list-item' style='margin-bottom:6px'><div class='list-main'><div class='list-title'>${esc(p.host)} <span class='badge ${p.allow?'ok':'muted'}'>${esc(p.kind)}: ${p.allow?'Allowed':'Blocked'}</span></div></div><button class='btn danger' onclick="send('revoke_perm','${escJsAttr(p.key)}')">Revoke</button></div>`).join(''):'<div class="sub">No saved site permissions yet.</div>';
 }
 render();
 </script></body></html>)JS";
@@ -696,6 +799,7 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
     j.append(",\"show_bookmarks_bar\":"); append_bool(snap.show_bookmarks_bar);
     j.append(",\"ui_sounds_enabled\":"); append_bool(snap.ui_sounds_enabled);
     j.append(",\"vertical_tabs_enabled\":"); append_bool(snap.vertical_tabs_enabled);
+    j.append(",\"compact_mode\":"); append_bool(snap.compact_mode);
     j.append(",\"auto_install_updates\":"); append_bool(snap.auto_install_updates);
     j.append(",\"ad_shield_enabled\":"); append_bool(snap.ad_shield_enabled);
     j.append(",\"cosmetic_hiding_enabled\":"); append_bool(snap.cosmetic_hiding_enabled);

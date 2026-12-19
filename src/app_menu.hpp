@@ -36,6 +36,7 @@ enum class AppMenuCommand {
     SavePage,
     SplitView,
     ToggleVerticalTabs,
+    ToggleCompactMode,
     CycleWorkspace,
     SleepBackgroundTabs,
     PictureInPicture,
@@ -55,6 +56,7 @@ struct AppMenuState {
     bool all_audible_muted = false;
     bool split_view_active = false;
     bool vertical_tabs_enabled = false;
+    bool compact_mode = false;
     std::wstring active_workspace;
     int64_t combined_ram_bytes = 0;
     int zoom_percent = 100;

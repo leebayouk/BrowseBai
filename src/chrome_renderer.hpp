@@ -155,6 +155,7 @@ struct ChromeRenderState {
     int drag_tab_index = -1;
     bool vertical_tabs_enabled = false;
     bool sidebar_collapsed = false;
+    bool compact_mode = false;
     int sidebar_width_override = -1;
     std::wstring vert_tab_filter;
     bool vert_filter_focused = false;
@@ -205,7 +206,7 @@ public:
     const ChromeLayoutMetrics& Metrics() const { return m_metrics; }
     int TopChromeTotalHeight(bool is_fullscreen, bool show_bm, bool has_update,
                              bool has_perm, bool has_prompt, bool find_visible,
-                             bool vertical_tabs = false) const;
+                             bool vertical_tabs = false, bool compact_mode = false) const;
     ChromeLayoutResult ComputeLayout(const ChromeRenderState& state, int edit_h_px = 20) const;
     int BookmarksBarTopY() const { return m_metrics.chrome_h; }
     int UpdateBarTopY(bool show_bm) const;
@@ -215,7 +216,7 @@ public:
     int RightToolbarWidth(bool show_zoom_pill, bool show_media_pill, size_t pinned_ext_count) const;
     int UrlEditLeftInset(int blocked_count) const;
     int BottomChromeHeight(bool is_fullscreen, bool has_download_bar) const;
-    int LeftChromeWidth(bool is_fullscreen, bool vertical_tabs, bool sidebar_collapsed) const;
+    int LeftChromeWidth(bool is_fullscreen, bool vertical_tabs, bool sidebar_collapsed, bool compact_mode = false) const;
     int EffectiveLeftChromeWidth(const ChromeRenderState& state) const;
     float MaxVerticalTabScrollY(int avail_h, const TabManager* tabs) const;
     float MaxTabScrollX(int client_w, const TabManager* tabs) const;

@@ -79,15 +79,15 @@ void AppMenuPopup::BuildRows() {
     m_subHits.clear();
     const float s = m_state.dpi_scale;
     const float wf = static_cast<float>(m_width);
-    const float row_h = 26.0f * s;
-    const float sec_h = 15.0f * s;
-    const float sep_h = 6.0f * s;
+    const float row_h = 24.0f * s;
+    const float sec_h = 14.0f * s;
+    const float sep_h = 5.0f * s;
     const float pad_x = 8.0f * s;
     float y = 8.0f * s;
 
     // 1. Compact 4-tile Quick Action Strip
     {
-        const float tile_h = 42.0f * s;
+        const float tile_h = 38.0f * s;
         const float gap = 5.0f * s;
         const float tile_w = (wf - pad_x * 2.0f - gap * 3.0f) * 0.25f;
         const struct {
@@ -133,6 +133,8 @@ void AppMenuPopup::BuildRows() {
                m_state.split_view_active ? L"Exit split view" : L"Split view", L"Ctrl+Shift+V");
     add_action(AppMenuCommand::ToggleVerticalTabs, IconKind::VerticalRail,
                m_state.vertical_tabs_enabled ? L"Horizontal tabs" : L"Vertical tabs", L"Ctrl+Shift+Y");
+    add_action(AppMenuCommand::ToggleCompactMode, IconKind::BookmarksBar,
+               m_state.compact_mode ? L"Standard density" : L"Compact mode", L"");
     add_action(AppMenuCommand::CycleWorkspace, IconKind::WorkspaceCards, L"Switch workspace", L"Ctrl+Shift+W");
     add_action(AppMenuCommand::SleepBackgroundTabs, IconKind::SleepMoon, L"Sleep background tabs", L"Ctrl+Shift+S");
 
@@ -196,7 +198,7 @@ void AppMenuPopup::Show(HINSTANCE hInst, HWND owner, int anchor_right_screen_x, 
     m_owner = owner;
     m_state = state;
     m_onCommand = std::move(on_command);
-    m_width = static_cast<int>(std::lround(278.0f * m_state.dpi_scale));
+    m_width = static_cast<int>(std::lround(260.0f * m_state.dpi_scale));
     BuildRows();
 
     if (!m_hwnd) {

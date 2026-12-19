@@ -342,14 +342,16 @@ bool ChromeRenderer::EnsureRenderTarget(int w, int h) {
 
 int ChromeRenderer::TopChromeTotalHeight(bool is_fullscreen, bool show_bm, bool has_update,
                                          bool has_perm, bool has_prompt, bool find_visible,
-                                         bool vertical_tabs) const {
+                                         bool vertical_tabs, bool compact_mode) const {
     if (is_fullscreen) return 0;
-    int h = vertical_tabs ? ScalePx(40, m_metrics.scale) : m_metrics.chrome_h;
-    if (show_bm) h += m_metrics.bookmarks_bar_h;
+    int h = vertical_tabs
+        ? ScalePx(compact_mode ? 36 : 40, m_metrics.scale)
+        : (compact_mode ? (ScalePx(30, m_metrics.scale) + ScalePx(34, m_metrics.scale)) : m_metrics.chrome_h);
+    if (show_bm) h += ScalePx(compact_mode ? 24 : 28, m_metrics.scale);
     if (has_update) h += m_metrics.update_bar_h;
     if (has_perm) h += m_metrics.perm_bar_h;
     if (has_prompt) h += m_metrics.prompt_bar_h;
-    if (find_visible) h += ScalePx(38, m_metrics.scale);
+    if (find_visible) h += ScalePx(compact_mode ? 34 : 38, m_metrics.scale);
     return h;
 }
 
@@ -361,6 +363,7 @@ ChromeLayoutResult ChromeRenderer::ComputeLayout(const ChromeRenderState& state,
     in.is_fullscreen = state.is_fullscreen;
     in.vertical_tabs_enabled = state.vertical_tabs_enabled;
     in.sidebar_collapsed = state.sidebar_collapsed;
+    in.compact_mode = state.compact_mode;
     in.sidebar_width_px = EffectiveLeftChromeWidth(state);
     in.show_bookmarks_bar = state.show_bookmarks_bar;
     in.has_update_banner = state.has_update_banner;
@@ -503,15 +506,15 @@ int ChromeRenderer::BottomChromeHeight(bool is_fullscreen, bool has_download_bar
     return has_download_bar ? m_metrics.download_bar_h : 0;
 }
 
-int ChromeRenderer::LeftChromeWidth(bool is_fullscreen, bool vertical_tabs, bool sidebar_collapsed) const {
+int ChromeRenderer::LeftChromeWidth(bool is_fullscreen, bool vertical_tabs, bool sidebar_collapsed, bool compact_mode) const {
     if (is_fullscreen || !vertical_tabs) return 0;
-    return ScalePx(sidebar_collapsed ? 52 : 224, m_metrics.scale);
+    return ScalePx(sidebar_collapsed ? 48 : (compact_mode ? 196 : 224), m_metrics.scale);
 }
 
 int ChromeRenderer::EffectiveLeftChromeWidth(const ChromeRenderState& state) const {
     if (state.is_fullscreen) return 0;
     if (state.sidebar_width_override >= 0) return state.sidebar_width_override;
-    return LeftChromeWidth(false, state.vertical_tabs_enabled, state.sidebar_collapsed);
+    return LeftChromeWidth(false, state.vertical_tabs_enabled, state.sidebar_collapsed, state.compact_mode);
 }
 
 float ChromeRenderer::MaxVerticalTabScrollY(int avail_h, const TabManager* tabs) const {
@@ -728,8 +731,9 @@ void ChromeRenderer::RebuildHitRegions(const ChromeRenderState& state) {
 
     // Nav bar buttons (4px spacing grid, uniform 30px icon targets)
     const float nav_y = static_cast<float>(lay.nav_bar_y);
-    const float ny1 = nav_y + (static_cast<float>(lay.nav_bar_h) - 30.0f * s) * 0.5f;
-    const float ny2 = ny1 + 30.0f * s;
+    const float btn_h = (state.compact_mode ? 26.0f : 30.0f) * s;
+    const float ny1 = nav_y + (static_cast<float>(lay.nav_bar_h) - btn_h) * 0.5f;
+    const float ny2 = ny1 + btn_h;
     const float bw30 = 30.0f * s;
     const float bgap = 4.0f * s;
     float lx = 8.0f * s;
@@ -2156,7 +2160,7 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state) {
             // Design 3: Bottom centered frosted status capsule with live RAM readout
             if (m_subFormat) {
                 m_scratchSub.clear();
-                m_scratchSub.append(L"BrowseBai v2.3.1  \u2022  ");
+                m_scratchSub.append(L"BrowseBai v2.4.0  \u2022  ");
                 if (state.total_ram_mb > 0) {
                     m_scratchSub.append(std::to_wstring(state.total_ram_mb));
                     m_scratchSub.append(L" MB RAM  \u2022  ");

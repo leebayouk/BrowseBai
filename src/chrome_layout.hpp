@@ -46,6 +46,7 @@ struct ChromeLayoutInput {
     bool is_fullscreen = false;
     bool vertical_tabs_enabled = false;
     bool sidebar_collapsed = false;
+    bool compact_mode = false;
     int sidebar_width_px = 0;
     bool show_bookmarks_bar = false;
     bool has_update_banner = false;

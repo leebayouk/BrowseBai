@@ -51,17 +51,19 @@ ChromeLayoutResult ComputeChromeLayout(const ChromeLayoutInput& in) {
         return r;
     }
 
-    // Single-row merged top bar when Vertical Tabs are enabled (reclaims ~34px)
-    r.tab_bar_h = in.vertical_tabs_enabled ? 0 : ScaleLayoutPx(34, s);
+    // Single-row merged top bar when Vertical Tabs are enabled; extra-slim when Compact Mode is on
+    const int base_tab_h = in.compact_mode ? 30 : 34;
+    const int base_nav_h = in.vertical_tabs_enabled ? (in.compact_mode ? 36 : 40) : (in.compact_mode ? 34 : 38);
+    r.tab_bar_h = in.vertical_tabs_enabled ? 0 : ScaleLayoutPx(base_tab_h, s);
     r.nav_bar_y = r.tab_bar_h;
-    r.nav_bar_h = ScaleLayoutPx(in.vertical_tabs_enabled ? 40 : 38, s);
+    r.nav_bar_h = ScaleLayoutPx(base_nav_h, s);
 
     int y = r.nav_bar_y + r.nav_bar_h;
     r.rail_top_y = y;
 
     if (in.show_bookmarks_bar) {
         r.bookmarks_bar_y = y;
-        r.bookmarks_bar_h = ScaleLayoutPx(28, s);
+        r.bookmarks_bar_h = ScaleLayoutPx(in.compact_mode ? 24 : 28, s);
         y += r.bookmarks_bar_h;
     }
     if (in.has_update_banner) {
@@ -81,11 +83,11 @@ ChromeLayoutResult ComputeChromeLayout(const ChromeLayoutInput& in) {
     }
     if (in.find_visible) {
         r.find_bar_y = y;
-        r.find_bar_h = ScaleLayoutPx(38, s);
+        r.find_bar_h = ScaleLayoutPx(in.compact_mode ? 34 : 38, s);
         y += r.find_bar_h;
     }
     r.top_total_h = y;
-    r.bottom_h = in.has_download_bar ? ScaleLayoutPx(38, s) : 0;
+    r.bottom_h = in.has_download_bar ? ScaleLayoutPx(in.compact_mode ? 34 : 38, s) : 0;
     r.left_rail_w = std::max<int>(0, in.sidebar_width_px);
 
     // 4px spacing grid on the nav bar
@@ -127,8 +129,9 @@ ChromeLayoutResult ComputeChromeLayout(const ChromeLayoutInput& in) {
     r.toolbar_divider_x = SnapHalfPx(divider_x);
 
     const float pill_right = std::max<float>(nav_left + 120.0f * s, divider_x - page_actions_w + 4.0f * s);
-    const float pill_top = static_cast<float>(r.nav_bar_y) + 5.0f * s;
-    const float pill_bot = static_cast<float>(r.nav_bar_y + r.nav_bar_h) - 5.0f * s;
+    const float pill_pad = (in.compact_mode ? 4.0f : 5.0f) * s;
+    const float pill_top = static_cast<float>(r.nav_bar_y) + pill_pad;
+    const float pill_bot = static_cast<float>(r.nav_bar_y + r.nav_bar_h) - pill_pad;
     r.url_pill = {nav_left, pill_top, pill_right, pill_bot};
 
     const float edit_h = static_cast<float>(std::clamp(in.edit_text_height_px, 14, std::max<int>(16, r.nav_bar_h - 10)));

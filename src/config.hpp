@@ -1,5 +1,5 @@
 #pragma once
-// bb-internal-rev: 231-leebayouk
+// bb-internal-rev: 240-leebayouk
 
 #include <cstdint>
 #include <filesystem>
@@ -51,6 +51,7 @@ struct AppConfig {
     bool ui_sounds_enabled = true;
     bool vertical_tabs_enabled = false;
     bool sidebar_collapsed = false;
+    bool compact_mode = false;
     std::string search_engine = "google";
     std::string accent_color = "cyan";
     std::string memory_mode = "balanced";

@@ -406,7 +406,7 @@ public:
         m_renderer.Initialize(m_hwnd, m_dpi);
         m_sounds.SetEnabled(m_config.ui_sounds_enabled);
         m_runtimeReport = ScanPcRuntimeDependencies();
-        m_sidebarAnimW = static_cast<float>(m_renderer.LeftChromeWidth(false, m_config.vertical_tabs_enabled, m_config.sidebar_collapsed));
+        m_sidebarAnimW = static_cast<float>(m_renderer.LeftChromeWidth(false, m_config.vertical_tabs_enabled, m_config.sidebar_collapsed, m_config.compact_mode));
         ApplyAccentColor();
         CreateChildControls();
         CreateTooltipControl();
@@ -1210,6 +1210,16 @@ private:
             case AppMenuCommand::ToggleVerticalTabs:
                 ToggleVerticalTabs();
                 break;
+            case AppMenuCommand::ToggleCompactMode:
+                m_config.compact_mode = !m_config.compact_mode;
+                m_sounds.Play(UiSoundKind::Click);
+                ScheduleConfigSave();
+                StartTabAnimTimer();
+                LayoutControls();
+                InvalidateAllChrome();
+                ShowToast(m_config.compact_mode ? L"Compact mode enabled." : L"Standard density restored.");
+                if (m_tabs) m_tabs->PushSnapshotToInternalTabs();
+                break;
             case AppMenuCommand::CycleWorkspace:
                 CycleWorkspace();
                 break;
@@ -1664,6 +1674,7 @@ private:
         s.show_bookmarks_bar = m_config.show_bookmarks_bar;
         s.ui_sounds_enabled = m_config.ui_sounds_enabled;
         s.vertical_tabs_enabled = m_config.vertical_tabs_enabled;
+        s.compact_mode = m_config.compact_mode;
         s.auto_install_updates = m_config.auto_install_updates;
         s.ad_shield_enabled = m_config.ad_shield_enabled;
         s.open_tabs = m_tabs ? m_tabs->Tabs().size() : 0;
@@ -2278,6 +2289,17 @@ private:
             m_tabs->PushSnapshotToInternalTabs();
             return;
         }
+        if (action == "toggle_compact_mode") {
+            m_config.compact_mode = (value == "1" || value == "true");
+            m_sounds.Play(UiSoundKind::Click);
+            ScheduleConfigSave();
+            StartTabAnimTimer();
+            LayoutControls();
+            InvalidateAllChrome();
+            ShowToast(m_config.compact_mode ? L"Compact mode enabled." : L"Standard density restored.");
+            if (m_tabs) m_tabs->PushSnapshotToInternalTabs();
+            return;
+        }
         if (action == "toggle_vertical_tabs") {
             m_config.vertical_tabs_enabled = (value == "1" || value == "true");
             if (!m_config.vertical_tabs_enabled) ClearVertTabFilter();
@@ -2774,7 +2796,7 @@ private:
         }
         RECT rc{};
         GetClientRect(m_hwnd, &rc);
-        const int top_h = m_renderer.TopChromeTotalHeight(false, m_config.show_bookmarks_bar, HasUpdateBanner(), HasPermissionBanner(), HasExtensionPromptBar(), m_findVisible, m_config.vertical_tabs_enabled);
+        const int top_h = m_renderer.TopChromeTotalHeight(false, m_config.show_bookmarks_bar, HasUpdateBanner(), HasPermissionBanner(), HasExtensionPromptBar(), m_findVisible, m_config.vertical_tabs_enabled, m_config.compact_mode);
         RECT top_rc{0, 0, rc.right, top_h};
         InvalidateRect(m_hwnd, &top_rc, FALSE);
         const int left_w = static_cast<int>(std::lround(m_sidebarAnimW));
@@ -2812,7 +2834,7 @@ private:
         const int h = std::max<int>(200, rc.bottom - rc.top);
 
         m_tabScrollX = std::clamp(m_tabScrollX, 0.0f, m_renderer.MaxTabScrollX(w, m_tabs.get()));
-        const int v_top_h = m_renderer.TopChromeTotalHeight(m_isFullscreen, m_config.show_bookmarks_bar, HasUpdateBanner(), HasPermissionBanner(), HasExtensionPromptBar(), m_findVisible, m_config.vertical_tabs_enabled);
+        const int v_top_h = m_renderer.TopChromeTotalHeight(m_isFullscreen, m_config.show_bookmarks_bar, HasUpdateBanner(), HasPermissionBanner(), HasExtensionPromptBar(), m_findVisible, m_config.vertical_tabs_enabled, m_config.compact_mode);
         const int v_bot_h = m_renderer.BottomChromeHeight(m_isFullscreen, m_tabs && m_tabs->HasActiveDownloadBar());
         m_vertTabScrollY = std::clamp(m_vertTabScrollY, 0.0f, m_renderer.MaxVerticalTabScrollY(std::max<int>(1, h - v_top_h - v_bot_h), m_tabs.get()));
 
@@ -2970,7 +2992,7 @@ private:
                     if (top) return HTTOP;
                     if (bottom) return HTBOTTOM;
                 }
-                const int cap_h = m_config.vertical_tabs_enabled ? static_cast<int>(std::lround(40.0f * m_renderer.Metrics().scale)) : m_renderer.Metrics().tab_bar_h;
+                const int cap_h = m_config.vertical_tabs_enabled ? static_cast<int>(std::lround((m_config.compact_mode ? 36.0f : 40.0f) * m_renderer.Metrics().scale)) : static_cast<int>(std::lround((m_config.compact_mode ? 30.0f : 34.0f) * m_renderer.Metrics().scale));
                 if (pt.y < cap_h) {
                     const auto hit = m_renderer.HitTestPoint(static_cast<float>(pt.x), static_cast<float>(pt.y));
                     if (hit.kind == HitKind::None) return HTCAPTION;
@@ -3597,7 +3619,7 @@ private:
                     const double now_s = QueryNowSec();
                     const float dt = static_cast<float>(std::clamp(now_s - m_lastTabAnimSec, 0.004, 0.05));
                     m_lastTabAnimSec = now_s;
-                    const float target_sw = static_cast<float>(m_renderer.LeftChromeWidth(m_isFullscreen, m_config.vertical_tabs_enabled, m_config.sidebar_collapsed));
+                    const float target_sw = static_cast<float>(m_renderer.LeftChromeWidth(m_isFullscreen, m_config.vertical_tabs_enabled, m_config.sidebar_collapsed, m_config.compact_mode));
                     bool sidebar_moving = false;
                     const float prev_sw = m_sidebarAnimW;
                     m_sidebarAnimW = StepSidebarAnimWidth(m_sidebarAnimW, target_sw, dt, sidebar_moving);

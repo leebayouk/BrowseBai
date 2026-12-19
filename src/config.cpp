@@ -127,6 +127,8 @@ AppConfig LoadConfig() {
             cfg.vertical_tabs_enabled = (line.substr(14) != "0");
         } else if (line.starts_with("sidebar_collapsed=")) {
             cfg.sidebar_collapsed = (line.substr(18) != "0");
+        } else if (line.starts_with("compact_ui=")) {
+            cfg.compact_mode = (line.substr(11) == "1" || line.substr(11) == "true");
         } else if (line.starts_with("start_bg=")) {
             cfg.start_bg_preset = NormalizeStartBgPreset(line.substr(9));
         } else if (line.starts_with("start_wallpaper=")) {
@@ -273,6 +275,7 @@ void SaveConfig(const AppConfig& cfg) {
         out << "ui_sounds=" << (cfg.ui_sounds_enabled ? "1" : "0") << "\n";
         out << "vertical_tabs=" << (cfg.vertical_tabs_enabled ? "1" : "0") << "\n";
         out << "sidebar_collapsed=" << (cfg.sidebar_collapsed ? "1" : "0") << "\n";
+        out << "compact_ui=" << (cfg.compact_mode ? "1" : "0") << "\n";
         out << "start_bg=" << NormalizeStartBgPreset(cfg.start_bg_preset) << "\n";
         out << "start_wallpaper=" << Trim(WideToUtf8(cfg.start_wallpaper_path)) << "\n";
         out << "download_dir=" << Trim(WideToUtf8(cfg.custom_download_dir)) << "\n";

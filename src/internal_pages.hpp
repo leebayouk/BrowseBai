@@ -79,7 +79,7 @@ struct UiTaskTabEntry {
 };
 
 struct UiPageSnapshot {
-    std::string app_version = "2.3.1";
+    std::string app_version = "2.4.0";
     std::string search_engine = "google";
     std::string accent_color = "cyan";
     std::string memory_mode = "balanced";
@@ -102,6 +102,7 @@ struct UiPageSnapshot {
     bool show_bookmarks_bar = false;
     bool ui_sounds_enabled = true;
     bool vertical_tabs_enabled = false;
+    bool compact_mode = false;
     bool auto_install_updates = true;
     bool ad_shield_enabled = true;
     bool cosmetic_hiding_enabled = true;

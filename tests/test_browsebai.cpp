@@ -1030,6 +1030,61 @@ int main() {
         assert(vr.viewport.left == 224.0f);
     }
 
-    std::cout << "All BrowseBai v2.3.1 pure-logic tests passed (88 suites).\n";
+    
+    // 89. v2.4.0: Categorized Settings page has all 6 sidebar navigation categories & live search
+    {
+        UiPageSnapshot s240;
+        s240.compact_mode = true;
+        const std::string st240 = BuildInternalPageHtml(kSettingsUrl, s240);
+        assert(st240.find("selectCat('general')") != std::string::npos);
+        assert(st240.find("selectCat('appearance')") != std::string::npos);
+        assert(st240.find("selectCat('performance')") != std::string::npos);
+        assert(st240.find("selectCat('privacy')") != std::string::npos);
+        assert(st240.find("selectCat('downloads')") != std::string::npos);
+        assert(st240.find("selectCat('system')") != std::string::npos);
+        assert(st240.find("applySettingsFilter()") != std::string::npos);
+        assert(st240.find("toggle_compact_mode") != std::string::npos);
+        assert(st240.find("\"compact_mode\":true") != std::string::npos);
+    }
+
+    // 90. v2.4.0: Compact Mode tightens bar heights cleanly across horizontal & vertical tabs
+    {
+        ChromeLayoutInput std_in;
+        std_in.width = 1280; std_in.height = 800; std_in.scale = 1.0f;
+        std_in.show_bookmarks_bar = true; std_in.find_visible = true;
+        std_in.compact_mode = false;
+        const auto std_r = ComputeChromeLayout(std_in);
+
+        ChromeLayoutInput cmp_in = std_in;
+        cmp_in.compact_mode = true;
+        const auto cmp_r = ComputeChromeLayout(cmp_in);
+        assert(cmp_r.tab_bar_h < std_r.tab_bar_h);
+        assert(cmp_r.nav_bar_h < std_r.nav_bar_h);
+        assert(cmp_r.bookmarks_bar_h < std_r.bookmarks_bar_h);
+        assert(cmp_r.top_total_h < std_r.top_total_h);
+        assert(cmp_r.viewport.Height() > std_r.viewport.Height());
+    }
+
+    // 91. v2.4.0: Compact Mode + Vertical Tabs single-row top bar reclaims maximum height
+    {
+        ChromeLayoutInput vcmp;
+        vcmp.width = 1280; vcmp.height = 800; vcmp.scale = 1.0f;
+        vcmp.vertical_tabs_enabled = true;
+        vcmp.compact_mode = true;
+        vcmp.sidebar_width_px = 196;
+        const auto vr = ComputeChromeLayout(vcmp);
+        assert(vr.tab_bar_h == 0 && vr.nav_bar_h == 36 && vr.rail_top_y == 36);
+        assert(vr.viewport.left == 196.0f && vr.viewport.top == 36.0f);
+    }
+
+    // 92. v2.4.0: Settings page JS still passes escJsAttr integrity check
+    {
+        UiPageSnapshot sp;
+        const std::string st92 = BuildInternalPageHtml(kSettingsUrl, sp);
+        assert(st92.find("split('\\\\').join('\\\\\\\\')") != std::string::npos);
+        assert(st92.find("ram-cards") != std::string::npos);
+    }
+
+    std::cout << "All BrowseBai v2.4.0 pure-logic tests passed (92 suites).\n";
     return 0;
 }
