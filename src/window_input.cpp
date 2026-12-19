@@ -389,6 +389,7 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                         const int dest = ClampReorderIndex(m_config.bookmarks.size() + 1, over.index);
                         m_config.bookmarks.insert(m_config.bookmarks.begin() + dest, std::move(item));
                         m_dragBookmarkIndex = dest;
+                        RebuildBookmarkIcons();
                         ScheduleConfigSave();
                         m_renderer.RebuildHitRegions(BuildRenderState());
                         InvalidateAllChrome();
@@ -474,9 +475,13 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                         POINT drop_pt{static_cast<LONG>(px), static_cast<LONG>(py)};
                         ClientToScreen(m_hwnd, &drop_pt);
                         if (auto detached = m_tabs->DetachTab(detach_idx)) {
-                            const bool priv = detached->is_private;
-                            LaunchNewWindow(L"", priv, std::move(detached), &drop_pt);
-                            ShowToast(L"Moved tab to a new window.");
+                            if (BrowserWindow* target_win = FindTabDropTargetWindow(this, drop_pt)) {
+                                target_win->AcceptDroppedTab(std::move(detached), drop_pt);
+                            } else {
+                                const bool priv = detached->is_private;
+                                LaunchNewWindow(L"", priv, std::move(detached), &drop_pt);
+                                ShowToast(L"Moved tab to a new window.");
+                            }
                         }
                         m_renderer.RebuildHitRegions(BuildRenderState());
                         InvalidateAllChrome();
@@ -800,6 +805,7 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                 items.push_back({0, L"", L"", true, false, false, false});
                 items.push_back({4, L"Close Other Tabs", L"", false, false, true, false});
                 items.push_back({5, L"Close Tabs to Right", L"", false, false, true, false});
+                items.push_back({18, L"Close Duplicate Tabs", L"", false, false, true, false});
 
                 m_ctxMenu.Show(m_hInst, m_hwnd, pt.x, pt.y, false, sc, acc, std::move(items), [this, tidx](int cmd) {
                     if (!m_tabs || tidx < 0 || tidx >= static_cast<int>(m_tabs->Tabs().size())) return;
@@ -809,6 +815,10 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                     else if (cmd == 3) m_tabs->DuplicateTab(tidx);
                     else if (cmd == 4) m_tabs->CloseOtherTabs(tidx);
                     else if (cmd == 5) m_tabs->CloseTabsToRight(tidx);
+                    else if (cmd == 18) {
+                        const size_t closed_dups = m_tabs->CloseDuplicateTabs();
+                        ShowToast(closed_dups > 0 ? (L"Closed " + std::to_wstring(closed_dups) + L" duplicate tab(s).") : L"No duplicate tabs found.");
+                    }
                     else if (cmd == 6) m_tabs->CreateTab(m_config.home_url, true, true);
                     else if (cmd == 7) { m_tabs->ToggleSplitViewWithTab(tidx); LayoutControls(); InvalidateAllChrome(); }
                     else if (cmd == 8) { CopyTextToClipboard(m_hwnd, Utf8ToWide(StripTrackingParams(WideToUtf8(t->url)))); m_bannerNotice = L"Copied clean link to clipboard."; ShowToast(m_bannerNotice); }
@@ -877,6 +887,8 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
         }
 
         case WM_LBUTTONUP: {
+            const bool was_dragging_tab = m_isDraggingTab;
+            const int release_tab_idx = m_dragTabIndex;
             const bool was_dragging_ql = m_isDraggingQuickLink;
             const bool had_cue = m_lastShowDetachCue;
             const bool was_dragging = m_isDraggingTab || m_isDraggingSplit || m_isDraggingBookmark || m_isDraggingQuickLink;
@@ -894,6 +906,16 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
             SetDragTimerPrecision(false);
             if (GetCapture() == m_hwnd) ReleaseCapture();
             if (was_dragging) {
+                if (was_dragging_tab && m_tabs && m_tabs->Tabs().size() > 1 &&
+                    release_tab_idx >= 0 && release_tab_idx < static_cast<int>(m_tabs->Tabs().size())) {
+                    POINT drop_pt{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+                    ClientToScreen(m_hwnd, &drop_pt);
+                    if (BrowserWindow* target_win = FindTabDropTargetWindow(this, drop_pt)) {
+                        if (auto detached = m_tabs->DetachTab(release_tab_idx)) {
+                            target_win->AcceptDroppedTab(std::move(detached), drop_pt);
+                        }
+                    }
+                }
                 m_renderer.RebuildHitRegions(BuildRenderState());
                 StartTabAnimTimer(16);
                 if (had_cue || was_dragging_ql) InvalidateAllChrome();
@@ -1031,10 +1053,10 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
             SetTextColor(hdc, RGB(226, 232, 240));
             if (ctrl == m_vertFilterEdit && m_filterBgBrush) {
                 SetBkColor(hdc, RGB(30, 41, 59));
-                return reinterpret_cast<LRESULT>(m_filterBgBrush);
+                return reinterpret_cast<LRESULT>(m_filterBgBrush.Get());
             }
             SetBkColor(hdc, RGB(34, 48, 71));
-            return reinterpret_cast<LRESULT>(m_editBgBrush);
+            return reinterpret_cast<LRESULT>(m_editBgBrush.Get());
         }
 
         case WM_XBUTTONUP: {
@@ -1273,6 +1295,29 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
 
+        case WM_APP_BM_ICONS_READY: {
+            std::unique_ptr<std::vector<DecodedQuickLinkIcon>> decoded(reinterpret_cast<std::vector<DecodedQuickLinkIcon>*>(lp));
+            if (decoded && !decoded->empty()) {
+                bool changed = false;
+                for (const auto& d : *decoded) {
+                    for (auto& badge : m_bookmarkIcons) {
+                        if (badge.host == d.host && !d.bgra.empty()) {
+                            badge.icon_w = d.w;
+                            badge.icon_h = d.h;
+                            badge.icon_bgra = d.bgra;
+                            badge.icon_gen = ++m_bmIconGen;
+                            changed = true;
+                        }
+                    }
+                }
+                if (changed) {
+                    m_renderer.MarkHitsDirty();
+                    InvalidateAllChrome();
+                }
+            }
+            return 0;
+        }
+
         case WM_APP_QL_ICONS_READY: {
             std::unique_ptr<std::vector<DecodedQuickLinkIcon>> decoded(reinterpret_cast<std::vector<DecodedQuickLinkIcon>*>(lp));
             if (decoded && !decoded->empty()) {
@@ -1502,15 +1547,15 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
             m_tabs.reset();
             m_renderer.ReleaseResources();
             FlushConfigSave(AllOtherWindowsClosed(this));
-            if (m_editBgBrush) { DeleteObject(m_editBgBrush); m_editBgBrush = nullptr; }
-            if (m_filterBgBrush) { DeleteObject(m_filterBgBrush); m_filterBgBrush = nullptr; }
-            if (m_hoverBgBrush) { DeleteObject(m_hoverBgBrush); m_hoverBgBrush = nullptr; }
-            if (m_editFont) { DeleteObject(m_editFont); m_editFont = nullptr; }
-            if (m_qlBgBrush) { DeleteObject(m_qlBgBrush); m_qlBgBrush = nullptr; }
-            if (m_qlFieldBrush) { DeleteObject(m_qlFieldBrush); m_qlFieldBrush = nullptr; }
-            if (m_qlBorderPen) { DeleteObject(m_qlBorderPen); m_qlBorderPen = nullptr; }
-            if (m_qlTitleFont) { DeleteObject(m_qlTitleFont); m_qlTitleFont = nullptr; }
-            if (m_qlLabelFont) { DeleteObject(m_qlLabelFont); m_qlLabelFont = nullptr; }
+            m_editBgBrush.Reset();
+            m_filterBgBrush.Reset();
+            m_hoverBgBrush.Reset();
+            m_editFont.Reset();
+            m_qlBgBrush.Reset();
+            m_qlFieldBrush.Reset();
+            m_qlBorderPen.Reset();
+            m_qlTitleFont.Reset();
+            m_qlLabelFont.Reset();
             return 0;
 
         case WM_NCDESTROY:

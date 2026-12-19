@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 #include "popup_fade.hpp"
+#include "dib_buffer.hpp"
 
 namespace browsebai {
 
@@ -119,18 +120,6 @@ private:
         bool close_on_click = true;
     };
 
-    struct CachedBuffer {
-        HDC dc = nullptr;
-        HBITMAP bmp = nullptr;
-        HGDIOBJ old_bmp = nullptr;
-        int w = 0;
-        int h = 0;
-
-        bool Ensure(HDC ref_dc, int nw, int nh);
-        void Release();
-        ~CachedBuffer() { Release(); }
-    };
-
     void BuildRows();
     void EnsureD2D();
     void ReleaseD2D();
@@ -157,7 +146,7 @@ private:
     int m_height = 468;
     bool m_tracking = false;
     float m_textFmtScale = 0.0f;
-    CachedBuffer m_buffer;
+    DibBackBuffer m_buffer;
 
     Microsoft::WRL::ComPtr<ID2D1Factory> m_d2dFactory;
     Microsoft::WRL::ComPtr<ID2D1DCRenderTarget> m_dcTarget;

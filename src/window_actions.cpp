@@ -162,6 +162,7 @@ void BrowserWindow::HandleInternalUiAction(const std::string& action, const std:
     }
     if (action == "toggle_active_bookmark") {
         m_tabs->ToggleActiveTabBookmark();
+        RebuildBookmarkIcons();
         LayoutControls();
         InvalidateAllChrome();
         m_tabs->PushSnapshotToInternalTabs();
@@ -315,6 +316,7 @@ void BrowserWindow::HandleInternalUiAction(const std::string& action, const std:
                 m_renderer.SetAccentRgb(GetAccentPalette(m_config.accent_color).rgb);
                 m_sounds.SetEnabled(m_config.ui_sounds_enabled);
                 RebuildQuickLinkIcons();
+                RebuildBookmarkIcons();
                 m_sidebarAnimW = static_cast<float>(m_renderer.LeftChromeWidth(false, m_config.vertical_tabs_enabled, m_config.sidebar_collapsed, m_config.compact_mode));
                 if (m_tabs) {
                     m_tabs->SyncAdShieldFilters();
@@ -751,6 +753,7 @@ void BrowserWindow::HandleInternalUiAction(const std::string& action, const std:
         const int idx = ResolveBookmarkDeleteIndex(value, bm_urls);
         if (idx >= 0 && static_cast<size_t>(idx) < m_config.bookmarks.size()) {
             m_config.bookmarks.erase(m_config.bookmarks.begin() + idx);
+            RebuildBookmarkIcons();
             ScheduleConfigSave();
             InvalidateAllChrome();
             m_tabs->PushSnapshotToInternalTabs();
@@ -916,6 +919,7 @@ void BrowserWindow::HandleInternalUiAction(const std::string& action, const std:
                 ScheduleConfigSave();
                 LayoutControls();
                 InvalidateAllChrome();
+                RebuildBookmarkIcons();
                 m_bannerNotice = L"Imported " + std::to_wstring(added) + L" new bookmarks.";
                 m_tabs->PushSnapshotToInternalTabs();
             }
@@ -1037,6 +1041,7 @@ void BrowserWindow::OpenQuickSwitcher() {
                 {L"Open Downloads", 109},
                 {L"Trim Background Tab RAM Now", 110},
                 {L"Open Task Manager (Shift+Esc)", 111},
+                {L"Close Duplicate Tabs", 112},
             };
             for (const auto& [lbl, cid] : kCmds) {
                 const int sc_v = ScoreQuickSwitcherMatch(q, WideToUtf8(lbl), "command action");
@@ -1080,6 +1085,9 @@ void BrowserWindow::OpenQuickSwitcher() {
                     HandleInternalUiAction("trim_ram_now", "");
                 } else if (row.payload_id == 111) {
                     m_tabs->OpenOrFocusInternalTab(kTasksUrlW);
+                } else if (row.payload_id == 112) {
+                    const size_t closed_dups = m_tabs->CloseDuplicateTabs();
+                    ShowToast(closed_dups > 0 ? (L"Closed " + std::to_wstring(closed_dups) + L" duplicate tab(s).") : L"No duplicate tabs found.");
                 }
             }
             SetFocus(m_hwnd);

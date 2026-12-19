@@ -2,6 +2,7 @@
 
 #include "core_logic.hpp"
 #include "popup_fade.hpp"
+#include "dib_buffer.hpp"
 
 #include <windows.h>
 #include <d2d1.h>
@@ -39,17 +40,6 @@ public:
     void SetAccentRgb(uint32_t rgb);
 
 private:
-    struct CachedBuffer {
-        HDC dc = nullptr;
-        HBITMAP bmp = nullptr;
-        HGDIOBJ old_bmp = nullptr;
-        int w = 0;
-        int h = 0;
-        bool Ensure(HDC ref_dc, int nw, int nh);
-        void Release();
-        ~CachedBuffer() { Release(); }
-    };
-
     bool EnsureD2D();
     void ReleaseD2D();
     void Paint(HDC paint_dc);
@@ -70,7 +60,7 @@ private:
     std::vector<AutocompletePopupRow> m_rows;
     std::function<void(int)> m_onSelect;
 
-    CachedBuffer m_buffer;
+    DibBackBuffer m_buffer;
     Microsoft::WRL::ComPtr<ID2D1Factory> m_d2dFactory;
     Microsoft::WRL::ComPtr<ID2D1DCRenderTarget> m_dcTarget;
     Microsoft::WRL::ComPtr<IDWriteFactory> m_dwrite;
@@ -100,17 +90,6 @@ public:
     bool IsVisible() const;
 
 private:
-    struct CachedBuffer {
-        HDC dc = nullptr;
-        HBITMAP bmp = nullptr;
-        HGDIOBJ old_bmp = nullptr;
-        int w = 0;
-        int h = 0;
-        bool Ensure(HDC ref_dc, int nw, int nh);
-        void Release();
-        ~CachedBuffer() { Release(); }
-    };
-
     bool EnsureD2D();
     void ReleaseD2D();
     void Paint(HDC paint_dc);
@@ -124,7 +103,7 @@ private:
     int m_height = 84;
     TabHoverCardData m_data;
 
-    CachedBuffer m_buffer;
+    DibBackBuffer m_buffer;
     Microsoft::WRL::ComPtr<ID2D1Factory> m_d2dFactory;
     Microsoft::WRL::ComPtr<ID2D1DCRenderTarget> m_dcTarget;
     Microsoft::WRL::ComPtr<IDWriteFactory> m_dwrite;
@@ -203,17 +182,7 @@ private:
         float bottom = 0.0f;
     };
 
-    struct OffscreenBuf {
-        HDC dc = nullptr;
-        HBITMAP bmp = nullptr;
-        HGDIOBJ old_bmp = nullptr;
-        int w = 0;
-        int h = 0;
-        bool Ensure(HDC ref_dc, int nw, int nh);
-        void Release();
-        ~OffscreenBuf() { Release(); }
-    };
-    OffscreenBuf m_buf;
+    DibBackBuffer m_buf;
     HWND m_hwnd = nullptr;
     PopupFadeAnimator m_fade;
     float m_scale = 1.0f;
@@ -256,17 +225,6 @@ public:
     bool IsVisible() const;
 
 private:
-    struct CachedBuffer {
-        HDC dc = nullptr;
-        HBITMAP bmp = nullptr;
-        HGDIOBJ old_bmp = nullptr;
-        int w = 0;
-        int h = 0;
-        bool Ensure(HDC ref_dc, int nw, int nh);
-        void Release();
-        ~CachedBuffer() { Release(); }
-    };
-
     bool EnsureD2D();
     void ReleaseD2D();
     void RefreshRows();
@@ -294,7 +252,7 @@ private:
     std::function<std::vector<QuickSwitcherRow>(const std::wstring&)> m_onQuery;
     std::function<void(const QuickSwitcherRow&)> m_onSelect;
 
-    CachedBuffer m_buf;
+    DibBackBuffer m_buf;
     Microsoft::WRL::ComPtr<ID2D1Factory> m_d2dFactory;
     Microsoft::WRL::ComPtr<IDWriteFactory> m_dwFactory;
     Microsoft::WRL::ComPtr<ID2D1DCRenderTarget> m_dcTarget;

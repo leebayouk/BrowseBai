@@ -2,6 +2,14 @@
 
 All notable changes to BrowseBai are documented here.
 
+## v3.3.0
+- Added cross-window live tab merging: drag any tab into another open BrowseBai window's horizontal or vertical tab strip without reloading.
+- Persisted pinned tab states, tab group names, group colors, and collapsed group states across session restarts (backward-compatible with legacy plain-URL sessions).
+- Added one-click **Close Duplicate Tabs** to the tab right-click menu and Quick Switcher (`Ctrl+K`).
+- Added Bookmarks Bar favicons powered by the async `.bbic` disk cache with zero network or WIC decode overhead.
+- Major codebase and build hygiene upgrade: split `src/chrome_renderer.cpp` and `src/core_logic.cpp` into 3 modules each, extracted `BrowserWindow` methods into `src/browser_window.cpp`, added CMake precompiled headers (`target_precompile_headers`) and strict `/permissive-` conformance, deduplicated 6 popup DIB back-buffers into `src/dib_buffer.hpp`, added RAII `ScopedGdiObject` handle guards (`src/gdi_raii.hpp`), and switched vertical tab filtering to zero-allocation `MatchesTabFilterW`.
+- Expanded pure-logic C++20 unit tests to 188 suites.
+
 ## v3.2.3
 - Moved PC Runtime & Dependency Health scans and installers onto the background worker pool (`WM_APP_RUNTIME_RESULT`) so the UI never freezes.
 - Expanded runtime health checks to 6 items: added D3D11/DirectComposition verification, `WebView2Loader.dll` PE version & size checks, and `%LocalAppData%\BrowseBai` storage writability probing.

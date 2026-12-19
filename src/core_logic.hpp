@@ -286,6 +286,7 @@ struct CoverCropRect {
 };
 
 bool MatchesTabFilter(std::string_view title, std::string_view url, std::string_view query);
+bool MatchesTabFilterW(std::wstring_view title, std::wstring_view url, std::wstring_view query);
 CoverCropRect ComputeCoverCropRect(float img_w, float img_h, float dest_w, float dest_h);
 float StepSidebarAnimWidth(float current_w, float target_w, float dt_sec, bool& moving_out);
 
@@ -384,5 +385,18 @@ bool ShouldPruneFaviconCache(size_t current_files, size_t max_files = kMaxFavico
 uint32_t ComputeAnimTimerIntervalMs(int monitor_hz, bool high_precision_drag = false);
 std::string NormalizeSearchEngineId(std::string_view raw, bool has_custom_url);
 bool IsSafeExternalDownloaderUrl(std::string_view url);
+
+struct SessionTabRecord {
+    std::string url;
+    bool pinned = false;
+    std::string group_name;
+    uint32_t group_color_rgb = 0;
+    bool group_collapsed = false;
+};
+std::string SerializeSessionTabRecord(const SessionTabRecord& rec);
+SessionTabRecord ParseSessionTabRecord(std::string_view line);
+std::vector<int> FindDuplicateTabIndices(const std::vector<std::string>& urls, int active_index = -1);
+bool IsPointInWindowTabDropZone(int pt_x, int pt_y, int win_left, int win_top,
+                                int win_right, int win_bottom, bool vertical_tabs, int strip_px);
 
 } // namespace browsebai

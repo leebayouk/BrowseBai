@@ -1247,9 +1247,9 @@ int main() {
     // 104. v2.5.0: Version string bumped to 2.5.0 in UiPageSnapshot & Settings page
     {
         UiPageSnapshot s250;
-        assert(s250.app_version == "3.2.3");
+        assert(s250.app_version == "3.3.0");
         const std::string j250 = SerializeSnapshotJson(s250);
-        assert(j250.find("\"app_version\":\"3.2.3\"") != std::string::npos);
+        assert(j250.find("\"app_version\":\"3.3.0\"") != std::string::npos);
     }
 
     // 106. v2.5.0: All 6 toolbar flyouts still emit clean escJsAttr & render()
@@ -2103,6 +2103,83 @@ int main() {
         assert(html323.find("window.__bbSelectCat") != std::string::npos);
     }
 
-    std::cout << "All BrowseBai v3.2.3 pure-logic tests passed (181 suites).\n";
+    
+    // 186. v3.3.0: SerializeSessionTabRecord / ParseSessionTabRecord round-trip pinned tabs, groups, colors & collapsed state
+    {
+        SessionTabRecord in;
+        in.url = "https://github.com/leebayouk/BrowseBai";
+        in.pinned = true;
+        in.group_name = "Work";
+        in.group_color_rgb = 0x38BDF8u;
+        in.group_collapsed = true;
+        const std::string line = SerializeSessionTabRecord(in);
+        const SessionTabRecord out = ParseSessionTabRecord(line);
+        assert(out.url == in.url);
+        assert(out.pinned == true);
+        assert(out.group_name == "Work");
+        assert(out.group_color_rgb == 0x38BDF8u);
+        assert(out.group_collapsed == true);
+    }
+
+    // 187. v3.3.0: ParseSessionTabRecord stays backward-compatible with legacy plain-URL session lines
+    {
+        const SessionTabRecord legacy = ParseSessionTabRecord("https://youtube.com/watch?v=1");
+        assert(legacy.url == "https://youtube.com/watch?v=1");
+        assert(!legacy.pinned && legacy.group_name.empty() && legacy.group_color_rgb == 0u && !legacy.group_collapsed);
+        const SessionTabRecord plain_in{"https://example.com", false, "", 0, false};
+        assert(SerializeSessionTabRecord(plain_in) == "https://example.com");
+    }
+
+    // 188. v3.3.0: FindDuplicateTabIndices deduplicates case/trailing-slash URLs and preserves active tab
+    {
+        const std::vector<std::string> urls = {
+            "https://GitHub.com/",
+            "https://example.com/a",
+            "https://github.com",
+            "browsebai://newtab",
+            "browsebai://newtab",
+            "https://example.com/a/",
+        };
+        const auto dups = FindDuplicateTabIndices(urls, 2);
+        assert(dups.size() == 2);
+        assert(dups[0] == 0);
+        assert(dups[1] == 5);
+    }
+
+    // 189. v3.3.0: IsPointInWindowTabDropZone checks horizontal tab strip & vertical tab rail bounds
+    {
+        assert(IsPointInWindowTabDropZone(200, 120, 100, 100, 1100, 800, false, 60));
+        assert(!IsPointInWindowTabDropZone(200, 200, 100, 100, 1100, 800, false, 60));
+        assert(IsPointInWindowTabDropZone(180, 400, 100, 100, 1100, 800, true, 220));
+        assert(!IsPointInWindowTabDropZone(400, 400, 100, 100, 1100, 800, true, 220));
+        assert(!IsPointInWindowTabDropZone(50, 120, 100, 100, 1100, 800, false, 60));
+    }
+
+    // 190. v3.3.0: SerializeSessionTabRecord strips control characters cleanly
+    {
+        SessionTabRecord dirty{"https://a.com\t\r\n", false, "Dev\tTeam", 0x10B981u, true};
+        const std::string enc = SerializeSessionTabRecord(dirty);
+        assert(enc.find('\r') == std::string::npos && enc.find('\n') == std::string::npos);
+        const SessionTabRecord parsed = ParseSessionTabRecord(enc);
+        assert(parsed.url == "https://a.com" && parsed.group_name == "DevTeam" && parsed.group_color_rgb == 0x10B981u);
+    }
+
+    
+    // 191. v3.3.0: Zero-alloc MatchesTabFilterW filters wide tab titles and URLs case-insensitively
+    {
+        assert(MatchesTabFilterW(L"BrowseBai Release v3.3.0", L"https://github.com/leebayouk/BrowseBai", L""));
+        assert(MatchesTabFilterW(L"BrowseBai Release v3.3.0", L"https://github.com/leebayouk/BrowseBai", L"   "));
+        assert(MatchesTabFilterW(L"BrowseBai Release v3.3.0", L"https://github.com/leebayouk/BrowseBai", L"  browsebai "));
+        assert(MatchesTabFilterW(L"Docs", L"https://Docs.Microsoft.COM/WebView2", L"MICROSOFT.COM"));
+        assert(!MatchesTabFilterW(L"YouTube", L"https://youtube.com", L"discord"));
+    }
+
+    // 192. v3.3.0: MatchesTabFilterW handles edge lengths (query longer than title/url) safely
+    {
+        assert(!MatchesTabFilterW(L"Hi", L"a.b", L"longer_query_string"));
+        assert(MatchesTabFilterW(L"Exact", L"", L"EXACT"));
+    }
+
+    std::cout << "All BrowseBai v3.3.0 pure-logic tests passed (188 suites).\n";
     return 0;
 }

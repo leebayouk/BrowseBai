@@ -1,0 +1,309 @@
+#include "core_logic.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <unordered_set>
+
+namespace browsebai {
+
+namespace {
+
+inline char FoldLowerAsciiShield(char c) noexcept {
+    return (c >= 'A' && c <= 'Z') ? static_cast<char>(c + ('a' - 'A')) : c;
+}
+
+bool StartsWithLowerNeedle(std::string_view text, std::string_view lower_needle) noexcept {
+    if (text.size() < lower_needle.size()) return false;
+    for (size_t i = 0; i < lower_needle.size(); ++i) {
+        if (FoldLowerAsciiShield(text[i]) != lower_needle[i]) return false;
+    }
+    return true;
+}
+
+} // namespace
+
+namespace {
+
+const std::unordered_set<std::string_view>& AdTrackerDomainSet() {
+    static const std::unordered_set<std::string_view> kDomains = {
+        "doubleclick.net", "googlesyndication.com", "googleadservices.com", "adservice.google.com",
+        "pagead2.googlesyndication.com", "google-analytics.com", "googletagmanager.com", "googletagservices.com",
+        "adnxs.com", "adsrvr.org", "criteo.com", "criteo.net", "outbrain.com", "taboola.com",
+        "pubmatic.com", "rubiconproject.com", "openx.net", "scorecardresearch.com", "quantserve.com",
+        "moatads.com", "amazon-adsystem.com", "advertising.com", "ads-twitter.com", "analytics.tiktok.com",
+        "pixel.facebook.com", "an.facebook.com", "hotjar.com", "mixpanel.com", "segment.io", "segment.com",
+        "bugsnag.com", "newrelic.com", "nr-data.net", "chartbeat.com", "chartbeat.net", "omtrdc.net",
+        "demdex.net", "krxd.net", "bluekai.com", "casalemedia.com", "bidswitch.net", "popads.net",
+        "popcash.net", "propellerads.com", "exoclick.com", "juicyads.com", "mgid.com", "revcontent.com",
+        "zedo.com", "yieldmo.com", "sharethrough.com", "33across.com", "smartadserver.com", "indexww.com",
+        "lijit.com", "spotxchange.com", "innovid.com", "serving-sys.com", "mathtag.com", "rlcdn.com",
+        "tapad.com", "branch.io", "adjust.com", "appsflyer.com", "clarity.ms", "bat.bing.com",
+        "adform.net", "adroll.com", "mediavine.com", "adthrive.com", "media.net", "infolinks.com",
+        "buysellads.com", "carbonads.net", "adsafeprotected.com", "doubleverify.com", "imrworldwide.com",
+        "fullstory.com", "mouseflow.com", "crazyegg.com", "kissmetrics.com", "heapanalytics.com",
+        "amplitude.com", "pendo.io", "intercom.io", "drift.com", "onesignal.com", "pushengage.com",
+        "adsterra.com", "highperformanceformat.com", "profitableratecpm.com", "effectivegatecpm.com",
+        "ads.reddit.com", "ads.linkedin.com", "ads.pinterest.com", "tr.snapchat.com",
+        "mc.yandex.ru", "browser-intake-datadoghq.com", "sentry.io", "logrocket.com",
+        "logr-ingest.com", "adcolony.com", "unityads.unity3d.com", "vungle.com",
+        "flurry.com", "kochava.com", "singular.net", "tenjin.com"
+    };
+    return kDomains;
+}
+
+std::string_view ExtractRegistrableTail(std::string_view host) {
+    const size_t last = host.rfind('.');
+    if (last == std::string_view::npos || last == 0) return host;
+    const size_t prev = host.rfind('.', last - 1);
+    return (prev == std::string_view::npos) ? host : host.substr(prev + 1);
+}
+
+bool IsTrackingParamKey(std::string_view key_lower) {
+    if (key_lower.starts_with("utm_")) return true;
+    static constexpr std::string_view kKeys[] = {
+        "fbclid", "gclid", "dclid", "msclkid", "gbraid", "wbraid",
+        "mc_cid", "mc_eid", "igshid", "si", "yclid", "mkt_tok",
+        "_hsenc", "_hsmi", "ref_src", "ref_url", "spm", "vero_id"
+    };
+    for (auto k : kKeys) {
+        if (key_lower == k) return true;
+    }
+    return false;
+}
+
+}
+bool IsBlockedAdOrTrackerUrl(std::string_view request_url, std::string_view page_host) {
+    if (request_url.empty()) return false;
+    if (request_url.starts_with("browsebai://") || request_url.starts_with("chrome-extension://") ||
+        request_url.starts_with("data:") || request_url.starts_with("blob:")) {
+        return false;
+    }
+
+    const std::string req_host = ExtractHost(request_url);
+    if (req_host.empty()) return false;
+
+    // Never block first-party same-site requests (fast-path when page_host is already lowercase)
+    if (!page_host.empty()) {
+        bool has_upper = false;
+        for (char c : page_host) {
+            if (c >= 'A' && c <= 'Z') { has_upper = true; break; }
+        }
+        if (!has_upper) {
+            if (req_host == page_host || ExtractRegistrableTail(req_host) == ExtractRegistrableTail(page_host)) {
+                return false;
+            }
+        } else {
+            const std::string page_l = ToLowerAscii(page_host);
+            if (req_host == page_l || ExtractRegistrableTail(req_host) == ExtractRegistrableTail(page_l)) {
+                return false;
+            }
+        }
+    }
+
+    const auto& blocked = AdTrackerDomainSet();
+    std::string_view sv(req_host);
+    while (true) {
+        if (blocked.contains(sv)) return true;
+        const size_t dot = sv.find('.');
+        if (dot == std::string_view::npos) break;
+        sv.remove_prefix(dot + 1);
+    }
+    return false;
+}
+
+
+std::string StripTrackingParams(std::string_view url) {
+    const std::string s = Trim(url);
+    const size_t qpos = s.find('?');
+    if (qpos == std::string::npos) return s;
+
+    const size_t hash_pos = s.find('#', qpos);
+    const std::string_view base = std::string_view(s).substr(0, qpos);
+    const std::string_view query = (hash_pos == std::string::npos)
+                                       ? std::string_view(s).substr(qpos + 1)
+                                       : std::string_view(s).substr(qpos + 1, hash_pos - qpos - 1);
+    const std::string_view frag = (hash_pos == std::string::npos)
+                                      ? std::string_view{}
+                                      : std::string_view(s).substr(hash_pos);
+
+    std::string kept;
+    size_t pos = 0;
+    while (pos <= query.size()) {
+        const size_t amp = query.find('&', pos);
+        const std::string_view pair = (amp == std::string_view::npos)
+                                          ? query.substr(pos)
+                                          : query.substr(pos, amp - pos);
+        if (!pair.empty()) {
+            const size_t eq = pair.find('=');
+            const std::string key = ToLowerAscii(eq == std::string_view::npos ? pair : pair.substr(0, eq));
+            if (!IsTrackingParamKey(key)) {
+                if (!kept.empty()) kept.push_back('&');
+                kept.append(pair);
+            }
+        }
+        if (amp == std::string_view::npos) break;
+        pos = amp + 1;
+    }
+
+    std::string out(base);
+    if (!kept.empty()) {
+        out.push_back('?');
+        out.append(kept);
+    }
+    out.append(frag);
+    return out;
+}
+
+
+std::string NormalizeBlockDomain(std::string_view raw_input) {
+    std::string s = ToLowerAscii(Trim(raw_input));
+    if (s.empty()) return {};
+    if (s.find("://") != std::string::npos) {
+        s = ExtractHost(s);
+    } else {
+        const size_t slash = s.find_first_of("/?#");
+        if (slash != std::string::npos) s.resize(slash);
+        const size_t colon = s.find(':');
+        if (colon != std::string::npos) s.resize(colon);
+    }
+    while (!s.empty() && (s.front() == '.' || s.front() == '*')) s.erase(s.begin());
+    while (!s.empty() && s.back() == '.') s.pop_back();
+    if (s.size() < 4 || s.find('.') == std::string::npos) return {};
+    for (unsigned char c : s) {
+        if (!(std::isalnum(c) || c == '.' || c == '-')) return {};
+    }
+    return s;
+}
+
+
+bool IsCustomBlockedUrl(std::string_view request_url, std::string_view page_host,
+                        const std::unordered_set<std::string>& custom_domains) {
+    if (custom_domains.empty() || request_url.empty()) return false;
+    if (request_url.starts_with("browsebai://") || request_url.starts_with("chrome-extension://") ||
+        request_url.starts_with("data:") || request_url.starts_with("blob:")) {
+        return false;
+    }
+    const std::string req_host = ExtractHost(request_url);
+    if (req_host.empty()) return false;
+
+    std::string_view sv(req_host);
+    while (true) {
+        if (custom_domains.contains(std::string(sv))) return true;
+        const size_t dot = sv.find('.');
+        if (dot == std::string_view::npos) break;
+        sv.remove_prefix(dot + 1);
+    }
+    (void)page_host;
+    return false;
+}
+
+
+
+
+bool IsSameOriginHost(std::string_view url_a, std::string_view page_host) {
+    if (page_host.empty()) return false;
+    const std::string req_host = ExtractHost(url_a);
+    return !req_host.empty() && req_host == page_host;
+}
+
+
+std::string NormalizeProtectedHost(std::string_view raw_input) {
+    std::string s = Trim(raw_input);
+    if (s.empty()) return {};
+    if (s.find("://") != std::string::npos || s.find('/') != std::string::npos) {
+        s = ExtractHost(s);
+    } else {
+        s = ToLowerAscii(s);
+        if (s.starts_with("www.")) s.erase(0, 4);
+    }
+    if (s.empty() || s.find('.') == std::string::npos) return {};
+    for (char c : s) {
+        const unsigned char uc = static_cast<unsigned char>(c);
+        if (uc <= 0x20u || c == '/' || c == '\\' || c == '?' || c == '#') return {};
+    }
+    return s;
+}
+
+
+bool IsHostProtectedFromSleep(std::string_view host, const std::unordered_set<std::string>& protected_sites) {
+    if (host.empty() || protected_sites.empty()) return false;
+    std::string h = ToLowerAscii(host);
+    if (h.starts_with("www.")) h.erase(0, 4);
+    if (protected_sites.contains(h)) return true;
+    std::string_view sv(h);
+    while (true) {
+        const size_t dot = sv.find('.');
+        if (dot == std::string_view::npos) break;
+        sv.remove_prefix(dot + 1);
+        if (sv.find('.') == std::string_view::npos) break;
+        if (protected_sites.contains(std::string(sv))) return true;
+    }
+    return false;
+}
+
+
+bool HasSavedPermissionsForHost(std::string_view host, const std::unordered_map<std::string, bool>& site_permissions) {
+    if (host.empty() || site_permissions.empty()) return false;
+    std::string prefix = ToLowerAscii(Trim(host));
+    if (prefix.empty()) return false;
+    prefix.push_back('|');
+    for (const auto& kv : site_permissions) {
+        if (kv.first.size() > prefix.size() && StartsWithLowerNeedle(kv.first, prefix)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+
+bool IsBlockedAdOrTrackerHost(std::string_view req_host, std::string_view page_host) {
+    if (req_host.empty()) return false;
+    if (!page_host.empty()) {
+        bool has_upper = false;
+        for (char c : page_host) {
+            if (c >= 'A' && c <= 'Z') { has_upper = true; break; }
+        }
+        if (!has_upper) {
+            if (req_host == page_host || ExtractRegistrableTail(req_host) == ExtractRegistrableTail(page_host)) {
+                return false;
+            }
+        } else {
+            const std::string page_l = ToLowerAscii(page_host);
+            if (req_host == page_l || ExtractRegistrableTail(req_host) == ExtractRegistrableTail(page_l)) {
+                return false;
+            }
+        }
+    }
+    const auto& blocked = AdTrackerDomainSet();
+    std::string_view sv(req_host);
+    while (true) {
+        if (blocked.contains(sv)) return true;
+        const size_t dot = sv.find('.');
+        if (dot == std::string_view::npos) break;
+        sv.remove_prefix(dot + 1);
+    }
+    return false;
+}
+
+
+bool IsCustomBlockedHost(std::string_view req_host, std::string_view page_host,
+                         const std::unordered_set<std::string>& custom_domains) {
+    if (req_host.empty() || custom_domains.empty()) return false;
+    if (!page_host.empty() && req_host.size() == page_host.size() && StartsWithLowerNeedle(page_host, req_host)) {
+        return false;
+    }
+    std::string_view sv(req_host);
+    while (true) {
+        if (custom_domains.contains(std::string(sv))) return true;
+        const size_t dot = sv.find('.');
+        if (dot == std::string_view::npos) break;
+        sv.remove_prefix(dot + 1);
+    }
+    return false;
+}
+
+
+} // namespace browsebai

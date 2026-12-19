@@ -576,15 +576,23 @@ std::unique_ptr<BrowserTab> TabManager::DetachTab(int index) {
     return tab;
 }
 
-int TabManager::AdoptTab(std::unique_ptr<BrowserTab> tab) {
+int TabManager::AdoptTab(std::unique_ptr<BrowserTab> tab, int insert_index) {
     if (!tab) return -1;
+    if (auto* prev = ActiveTab(); prev && prev->controller && prev->id != m_splitTabId) {
+        prev->controller->put_IsVisible(FALSE);
+    }
     tab->id = m_nextTabId++;
     tab->parent_tab_id = -1;
     tab->last_active_ms = GetTickCount64();
     const int new_id = tab->id;
     ComPtr<ICoreWebView2Controller> live_ctrl = tab->controller;
-    m_tabs.push_back(std::move(tab));
-    const int idx = static_cast<int>(m_tabs.size()) - 1;
+    int idx = static_cast<int>(m_tabs.size());
+    if (insert_index >= 0 && insert_index <= static_cast<int>(m_tabs.size())) {
+        m_tabs.insert(m_tabs.begin() + insert_index, std::move(tab));
+        idx = insert_index;
+    } else {
+        m_tabs.push_back(std::move(tab));
+    }
     m_activeIndex = idx;
     m_mruTabIds.push_back(new_id);
     if (live_ctrl) {

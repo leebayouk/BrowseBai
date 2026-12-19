@@ -30,7 +30,7 @@ BrowseBai strips away Chromium browser bloat by pairing a custom, hardware-accel
 - **Smooth Native Popups:** Layered 75ms cubic ease-out entrance fades across the app menu, dark context menus, Quick Switcher (`Ctrl+K`), and MRU strip.
 
 ### Memory & Speed
-- **Single-Process Multi-Window:** Open new windows (`Ctrl+N`) or tear tabs out into standalone windows without reloading pages or duplicating the browser environment.
+- **Single-Process Multi-Window & Live Tab Merging:** Open new windows (`Ctrl+N`), tear tabs out into standalone windows, or drag tabs back into another window's tab strip without reloading pages.
 - **Two-Stage RAM Guard:** Stage 1 soft-suspends idle tabs via WebView2 `TrySuspend()` (preserving scroll and form state); Stage 2 hard-discards long-sleeping tabs to reclaim renderer RAM, with a per-site **Never Sleep** exception list.
 - **Binary `.bbic` Favicon Disk Cache:** Async background loading and bounded caching of decoded favicons so restored tabs and shortcuts render icons immediately on launch.
 
@@ -75,7 +75,7 @@ BrowseBai uses CMake, C++20, and MSVC x64 (Visual Studio 2022/2026) with the Mic
 cmake -S . -B build -A x64
 cmake --build build --config Release --parallel
 
-# 3. Run all 181 pure-logic C++20 unit test suites
+# 3. Run all 188 pure-logic C++20 unit test suites
 ctest --test-dir build -C Release --output-on-failure
 ```
 

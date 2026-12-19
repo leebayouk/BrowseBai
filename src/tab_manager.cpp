@@ -468,8 +468,24 @@ void TabManager::Initialize(std::function<void(bool sync_url_bar)> on_state_chan
         EnsureEnvironmentInitialized();
     } else if (m_config.restore_session && !m_config.session_tabs.empty()) {
         for (size_t i = 0; i < m_config.session_tabs.size(); ++i) {
+            const auto rec = ParseSessionTabRecord(WideToUtf8(m_config.session_tabs[i]));
+            if (rec.url.empty()) continue;
             const bool is_last = (i + 1 == m_config.session_tabs.size());
-            CreateTab(m_config.session_tabs[i], is_last, false, !is_last);
+            const int idx = CreateTab(Utf8ToWide(rec.url), is_last, false, !is_last);
+            if (idx >= 0 && idx < static_cast<int>(m_tabs.size()) && m_tabs[static_cast<size_t>(idx)]) {
+                auto& t = m_tabs[static_cast<size_t>(idx)];
+                t->is_pinned = rec.pinned;
+                if (!rec.group_name.empty()) {
+                    t->group_name = Utf8ToWide(rec.group_name);
+                    t->group_color_rgb = rec.group_color_rgb ? rec.group_color_rgb : 0x38BDF8u;
+                    if (rec.group_collapsed) {
+                        m_collapsedGroups.insert(t->group_name);
+                    }
+                }
+            }
+        }
+        if (m_tabs.empty()) {
+            CreateTab(m_config.home_url, true, false);
         }
         EnsureEnvironmentInitialized();
     } else {

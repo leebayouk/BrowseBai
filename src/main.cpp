@@ -125,6 +125,23 @@ size_t GetOpenWindowCount() {
     return std::max<size_t>(1, g_windows.size());
 }
 
+
+BrowserWindow* FindTabDropTargetWindow(const BrowserWindow* source, POINT screen_pt) {
+    for (auto& w : g_windows) {
+        if (!w || w.get() == source) continue;
+        HWND hw = w->Hwnd();
+        if (!hw || !IsWindowVisible(hw) || IsIconic(hw)) continue;
+        RECT rc{};
+        if (!GetWindowRect(hw, &rc)) continue;
+        if (IsPointInWindowTabDropZone(screen_pt.x, screen_pt.y,
+                                       rc.left, rc.top, rc.right, rc.bottom,
+                                       w->IsVerticalTabsEnabled(), w->TabDropStripExtentPx())) {
+            return w.get();
+        }
+    }
+    return nullptr;
+}
+
 bool AllOtherWindowsClosed(const BrowserWindow* self) {
     size_t others = 0;
     for (const auto& w : g_windows) {

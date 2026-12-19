@@ -25,45 +25,6 @@ void ConfigureEllipsis(IDWriteFactory* dwrite, IDWriteTextFormat* fmt) {
 }
 } // namespace
 
-bool AutocompletePopup::CachedBuffer::Ensure(HDC ref_dc, int nw, int nh) {
-    if (nw <= 0 || nh <= 0) return false;
-    if (dc && bmp && w == nw && h == nh) return true;
-    Release();
-    dc = CreateCompatibleDC(ref_dc);
-    if (!dc) return false;
-    BITMAPINFO bmi{};
-    bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-    bmi.bmiHeader.biWidth = nw;
-    bmi.bmiHeader.biHeight = -nh;
-    bmi.bmiHeader.biPlanes = 1;
-    bmi.bmiHeader.biBitCount = 32;
-    bmi.bmiHeader.biCompression = BI_RGB;
-    void* bits = nullptr;
-    bmp = CreateDIBSection(ref_dc, &bmi, DIB_RGB_COLORS, &bits, nullptr, 0);
-    if (!bmp) {
-        DeleteDC(dc);
-        dc = nullptr;
-        return false;
-    }
-    old_bmp = SelectObject(dc, bmp);
-    w = nw;
-    h = nh;
-    return true;
-}
-
-void AutocompletePopup::CachedBuffer::Release() {
-    if (dc) {
-        if (old_bmp) SelectObject(dc, old_bmp);
-        if (bmp) DeleteObject(bmp);
-        DeleteDC(dc);
-    }
-    dc = nullptr;
-    bmp = nullptr;
-    old_bmp = nullptr;
-    w = 0;
-    h = 0;
-}
-
 AutocompletePopup::~AutocompletePopup() {
     if (m_hwnd) {
         DestroyWindow(m_hwnd);
@@ -377,45 +338,6 @@ LRESULT CALLBACK AutocompletePopup::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPAR
         }
     }
     return DefWindowProcW(hwnd, msg, wp, lp);
-}
-
-bool TabHoverCardPopup::CachedBuffer::Ensure(HDC ref_dc, int nw, int nh) {
-    if (nw <= 0 || nh <= 0) return false;
-    if (dc && bmp && w == nw && h == nh) return true;
-    Release();
-    dc = CreateCompatibleDC(ref_dc);
-    if (!dc) return false;
-    BITMAPINFO bmi{};
-    bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-    bmi.bmiHeader.biWidth = nw;
-    bmi.bmiHeader.biHeight = -nh;
-    bmi.bmiHeader.biPlanes = 1;
-    bmi.bmiHeader.biBitCount = 32;
-    bmi.bmiHeader.biCompression = BI_RGB;
-    void* bits = nullptr;
-    bmp = CreateDIBSection(ref_dc, &bmi, DIB_RGB_COLORS, &bits, nullptr, 0);
-    if (!bmp) {
-        DeleteDC(dc);
-        dc = nullptr;
-        return false;
-    }
-    old_bmp = SelectObject(dc, bmp);
-    w = nw;
-    h = nh;
-    return true;
-}
-
-void TabHoverCardPopup::CachedBuffer::Release() {
-    if (dc) {
-        if (old_bmp) SelectObject(dc, old_bmp);
-        if (bmp) DeleteObject(bmp);
-        DeleteDC(dc);
-    }
-    dc = nullptr;
-    bmp = nullptr;
-    old_bmp = nullptr;
-    w = 0;
-    h = 0;
 }
 
 TabHoverCardPopup::~TabHoverCardPopup() {
@@ -1000,36 +922,6 @@ void DarkContextMenuPopup::Show(HINSTANCE hInst, HWND owner, int screen_x, int s
     InvalidateRect(m_hwnd, nullptr, FALSE);
 }
 
-bool DarkContextMenuPopup::OffscreenBuf::Ensure(HDC ref_dc, int nw, int nh) {
-    if (nw <= 0 || nh <= 0) return false;
-    if (dc && bmp && w == nw && h == nh) return true;
-    Release();
-    dc = CreateCompatibleDC(ref_dc);
-    if (!dc) return false;
-    BITMAPINFO bmi{};
-    bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-    bmi.bmiHeader.biWidth = nw;
-    bmi.bmiHeader.biHeight = -nh;
-    bmi.bmiHeader.biPlanes = 1;
-    bmi.bmiHeader.biBitCount = 32;
-    bmi.bmiHeader.biCompression = BI_RGB;
-    void* bits = nullptr;
-    bmp = CreateDIBSection(dc, &bmi, DIB_RGB_COLORS, &bits, nullptr, 0);
-    if (!bmp) { DeleteDC(dc); dc = nullptr; return false; }
-    old_bmp = SelectObject(dc, bmp);
-    w = nw; h = nh;
-    return true;
-}
-
-void DarkContextMenuPopup::OffscreenBuf::Release() {
-    if (dc) {
-        if (old_bmp) SelectObject(dc, old_bmp);
-        if (bmp) DeleteObject(bmp);
-        DeleteDC(dc);
-    }
-    dc = nullptr; bmp = nullptr; old_bmp = nullptr; w = 0; h = 0;
-}
-
 void DarkContextMenuPopup::Paint(HDC paint_dc) {
     if (!EnsureD2D() || !m_buf.Ensure(paint_dc, m_width, m_height)) return;
     RECT rc{0, 0, m_width, m_height};
@@ -1179,36 +1071,6 @@ namespace {
 constexpr const wchar_t* kQuickSwitchClass = L"BrowseBaiQuickSwitcher";
 constexpr int kQuickSwitchEditId = 4101;
 } // namespace
-
-bool QuickSwitcherPopup::CachedBuffer::Ensure(HDC ref_dc, int nw, int nh) {
-    if (nw <= 0 || nh <= 0) return false;
-    if (dc && bmp && w == nw && h == nh) return true;
-    Release();
-    dc = CreateCompatibleDC(ref_dc);
-    if (!dc) return false;
-    BITMAPINFO bmi{};
-    bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-    bmi.bmiHeader.biWidth = nw;
-    bmi.bmiHeader.biHeight = -nh;
-    bmi.bmiHeader.biPlanes = 1;
-    bmi.bmiHeader.biBitCount = 32;
-    bmi.bmiHeader.biCompression = BI_RGB;
-    void* bits = nullptr;
-    bmp = CreateDIBSection(dc, &bmi, DIB_RGB_COLORS, &bits, nullptr, 0);
-    if (!bmp) { DeleteDC(dc); dc = nullptr; return false; }
-    old_bmp = SelectObject(dc, bmp);
-    w = nw; h = nh;
-    return true;
-}
-
-void QuickSwitcherPopup::CachedBuffer::Release() {
-    if (dc) {
-        if (old_bmp) SelectObject(dc, old_bmp);
-        if (bmp) DeleteObject(bmp);
-        DeleteDC(dc);
-    }
-    dc = nullptr; bmp = nullptr; old_bmp = nullptr; w = 0; h = 0;
-}
 
 QuickSwitcherPopup::~QuickSwitcherPopup() {
     m_fade.Stop(m_hwnd);

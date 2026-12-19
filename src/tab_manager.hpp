@@ -159,7 +159,7 @@ public:
     std::vector<MruTabEntry> BuildMruTabList() const;
     void MoveTab(int from_index, int to_index, bool notify = true);
     std::unique_ptr<BrowserTab> DetachTab(int index);
-    int AdoptTab(std::unique_ptr<BrowserTab> tab);
+    int AdoptTab(std::unique_ptr<BrowserTab> tab, int insert_index = -1);
     void ApplyDecodedFavicon(int tab_id, uint32_t w, uint32_t h, std::vector<uint8_t>&& bgra);
     bool HasProtectedOrAudibleLiveTab() const;
     std::vector<UiProcessEntry> CollectProcessList() const;
@@ -194,6 +194,7 @@ public:
     void DuplicateTab(int index);
     void CloseOtherTabs(int index);
     void CloseTabsToRight(int index);
+    size_t CloseDuplicateTabs();
 
     // Native Ad Shield
     bool IsActiveSiteShieldEnabled() const;

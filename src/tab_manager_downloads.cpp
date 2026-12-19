@@ -1040,10 +1040,38 @@ void TabManager::SaveSessionTabs() {
     if (!m_config.restore_session) return;
     m_config.session_tabs.reserve(m_tabs.size());
     for (const auto& tab : m_tabs) {
-        if (!tab->is_private && IsRestorableTabUrl(WideToUtf8(tab->url))) {
-            m_config.session_tabs.push_back(tab->url);
+        if (tab && !tab->is_private && IsRestorableTabUrl(WideToUtf8(tab->url))) {
+            SessionTabRecord rec;
+            rec.url = WideToUtf8(tab->url);
+            rec.pinned = tab->is_pinned;
+            rec.group_name = WideToUtf8(tab->group_name);
+            rec.group_color_rgb = tab->group_color_rgb;
+            rec.group_collapsed = (!tab->group_name.empty() && IsGroupCollapsed(tab->group_name));
+            const std::string encoded = SerializeSessionTabRecord(rec);
+            if (!encoded.empty()) {
+                m_config.session_tabs.push_back(Utf8ToWide(encoded));
+            }
         }
     }
+}
+
+size_t TabManager::CloseDuplicateTabs() {
+    if (m_tabs.size() <= 1) return 0;
+    std::vector<std::string> urls;
+    urls.reserve(m_tabs.size());
+    for (const auto& t : m_tabs) {
+        urls.push_back(t ? WideToUtf8(t->url) : std::string{});
+    }
+    const auto dup_indices = FindDuplicateTabIndices(urls, m_activeIndex);
+    size_t closed = 0;
+    for (auto it = dup_indices.rbegin(); it != dup_indices.rend(); ++it) {
+        const int idx = *it;
+        if (idx < 0 || idx >= static_cast<int>(m_tabs.size()) || m_tabs.size() <= 1) continue;
+        if (m_tabs[static_cast<size_t>(idx)] && m_tabs[static_cast<size_t>(idx)]->is_pinned) continue;
+        CloseTab(idx);
+        ++closed;
+    }
+    return closed;
 }
 
 void TabManager::ClearBrowsingDataNow(std::function<void(bool ok)> on_done) {

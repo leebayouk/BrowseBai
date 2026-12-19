@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 #include "popup_fade.hpp"
+#include "dib_buffer.hpp"
 
 namespace browsebai {
 
@@ -33,17 +34,6 @@ public:
     bool IsVisible() const;
 
 private:
-    struct CachedBuffer {
-        HDC dc = nullptr;
-        HBITMAP bmp = nullptr;
-        HGDIOBJ old_bmp = nullptr;
-        int w = 0;
-        int h = 0;
-        bool Ensure(HDC ref_dc, int nw, int nh);
-        void Release();
-        ~CachedBuffer() { Release(); }
-    };
-
     bool EnsureD2D();
     void ReleaseD2D();
     void Paint(HDC paint_dc);
@@ -58,7 +48,7 @@ private:
     int m_selected = 0;
     std::vector<MruTabEntry> m_entries;
 
-    CachedBuffer m_buf;
+    DibBackBuffer m_buf;
     Microsoft::WRL::ComPtr<ID2D1Factory> m_d2dFactory;
     Microsoft::WRL::ComPtr<IDWriteFactory> m_dwFactory;
     Microsoft::WRL::ComPtr<ID2D1DCRenderTarget> m_dcTarget;

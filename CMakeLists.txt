@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(BrowseBai VERSION 3.2.3 LANGUAGES CXX)
+project(BrowseBai VERSION 3.3.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -15,6 +15,8 @@ enable_testing()
 add_executable(BrowseBaiTests
     tests/test_browsebai.cpp
     src/core_logic.cpp
+    src/core_shield.cpp
+    src/core_ui_math.cpp
     src/internal_pages.cpp
     src/ui_sounds.cpp
     src/runtime_check.cpp
@@ -30,17 +32,22 @@ add_test(NAME BrowseBaiPureLogicTests COMMAND BrowseBaiTests)
 if(WIN32)
     add_executable(BrowseBai WIN32
         src/main.cpp
+        src/browser_window.cpp
         src/window_actions.cpp
         src/window_input.cpp
         src/window_dialogs.cpp
         src/mru_strip_popup.cpp
         src/chrome_renderer.cpp
+        src/chrome_renderer_tabs.cpp
+        src/chrome_renderer_start.cpp
         src/app_menu.cpp
         src/ui_popups.cpp
         src/ui_sounds.cpp
         src/runtime_check.cpp
         src/chrome_layout.cpp
         src/core_logic.cpp
+        src/core_shield.cpp
+        src/core_ui_math.cpp
         src/internal_pages.cpp
         src/config.cpp
         src/extension_store.cpp
@@ -60,10 +67,30 @@ if(WIN32)
 
     target_compile_definitions(BrowseBai PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
     if(MSVC)
-        target_compile_options(BrowseBai PRIVATE /utf-8 /MP $<$<CONFIG:Release>:/O2 /Oi /Ot /GL /Gy /Gw /Zc:inline /guard:cf>)
+        target_compile_options(BrowseBai PRIVATE /utf-8 /MP /permissive- $<$<CONFIG:Release>:/O2 /Oi /Ot /GL /Gy /Gw /Zc:inline /guard:cf>)
         target_link_options(BrowseBai PRIVATE $<$<CONFIG:Release>:/LTCG /OPT:REF /OPT:ICF /GUARD:CF>)
-        target_compile_options(BrowseBaiTests PRIVATE /utf-8 /MP)
+        target_compile_options(BrowseBaiTests PRIVATE /utf-8 /MP /permissive-)
     endif()
+
+    target_precompile_headers(BrowseBai PRIVATE
+        <windows.h>
+        <d2d1_1.h>
+        <d3d11.h>
+        <dxgi1_2.h>
+        <dcomp.h>
+        <dwrite.h>
+        <wrl/client.h>
+        <algorithm>
+        <cmath>
+        <cstdint>
+        <filesystem>
+        <memory>
+        <string>
+        <string_view>
+        <unordered_map>
+        <unordered_set>
+        <vector>
+    )
 
     target_link_libraries(BrowseBai PRIVATE
         "${WEBVIEW2_DIR}/build/native/x64/WebView2Loader.dll.lib"

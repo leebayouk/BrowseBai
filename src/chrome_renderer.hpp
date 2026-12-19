@@ -164,6 +164,7 @@ struct ChromeRenderState {
     std::wstring search_engine_name;
     const std::vector<QuickLinkItem>* quick_links = nullptr;
     const std::vector<QuickLinkIconBadge>* quick_link_icons = nullptr;
+    const std::vector<QuickLinkIconBadge>* bookmark_icons = nullptr;
     std::wstring update_tag;
     std::wstring update_stage_text;
     std::wstring update_error_text;
@@ -240,6 +241,9 @@ private:
     void PaintStripCached(HDC paint_dc, OffscreenStrip& strip, int dest_y, int w, int strip_h,
                           const std::function<void()>& draw_fn);
     void DrawGlyph(HitKind kind, const D2D1_RECT_F& r, ID2D1Brush* brush, bool state_flag = false);
+    void DrawTopChrome(const ChromeRenderState& state, const ChromeLayoutResult& lay, int w, int top_h);
+    void DrawLeftSidebar(const ChromeRenderState& state, const ChromeLayoutResult& lay, int left_w, int rail_top_y, int rail_h);
+    void DrawStartPage(const ChromeRenderState& state, int left_w, int top_h, int start_w, int start_h);
     IDWriteTextLayout* GetOrCreateTextLayout(const std::wstring& text, IDWriteTextFormat* fmt, float max_w, float max_h);
     void DrawSecurityIcon(UrlSecurityKind sec, const D2D1_RECT_F& r);
     void DrawShieldBadge(const D2D1_RECT_F& r, bool enabled, int blocked_count, bool hovered);

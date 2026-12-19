@@ -1,0 +1,798 @@
+#include "core_logic.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
+
+namespace browsebai {
+
+namespace {
+
+inline char FoldLowerAsciiUi(char c) noexcept {
+    return (c >= 'A' && c <= 'Z') ? static_cast<char>(c + ('a' - 'A')) : c;
+}
+
+bool ContainsLowerNeedle(std::string_view haystack, std::string_view lower_needle) noexcept {
+    if (lower_needle.empty()) return true;
+    if (haystack.size() < lower_needle.size()) return false;
+    const size_t limit = haystack.size() - lower_needle.size();
+    const char first = lower_needle[0];
+    for (size_t i = 0; i <= limit; ++i) {
+        if (FoldLowerAsciiUi(haystack[i]) != first) continue;
+        size_t j = 1;
+        while (j < lower_needle.size() && FoldLowerAsciiUi(haystack[i + j]) == lower_needle[j]) {
+            ++j;
+        }
+        if (j == lower_needle.size()) return true;
+    }
+    return false;
+}
+
+inline wchar_t FoldLowerAsciiW(wchar_t c) noexcept {
+    return (c >= L'A' && c <= L'Z') ? static_cast<wchar_t>(c + (L'a' - L'A')) : c;
+}
+
+bool ContainsCaseInsensitiveW(std::wstring_view haystack, std::wstring_view needle) noexcept {
+    if (needle.empty()) return true;
+    if (haystack.size() < needle.size()) return false;
+    const size_t limit = haystack.size() - needle.size();
+    const wchar_t first = FoldLowerAsciiW(needle[0]);
+    for (size_t i = 0; i <= limit; ++i) {
+        if (FoldLowerAsciiW(haystack[i]) != first) continue;
+        size_t j = 1;
+        while (j < needle.size() && FoldLowerAsciiW(haystack[i + j]) == FoldLowerAsciiW(needle[j])) {
+            ++j;
+        }
+        if (j == needle.size()) return true;
+    }
+    return false;
+}
+
+} // namespace
+
+bool MatchesTabFilterW(std::wstring_view title, std::wstring_view url, std::wstring_view query) {
+    size_t s = 0;
+    size_t e = query.size();
+    while (s < e && (query[s] == L' ' || query[s] == L'\t' || query[s] == L'\r' || query[s] == L'\n')) ++s;
+    while (e > s && (query[e - 1] == L' ' || query[e - 1] == L'\t' || query[e - 1] == L'\r' || query[e - 1] == L'\n')) --e;
+    const std::wstring_view trimmed = query.substr(s, e - s);
+    if (trimmed.empty()) return true;
+    return ContainsCaseInsensitiveW(title, trimmed) || ContainsCaseInsensitiveW(url, trimmed);
+}
+
+std::string FormatBytes(int64_t bytes) {
+    if (bytes <= 0) return "0 B";
+    static constexpr const char* kUnits[] = {"B", "KB", "MB", "GB", "TB"};
+    double val = static_cast<double>(bytes);
+    int unit = 0;
+    while (val >= 1024.0 && unit < 4) {
+        val /= 1024.0;
+        ++unit;
+    }
+    char buf[32]{};
+    if (unit == 0) std::snprintf(buf, sizeof(buf), "%lld B", static_cast<long long>(bytes));
+    else std::snprintf(buf, sizeof(buf), "%.1f %s", val, kUnits[unit]);
+    return buf;
+}
+
+
+double ClampZoomFactor(double factor) {
+    if (!std::isfinite(factor)) return 1.0;
+    return std::clamp(factor, 0.25, 3.0);
+}
+
+
+int ComputeProgressPercent(int64_t received, int64_t total) {
+    if (received <= 0 || total <= 0) return 0;
+    if (received >= total) return 100;
+    return static_cast<int>((received * 100LL) / total);
+}
+
+
+float LerpTabX(float current, float target, float alpha) {
+    const float diff = target - current;
+    if (std::abs(diff) < 0.5f) return target;
+    return current + diff * std::clamp(alpha, 0.05f, 1.0f);
+}
+
+
+
+AccentPalette GetAccentPalette(std::string_view accent_id) {
+    const std::string id = ToLowerAscii(Trim(accent_id));
+    if (id == "indigo")  return {"indigo",  "Indigo",  0x818CF8u, "#818cf8", "#a5b4fc"};
+    if (id == "emerald") return {"emerald", "Emerald", 0x34D399u, "#34d399", "#6ee7b7"};
+    if (id == "amber")   return {"amber",   "Amber",   0xFBBF24u, "#fbbf24", "#fde68a"};
+    if (id == "rose")    return {"rose",    "Rose",    0xFB7185u, "#fb7185", "#fda4af"};
+    if (id == "neon")    return {"neon",    "Neon",    0x22D3EEu, "#22d3ee", "#c084fc"};
+    return {"cyan", "Cyan", 0x38BDF8u, "#38bdf8", "#7dd3fc"};
+}
+
+
+std::string NormalizeAccentId(std::string_view accent_id) {
+    return std::string(GetAccentPalette(accent_id).id);
+}
+
+
+
+ScaledDimensions ComputeScaledIconSize(uint32_t w, uint32_t h, uint32_t max_dim) {
+    if (w == 0 || h == 0 || max_dim == 0) return {0, 0};
+    if (w <= max_dim && h <= max_dim) return {w, h};
+    if (w >= h) {
+        const uint32_t nh = std::max<uint32_t>(1u, static_cast<uint32_t>((static_cast<uint64_t>(h) * max_dim) / w));
+        return {max_dim, nh};
+    }
+    const uint32_t nw = std::max<uint32_t>(1u, static_cast<uint32_t>((static_cast<uint64_t>(w) * max_dim) / h));
+    return {nw, max_dim};
+}
+
+
+bool ShouldThrottleEvent(uint64_t now_ms, uint64_t last_ms, uint64_t min_interval_ms) {
+    if (last_ms == 0 || now_ms < last_ms) return false;
+    return (now_ms - last_ms) < min_interval_ms;
+}
+
+
+
+float ClampSplitRatio(float ratio) {
+    if (!std::isfinite(ratio)) return 0.5f;
+    return std::clamp(ratio, 0.25f, 0.75f);
+}
+
+
+
+bool StepNavProgress(NavProgressState& st, bool is_loading, float dt_sec) {
+    const float dt = std::clamp(dt_sec, 0.001f, 0.05f);
+    if (is_loading) {
+        if (st.progress < 0.08f) st.progress = 0.08f;
+        // Asymptotic ease-out toward 88% while loading
+        const float ease = 1.0f - std::exp(-dt * 3.4f);
+        st.progress += (0.88f - st.progress) * ease;
+        st.alpha = std::min(1.0f, st.alpha + dt * 12.0f);
+        st.shimmer += dt * 1.45f;
+        if (st.shimmer > 1.0f) st.shimmer -= 1.0f;
+        return true;
+    }
+
+    if (st.progress <= 0.0f && st.alpha <= 0.0f) {
+        st.progress = 0.0f;
+        st.alpha = 0.0f;
+        st.shimmer = 0.0f;
+        return false;
+    }
+
+    if (st.progress < 1.0f) {
+        st.progress = std::min(1.0f, st.progress + dt * 6.4f);
+        st.alpha = 1.0f;
+        return true;
+    }
+
+    st.alpha = std::max(0.0f, st.alpha - dt * 5.6f);
+    if (st.alpha <= 0.005f) {
+        st.progress = 0.0f;
+        st.alpha = 0.0f;
+        st.shimmer = 0.0f;
+        return false;
+    }
+    return true;
+}
+
+
+float ComputeExpSmoothAlpha(float dt_sec, float rate) {
+    const float dt = std::clamp(dt_sec, 0.001f, 0.05f);
+    return std::clamp(1.0f - std::exp(-dt * rate), 0.001f, 1.0f);
+}
+
+
+
+int ComputeNextMruTabId(const std::vector<int>& mru_ids, int active_id, bool reverse) {
+    if (mru_ids.size() <= 1) return active_id;
+    size_t idx = 0;
+    bool found = false;
+    for (size_t i = 0; i < mru_ids.size(); ++i) {
+        if (mru_ids[i] == active_id) {
+            idx = i;
+            found = true;
+            break;
+        }
+    }
+    if (!found) return mru_ids.front();
+    const size_t n = mru_ids.size();
+    const size_t next = reverse ? ((idx + n - 1) % n) : ((idx + 1) % n);
+    return mru_ids[next];
+}
+
+
+
+std::string_view GetTimeOfDayGreeting(int hour_24) {
+    if (hour_24 >= 5 && hour_24 < 12) return "Good morning, let's explore";
+    if (hour_24 >= 12 && hour_24 < 18) return "Good afternoon, let's explore";
+    return "Good evening, let's explore";
+}
+
+
+bool ShouldThrottleSnapshotPush(uint64_t now_ms, uint64_t last_push_ms, bool force) {
+    if (force || last_push_ms == 0 || now_ms < last_push_ms) return false;
+    return (now_ms - last_push_ms) < 120ULL;
+}
+
+
+
+std::string FormatStartDatePill(int day_of_week, int month, int day, int hour_24, int minute) {
+    static constexpr const char* kDays[7] = {
+        "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"
+    };
+    static constexpr const char* kMonths[12] = {
+        "January", "February", "March", "April", "May", "June",
+        "July", "August", "September", "October", "November", "December"
+    };
+    const int d_idx = (day_of_week >= 0 && day_of_week < 7) ? day_of_week : 0;
+    const int m_idx = (month >= 1 && month <= 12) ? (month - 1) : 0;
+    const int h_clamped = std::clamp(hour_24, 0, 23);
+    const int min_clamped = std::clamp(minute, 0, 59);
+    const bool pm = (h_clamped >= 12);
+    int h12 = h_clamped % 12;
+    if (h12 == 0) h12 = 12;
+
+    char buf[96]{};
+    std::snprintf(buf, sizeof(buf), "%s, %s %d \xC2\xB7 %d:%02d %s",
+                  kDays[d_idx], kMonths[m_idx], std::clamp(day, 1, 31),
+                  h12, min_clamped, pm ? "PM" : "AM");
+    return std::string(buf);
+}
+
+
+
+std::string NormalizeMemoryMode(std::string_view raw_mode) {
+    const std::string m = ToLowerAscii(Trim(raw_mode));
+    if (m == "ultralight" || m == "ultra-light" || m == "ultra") return "ultralight";
+    return "balanced";
+}
+
+
+bool ShouldEvictHiddenFlyout(uint64_t now_ms, uint64_t hidden_at_ms, bool is_ultralight) {
+    if (hidden_at_ms == 0 || now_ms < hidden_at_ms) return false;
+    const uint64_t threshold_ms = is_ultralight ? 30000ULL : 90000ULL;
+    return (now_ms - hidden_at_ms) >= threshold_ms;
+}
+
+
+bool ShouldRecycleClosedTabController(bool is_private, bool has_pooled, bool is_ultralight) {
+    if (is_private || has_pooled || is_ultralight) return false;
+    return true;
+}
+
+
+
+std::string ClassifyAutocompleteKind(bool is_bookmark, std::string_view url) {
+    if (is_bookmark) return "bookmark";
+    const std::string ul = ToLowerAscii(Trim(url));
+    if (ul.starts_with("http://") || ul.starts_with("https://") ||
+        ul.starts_with("browsebai://") || ul.starts_with("file://")) {
+        return "url";
+    }
+    return "search";
+}
+
+
+TabHoverStatusInfo DescribeTabHoverStatus(bool is_active, bool is_discarded, bool is_suspended,
+                                          bool is_pinned, bool is_private, bool is_playing_audio,
+                                          bool is_muted, uint32_t accent_rgb) {
+    if (is_discarded) return {"Discarded (0 MB RAM)", 0x94A3B8u};
+    if (is_suspended) return {"Sleeping (Low RAM)", 0xF59E0Bu};
+    if (is_muted) return {"Audio Muted", 0xF43F5Eu};
+    if (is_playing_audio) return {"Playing Audio", 0x10B981u};
+    if (is_private) return {"InPrivate Tab", 0xA855F7u};
+    if (is_pinned) return {"Pinned Tab", accent_rgb};
+    if (is_active) return {"Active Tab", accent_rgb};
+    return {"Background Tab", 0x94A3B8u};
+}
+
+
+
+std::string NormalizeStartBgPreset(std::string_view raw_id) {
+    const std::string id = ToLowerAscii(Trim(raw_id));
+    if (id == "indigo" || id == "emerald" || id == "crimson" || id == "obsidian") return id;
+    return "slate";
+}
+
+
+StartBgPreset GetStartBgPreset(std::string_view id) {
+    const std::string norm = NormalizeStartBgPreset(id);
+    if (norm == "indigo") return {"indigo", "Midnight Indigo", 0x0F132Au, 0x6366F1u, 0.22f};
+    if (norm == "emerald") return {"emerald", "Aurora Emerald", 0x0B1B1Au, 0x10B981u, 0.20f};
+    if (norm == "crimson") return {"crimson", "Crimson Dusk", 0x1D1119u, 0xF43F5Eu, 0.19f};
+    if (norm == "obsidian") return {"obsidian", "Obsidian OLED", 0x06080Du, 0x000000u, 0.10f};
+    return {"slate", "Frosted Slate", 0x111826u, 0x000000u, 0.16f};
+}
+
+
+bool MatchesTabFilter(std::string_view title, std::string_view url, std::string_view query) {
+    const std::string q = ToLowerAscii(Trim(query));
+    if (q.empty()) return true;
+    return ContainsLowerNeedle(title, q) || ContainsLowerNeedle(url, q);
+}
+
+
+CoverCropRect ComputeCoverCropRect(float img_w, float img_h, float dest_w, float dest_h) {
+    if (img_w <= 0.0f || img_h <= 0.0f || dest_w <= 0.0f || dest_h <= 0.0f) {
+        return {0.0f, 0.0f, std::max<float>(1.0f, img_w), std::max<float>(1.0f, img_h)};
+    }
+    const float img_aspect = img_w / img_h;
+    const float dst_aspect = dest_w / dest_h;
+    if (img_aspect > dst_aspect) {
+        const float crop_w = img_h * dst_aspect;
+        return {(img_w - crop_w) * 0.5f, 0.0f, crop_w, img_h};
+    }
+    const float crop_h = img_w / dst_aspect;
+    return {0.0f, (img_h - crop_h) * 0.5f, img_w, crop_h};
+}
+
+
+float StepSidebarAnimWidth(float current_w, float target_w, float dt_sec, bool& moving_out) {
+    const float diff = target_w - current_w;
+    if (std::abs(diff) <= 0.25f) {
+        moving_out = false;
+        return target_w;
+    }
+    const float alpha = ComputeExpSmoothAlpha(dt_sec, 26.0f);
+    const float next_w = current_w + diff * alpha;
+    if (std::abs(target_w - next_w) <= 0.25f) {
+        moving_out = false;
+        return target_w;
+    }
+    moving_out = true;
+    return next_w;
+}
+
+
+
+double ClampDefaultZoom(double factor) {
+    return std::clamp(std::round(factor * 100.0) / 100.0, 0.50, 2.00);
+}
+
+
+double ResolveZoomForHost(const std::string& host, double default_zoom,
+                          const std::unordered_map<std::string, double>& zoom_by_host) {
+    const double def_z = ClampDefaultZoom(default_zoom);
+    if (!host.empty()) {
+        auto it = zoom_by_host.find(host);
+        if (it != zoom_by_host.end()) {
+            return ClampZoomFactor(it->second);
+        }
+    }
+    return def_z;
+}
+
+
+std::string FormatDownloadSpeed(double bytes_per_sec) {
+    if (!std::isfinite(bytes_per_sec) || bytes_per_sec < 1.0) return {};
+    char buf[48]{};
+    if (bytes_per_sec >= 1024.0 * 1024.0) {
+        std::snprintf(buf, sizeof(buf), "%.1f MB/s", bytes_per_sec / (1024.0 * 1024.0));
+    } else if (bytes_per_sec >= 1024.0) {
+        std::snprintf(buf, sizeof(buf), "%.0f KB/s", bytes_per_sec / 1024.0);
+    } else {
+        std::snprintf(buf, sizeof(buf), "%.0f B/s", bytes_per_sec);
+    }
+    return buf;
+}
+
+
+std::string FormatEtaSeconds(int64_t seconds) {
+    if (seconds <= 0) return {};
+    if (seconds < 60) {
+        return std::to_string(seconds) + "s left";
+    }
+    const int64_t mins = seconds / 60;
+    const int64_t secs = seconds % 60;
+    if (mins < 60) {
+        return std::to_string(mins) + "m " + std::to_string(secs) + "s left";
+    }
+    const int64_t hrs = mins / 60;
+    const int64_t rem_m = mins % 60;
+    return std::to_string(hrs) + "h " + std::to_string(rem_m) + "m left";
+}
+
+
+int64_t ComputeDownloadEtaSeconds(int64_t bytes_received, int64_t total_bytes, double bytes_per_sec) {
+    if (total_bytes <= 0 || bytes_received >= total_bytes || !std::isfinite(bytes_per_sec) || bytes_per_sec < 1.0) return -1;
+    const double rem = static_cast<double>(total_bytes - bytes_received);
+    const int64_t eta = static_cast<int64_t>(std::ceil(rem / bytes_per_sec));
+    return std::clamp<int64_t>(eta, 1, 86400 * 7);
+}
+
+
+
+int ComputeActiveIndexAfterClose(int active_index, int closed_index, int new_count) {
+    if (new_count <= 0) return -1;
+    if (closed_index < active_index) {
+        return std::clamp(active_index - 1, 0, new_count - 1);
+    }
+    return std::clamp(active_index, 0, new_count - 1);
+}
+
+
+float ComputeSplitRatioFromPointer(float pointer_x, float viewport_left, float viewport_width) {
+    const float w = std::max<float>(1.0f, viewport_width);
+    return ClampSplitRatio((pointer_x - viewport_left) / w);
+}
+
+
+bool ShouldShowZoomPill(double active_zoom, double baseline_zoom) {
+    return std::abs(active_zoom - baseline_zoom) > 0.01;
+}
+
+
+
+bool ShouldPersistZoomEvent(bool is_navigating, bool is_loading, bool is_internal,
+                            uint64_t now_ms, uint64_t suppress_until_ms) {
+    if (is_navigating || is_loading || is_internal) return false;
+    if (suppress_until_ms > 0 && now_ms < suppress_until_ms) return false;
+    return true;
+}
+
+
+
+float ComputeTabStripScrollStep(float current_scroll, float delta, float max_scroll) {
+    if (max_scroll <= 0.0f) return 0.0f;
+    return std::clamp(current_scroll + delta, 0.0f, max_scroll);
+}
+
+
+size_t SelectLruEvictionIndex(const std::vector<uint64_t>& last_used_stamps) {
+    if (last_used_stamps.empty()) return 0;
+    size_t best_idx = 0;
+    uint64_t best_stamp = last_used_stamps[0];
+    for (size_t i = 1; i < last_used_stamps.size(); ++i) {
+        if (last_used_stamps[i] < best_stamp) {
+            best_stamp = last_used_stamps[i];
+            best_idx = i;
+        }
+    }
+    return best_idx;
+}
+
+
+
+float ComputeDownloadProgressFraction(int64_t bytes_received, int64_t total_bytes, bool completed) {
+    if (completed) return 1.0f;
+    if (total_bytes > 0) {
+        return std::clamp(static_cast<float>(bytes_received) / static_cast<float>(total_bytes), 0.0f, 1.0f);
+    }
+    return bytes_received > 0 ? 0.30f : 0.18f;
+}
+
+
+
+bool ShouldSuppressPopupReopen(uint64_t now_ms, uint64_t last_closed_ms, uint64_t window_ms) {
+    return last_closed_ms > 0 && now_ms >= last_closed_ms && (now_ms - last_closed_ms) <= window_ms;
+}
+
+
+
+int ClampReorderIndex(size_t count, int target_idx) {
+    if (count == 0) return -1;
+    return std::clamp(target_idx, 0, static_cast<int>(count) - 1);
+}
+
+
+int ClampTabDragTargetIndex(int drag_index, int target_index, int tab_count, int pinned_count, bool dragged_is_pinned) {
+    if (tab_count <= 1 || drag_index < 0 || drag_index >= tab_count || target_index < 0) return -1;
+    const int clamped_pinned = std::clamp(pinned_count, 0, tab_count);
+    const int min_idx = dragged_is_pinned ? 0 : clamped_pinned;
+    const int max_idx = dragged_is_pinned ? std::max<int>(0, clamped_pinned - 1) : (tab_count - 1);
+    if (min_idx > max_idx) return drag_index;
+    return std::clamp(target_index, min_idx, max_idx);
+}
+
+
+float ComputeDraggedTabX(float pointer_x, float grab_offset_x, float min_x, float max_x) {
+    if (max_x <= min_x) return min_x;
+    return std::clamp(pointer_x - grab_offset_x, min_x, max_x);
+}
+
+
+float StepSmoothPercent(float current, float target, float dt_sec, float rate) {
+    const float clamped_target = std::clamp(target, 0.0f, 100.0f);
+    const float clamped_cur = std::clamp(current, 0.0f, 100.0f);
+    if (std::abs(clamped_target - clamped_cur) <= 0.15f) return clamped_target;
+    const float alpha = ComputeExpSmoothAlpha(dt_sec, rate);
+    const float next = clamped_cur + (clamped_target - clamped_cur) * alpha;
+    return (std::abs(clamped_target - next) <= 0.15f) ? clamped_target : std::clamp(next, 0.0f, 100.0f);
+}
+
+
+bool ShouldSkipHoverHitTest(double now_sec, double last_sec, double min_interval_sec) {
+    return last_sec > 0.0 && now_sec >= last_sec && (now_sec - last_sec) < min_interval_sec;
+}
+
+
+
+float ComputeDraggedTabY(float pointer_y, float grab_offset_y, float min_y, float max_y) {
+    if (max_y <= min_y) return min_y;
+    return std::clamp(pointer_y - grab_offset_y, min_y, max_y);
+}
+
+
+int ComputeActiveIndexAfterCloseWithParent(int active_index, int closed_index, int parent_index_after_erase, int new_count) {
+    if (new_count <= 0) return -1;
+    if (active_index == closed_index && parent_index_after_erase >= 0 && parent_index_after_erase < new_count) {
+        return parent_index_after_erase;
+    }
+    return ComputeActiveIndexAfterClose(active_index, closed_index, new_count);
+}
+
+
+std::string FormatCollapsedGroupLabel(std::string_view group_name, int hidden_count) {
+    std::string out(group_name);
+    if (hidden_count > 0) {
+        out.push_back(' ');
+        out.append(std::to_string(hidden_count));
+    }
+    return out;
+}
+
+
+int ScoreQuickSwitcherMatch(std::string_view query, std::string_view title, std::string_view subtitle) {
+    const std::string q = ToLowerAscii(Trim(query));
+    if (q.empty()) return 10;
+    const std::string t = ToLowerAscii(title);
+    const std::string sub = ToLowerAscii(subtitle);
+    if (t == q) return 1000;
+    if (t.starts_with(q)) return 800;
+    if (sub.starts_with(q)) return 650;
+    if (t.find(q) != std::string::npos) return 500;
+    if (sub.find(q) != std::string::npos) return 350;
+    size_t qi = 0;
+    for (size_t i = 0; i < t.size() && qi < q.size(); ++i) {
+        if (t[i] == q[qi]) ++qi;
+    }
+    if (qi == q.size()) return 200;
+    qi = 0;
+    for (size_t i = 0; i < sub.size() && qi < q.size(); ++i) {
+        if (sub[i] == q[qi]) ++qi;
+    }
+    if (qi == q.size()) return 120;
+    return 0;
+}
+
+
+int ApplyDragSwapHysteresis(int current_idx, int candidate_idx, float probe_pos, float boundary_pos, float deadzone_px) {
+    if (current_idx < 0 || candidate_idx < 0 || current_idx == candidate_idx) return candidate_idx;
+    const float dz = std::max<float>(0.0f, deadzone_px);
+    if (candidate_idx > current_idx) {
+        return (probe_pos >= boundary_pos + dz) ? candidate_idx : current_idx;
+    }
+    return (probe_pos <= boundary_pos - dz) ? candidate_idx : current_idx;
+}
+
+
+
+bool ShouldDetachDraggedTab(float pointer_y, float tab_strip_bottom_y, float scale, int tab_count, bool vertical_tabs) {
+    if (vertical_tabs || tab_count <= 1) return false;
+    const float threshold = 42.0f * std::max<float>(1.0f, scale);
+    return pointer_y >= (tab_strip_bottom_y + threshold);
+}
+
+
+std::string NormalizeTabGroupName(std::string_view raw_name) {
+    std::string s = Trim(raw_name);
+    if (s.size() > 24) s.resize(24);
+    return Trim(s);
+}
+
+
+
+bool ShouldPaintRegion(int reg_left, int reg_top, int reg_right, int reg_bottom, const int dirty_ltrb[4]) {
+    if (!dirty_ltrb) return true;
+    const int dl = dirty_ltrb[0];
+    const int dt = dirty_ltrb[1];
+    const int dr = dirty_ltrb[2];
+    const int db = dirty_ltrb[3];
+    if (dr <= dl || db <= dt) return true;
+    return !(reg_right <= dl || reg_left >= dr || reg_bottom <= dt || reg_top >= db);
+}
+
+
+std::string_view FormatProcessKindLabel(int kind_code) {
+    switch (kind_code) {
+        case 0: return "BrowseBai Engine";
+        case 1: return "BrowseBai Tab Renderer";
+        case 2: return "BrowseBai Utility";
+        case 3: return "BrowseBai Sandbox";
+        case 4: return "BrowseBai GPU";
+        case 5: return "BrowseBai Plugin";
+        case 6: return "BrowseBai Broker";
+        default: return "BrowseBai Helper";
+    }
+}
+
+
+size_t ClampDroppedUrlFileBytes(size_t file_size) {
+    constexpr size_t kMaxUrlShortcutBytes = 16384;
+    return std::min<size_t>(file_size, kMaxUrlShortcutBytes);
+}
+
+
+std::string EscapeCommandLineArg(std::string_view arg) {
+    std::string out;
+    out.reserve(arg.size() + 4);
+    out.push_back('"');
+    for (char c : arg) {
+        if (c == '"' || c == '\r' || c == '\n') continue;
+        out.push_back(c);
+    }
+    out.push_back('"');
+    return out;
+}
+
+
+
+float StepSmoothScroll(float current, float target, float dt_sec, float rate) {
+    if (std::abs(target - current) <= 0.45f) return target;
+    const float alpha = ComputeExpSmoothAlpha(dt_sec, rate);
+    const float next = current + (target - current) * alpha;
+    return (std::abs(target - next) <= 0.45f) ? target : next;
+}
+
+
+bool ShouldShowDetachCue(float pointer_y, float tab_strip_bottom_y, float scale, int tab_count, bool vertical_tabs) {
+    if (vertical_tabs || tab_count <= 1) return false;
+    const float s = std::max<float>(1.0f, scale);
+    const float cue_y = tab_strip_bottom_y + 22.0f * s;
+    const float detach_y = tab_strip_bottom_y + 42.0f * s;
+    return pointer_y >= cue_y && pointer_y < detach_y;
+}
+
+
+
+bool ShouldRetryWebViewEnvError(uint32_t hresult_u32, int attempt, int max_retries) {
+    if (attempt < 0 || attempt >= max_retries) return false;
+    // ERROR_SHARING_VIOLATION (0x80070020), ERROR_LOCK_VIOLATION (0x80070021), ERROR_INVALID_STATE (0x8007139F)
+    return hresult_u32 == 0x80070020u || hresult_u32 == 0x80070021u || hresult_u32 == 0x8007139Fu;
+}
+
+
+uint32_t ComputeWebViewEnvRetryDelayMs(int attempt) {
+    if (attempt <= 1) return 250u;
+    if (attempt == 2) return 350u;
+    return 500u;
+}
+
+
+
+float ComputeStartPageContentHeight(int ql_count, bool show_add_tile, float scale, int cols) {
+    const int c = NormalizeStartGridCols(cols);
+    const int clamped_ql = std::clamp(ql_count, 0, kMaxStartQuickLinks);
+    const int slots = std::max<int>(1, clamped_ql + (show_add_tile ? 1 : 0));
+    const int rows = (slots + c - 1) / c;
+    const float grid_h = static_cast<float>(rows) * 54.0f + static_cast<float>(std::max<int>(0, rows - 1)) * 14.0f;
+    return (260.0f + grid_h) * std::max<float>(1.0f, scale);
+}
+
+
+int ComputeQuickLinkDropIndex(float probe_x, float probe_y, float grid_left, float grid_top,
+                              float card_w, float card_h, float gap, int cols, int ql_count) {
+    if (ql_count <= 1 || cols <= 0 || card_w <= 0.0f || card_h <= 0.0f) return -1;
+    const float step_x = card_w + gap;
+    const float step_y = card_h + gap;
+    const int rows = (ql_count + cols - 1) / cols;
+    const int col = std::clamp<int>(static_cast<int>(std::floor((probe_x - grid_left) / step_x)), 0, cols - 1);
+    const int row = std::clamp<int>(static_cast<int>(std::floor((probe_y - grid_top) / step_y)), 0, std::max<int>(0, rows - 1));
+    return std::clamp<int>(row * cols + col, 0, ql_count - 1);
+}
+
+
+float StepQuickLinkAnimPos(float current, float target, float dt_sec, float rate) {
+    if (std::abs(target - current) <= 0.35f) return target;
+    const float alpha = ComputeExpSmoothAlpha(dt_sec, rate);
+    const float next = current + (target - current) * alpha;
+    return (std::abs(target - next) <= 0.35f) ? target : next;
+}
+
+
+
+uint8_t ComputePopupFadeAlpha(uint64_t elapsed_ms, uint64_t duration_ms) {
+    if (duration_ms == 0 || elapsed_ms >= duration_ms) return 255u;
+    const float t = static_cast<float>(elapsed_ms) / static_cast<float>(duration_ms);
+    const float inv = 1.0f - t;
+    const float eased = 1.0f - inv * inv * inv;
+    const int a = static_cast<int>(std::lround(48.0f + eased * 207.0f));
+    return static_cast<uint8_t>(std::clamp<int>(a, 48, 255));
+}
+
+
+int NormalizeStartGridCols(int cols) {
+    return (cols == 5) ? 5 : 4;
+}
+
+
+std::string NormalizeWallpaperDim(std::string_view raw) {
+    const std::string low = ToLowerAscii(Trim(raw));
+    if (low == "light" || low == "deep") return low;
+    return "medium";
+}
+
+
+float ResolveWallpaperDimAlpha(std::string_view dim) {
+    const std::string norm = NormalizeWallpaperDim(dim);
+    if (norm == "light") return 0.34f;
+    if (norm == "deep") return 0.74f;
+    return 0.56f;
+}
+
+
+bool SerializeFaviconBbic(uint32_t w, uint32_t h, const std::vector<uint8_t>& bgra, std::vector<uint8_t>& out_bytes) {
+    out_bytes.clear();
+    if (w == 0 || h == 0 || w > 64 || h > 64) return false;
+    const size_t expected = static_cast<size_t>(w) * static_cast<size_t>(h) * 4u;
+    if (bgra.size() != expected) return false;
+    out_bytes.resize(12u + expected);
+    out_bytes[0] = 'B'; out_bytes[1] = 'B'; out_bytes[2] = 'I'; out_bytes[3] = 'C';
+    auto put_u32 = [&](size_t off, uint32_t v) {
+        out_bytes[off + 0] = static_cast<uint8_t>(v & 0xFFu);
+        out_bytes[off + 1] = static_cast<uint8_t>((v >> 8) & 0xFFu);
+        out_bytes[off + 2] = static_cast<uint8_t>((v >> 16) & 0xFFu);
+        out_bytes[off + 3] = static_cast<uint8_t>((v >> 24) & 0xFFu);
+    };
+    put_u32(4, w);
+    put_u32(8, h);
+    std::copy(bgra.begin(), bgra.end(), out_bytes.begin() + 12);
+    return true;
+}
+
+
+bool DeserializeFaviconBbic(const std::vector<uint8_t>& bytes, uint32_t& out_w, uint32_t& out_h, std::vector<uint8_t>& out_bgra) {
+    out_w = out_h = 0;
+    out_bgra.clear();
+    if (bytes.size() < 16u) return false;
+    if (bytes[0] != 'B' || bytes[1] != 'B' || bytes[2] != 'I' || bytes[3] != 'C') return false;
+    auto get_u32 = [&](size_t off) -> uint32_t {
+        return static_cast<uint32_t>(bytes[off]) |
+               (static_cast<uint32_t>(bytes[off + 1]) << 8) |
+               (static_cast<uint32_t>(bytes[off + 2]) << 16) |
+               (static_cast<uint32_t>(bytes[off + 3]) << 24);
+    };
+    const uint32_t w = get_u32(4);
+    const uint32_t h = get_u32(8);
+    if (w == 0 || h == 0 || w > 64 || h > 64) return false;
+    const size_t expected = static_cast<size_t>(w) * static_cast<size_t>(h) * 4u;
+    if (bytes.size() != 12u + expected) return false;
+    out_w = w;
+    out_h = h;
+    out_bgra.assign(bytes.begin() + 12, bytes.end());
+    return true;
+}
+
+
+
+bool ShouldPruneFaviconCache(size_t current_files, size_t max_files) {
+    return max_files > 0 && current_files > max_files;
+}
+
+
+
+uint32_t ComputeAnimTimerIntervalMs(int monitor_hz, bool high_precision_drag) {
+    if (high_precision_drag) return 10u;
+    if (monitor_hz >= 75) return 10u;
+    return 12u;
+}
+
+
+
+bool IsPointInWindowTabDropZone(int pt_x, int pt_y, int win_left, int win_top,
+                                int win_right, int win_bottom, bool vertical_tabs, int strip_px) {
+    if (win_right <= win_left || win_bottom <= win_top || strip_px <= 0) return false;
+    if (pt_x < win_left || pt_x >= win_right || pt_y < win_top || pt_y >= win_bottom) return false;
+    if (vertical_tabs) {
+        return pt_x < (win_left + strip_px);
+    }
+    return pt_y < (win_top + strip_px);
+}
+
+
+} // namespace browsebai
