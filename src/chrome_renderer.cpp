@@ -27,7 +27,6 @@ ChromeLayoutMetrics ChromeLayoutMetrics::ForDpi(UINT dpi) {
     m.update_bar_h = ScalePx(40, m.scale);
     m.perm_bar_h = ScalePx(36, m.scale);
     m.prompt_bar_h = ScalePx(36, m.scale);
-    m.find_bar_h = ScalePx(36, m.scale);
     m.download_bar_h = ScalePx(38, m.scale);
     m.win_btn_w = ScalePx(46, m.scale);
     m.tab_max_w = ScalePx(220, m.scale);

@@ -278,7 +278,6 @@ void TabManager::Initialize(std::function<void(bool sync_url_bar)> on_state_chan
                             std::function<UiPageSnapshot()> snapshot_provider,
                             std::function<void()> on_profile_ready,
                             std::function<void(const std::wstring& status_url)> on_hover_url,
-                            std::function<void(int current, int total)> on_find_count,
                             std::function<void(int tab_id)> on_tab_closed,
                             std::function<void()> on_config_dirty,
                             std::function<void(const std::string& ext_id, ExtensionStoreKind store)> on_crx_download,
