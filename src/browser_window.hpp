@@ -262,6 +262,7 @@ public:
         }
         if (!m_skipAutoUpdate) StartUpdateCheckAsync(false);
 
+        m_cachedRamMb = static_cast<uint64_t>(std::max<int64_t>(0, QueryCombinedJobRamBytes() / (1024LL * 1024LL)));
         SetTimer(m_hwnd, kSuspendTimerId, 30000, nullptr);
         ShowWindow(m_hwnd, spawn_screen_pt ? SW_SHOWNORMAL : SW_SHOWMAXIMIZED);
         UpdateWindow(m_hwnd);
@@ -736,6 +737,17 @@ private:
         st.has_split_view = (m_tabs && m_tabs->HasSplitView());
         st.split_divider_x = m_tabs ? m_tabs->SplitDividerX() : 0;
         st.show_native_start = (m_tabs && m_tabs->IsActiveTabNativeStart() && !st.has_split_view);
+        st.total_ram_mb = m_cachedRamMb;
+        st.vertical_tabs_enabled = m_config.vertical_tabs_enabled;
+        st.sidebar_collapsed = m_config.sidebar_collapsed;
+        st.compact_mode = m_config.compact_mode;
+        st.sidebar_width_override = m_config.vertical_tabs_enabled ? static_cast<int>(std::lround(m_sidebarAnimW)) : -1;
+        st.vert_tab_filter = m_vertTabFilter;
+        st.vert_filter_focused = (m_vertFilterEdit && GetFocus() == m_vertFilterEdit);
+        st.start_bg_preset = m_config.start_bg_preset;
+        st.start_wallpaper_path = m_config.start_wallpaper_path;
+        st.start_grid_cols = NormalizeStartGridCols(m_config.start_grid_cols);
+        st.start_wallpaper_dim = m_config.start_wallpaper_dim;
         if (m_cachedSearchEngineId != m_config.search_engine) {
             m_cachedSearchEngineId = m_config.search_engine;
             m_cachedSearchEngineNameW = Utf8ToWide(std::string(GetSearchEngineName(m_cachedSearchEngineId)));
@@ -848,6 +860,8 @@ private:
 
         AppMenuState st;
         st.bookmarks_bar_visible = m_config.show_bookmarks_bar;
+        st.vertical_tabs_enabled = m_config.vertical_tabs_enabled;
+        st.compact_mode = m_config.compact_mode;
         st.update_available = m_lastUpdate.update_available;
         st.split_view_active = (m_tabs && m_tabs->HasSplitView());
         st.combined_ram_bytes = QueryCombinedJobRamBytes();
@@ -1835,27 +1849,26 @@ private:
                 const bool is_save = (dis->CtlID == kQlSaveBtnId);
                 const bool pressed = (dis->itemState & ODS_SELECTED) != 0;
 
-                HBRUSH win_bg = CreateSolidBrush(RGB(22, 30, 44));
-                FillRect(dc, &r, win_bg);
-                DeleteObject(win_bg);
+                FillRect(dc, &r, self->m_qlBgBrush ? self->m_qlBgBrush : reinterpret_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
 
                 const auto pal = GetAccentPalette(self->m_config.accent_color);
                 const COLORREF acc_rgb = RGB((pal.rgb >> 16) & 0xFF, (pal.rgb >> 8) & 0xFF, pal.rgb & 0xFF);
-                HBRUSH btn_br = CreateSolidBrush(is_save ? acc_rgb : (pressed ? RGB(45, 59, 84) : RGB(35, 47, 68)));
-                HPEN btn_pen = CreatePen(PS_SOLID, 1, is_save ? acc_rgb : RGB(64, 83, 114));
-                HGDIOBJ old_p = SelectObject(dc, btn_pen);
-                HGDIOBJ old_b = SelectObject(dc, btn_br);
+                HGDIOBJ old_p = SelectObject(dc, GetStockObject(DC_PEN));
+                HGDIOBJ old_b = SelectObject(dc, GetStockObject(DC_BRUSH));
+                SetDCBrushColor(dc, is_save ? acc_rgb : (pressed ? RGB(45, 59, 84) : RGB(35, 47, 68)));
+                SetDCPenColor(dc, is_save ? acc_rgb : RGB(64, 83, 114));
                 const int rad = static_cast<int>(std::lround(10.0f * s));
                 RoundRect(dc, r.left, r.top, r.right, r.bottom, rad, rad);
                 SelectObject(dc, old_b);
                 SelectObject(dc, old_p);
-                DeleteObject(btn_br);
-                DeleteObject(btn_pen);
 
                 SetBkMode(dc, TRANSPARENT);
                 SetTextColor(dc, is_save ? RGB(11, 15, 23) : RGB(226, 232, 240));
                 HGDIOBJ old_f = SelectObject(dc, self->m_editFont);
-                DrawTextW(dc, is_save ? (self->m_editingBookmarkIndex >= 0 ? L"Save Bookmark" : L"Save Shortcut") : L"Cancel", -1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+                const wchar_t* save_lbl = !self->m_renamingGroupName.empty() ? L"Save Name"
+                    : (self->m_editingBookmarkIndex >= 0 ? L"Save Bookmark"
+                    : (self->m_editingQuickLinkIndex >= 0 ? L"Save Quick Link" : L"Save Shortcut"));
+                DrawTextW(dc, is_save ? save_lbl : L"Cancel", -1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
                 SelectObject(dc, old_f);
                 return TRUE;
             }

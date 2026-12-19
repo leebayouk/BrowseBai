@@ -822,6 +822,7 @@ constexpr const wchar_t* kDarkCtxClass = L"BrowseBaiDarkContextMenu";
 } // namespace
 
 DarkContextMenuPopup::~DarkContextMenuPopup() {
+    m_fade.Stop(m_hwnd);
     ReleaseD2D();
     if (m_hwnd) {
         DestroyWindow(m_hwnd);
@@ -993,6 +994,7 @@ void DarkContextMenuPopup::Show(HINSTANCE hInst, HWND owner, int screen_x, int s
         if (top + m_height > mi.rcWork.bottom - 6) top = std::max<int>(mi.rcWork.top + 6, screen_y - m_height);
     }
 
+    m_fade.Begin(m_hwnd, 90);
     SetWindowPos(m_hwnd, HWND_TOPMOST, left, top, m_width, m_height, SWP_SHOWWINDOW);
     SetForegroundWindow(m_hwnd);
     InvalidateRect(m_hwnd, nullptr, FALSE);
@@ -1209,6 +1211,7 @@ void QuickSwitcherPopup::CachedBuffer::Release() {
 }
 
 QuickSwitcherPopup::~QuickSwitcherPopup() {
+    m_fade.Stop(m_hwnd);
     ReleaseD2D();
     if (m_hwnd) {
         DestroyWindow(m_hwnd);
@@ -1410,6 +1413,7 @@ void QuickSwitcherPopup::Show(HINSTANCE hInst, HWND owner, float dpi_scale, uint
     const int left = orc.left + std::max<int>(12, ((orc.right - orc.left) - m_width) / 2);
     const int top = orc.top + static_cast<int>(std::lround(84.0f * s));
 
+    m_fade.Begin(m_hwnd, 90);
     SetWindowPos(m_hwnd, HWND_TOPMOST, left, top, m_width, m_height, SWP_SHOWWINDOW);
     RefreshRows();
     SetForegroundWindow(m_hwnd);

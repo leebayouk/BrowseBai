@@ -391,12 +391,19 @@ bool ImportConfigBackup(const std::filesystem::path& src_path, AppConfig& out_cf
     if (!IsValidBackupFileContent(content)) return false;
 
     const auto cfg_path = GetAppDataDir() / L"config.ini";
+    const auto tmp_path = GetAppDataDir() / L"config.ini.imp";
     std::filesystem::create_directories(cfg_path.parent_path(), ec);
-    std::ofstream out(cfg_path, std::ios::binary | std::ios::trunc);
-    if (!out.is_open()) return false;
-    out.write(content.data(), static_cast<std::streamsize>(content.size()));
-    out.close();
-    if (!out.good()) return false;
+    {
+        std::ofstream out(tmp_path, std::ios::binary | std::ios::trunc);
+        if (!out.is_open()) return false;
+        out.write(content.data(), static_cast<std::streamsize>(content.size()));
+        out.close();
+        if (!out.good()) return false;
+    }
+    if (!MoveFileExW(tmp_path.c_str(), cfg_path.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+        std::filesystem::remove(tmp_path, ec);
+        return false;
+    }
 
     out_cfg = LoadConfig();
     return true;

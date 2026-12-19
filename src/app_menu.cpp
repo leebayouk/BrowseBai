@@ -58,6 +58,10 @@ void AppMenuPopup::CachedBuffer::Release() {
 AppMenuPopup::~AppMenuPopup() {
     Hide();
     ReleaseD2D();
+    if (m_hwnd) {
+        DestroyWindow(m_hwnd);
+        m_hwnd = nullptr;
+    }
 }
 
 bool AppMenuPopup::IsVisible() const {

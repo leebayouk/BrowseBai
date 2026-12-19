@@ -215,6 +215,7 @@ private:
     };
     OffscreenBuf m_buf;
     HWND m_hwnd = nullptr;
+    PopupFadeAnimator m_fade;
     float m_scale = 1.0f;
     uint32_t m_accentRgb = 0x38BDF8u;
     int m_width = 210;

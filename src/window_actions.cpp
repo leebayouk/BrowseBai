@@ -36,9 +36,15 @@ UiPageSnapshot BrowserWindow::BuildSnapshot() const {
     s.compact_mode = m_config.compact_mode;
     s.auto_install_updates = m_config.auto_install_updates;
     s.ad_shield_enabled = m_config.ad_shield_enabled;
+    s.cosmetic_hiding_enabled = m_config.cosmetic_hiding_enabled;
     s.strip_tracking_params = m_config.strip_tracking_params;
     s.open_tabs = m_tabs ? m_tabs->Tabs().size() : 0;
     s.suspended_tabs = m_tabs ? m_tabs->SuspendedTabCount() : 0;
+    s.discarded_tabs = m_tabs ? m_tabs->DiscardedTabCount() : 0;
+    if (m_cachedRamMb == 0) {
+        m_cachedRamMb = static_cast<uint64_t>(std::max<int64_t>(0, QueryCombinedJobRamBytes() / (1024LL * 1024LL)));
+    }
+    s.total_ram_mb = m_cachedRamMb;
     s.open_windows = GetOpenWindowCount();
     if (m_tabs) {
         const auto& tabs = m_tabs->Tabs();
@@ -68,15 +74,19 @@ UiPageSnapshot BrowserWindow::BuildSnapshot() const {
         }
     }
 
+    s.quick_links.reserve(m_config.quick_links.size());
     for (const auto& ql : m_config.quick_links) {
         s.quick_links.push_back({WideToUtf8(ql.title), WideToUtf8(ql.url)});
     }
+    s.bookmarks.reserve(m_config.bookmarks.size());
     for (const auto& bm : m_config.bookmarks) {
         s.bookmarks.push_back({WideToUtf8(bm.title), WideToUtf8(bm.url)});
     }
+    s.history.reserve(m_config.history.size());
     for (const auto& h : m_config.history) {
         s.history.push_back({WideToUtf8(h.title), WideToUtf8(h.url)});
     }
+    s.extensions.reserve(m_cachedExtensions.size());
     for (const auto& e : m_cachedExtensions) {
         const std::string eid = WideToUtf8(e.id);
         const bool is_pinned = std::find(m_config.pinned_extensions.begin(), m_config.pinned_extensions.end(), eid) != m_config.pinned_extensions.end();
@@ -94,12 +104,6 @@ UiPageSnapshot BrowserWindow::BuildSnapshot() const {
             else if (d->status == DownloadStatus::HandedOff) st = "handed_off";
             s.downloads.push_back({d->id, WideToUtf8(d->filename), WideToUtf8(d->url),
                                    d->bytes_received, d->total_bytes, st, d->speed_bps, d->eta_seconds});
-        }
-    }
-    if (m_tabs) {
-        for (int ti = 0; ti < static_cast<int>(m_tabs->Tabs().size()); ++ti) {
-            const auto& t = m_tabs->Tabs()[static_cast<size_t>(ti)];
-            if (!t) continue;
         }
     }
     s.update_status = m_updateInProgress ? WideToUtf8(m_updateStageText) : WideToUtf8(m_lastUpdate.message);
@@ -121,8 +125,9 @@ UiPageSnapshot BrowserWindow::BuildSnapshot() const {
         s.active_url = WideToUtf8(tab->url);
         s.active_host = ExtractHost(s.active_url);
         s.active_site_shield_enabled = m_tabs->IsActiveSiteShieldEnabled();
-    s.active_site_dark_mode = m_tabs->IsActiveSiteDarkModeEnabled();
-    s.active_blocked_domains = m_tabs->ActiveTabBlockedDomains();
+        s.active_site_dark_mode = m_tabs->IsActiveSiteDarkModeEnabled();
+        s.active_site_protected = m_tabs->IsActiveSiteProtected();
+        s.active_blocked_domains = m_tabs->ActiveTabBlockedDomains();
         s.active_blocked_count = m_tabs->ActiveTabBlockedCount();
     }
     if (m_tabs) {

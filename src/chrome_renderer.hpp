@@ -318,6 +318,9 @@ private:
     std::unordered_map<int, float> m_tabAnimY;
     struct QlAnimPos { float x = 0.0f; float y = 0.0f; };
     std::unordered_map<std::wstring, QlAnimPos> m_qlAnimPos;
+    int m_lastQlLayoutW = 0;
+    int m_lastQlLayoutH = 0;
+    int m_lastQlGridCols = 4;
     int m_cachedStartDateKey = -1;
     std::wstring m_cachedStartDateW;
     struct TextLayoutKey {

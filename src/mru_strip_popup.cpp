@@ -42,6 +42,7 @@ void MruStripPopup::CachedBuffer::Release() {
 }
 
 MruStripPopup::~MruStripPopup() {
+    m_fade.Stop(m_hwnd);
     ReleaseD2D();
     if (m_hwnd) {
         DestroyWindow(m_hwnd);

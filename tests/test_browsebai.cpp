@@ -1931,6 +1931,34 @@ int main() {
         assert(st320.find("set_wallpaper_dim") != std::string::npos);
     }
 
-    std::cout << "All BrowseBai v3.2.0 pure-logic tests passed (167 suites).\n";
+    
+    // 172. v3.2.0: Optimized FilterAutocompleteSuggestions preserves bookmark boost, dedup, and stable tie order
+    {
+        const std::vector<AutocompleteCandidate> pool320 = {
+            {"GitHub Home", "https://github.com/leebayouk", false},
+            {"GitHub Dup", "HTTPS://GITHUB.COM/leebayouk", false},
+            {"GitHub Bookmark", "https://github.com/explore", true},
+            {"Unrelated Site", "https://example.org", true},
+        };
+        const auto res320 = FilterAutocompleteSuggestions("  GitHub ", pool320, 4);
+        assert(res320.size() == 2);
+        assert(res320[0].url == "https://github.com/explore");   // bookmark +20 boost wins
+        assert(res320[1].url == "https://github.com/leebayouk"); // duplicate case-variant deduplicated
+    }
+
+    // 173. v3.2.0: Zero-alloc MatchesTabFilter, HasSavedPermissionsForHost, and IsCustomBlockedHost case folding
+    {
+        assert(MatchesTabFilter("BrowseBai Release", "https://github.com", "BROWSEBAI"));
+        assert(MatchesTabFilter("Title", "https://Docs.Microsoft.COM/wv2", "microsoft.com"));
+        assert(!MatchesTabFilter("Title", "https://example.com", "notfound"));
+        const std::unordered_map<std::string, bool> perms = {{"Meet.Google.Com|camera", true}};
+        assert(HasSavedPermissionsForHost("meet.google.com", perms));
+        assert(!HasSavedPermissionsForHost("google.com", perms));
+        const std::unordered_set<std::string> custom = {"tracker.net"};
+        assert(IsCustomBlockedHost("sub.tracker.net", "News.Org", custom));
+        assert(!IsCustomBlockedHost("tracker.net", "TRACKER.NET", custom));
+    }
+
+    std::cout << "All BrowseBai v3.2.0 pure-logic tests passed (169 suites).\n";
     return 0;
 }

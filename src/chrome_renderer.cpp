@@ -99,6 +99,7 @@ void ChromeRenderer::SetAccentRgb(uint32_t rgb) {
 
 void ChromeRenderer::SetDpi(UINT dpi) {
     m_metrics = ChromeLayoutMetrics::ForDpi(dpi);
+    m_qlAnimPos.clear();
     RecreateTextFormats();
     m_topStrip.Release();
     m_startStrip.Release();
@@ -278,6 +279,7 @@ void ChromeRenderer::ReleaseResources() {
     m_cachedUrlLayoutPtr = nullptr;
     m_extIconCache.clear();
     m_qlIconCache.clear();
+    m_qlAnimPos.clear();
     m_brandLogoBitmap.Reset();
     m_startWallpaperBitmap.Reset();
     m_wallpaperAttempted = false;
@@ -1131,6 +1133,12 @@ void ChromeRenderer::RebuildHitRegions(const ChromeRenderState& state) {
         const float sb_y = base_y + 136.0f * s;
         m_hits.push_back({HitKind::StartSearch, -1, D2D1::RectF(sb_x, sb_y, sb_x + sb_w, sb_y + 50.0f * s)});
 
+        if (!state.is_dragging_ql && (m_lastQlLayoutW != w || m_lastQlLayoutH != h || m_lastQlGridCols != cols || m_qlAnimPos.size() > 32)) {
+            m_qlAnimPos.clear();
+            m_lastQlLayoutW = w;
+            m_lastQlLayoutH = h;
+            m_lastQlGridCols = cols;
+        }
         // Design 3: Up to 16 Horizontal Frosted Shortcut Pills (4 or 5 cols) with 2D spring drag
         const float grid_y = sb_y + 82.0f * s;
         const float gap = 14.0f * s;

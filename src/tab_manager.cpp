@@ -530,14 +530,16 @@ int TabManager::CreateTab(const std::wstring& initial_url, bool activate, bool i
     } else if (is_private) {
         tab->title = L"InPrivate";
     } else if (lazy) {
-        const std::string host = ExtractHost(WideToUtf8(tab->url));
-        tab->title = host.empty() ? tab->url : Utf8ToWide(host);
+        tab->cached_page_host = ExtractHost(WideToUtf8(tab->url));
+        tab->title = tab->cached_page_host.empty() ? tab->url : Utf8ToWide(tab->cached_page_host);
     }
     if (!tab->is_internal_page && !tab->is_native_start && !tab->url.empty()) {
-        const std::string host = ExtractHost(WideToUtf8(tab->url));
+        if (tab->cached_page_host.empty()) {
+            tab->cached_page_host = ExtractHost(WideToUtf8(tab->url));
+        }
         uint32_t fw = 0, fh = 0;
         std::vector<uint8_t> fpx;
-        if (!host.empty() && LoadCachedFaviconPbgra(host, fw, fh, fpx)) {
+        if (!tab->cached_page_host.empty() && LoadCachedFaviconPbgra(tab->cached_page_host, fw, fh, fpx)) {
             tab->favicon.width = fw;
             tab->favicon.height = fh;
             tab->favicon.bgra = std::move(fpx);

@@ -642,6 +642,38 @@ UrlSecurityKind ClassifyUrlSecurity(std::string_view url) {
     return UrlSecurityKind::Neutral;
 }
 
+namespace {
+
+inline char FoldLowerAscii(char c) noexcept {
+    return (c >= 'A' && c <= 'Z') ? static_cast<char>(c + ('a' - 'A')) : c;
+}
+
+bool ContainsLowerNeedle(std::string_view haystack, std::string_view lower_needle) noexcept {
+    if (lower_needle.empty()) return true;
+    if (haystack.size() < lower_needle.size()) return false;
+    const size_t limit = haystack.size() - lower_needle.size();
+    const char first = lower_needle[0];
+    for (size_t i = 0; i <= limit; ++i) {
+        if (FoldLowerAscii(haystack[i]) != first) continue;
+        size_t j = 1;
+        while (j < lower_needle.size() && FoldLowerAscii(haystack[i + j]) == lower_needle[j]) {
+            ++j;
+        }
+        if (j == lower_needle.size()) return true;
+    }
+    return false;
+}
+
+bool StartsWithLowerNeedle(std::string_view text, std::string_view lower_needle) noexcept {
+    if (text.size() < lower_needle.size()) return false;
+    for (size_t i = 0; i < lower_needle.size(); ++i) {
+        if (FoldLowerAscii(text[i]) != lower_needle[i]) return false;
+    }
+    return true;
+}
+
+} // namespace
+
 std::vector<AutocompleteCandidate> FilterAutocompleteSuggestions(
     std::string_view query,
     const std::vector<AutocompleteCandidate>& pool,
@@ -651,41 +683,47 @@ std::vector<AutocompleteCandidate> FilterAutocompleteSuggestions(
 
     struct Scored {
         int score = 0;
-        AutocompleteCandidate item;
+        size_t order = 0;
+        const AutocompleteCandidate* item = nullptr;
     };
     std::vector<Scored> scored;
-    std::vector<std::string> seen_urls;
+    scored.reserve(std::min<size_t>(pool.size(), 64));
+    std::unordered_set<std::string> seen_urls;
+    seen_urls.reserve(std::min<size_t>(pool.size(), 64));
 
-    for (const auto& c : pool) {
+    for (size_t idx = 0; idx < pool.size(); ++idx) {
+        const auto& c = pool[idx];
         if (c.url.empty()) continue;
-        const std::string url_l = ToLowerAscii(c.url);
-        const std::string title_l = ToLowerAscii(c.title);
-        const std::string host_l = ExtractHost(url_l);
+        // Fast reject without allocating before full scoring
+        const bool url_has = ContainsLowerNeedle(c.url, q);
+        const bool title_has = !url_has && ContainsLowerNeedle(c.title, q);
+        if (!url_has && !title_has) continue;
 
+        const std::string host_l = ExtractHost(c.url);
         int score = 0;
         if (host_l.starts_with(q)) score = 100;
-        else if (url_l.starts_with(q)) score = 90;
-        else if (title_l.starts_with(q)) score = 80;
+        else if (StartsWithLowerNeedle(c.url, q)) score = 90;
+        else if (StartsWithLowerNeedle(c.title, q)) score = 80;
         else if (host_l.find(q) != std::string::npos) score = 65;
-        else if (title_l.find(q) != std::string::npos) score = 50;
-        else if (url_l.find(q) != std::string::npos) score = 35;
-        else continue;
+        else if (title_has || ContainsLowerNeedle(c.title, q)) score = 50;
+        else score = 35;
 
         if (c.is_bookmark) score += 20;
-        if (std::find(seen_urls.begin(), seen_urls.end(), url_l) != seen_urls.end()) continue;
-        seen_urls.push_back(url_l);
-        scored.push_back({score, c});
+        std::string url_l = ToLowerAscii(c.url);
+        if (!seen_urls.insert(std::move(url_l)).second) continue;
+        scored.push_back({score, idx, &c});
     }
 
-    std::stable_sort(scored.begin(), scored.end(), [](const Scored& a, const Scored& b) {
-        return a.score > b.score;
-    });
+    const size_t n = std::min(max_results, scored.size());
+    std::partial_sort(scored.begin(), scored.begin() + static_cast<std::ptrdiff_t>(n), scored.end(),
+                      [](const Scored& a, const Scored& b) {
+                          return (a.score != b.score) ? (a.score > b.score) : (a.order < b.order);
+                      });
 
     std::vector<AutocompleteCandidate> out;
-    const size_t n = std::min(max_results, scored.size());
     out.reserve(n);
     for (size_t i = 0; i < n; ++i) {
-        out.push_back(std::move(scored[i].item));
+        out.push_back(*scored[i].item);
     }
     return out;
 }
@@ -2074,10 +2112,7 @@ bool ShouldHandoffDownloadToIdm(std::string_view filename, std::string_view url,
 bool MatchesTabFilter(std::string_view title, std::string_view url, std::string_view query) {
     const std::string q = ToLowerAscii(Trim(query));
     if (q.empty()) return true;
-    const std::string tl = ToLowerAscii(title);
-    if (tl.find(q) != std::string::npos) return true;
-    const std::string ul = ToLowerAscii(url);
-    return ul.find(q) != std::string::npos;
+    return ContainsLowerNeedle(title, q) || ContainsLowerNeedle(url, q);
 }
 
 CoverCropRect ComputeCoverCropRect(float img_w, float img_h, float dest_w, float dest_h) {
@@ -2752,11 +2787,11 @@ bool IsSupportedDroppedFileExt(std::string_view path) {
 
 bool HasSavedPermissionsForHost(std::string_view host, const std::unordered_map<std::string, bool>& site_permissions) {
     if (host.empty() || site_permissions.empty()) return false;
-    std::string h = ToLowerAscii(Trim(host));
-    if (h.empty()) return false;
-    const std::string prefix = h + "|";
+    std::string prefix = ToLowerAscii(Trim(host));
+    if (prefix.empty()) return false;
+    prefix.push_back('|');
     for (const auto& kv : site_permissions) {
-        if (kv.first.size() > prefix.size() && ToLowerAscii(std::string_view(kv.first).substr(0, prefix.size())) == prefix) {
+        if (kv.first.size() > prefix.size() && StartsWithLowerNeedle(kv.first, prefix)) {
             return true;
         }
     }
@@ -2802,9 +2837,8 @@ bool IsBlockedAdOrTrackerHost(std::string_view req_host, std::string_view page_h
 bool IsCustomBlockedHost(std::string_view req_host, std::string_view page_host,
                          const std::unordered_set<std::string>& custom_domains) {
     if (req_host.empty() || custom_domains.empty()) return false;
-    if (!page_host.empty()) {
-        const std::string page_l = ToLowerAscii(page_host);
-        if (req_host == page_l) return false;
+    if (!page_host.empty() && req_host.size() == page_host.size() && StartsWithLowerNeedle(page_host, req_host)) {
+        return false;
     }
     std::string_view sv(req_host);
     while (true) {
