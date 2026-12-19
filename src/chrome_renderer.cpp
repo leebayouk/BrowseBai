@@ -271,7 +271,8 @@ void ChromeRenderer::TrimCaches() {
 }
 
 void ChromeRenderer::ReleaseResources() {
-    m_fullRepaintNeeded = true;
+    m_fullRepaintFrames = 2;
+    m_prevDirtyRect = {};
     m_faviconCache.clear();
     m_textLayoutCache.clear();
     m_cachedUrlLayoutPtr = nullptr;
@@ -352,7 +353,8 @@ bool ChromeRenderer::EnsureRenderTarget(int w, int h) {
                     m_swapW = uw;
                     m_swapH = uh;
                     m_swapHasPresented = false;
-                    m_fullRepaintNeeded = true;
+                    m_fullRepaintFrames = 2;
+    m_prevDirtyRect = {};
                     return true;
                 }
             } else {
@@ -364,7 +366,8 @@ bool ChromeRenderer::EnsureRenderTarget(int w, int h) {
                 if (FAILED(m_hwndTarget->Resize(D2D1::SizeU(static_cast<UINT32>(w), static_cast<UINT32>(h))))) {
                     ReleaseResources();
                 } else {
-                    m_fullRepaintNeeded = true;
+                    m_fullRepaintFrames = 2;
+    m_prevDirtyRect = {};
                     return true;
                 }
             } else {
@@ -417,7 +420,8 @@ bool ChromeRenderer::EnsureRenderTarget(int w, int h) {
                     m_swapHasPresented = false;
                     if (BindSwapChainTargetBitmap()) {
                         m_rt = m_d2dContext;
-                        m_fullRepaintNeeded = true;
+                        m_fullRepaintFrames = 2;
+    m_prevDirtyRect = {};
                     } else {
                         ReleaseResources();
                     }
@@ -441,7 +445,8 @@ bool ChromeRenderer::EnsureRenderTarget(int w, int h) {
             D2D1_PRESENT_OPTIONS_RETAIN_CONTENTS | D2D1_PRESENT_OPTIONS_IMMEDIATELY);
         if (SUCCEEDED(m_d2dFactory->CreateHwndRenderTarget(props, hwnd_props, m_hwndTarget.GetAddressOf())) && m_hwndTarget) {
             m_rt = m_hwndTarget;
-            m_fullRepaintNeeded = true;
+            m_fullRepaintFrames = 2;
+    m_prevDirtyRect = {};
         }
     }
 
@@ -2564,25 +2569,41 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state, const R
 
     const int bot_h = 0;
 
-    int dirty_arr[4] = {0, 0, w, h};
-    const int* dirty_ptr = nullptr;
-    if (!m_fullRepaintNeeded && dirty_rc && dirty_rc->right > dirty_rc->left && dirty_rc->bottom > dirty_rc->top) {
-        dirty_arr[0] = dirty_rc->left;
-        dirty_arr[1] = dirty_rc->top;
-        dirty_arr[2] = dirty_rc->right;
-        dirty_arr[3] = dirty_rc->bottom;
-        dirty_ptr = dirty_arr;
-    }
-
     const bool use_dcomp = (m_d2dContext && m_swapChain);
-    if (use_dcomp && !m_swapHasPresented) {
-        dirty_ptr = nullptr;
+    const bool need_full = (m_fullRepaintFrames > 0) || (use_dcomp && !m_swapHasPresented);
+    int present_arr[4] = {0, 0, w, h};
+    int draw_arr[4] = {0, 0, w, h};
+    const int* dirty_ptr = nullptr;
+    bool has_present_dirty = false;
+    if (!need_full && dirty_rc && dirty_rc->right > dirty_rc->left && dirty_rc->bottom > dirty_rc->top) {
+        present_arr[0] = std::clamp<int>(static_cast<int>(dirty_rc->left), 0, w);
+        present_arr[1] = std::clamp<int>(static_cast<int>(dirty_rc->top), 0, h);
+        present_arr[2] = std::clamp<int>(static_cast<int>(dirty_rc->right), present_arr[0], w);
+        present_arr[3] = std::clamp<int>(static_cast<int>(dirty_rc->bottom), present_arr[1], h);
+        if (present_arr[2] > present_arr[0] && present_arr[3] > present_arr[1]) {
+            has_present_dirty = true;
+            draw_arr[0] = present_arr[0];
+            draw_arr[1] = present_arr[1];
+            draw_arr[2] = present_arr[2];
+            draw_arr[3] = present_arr[3];
+            // In 2-buffer DXGI FLIP_SEQUENTIAL, union with previous frame's dirty rect so Buffer N-2 stays 100% coherent
+            if (use_dcomp && m_prevDirtyRect.right > m_prevDirtyRect.left && m_prevDirtyRect.bottom > m_prevDirtyRect.top) {
+                draw_arr[0] = std::min<int>(draw_arr[0], static_cast<int>(m_prevDirtyRect.left));
+                draw_arr[1] = std::min<int>(draw_arr[1], static_cast<int>(m_prevDirtyRect.top));
+                draw_arr[2] = std::max<int>(draw_arr[2], static_cast<int>(m_prevDirtyRect.right));
+                draw_arr[3] = std::max<int>(draw_arr[3], static_cast<int>(m_prevDirtyRect.bottom));
+            }
+            dirty_ptr = draw_arr;
+        }
     }
 
     if (use_dcomp || m_hwndTarget) {
         // GPU-accelerated single-pass Direct2D frame (Tier 1: D3D11+DComp Flip Model, Tier 2: HwndRenderTarget)
         m_rt->BeginDraw();
         m_rt->SetTransform(D2D1::Matrix3x2F::Identity());
+        if (use_dcomp && !dirty_ptr) {
+            m_rt->Clear(D2D1::ColorF(0x0F172Au));
+        }
 
         if (top_h > 0 && ShouldPaintRegion(0, 0, w, top_h, dirty_ptr)) {
             m_rt->PushAxisAlignedClip(D2D1::RectF(0.0f, 0.0f, wf, static_cast<float>(top_h)), D2D1_ANTIALIAS_MODE_ALIASED);
@@ -2615,25 +2636,29 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state, const R
                                 m_brDynamic.Get());
         }
 
-        m_fullRepaintNeeded = false;
+        
         const HRESULT hr = m_rt->EndDraw();
         if (hr == D2DERR_RECREATE_TARGET) {
             ReleaseResources();
             if (use_dcomp) ResetSharedGpuDevices();
             return;
         }
+        if (m_fullRepaintFrames > 0) {
+            m_fullRepaintFrames = use_dcomp ? (m_fullRepaintFrames - 1) : 0;
+        }
         if (use_dcomp) {
             DXGI_PRESENT_PARAMETERS pp{};
             RECT drect{};
-            if (m_swapHasPresented && dirty_ptr) {
-                drect.left = std::clamp(dirty_ptr[0], 0, w);
-                drect.top = std::clamp(dirty_ptr[1], 0, h);
-                drect.right = std::clamp(dirty_ptr[2], drect.left, w);
-                drect.bottom = std::clamp(dirty_ptr[3], drect.top, h);
-                if (drect.right > drect.left && drect.bottom > drect.top) {
-                    pp.DirtyRectsCount = 1;
-                    pp.pDirtyRects = &drect;
-                }
+            if (m_swapHasPresented && has_present_dirty) {
+                drect.left = static_cast<LONG>(present_arr[0]);
+                drect.top = static_cast<LONG>(present_arr[1]);
+                drect.right = static_cast<LONG>(present_arr[2]);
+                drect.bottom = static_cast<LONG>(present_arr[3]);
+                pp.DirtyRectsCount = 1;
+                pp.pDirtyRects = &drect;
+                m_prevDirtyRect = drect;
+            } else {
+                m_prevDirtyRect = {};
             }
             const UINT sync_interval = state.is_dragging_tab ? 0u : 1u;
             const HRESULT phr = m_swapChain->Present1(sync_interval, 0, &pp);

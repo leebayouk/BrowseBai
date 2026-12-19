@@ -1,6 +1,5 @@
-#include <shellapi.h>
-#include <vector>
 #include "window_dialogs.hpp"
+#include <shellapi.h>
 #include <shobjidl.h>
 #include <wrl/client.h>
 #include <cstring>
@@ -42,60 +41,6 @@ void RegisterDefaultBrowserUser() {
     set_reg_str(L"Software\\RegisteredApplications", L"BrowseBai", L"Software\\Clients\\StartMenuInternet\\BrowseBai\\Capabilities");
     ShellExecuteW(nullptr, L"open", L"ms-settings:defaultapps", nullptr, nullptr, SW_SHOWNORMAL);
 }
-
-constexpr UINT_PTR kSuspendTimerId = 1;
-constexpr UINT_PTR kLoadAnimTimerId = 2;
-constexpr UINT_PTR kTabAnimTimerId = 3;
-constexpr UINT_PTR kConfigSaveTimerId = 4;
-constexpr UINT_PTR kSuggestTimerId = 5;
-constexpr UINT_PTR kAutoRefreshTimerId = 6;
-constexpr int kUrlEditId = 2001;
-constexpr int kVertFilterEditId = 2004;
-constexpr int kQlTitleEditId = 2006;
-constexpr int kQlUrlEditId = 2007;
-constexpr int kQlSaveBtnId = 2008;
-constexpr int kQlCancelBtnId = 2009;
-constexpr UINT WM_APP_UPDATE_RESULT = WM_APP + 10;
-constexpr UINT WM_APP_STORE_RESULT = WM_APP + 12;
-constexpr UINT WM_APP_DETECT_RESULT = WM_APP + 13;
-constexpr UINT WM_APP_INTERNAL_ACTION = WM_APP + 14;
-constexpr UINT WM_APP_UPDATE_PROGRESS = WM_APP + 15;
-constexpr UINT WM_APP_EXT_ICONS_READY = WM_APP + 16;
-constexpr UINT WM_APP_QL_ICONS_READY = WM_APP + 17;
-constexpr UINT WM_APP_SUGGEST_READY = WM_APP + 18;
-constexpr UINT WM_APP_FAVICON_READY = WM_APP + 19;
-
-struct DecodedTabFaviconPayload {
-    int tab_id = 0;
-    uint32_t w = 0;
-    uint32_t h = 0;
-    std::vector<uint8_t> bgra;
-};
-
-struct WebSuggestPayload {
-    uint64_t gen = 0;
-    std::string query;
-    std::vector<std::string> suggestions;
-};
-
-struct DecodedQuickLinkIcon {
-    std::string host;
-    uint32_t w = 0;
-    uint32_t h = 0;
-    std::vector<uint8_t> bgra;
-};
-
-struct DecodedExtIcon {
-    std::wstring id;
-    uint32_t w = 0;
-    uint32_t h = 0;
-    std::vector<uint8_t> bgra;
-};
-
-struct PendingInternalAction {
-    std::string action;
-    std::string value;
-};
 
 std::filesystem::path BrowseForPath(HWND owner, bool pick_folder) {
     ComPtr<IFileOpenDialog> dlg;

@@ -117,6 +117,61 @@ int64_t QueryCombinedJobRamBytes() {
     return total > 0 ? total : read_proc_ws(GetCurrentProcess());
 }
 
+constexpr UINT_PTR kSuspendTimerId = 1;
+constexpr UINT_PTR kLoadAnimTimerId = 2;
+constexpr UINT_PTR kTabAnimTimerId = 3;
+constexpr UINT_PTR kConfigSaveTimerId = 4;
+constexpr UINT_PTR kSuggestTimerId = 5;
+constexpr UINT_PTR kAutoRefreshTimerId = 6;
+constexpr UINT_PTR kMruCtrlTimerId = 7;
+constexpr int kUrlEditId = 2001;
+constexpr int kVertFilterEditId = 2004;
+constexpr int kQlTitleEditId = 2006;
+constexpr int kQlUrlEditId = 2007;
+constexpr int kQlSaveBtnId = 2008;
+constexpr int kQlCancelBtnId = 2009;
+constexpr UINT WM_APP_UPDATE_RESULT = WM_APP + 10;
+constexpr UINT WM_APP_STORE_RESULT = WM_APP + 12;
+constexpr UINT WM_APP_DETECT_RESULT = WM_APP + 13;
+constexpr UINT WM_APP_INTERNAL_ACTION = WM_APP + 14;
+constexpr UINT WM_APP_UPDATE_PROGRESS = WM_APP + 15;
+constexpr UINT WM_APP_EXT_ICONS_READY = WM_APP + 16;
+constexpr UINT WM_APP_QL_ICONS_READY = WM_APP + 17;
+constexpr UINT WM_APP_SUGGEST_READY = WM_APP + 18;
+constexpr UINT WM_APP_FAVICON_READY = WM_APP + 19;
+
+struct DecodedTabFaviconPayload {
+    int tab_id = 0;
+    uint32_t w = 0;
+    uint32_t h = 0;
+    std::vector<uint8_t> bgra;
+};
+
+struct WebSuggestPayload {
+    uint64_t gen = 0;
+    std::string query;
+    std::vector<std::string> suggestions;
+};
+
+struct DecodedQuickLinkIcon {
+    std::string host;
+    uint32_t w = 0;
+    uint32_t h = 0;
+    std::vector<uint8_t> bgra;
+};
+
+struct DecodedExtIcon {
+    std::wstring id;
+    uint32_t w = 0;
+    uint32_t h = 0;
+    std::vector<uint8_t> bgra;
+};
+
+struct PendingInternalAction {
+    std::string action;
+    std::string value;
+};
+
 bool IsClickableHit(HitKind k) {
     return k != HitKind::None;
 }
@@ -2815,7 +2870,9 @@ private:
         m_tabScrollTargetX = std::clamp(m_tabScrollTargetX, 0.0f, max_hs);
         const int v_top_h = m_renderer.TopChromeTotalHeight(m_isFullscreen, m_config.show_bookmarks_bar, HasUpdateBanner(), HasPermissionBanner(), HasExtensionPromptBar(), m_config.vertical_tabs_enabled, m_config.compact_mode);
         const int v_bot_h = 0;
-        m_vertTabScrollY = std::clamp(m_vertTabScrollY, 0.0f, m_renderer.MaxVerticalTabScrollY(std::max<int>(1, h - v_top_h - v_bot_h), m_tabs.get()));
+        const float max_vs = m_renderer.MaxVerticalTabScrollY(std::max<int>(1, h - v_top_h - v_bot_h), m_tabs.get());
+        m_vertTabScrollY = std::clamp(m_vertTabScrollY, 0.0f, max_vs);
+        m_vertTabScrollTargetY = std::clamp(m_vertTabScrollTargetY, 0.0f, max_vs);
 
         if (m_isFullscreen) {
             if (m_tabs) {
@@ -2998,6 +3055,8 @@ private:
                             m_tabAnimActive = false;
                             m_tabAnimIntervalMs = 0;
                         }
+                        KillTimer(m_hwnd, kMruCtrlTimerId);
+                        m_mruStrip.Hide();
                         m_appMenu.Hide();
                         if (m_tabs) m_tabs->CloseExtensionPopup();
                         UpdateHoverPreview(L"");
@@ -3206,6 +3265,7 @@ private:
                             m_dragTabIndex = -1;
                             m_isDraggingTab = false;
                             m_dragNeedsFlush = false;
+                            m_lastShowDetachCue = false;
                             SetDragTimerPrecision(false);
                             if (GetCapture() == m_hwnd) ReleaseCapture();
                             POINT drop_pt{static_cast<LONG>(px), static_cast<LONG>(py)};
@@ -3320,9 +3380,11 @@ private:
                 return 0;
             }
 
-            case WM_CAPTURECHANGED:
+            case WM_CAPTURECHANGED: {
+                const bool had_cue = m_lastShowDetachCue;
                 SetDragTimerPrecision(false);
                 m_dragNeedsFlush = false;
+                m_lastShowDetachCue = false;
                 m_pressedKind = HitKind::None;
                 m_pressedIndex = -1;
                 m_dragTabIndex = -1;
@@ -3332,9 +3394,9 @@ private:
                 m_isDraggingSplit = false;
                 m_isDraggingBookmark = false;
                 m_isDraggingQuickLink = false;
-                m_dragQuickLinkIndex = -1;
-                m_isDraggingQuickLink = false;
+                if (had_cue) InvalidateAllChrome();
                 return 0;
+            }
 
             case WM_MOUSELEAVE:
                 m_trackingMouse = false;
@@ -3616,21 +3678,27 @@ private:
             }
 
             case WM_LBUTTONUP: {
+                const bool was_dragging_ql = m_isDraggingQuickLink;
+                const bool had_cue = m_lastShowDetachCue;
                 const bool was_dragging = m_isDraggingTab || m_isDraggingSplit || m_isDraggingBookmark || m_isDraggingQuickLink;
                 m_pressedKind = HitKind::None;
                 m_pressedIndex = -1;
                 m_dragTabIndex = -1;
                 m_dragBookmarkIndex = -1;
+                m_dragQuickLinkIndex = -1;
                 m_isDraggingTab = false;
                 m_isDraggingSplit = false;
                 m_isDraggingBookmark = false;
+                m_isDraggingQuickLink = false;
                 m_dragNeedsFlush = false;
+                m_lastShowDetachCue = false;
                 SetDragTimerPrecision(false);
                 if (GetCapture() == m_hwnd) ReleaseCapture();
                 if (was_dragging) {
                     m_renderer.RebuildHitRegions(BuildRenderState());
                     StartTabAnimTimer(16);
-                    InvalidateTabStrip();
+                    if (had_cue || was_dragging_ql) InvalidateAllChrome();
+                    else InvalidateTabStrip();
                     return 0;
                 }
                 if (m_isFullscreen) return 0;
@@ -4197,6 +4265,8 @@ private:
                 m_autoPopup.Hide();
                 m_tabHoverCard.Hide();
                 m_toast.Hide();
+                KillTimer(m_hwnd, kMruCtrlTimerId);
+                m_mruStrip.Hide();
                 m_ctxMenu.Hide();
                 m_quickSwitcher.Hide();
                 m_tabs.reset();

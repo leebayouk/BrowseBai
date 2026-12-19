@@ -218,7 +218,7 @@ public:
     const wchar_t* TooltipForHit(HitKind kind) const;
 
     void Paint(HDC paint_dc, const ChromeRenderState& state, const RECT* dirty_rc = nullptr);
-    void ForceFullRepaint() { m_fullRepaintNeeded = true; }
+    void ForceFullRepaint() { m_fullRepaintFrames = 2; }
 
 private:
     struct CachedFaviconBitmap {
@@ -367,7 +367,8 @@ private:
     std::wstring m_scratchSub;
     std::vector<HitRegion> m_hits;
     bool m_hitsDirty = true;
-    bool m_fullRepaintNeeded = true;
+    int m_fullRepaintFrames = 2;
+    RECT m_prevDirtyRect{};
     uint32_t m_accentRgb = 0x38BDF8u;
 };
 
