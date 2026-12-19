@@ -15,12 +15,19 @@
 #include <unordered_map>
 #include <vector>
 
+#include <algorithm>
+#include <cmath>
 #include "core_logic.hpp"
+#include "dib_buffer.hpp"
 #include "chrome_layout.hpp"
 #include "extension_store.hpp"
 #include "tab_manager.hpp"
 
 namespace browsebai {
+
+inline int ScalePx(int base, float scale) {
+    return std::max<int>(1, static_cast<int>(std::lround(static_cast<float>(base) * scale)));
+}
 
 enum class HitKind {
     None,
@@ -180,17 +187,7 @@ struct ChromeRenderState {
     const std::vector<BookmarkItem>* bookmarks = nullptr;
 };
 
-struct OffscreenStrip {
-    HDC dc = nullptr;
-    HBITMAP bmp = nullptr;
-    HGDIOBJ old_bmp = nullptr;
-    int width = 0;
-    int height = 0;
-
-    bool Ensure(HDC ref_dc, int w, int h);
-    void Release();
-    ~OffscreenStrip() { Release(); }
-};
+using OffscreenStrip = DibBackBuffer;
 
 class ChromeRenderer {
 public:

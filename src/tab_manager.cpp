@@ -477,7 +477,7 @@ void TabManager::Initialize(std::function<void(bool sync_url_bar)> on_state_chan
                 t->is_pinned = rec.pinned;
                 if (!rec.group_name.empty()) {
                     t->group_name = Utf8ToWide(rec.group_name);
-                    t->group_color_rgb = rec.group_color_rgb ? rec.group_color_rgb : 0x38BDF8u;
+                    t->group_color = rec.group_color_rgb ? rec.group_color_rgb : 0x38BDF8u;
                     if (rec.group_collapsed) {
                         m_collapsedGroups.insert(t->group_name);
                     }

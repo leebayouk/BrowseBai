@@ -300,10 +300,10 @@ void ChromeRenderer::RebuildHitRegions(const ChromeRenderState& state) {
         float list_top = compact_rail ? (hdr_y + hdr_h + 8.0f * s) : (hdr_y + hdr_h + 38.0f * s);
         const float rail_bot = static_cast<float>(h - lay.bottom_h);
         const float list_bot = rail_bot - 42.0f * s;
-        const std::string filter_u8 = compact_rail ? std::string{} : WideToUtf8(state.vert_tab_filter);
+        const std::wstring_view filter_w = compact_rail ? std::wstring_view{} : std::wstring_view(state.vert_tab_filter);
         const int tab_count = state.tabs ? static_cast<int>(state.tabs->Tabs().size()) : 0;
 
-        if (!compact_rail && filter_u8.empty() && state.tabs) {
+        if (!compact_rail && filter_w.empty() && state.tabs) {
             std::vector<int> pinned_idxs;
             for (int i = 0; i < tab_count; ++i) {
                 if (state.tabs->Tabs()[i]->is_pinned) pinned_idxs.push_back(i);
@@ -973,7 +973,8 @@ void ChromeRenderer::DrawTopChrome(const ChromeRenderState& state, const ChromeL
     const float s = m_metrics.scale;
     const float wf = static_cast<float>(w);
     const float tab_h = static_cast<float>(lay.tab_bar_h);
-    const float chrome_h = static_cast<float>(top_h);
+    const float chrome_h = static_cast<float>(lay.nav_bar_y + lay.nav_bar_h);
+    const BrowserTab* active_tab = state.tabs ? state.tabs->ActiveTab() : nullptr;
     if (m_brDynamic) {
         m_brDynamic->SetColor(D2D1::ColorF(0x121826));
         m_rt->FillRectangle(D2D1::RectF(0.0f, 0.0f, wf, static_cast<float>(top_h)), m_brDynamic.Get());

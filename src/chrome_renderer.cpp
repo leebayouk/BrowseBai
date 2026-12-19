@@ -10,14 +10,6 @@ using Microsoft::WRL::ComPtr;
 
 namespace browsebai {
 
-namespace {
-
-int ScalePx(int base, float scale) {
-    return std::max<int>(1, static_cast<int>(std::lround(static_cast<float>(base) * scale)));
-}
-
-} // namespace
-
 ChromeLayoutMetrics ChromeLayoutMetrics::ForDpi(UINT dpi) {
     ChromeLayoutMetrics m;
     const float s = (dpi > 0) ? (static_cast<float>(dpi) / 96.0f) : 1.0f;
@@ -36,45 +28,6 @@ ChromeLayoutMetrics ChromeLayoutMetrics::ForDpi(UINT dpi) {
     m.url_left = ScalePx(148, m.scale);
     m.url_right_pad = ScalePx(188, m.scale);
     return m;
-}
-
-bool OffscreenStrip::Ensure(HDC ref_dc, int w, int h) {
-    if (w <= 0 || h <= 0) return false;
-    if (dc && bmp && width == w && height == h) return true;
-    Release();
-    dc = CreateCompatibleDC(ref_dc);
-    if (!dc) return false;
-    BITMAPINFO bmi{};
-    bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-    bmi.bmiHeader.biWidth = w;
-    bmi.bmiHeader.biHeight = -h;
-    bmi.bmiHeader.biPlanes = 1;
-    bmi.bmiHeader.biBitCount = 32;
-    bmi.bmiHeader.biCompression = BI_RGB;
-    void* bits = nullptr;
-    bmp = CreateDIBSection(ref_dc, &bmi, DIB_RGB_COLORS, &bits, nullptr, 0);
-    if (!bmp) {
-        DeleteDC(dc);
-        dc = nullptr;
-        return false;
-    }
-    old_bmp = SelectObject(dc, bmp);
-    width = w;
-    height = h;
-    return true;
-}
-
-void OffscreenStrip::Release() {
-    if (dc) {
-        if (old_bmp) SelectObject(dc, old_bmp);
-        if (bmp) DeleteObject(bmp);
-        DeleteDC(dc);
-    }
-    dc = nullptr;
-    bmp = nullptr;
-    old_bmp = nullptr;
-    width = 0;
-    height = 0;
 }
 
 ChromeRenderer::~ChromeRenderer() {
@@ -645,23 +598,19 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state, const R
     if (state.is_fullscreen) return;
     if (m_hitsDirty) RebuildHitRegions(state);
 
-    const float s = m_metrics.scale;
     const int w = state.width;
     const int h = state.height;
     const float wf = static_cast<float>(w);
     const ChromeLayoutResult lay = ComputeLayout(state);
-    const float tab_h = static_cast<float>(lay.tab_bar_h);
-    const float chrome_h = static_cast<float>(lay.nav_bar_y + lay.nav_bar_h);
     const int top_h = lay.top_total_h;
-    const auto* active_tab = state.tabs ? state.tabs->ActiveTab() : nullptr;
 
     if (!EnsureRenderTarget(w, h)) return;
 
     const int left_w = lay.left_rail_w;
     const int rail_top_y = lay.rail_top_y;
-    const int bot_h_for_start = lay.bottom_h;
-    const int rail_h = std::max<int>(1, h - rail_top_y - bot_h_for_start);
-    const int start_h = std::max<int>(1, h - top_h - bot_h_for_start);
+    const int bot_h = lay.bottom_h;
+    const int rail_h = std::max<int>(1, h - rail_top_y - bot_h);
+    const int start_h = std::max<int>(1, h - top_h - bot_h);
     const int start_w = std::max<int>(1, w - left_w);
     auto draw_top = [&]() { DrawTopChrome(state, lay, w, top_h); };
     auto draw_left = [&]() { DrawLeftSidebar(state, lay, left_w, rail_top_y, rail_h); };

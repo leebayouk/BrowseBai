@@ -1045,7 +1045,7 @@ void TabManager::SaveSessionTabs() {
             rec.url = WideToUtf8(tab->url);
             rec.pinned = tab->is_pinned;
             rec.group_name = WideToUtf8(tab->group_name);
-            rec.group_color_rgb = tab->group_color_rgb;
+            rec.group_color_rgb = tab->group_color;
             rec.group_collapsed = (!tab->group_name.empty() && IsGroupCollapsed(tab->group_name));
             const std::string encoded = SerializeSessionTabRecord(rec);
             if (!encoded.empty()) {
