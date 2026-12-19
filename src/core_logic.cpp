@@ -582,32 +582,36 @@ bool IsRestorableTabUrl(std::string_view url) {
     return lower.starts_with("http://") || lower.starts_with("https://");
 }
 
-std::string JsonEscape(std::string_view s) {
-    std::string out;
-    out.reserve(s.size() + 8);
+void AppendJsonEscaped(std::string& out, std::string_view s) {
+    out.reserve(out.size() + s.size() + 8);
     for (unsigned char c : s) {
         switch (c) {
-            case '"': out += "\\\""; break;
-            case '\\': out += "\\\\"; break;
-            case '\b': out += "\\b"; break;
-            case '\f': out += "\\f"; break;
-            case '\n': out += "\\n"; break;
-            case '\r': out += "\\r"; break;
-            case '\t': out += "\\t"; break;
-            case '<': out += "\\u003c"; break;
-            case '>': out += "\\u003e"; break;
-            case '&': out += "\\u0026"; break;
+            case '"': out.append("\\\"", 2); break;
+            case '\\': out.append("\\\\", 2); break;
+            case '\b': out.append("\\b", 2); break;
+            case '\f': out.append("\\f", 2); break;
+            case '\n': out.append("\\n", 2); break;
+            case '\r': out.append("\\r", 2); break;
+            case '\t': out.append("\\t", 2); break;
+            case '<': out.append("\\u003c", 6); break;
+            case '>': out.append("\\u003e", 6); break;
+            case '&': out.append("\\u0026", 6); break;
             default:
                 if (c < 0x20) {
-                    char buf[8]{};
+                    char buf[8];
                     std::snprintf(buf, sizeof(buf), "\\u%04x", c);
-                    out += buf;
+                    out.append(buf, 6);
                 } else {
                     out.push_back(static_cast<char>(c));
                 }
                 break;
         }
     }
+}
+
+std::string JsonEscape(std::string_view s) {
+    std::string out;
+    AppendJsonEscaped(out, s);
     return out;
 }
 
@@ -3012,6 +3016,11 @@ bool DeserializeFaviconBbic(const std::vector<uint8_t>& bytes, uint32_t& out_w, 
     out_h = h;
     out_bgra.assign(bytes.begin() + 12, bytes.end());
     return true;
+}
+
+
+bool ShouldPruneFaviconCache(size_t current_files, size_t max_files) {
+    return max_files > 0 && current_files > max_files;
 }
 
 } // namespace browsebai

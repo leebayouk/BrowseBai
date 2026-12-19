@@ -1,4 +1,5 @@
 #include "internal_pages.hpp"
+#include <charconv>
 #include <cmath>
 #include "core_logic.hpp"
 
@@ -709,14 +710,16 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
 
     auto append_str = [&](std::string_view sv) {
         j.push_back('"');
-        j.append(JsonEscape(sv));
+        AppendJsonEscaped(j, sv);
         j.push_back('"');
     };
     auto append_bool = [&](bool v) {
         j.append(v ? "true" : "false");
     };
     auto append_u64 = [&](uint64_t v) {
-        j.append(std::to_string(v));
+        char num[24];
+        const auto [ptr, ec] = std::to_chars(num, num + sizeof(num), v);
+        if (ec == std::errc{}) j.append(num, static_cast<size_t>(ptr - num));
     };
 
     j.append("{\"app_version\":"); append_str(snap.app_version);

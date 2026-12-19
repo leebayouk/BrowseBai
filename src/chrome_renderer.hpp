@@ -377,6 +377,7 @@ private:
     float m_hoverAlpha = 0.0f;
     std::wstring m_scratchLabel;
     std::wstring m_scratchSub;
+    std::wstring m_qlKeyScratch;
     std::vector<HitRegion> m_hits;
     bool m_hitsDirty = true;
     int m_fullRepaintFrames = 2;

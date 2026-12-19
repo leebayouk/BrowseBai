@@ -1,4 +1,5 @@
 #include "chrome_renderer.hpp"
+#include <cwchar>
 #include "d2d_shared.hpp"
 #include <wincodec.h>
 
@@ -712,7 +713,12 @@ bool ChromeRenderer::StepTabAnimations(const ChromeRenderState& state, float dt_
         bool ql_moving = false;
         for (int i = 0; i < ql_n; ++i) {
             const auto& ql = (*state.quick_links)[static_cast<size_t>(i)];
-            const std::wstring key = ql.url + L"\t" + ql.title;
+            m_qlKeyScratch.clear();
+            m_qlKeyScratch.reserve(ql.url.size() + 1 + ql.title.size());
+            m_qlKeyScratch.append(ql.url);
+            m_qlKeyScratch.push_back(L'\t');
+            m_qlKeyScratch.append(ql.title);
+            const std::wstring& key = m_qlKeyScratch;
             const int row = i / cols;
             const int col = i % cols;
             const float tx = left_x + static_cast<float>(col) * (card_w + gap);
@@ -1146,7 +1152,12 @@ void ChromeRenderer::RebuildHitRegions(const ChromeRenderState& state) {
         const float card_h = 54.0f * s;
         for (int i = 0; i < ql_n; ++i) {
             const auto& ql = (*state.quick_links)[static_cast<size_t>(i)];
-            const std::wstring key = ql.url + L"\t" + ql.title;
+            m_qlKeyScratch.clear();
+            m_qlKeyScratch.reserve(ql.url.size() + 1 + ql.title.size());
+            m_qlKeyScratch.append(ql.url);
+            m_qlKeyScratch.push_back(L'\t');
+            m_qlKeyScratch.append(ql.title);
+            const std::wstring& key = m_qlKeyScratch;
             const int row = i / cols;
             const int col = i % cols;
             float cx = left_x + static_cast<float>(col) * (card_w + gap);
@@ -1578,8 +1589,11 @@ void ChromeRenderer::DrawShieldBadge(const D2D1_RECT_F& r, bool enabled, int blo
     }
 
     if (blocked_count > 0 && m_badgeFormat) {
-        std::wstring cnt = (blocked_count > 99) ? L"99+" : std::to_wstring(blocked_count);
-        m_rt->DrawTextW(cnt.c_str(), static_cast<UINT32>(cnt.size()), m_badgeFormat.Get(),
+        wchar_t cnt_buf[16];
+        const int cnt_len = (blocked_count > 99)
+            ? std::swprintf(cnt_buf, 16, L"99+")
+            : std::swprintf(cnt_buf, 16, L"%d", blocked_count);
+        if (cnt_len > 0) m_rt->DrawTextW(cnt_buf, static_cast<UINT32>(cnt_len), m_badgeFormat.Get(),
                               D2D1::RectF(sx + 6.0f * s, r.top, r.right - 2.0f * s, r.bottom),
                               enabled ? m_brAccent.Get() : m_brMuted.Get());
     }
@@ -1871,8 +1885,9 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state, const R
                 // Crisp percentage readout
                 if (m_badgeFormat) {
                     const int disp_pct = std::clamp(static_cast<int>(std::lround(smooth_pct)), 0, 100);
-                    const std::wstring plbl = std::to_wstring(disp_pct) + L"%";
-                    m_rt->DrawTextW(plbl.c_str(), static_cast<UINT32>(plbl.size()), m_badgeFormat.Get(),
+                    wchar_t pct_buf[16];
+                    const int pct_len = std::swprintf(pct_buf, 16, L"%d%%", disp_pct);
+                    if (pct_len > 0) m_rt->DrawTextW(pct_buf, static_cast<UINT32>(pct_len), m_badgeFormat.Get(),
                                     D2D1::RectF(pct_l, uy1, pct_r, uy2), m_brMuted.Get());
                 }
             } else {
@@ -2187,9 +2202,10 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state, const R
                                                  hovered ? m_brTabActive.Get() : m_brNav.Get());
                 m_rt->DrawRoundedRectangle(D2D1::RoundedRect(hreg.rect, 6.0f * s, 6.0f * s), hovered ? m_brAccent.Get() : m_brPillBorder.Get(), 1.0f);
                 const int pct = static_cast<int>(std::lround(state.active_zoom * 100.0));
-                std::wstring zlbl = std::to_wstring(pct) + L"%";
-                if (m_badgeFormat) {
-                    m_rt->DrawTextW(zlbl.c_str(), static_cast<UINT32>(zlbl.size()), m_badgeFormat.Get(),
+                wchar_t zbuf[16];
+                const int zlen = std::swprintf(zbuf, 16, L"%d%%", pct);
+                if (m_badgeFormat && zlen > 0) {
+                    m_rt->DrawTextW(zbuf, static_cast<UINT32>(zlen), m_badgeFormat.Get(),
                                           hreg.rect, m_brAccent.Get());
                 }
             } else if (hreg.kind == HitKind::ShieldToggle) {
@@ -2692,7 +2708,9 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state, const R
                 m_scratchSub.clear();
                 m_scratchSub.append(L"BrowseBai v3.2.0  \u2022  ");
                 if (state.total_ram_mb > 0) {
-                    m_scratchSub.append(std::to_wstring(state.total_ram_mb));
+                    wchar_t ram_buf[24];
+                    const int ram_len = std::swprintf(ram_buf, 24, L"%llu", static_cast<unsigned long long>(state.total_ram_mb));
+                    if (ram_len > 0) m_scratchSub.append(ram_buf, static_cast<size_t>(ram_len));
                     m_scratchSub.append(L" MB RAM  \u2022  ");
                 }
                 m_scratchSub.append(state.shield_enabled ? L"Shield Active" : L"Shield Paused");

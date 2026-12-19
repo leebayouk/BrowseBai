@@ -60,9 +60,9 @@ if(WIN32)
 
     target_compile_definitions(BrowseBai PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
     if(MSVC)
-        target_compile_options(BrowseBai PRIVATE /utf-8 $<$<CONFIG:Release>:/O2 /GL /Gy /guard:cf>)
+        target_compile_options(BrowseBai PRIVATE /utf-8 /MP $<$<CONFIG:Release>:/O2 /Oi /Ot /GL /Gy /Gw /Zc:inline /guard:cf>)
         target_link_options(BrowseBai PRIVATE $<$<CONFIG:Release>:/LTCG /OPT:REF /OPT:ICF /GUARD:CF>)
-        target_compile_options(BrowseBaiTests PRIVATE /utf-8)
+        target_compile_options(BrowseBaiTests PRIVATE /utf-8 /MP)
     endif()
 
     target_link_libraries(BrowseBai PRIVATE

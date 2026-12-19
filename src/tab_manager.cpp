@@ -537,13 +537,30 @@ int TabManager::CreateTab(const std::wstring& initial_url, bool activate, bool i
         if (tab->cached_page_host.empty()) {
             tab->cached_page_host = ExtractHost(WideToUtf8(tab->url));
         }
-        uint32_t fw = 0, fh = 0;
-        std::vector<uint8_t> fpx;
-        if (!tab->cached_page_host.empty() && LoadCachedFaviconPbgra(tab->cached_page_host, fw, fh, fpx)) {
-            tab->favicon.width = fw;
-            tab->favicon.height = fh;
-            tab->favicon.bgra = std::move(fpx);
-            tab->favicon.generation = ++m_faviconGen;
+        if (!tab->cached_page_host.empty()) {
+            if (m_onFaviconReady) {
+                const int tid_fav = tab->id;
+                std::string host_fav = tab->cached_page_host;
+                auto alive = m_alive;
+                auto cb = m_onFaviconReady;
+                GlobalBgWorker().Enqueue([alive, tid_fav, host_fav = std::move(host_fav), cb = std::move(cb)]() {
+                    if (!alive->load(std::memory_order_acquire)) return;
+                    uint32_t fw = 0, fh = 0;
+                    std::vector<uint8_t> fpx;
+                    if (LoadCachedFaviconPbgra(host_fav, fw, fh, fpx) && alive->load(std::memory_order_acquire)) {
+                        cb(tid_fav, fw, fh, std::move(fpx));
+                    }
+                });
+            } else {
+                uint32_t fw = 0, fh = 0;
+                std::vector<uint8_t> fpx;
+                if (LoadCachedFaviconPbgra(tab->cached_page_host, fw, fh, fpx)) {
+                    tab->favicon.width = fw;
+                    tab->favicon.height = fh;
+                    tab->favicon.bgra = std::move(fpx);
+                    tab->favicon.generation = ++m_faviconGen;
+                }
+            }
         }
     }
     tab->is_suspended = (lazy && !activate && !tab->is_native_start);

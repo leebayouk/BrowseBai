@@ -127,6 +127,7 @@ bool ShouldHardDiscardTab(const TabSuspendState& state, uint64_t now_ms, uint64_
 std::string FormatBytes(int64_t bytes);
 double ClampZoomFactor(double factor);
 bool IsRestorableTabUrl(std::string_view url);
+void AppendJsonEscaped(std::string& out, std::string_view s);
 std::string JsonEscape(std::string_view s);
 std::string HtmlEscape(std::string_view s);
 
@@ -378,5 +379,7 @@ std::string NormalizeWallpaperDim(std::string_view raw);
 float ResolveWallpaperDimAlpha(std::string_view dim);
 bool SerializeFaviconBbic(uint32_t w, uint32_t h, const std::vector<uint8_t>& bgra, std::vector<uint8_t>& out_bytes);
 bool DeserializeFaviconBbic(const std::vector<uint8_t>& bytes, uint32_t& out_w, uint32_t& out_h, std::vector<uint8_t>& out_bgra);
+inline constexpr size_t kMaxFaviconCacheFiles = 256;
+bool ShouldPruneFaviconCache(size_t current_files, size_t max_files = kMaxFaviconCacheFiles);
 
 } // namespace browsebai

@@ -1,4 +1,14 @@
 #include <cassert>
+#include <cstdlib>
+#include <iostream>
+#undef assert
+#define assert(expr)                                                                                   \
+    do {                                                                                               \
+        if (!(expr)) {                                                                                 \
+            std::cerr << "Test assertion failed at " << __FILE__ << ":" << __LINE__ << ": " #expr "\n"; \
+            std::abort();                                                                              \
+        }                                                                                              \
+    } while (0)
 #include <cmath>
 #include <cstdint>
 #include <fstream>
@@ -411,7 +421,8 @@ int main() {
 
     // 30. v1.6.9: Smooth 60fps QPC navigation progress & exponential smoothing math
     NavProgressState np{};
-    assert(StepNavProgress(np, true, 0.016f));
+    const bool nav_step_ok = StepNavProgress(np, true, 0.016f);
+    assert(nav_step_ok);
     assert(np.progress >= 0.08f && np.progress < 0.88f && np.alpha > 0.0f);
     for (int k = 0; k < 60; ++k) StepNavProgress(np, true, 0.016f);
     assert(np.progress > 0.70f && np.progress < 0.88f);
@@ -1708,10 +1719,12 @@ int main() {
         {
             BackgroundWorker worker(2, false);
             for (int k = 1; k <= 20; ++k) {
-                assert(worker.Enqueue([&sum, k]() { sum.fetch_add(k, std::memory_order_relaxed); }));
+                const bool enq_ok = worker.Enqueue([&sum, k]() { sum.fetch_add(k, std::memory_order_relaxed); });
+                assert(enq_ok);
             }
             worker.Shutdown();
-            assert(!worker.Enqueue([]() {}));
+            const bool post_shutdown_enq = worker.Enqueue([]() {});
+            assert(!post_shutdown_enq);
         }
         assert(sum.load() == 210);
     }
@@ -1902,20 +1915,25 @@ int main() {
     {
         std::vector<uint8_t> px(16u * 16u * 4u, 0xABu);
         std::vector<uint8_t> blob;
-        assert(SerializeFaviconBbic(16, 16, px, blob));
+        const bool ser_ok = SerializeFaviconBbic(16, 16, px, blob);
+        assert(ser_ok);
         assert(blob.size() == 12u + px.size());
         uint32_t rw = 0, rh = 0;
         std::vector<uint8_t> out_px;
-        assert(DeserializeFaviconBbic(blob, rw, rh, out_px));
+        const bool deser_ok = DeserializeFaviconBbic(blob, rw, rh, out_px);
+        assert(deser_ok);
         assert(rw == 16 && rh == 16 && out_px == px);
         // Reject corrupted magic & truncated buffers
         blob[0] = 'X';
-        assert(!DeserializeFaviconBbic(blob, rw, rh, out_px));
+        const bool bad_magic = DeserializeFaviconBbic(blob, rw, rh, out_px);
+        assert(!bad_magic);
         blob[0] = 'B';
         blob.pop_back();
-        assert(!DeserializeFaviconBbic(blob, rw, rh, out_px));
-        assert(!SerializeFaviconBbic(0, 16, px, blob));
-        assert(!SerializeFaviconBbic(128, 128, px, blob));
+        const bool bad_trunc = DeserializeFaviconBbic(blob, rw, rh, out_px);
+        assert(!bad_trunc);
+        const bool bad_zero = SerializeFaviconBbic(0, 16, px, blob);
+        const bool bad_huge = SerializeFaviconBbic(128, 128, px, blob);
+        assert(!bad_zero && !bad_huge);
     }
 
     // 171. v3.2.0: Settings HTML & JSON serialize start_grid_cols and start_wallpaper_dim
@@ -1959,6 +1977,24 @@ int main() {
         assert(!IsCustomBlockedHost("tracker.net", "TRACKER.NET", custom));
     }
 
-    std::cout << "All BrowseBai v3.2.0 pure-logic tests passed (169 suites).\n";
+    
+    // 174. v3.2.0: AppendJsonEscaped preserves XSS escaping (< > &) identically to JsonEscape
+    {
+        std::string buf = "prefix:";
+        AppendJsonEscaped(buf, "a\"b\\c\n\t\x01</script>&");
+        assert(buf == "prefix:a\\\"b\\\\c\\n\\t\\u0001\\u003c/script\\u003e\\u0026");
+        assert(JsonEscape("</script>&") == "\\u003c/script\\u003e\\u0026");
+    }
+
+    // 175. v3.2.0: ShouldPruneFaviconCache bounds on-disk favicon cache count cleanly
+    {
+        assert(kMaxFaviconCacheFiles == 256u);
+        assert(!ShouldPruneFaviconCache(0));
+        assert(!ShouldPruneFaviconCache(256));
+        assert(ShouldPruneFaviconCache(257));
+        assert(!ShouldPruneFaviconCache(10, 0));
+    }
+
+    std::cout << "All BrowseBai v3.2.0 pure-logic tests passed (171 suites).\n";
     return 0;
 }

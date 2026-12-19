@@ -773,6 +773,24 @@ void SaveCachedFaviconPbgra(const std::string& host,
         out.write(reinterpret_cast<const char*>(encoded.data()), static_cast<std::streamsize>(encoded.size()));
     }
     MoveFileExW(tmp.c_str(), dst.c_str(), MOVEFILE_REPLACE_EXISTING);
+
+    static uint32_t s_saveOps = 0;
+    if ((++s_saveOps & 31u) == 0u) {
+        std::vector<std::pair<std::filesystem::file_time_type, std::filesystem::path>> entries;
+        for (const auto& ent : std::filesystem::directory_iterator(cache_dir, ec)) {
+            if (ec) break;
+            if (!ent.is_regular_file(ec)) continue;
+            entries.emplace_back(ent.last_write_time(ec), ent.path());
+        }
+        if (ShouldPruneFaviconCache(entries.size(), kMaxFaviconCacheFiles)) {
+            const size_t remove_n = entries.size() - (kMaxFaviconCacheFiles * 3 / 4);
+            std::nth_element(entries.begin(), entries.begin() + static_cast<std::ptrdiff_t>(remove_n), entries.end(),
+                             [](const auto& a, const auto& b) { return a.first < b.first; });
+            for (size_t i = 0; i < remove_n; ++i) {
+                std::filesystem::remove(entries[i].second, ec);
+            }
+        }
+    }
 }
 
 bool LoadQuickLinkFaviconPbgra(const std::string& host,
