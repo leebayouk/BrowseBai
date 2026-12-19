@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(BrowseBai VERSION 3.0.0 LANGUAGES CXX)
+project(BrowseBai VERSION 3.1.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -30,6 +30,8 @@ add_test(NAME BrowseBaiPureLogicTests COMMAND BrowseBaiTests)
 if(WIN32)
     add_executable(BrowseBai WIN32
         src/main.cpp
+        src/window_dialogs.cpp
+        src/mru_strip_popup.cpp
         src/chrome_renderer.cpp
         src/app_menu.cpp
         src/ui_popups.cpp
@@ -42,6 +44,8 @@ if(WIN32)
         src/extension_store.cpp
         src/updater.cpp
         src/tab_manager.cpp
+        src/tab_manager_ram.cpp
+        src/tab_manager_downloads.cpp
         ${CMAKE_BINARY_DIR}/generated/app.rc
         resources/app.manifest
     )
@@ -62,6 +66,9 @@ if(WIN32)
     target_link_libraries(BrowseBai PRIVATE
         "${WEBVIEW2_DIR}/build/native/x64/WebView2Loader.dll.lib"
         d2d1
+        d3d11
+        dxgi
+        dcomp
         dwrite
         dwmapi
         comctl32

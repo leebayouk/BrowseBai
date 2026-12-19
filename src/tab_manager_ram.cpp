@@ -1,0 +1,730 @@
+#include "tab_manager.hpp"
+#include "core_logic.hpp"
+#include <psapi.h>
+#include <algorithm>
+#include <cmath>
+
+using Microsoft::WRL::Callback;
+using Microsoft::WRL::ComPtr;
+
+namespace browsebai {
+
+void TabManager::CheckIdleSuspension() {
+    FlushDirtyConfig();
+    const bool is_ultralight = (NormalizeMemoryMode(m_config.memory_mode) == "ultralight");
+    EvictStalePooledController(is_ultralight);
+    const uint64_t now = GetTickCount64();
+    if (m_extPopupIsFlyout && m_flyoutHidden && ShouldEvictHiddenFlyout(now, m_flyoutHiddenAtMs, is_ultralight)) {
+        DestroyPooledFlyout();
+    }
+    const uint64_t suspend_ms = m_config.idle_suspend_minutes * 60ULL * 1000ULL;
+    const uint64_t discard_ms = m_config.hard_discard_minutes * 60ULL * 1000ULL;
+    auto alive = m_alive;
+
+    for (int i = 0; i < static_cast<int>(m_tabs.size()); ++i) {
+        auto& tab = m_tabs[i];
+        if (!tab || tab->is_native_start) continue;
+
+        TabSuspendState st{};
+        st.is_active = (i == m_activeIndex) || (m_splitTabId != -1 && tab->id == m_splitTabId);
+        if (IsTabProtectedFromSleep(tab.get())) continue;
+        st.is_pinned = tab->is_pinned;
+        st.is_audible = tab->is_playing_audio;
+        st.is_suspended = tab->is_suspended;
+        st.last_active_ms = tab->last_active_ms;
+
+        // Stage 2: Hard Discard long-sleeping background tabs to reclaim 100% renderer RAM
+        if (tab->controller && ShouldHardDiscardTab(st, now, discard_ms)) {
+            ApplyAdShieldFilters(*tab, false);
+            UnregisterTabTokens(*tab);
+            tab->controller->Close();
+            tab->controller.Reset();
+            tab->webview.Reset();
+            tab->is_discarded = true;
+            NotifyChanged(false);
+            PushSnapshotToInternalTabs();
+            continue;
+        }
+
+        // Stage 1: Soft Suspend via WebView2 TrySuspend() (automatically drops MemoryUsageTargetLevel to LOW)
+        if (!ShouldSuspendTab(st, now, suspend_ms) || !tab->webview) continue;
+
+        ComPtr<ICoreWebView2_3> wv3;
+        if (SUCCEEDED(tab->webview.As(&wv3)) && wv3) {
+            const int tid = tab->id;
+            wv3->TrySuspend(Callback<ICoreWebView2TrySuspendCompletedHandler>(
+                [this, alive, tid](HRESULT err, BOOL is_successful) -> HRESULT {
+                    if (!alive->load(std::memory_order_acquire)) return S_OK;
+                    if (SUCCEEDED(err) && is_successful) {
+                        if (BrowserTab* t = FindTabById(tid); t && ActiveTab() != t) {
+                            t->is_suspended = true;
+                            NotifyChanged(false);
+                            PushSnapshotToInternalTabs();
+                        }
+                    }
+                    return S_OK;
+                }).Get());
+        }
+    }
+}
+
+void TabManager::ApplyBackgroundEcoQoS(bool enable_eco) {
+#ifdef PROCESS_POWER_THROTTLING_EXECUTION_SPEED
+    if (!m_env) return;
+    if (enable_eco && HasProtectedOrAudibleLiveTab()) return;
+    ComPtr<ICoreWebView2Environment8> env8;
+    if (FAILED(m_env.As(&env8)) || !env8) return;
+    ComPtr<ICoreWebView2ProcessInfoCollection> infos;
+    if (FAILED(env8->GetProcessInfos(&infos)) || !infos) return;
+    UINT32 count = 0;
+    if (FAILED(infos->get_Count(&count))) return;
+    PROCESS_POWER_THROTTLING_STATE pts{};
+    pts.Version = PROCESS_POWER_THROTTLING_CURRENT_VERSION;
+    pts.ControlMask = PROCESS_POWER_THROTTLING_EXECUTION_SPEED;
+    pts.StateMask = enable_eco ? PROCESS_POWER_THROTTLING_EXECUTION_SPEED : 0;
+    for (UINT32 i = 0; i < count; ++i) {
+        ComPtr<ICoreWebView2ProcessInfo> info;
+        if (FAILED(infos->GetValueAtIndex(i, &info)) || !info) continue;
+        COREWEBVIEW2_PROCESS_KIND kind{};
+        INT32 pid = 0;
+        if (SUCCEEDED(info->get_Kind(&kind)) && kind == COREWEBVIEW2_PROCESS_KIND_RENDERER &&
+            SUCCEEDED(info->get_ProcessId(&pid)) && pid > 0) {
+            HANDLE hp = OpenProcess(PROCESS_SET_INFORMATION, FALSE, static_cast<DWORD>(pid));
+            if (hp) {
+                SetProcessInformation(hp, ProcessPowerThrottling, &pts, sizeof(pts));
+                CloseHandle(hp);
+            }
+        }
+    }
+#else
+    (void)enable_eco;
+#endif
+}
+
+void TabManager::SetWindowMinimized(bool minimized) {
+    ApplyBackgroundEcoQoS(minimized);
+    if (minimized) {
+        DestroyPooledFlyout();
+        EvictStalePooledController(true);
+    }
+    auto* tab = ActiveTab();
+    if (!tab || !tab->webview || tab->is_suspended) return;
+    ComPtr<ICoreWebView2_19> wv19;
+    if (SUCCEEDED(tab->webview.As(&wv19)) && wv19) {
+        const bool keep_normal = !minimized || IsTabProtectedFromSleep(tab);
+        wv19->put_MemoryUsageTargetLevel(
+            keep_normal ? COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL
+                        : COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW);
+    }
+}
+
+size_t TabManager::DiscardAllBackgroundTabs() {
+    size_t count = 0;
+    for (int i = 0; i < static_cast<int>(m_tabs.size()); ++i) {
+        auto& tab = m_tabs[i];
+        if (!tab || !tab->controller || tab->is_native_start) continue;
+        if (i == m_activeIndex || tab->is_pinned || tab->is_playing_audio || tab->id == m_splitTabId || IsTabProtectedFromSleep(tab.get())) continue;
+
+        ApplyAdShieldFilters(*tab, false);
+        UnregisterTabTokens(*tab);
+        tab->controller->Close();
+        tab->controller.Reset();
+        tab->webview.Reset();
+        tab->is_suspended = true;
+        tab->is_discarded = true;
+        if (m_onTabClosed) m_onTabClosed(tab->id);
+        ++count;
+    }
+    EvictStalePooledController(true);
+    if (m_extPopupIsFlyout && m_flyoutHidden) {
+        DestroyPooledFlyout();
+    }
+    if (count > 0) {
+        NotifyChanged(false);
+        PushSnapshotToInternalTabs();
+    }
+    return count;
+}
+
+void TabManager::ApplySiteDarkMode(BrowserTab& tab) {
+    if (!tab.webview || tab.is_internal_page || tab.is_native_start) return;
+    const std::string host = ExtractHost(WideToUtf8(tab.url));
+    const bool want_dark = !host.empty() && m_config.dark_mode_sites.contains(host);
+    if (want_dark) {
+        static constexpr const wchar_t* kDarkCssJs =
+            L"(() => {"
+            L"  if (document.getElementById('bb-site-dark')) return;"
+            L"  const s = document.createElement('style');"
+            L"  s.id = 'bb-site-dark';"
+            L"  s.textContent = 'html{filter:invert(0.92) hue-rotate(180deg)!important;background:#111!important;color-scheme:dark!important}"
+            L"img,video,picture,canvas,svg,iframe,[style*=\"background-image\"]{filter:invert(1) hue-rotate(180deg)!important}';"
+            L"  (document.head || document.documentElement).appendChild(s);"
+            L"})();";
+        tab.webview->ExecuteScript(kDarkCssJs, nullptr);
+    } else {
+        static constexpr const wchar_t* kRemoveDarkJs =
+            L"(() => { const el = document.getElementById('bb-site-dark'); if (el) el.remove(); })();";
+        tab.webview->ExecuteScript(kRemoveDarkJs, nullptr);
+    }
+}
+
+bool TabManager::IsActiveSiteDarkModeEnabled() const {
+    const auto* tab = ActiveTab();
+    if (!tab || tab->is_internal_page || tab->is_native_start) return false;
+    const std::string host = ExtractHost(WideToUtf8(tab->url));
+    return !host.empty() && m_config.dark_mode_sites.contains(host);
+}
+
+void TabManager::ToggleActiveSiteDarkMode() {
+    auto* tab = ActiveTab();
+    if (!tab || tab->is_internal_page || tab->is_native_start) return;
+    const std::string host = ExtractHost(WideToUtf8(tab->url));
+    if (host.empty()) return;
+    if (m_config.dark_mode_sites.contains(host)) {
+        m_config.dark_mode_sites.erase(host);
+    } else {
+        m_config.dark_mode_sites.insert(host);
+    }
+    if (m_onConfigDirty) m_onConfigDirty();
+    ApplySiteDarkMode(*tab);
+}
+
+bool TabManager::IsActiveSiteShieldEnabled() const {
+    if (!m_config.ad_shield_enabled) return false;
+    const auto* tab = ActiveTab();
+    if (!tab || tab->is_internal_page) return true;
+    const std::string host = ExtractHost(WideToUtf8(tab->url));
+    return host.empty() || !m_config.shield_whitelist.contains(host);
+}
+
+std::vector<std::string> TabManager::ActiveTabBlockedDomains() const {
+    const auto* tab = ActiveTab();
+    return tab ? tab->blocked_domains : std::vector<std::string>{};
+}
+
+void TabManager::ClearActiveSiteData(std::function<void(bool ok)> on_done) {
+    auto* tab = ActiveTab();
+    if (!tab || !tab->webview || tab->is_internal_page || tab->is_native_start) {
+        if (on_done) on_done(false);
+        return;
+    }
+    const std::string host = ExtractHost(WideToUtf8(tab->url));
+    if (host.empty()) {
+        if (on_done) on_done(false);
+        return;
+    }
+    const int tid = tab->id;
+    const std::wstring target_uri = tab->url;
+    auto finish_clear = [this, tid, on_done]() {
+        if (BrowserTab* t = FindTabById(tid); t && t->webview && !t->is_internal_page && !t->is_native_start) {
+            static constexpr const wchar_t* kClearStorageJs =
+                L"(() => { try { localStorage.clear(); sessionStorage.clear(); if (window.caches) caches.keys().then(ks => ks.forEach(k => caches.delete(k))); } catch(e) {} })();";
+            t->webview->ExecuteScript(kClearStorageJs, nullptr);
+            t->webview->Reload();
+        }
+        if (on_done) on_done(true);
+    };
+
+    ComPtr<ICoreWebView2_2> wv2;
+    if (SUCCEEDED(tab->webview.As(&wv2)) && wv2) {
+        ComPtr<ICoreWebView2CookieManager> cm;
+        if (SUCCEEDED(wv2->get_CookieManager(&cm)) && cm) {
+            auto alive = m_alive;
+            const HRESULT hr = cm->GetCookies(
+                target_uri.c_str(),
+                Callback<ICoreWebView2GetCookiesCompletedHandler>(
+                    [alive, cm, finish_clear](HRESULT err, ICoreWebView2CookieList* list) -> HRESULT {
+                        if (!alive->load(std::memory_order_acquire)) return S_OK;
+                        if (SUCCEEDED(err) && list) {
+                            UINT count = 0;
+                            list->get_Count(&count);
+                            for (UINT i = 0; i < count; ++i) {
+                                ComPtr<ICoreWebView2Cookie> cookie;
+                                if (SUCCEEDED(list->GetValueAtIndex(i, &cookie)) && cookie) {
+                                    cm->DeleteCookie(cookie.Get());
+                                }
+                            }
+                        }
+                        finish_clear();
+                        return S_OK;
+                    }).Get());
+            if (SUCCEEDED(hr)) return;
+        }
+    }
+    finish_clear();
+}
+
+void TabManager::SetTabAutoRefresh(int index, int seconds) {
+    if (index < 0 || index >= static_cast<int>(m_tabs.size())) return;
+    auto& tab = m_tabs[static_cast<size_t>(index)];
+    tab->auto_refresh_sec = std::max(0, seconds);
+    tab->next_refresh_ms = (tab->auto_refresh_sec > 0)
+        ? (GetTickCount64() + static_cast<uint64_t>(tab->auto_refresh_sec) * 1000ULL)
+        : 0;
+}
+
+bool TabManager::HasAutoRefreshTabs() const {
+    for (const auto& tab : m_tabs) {
+        if (tab && tab->auto_refresh_sec > 0) return true;
+    }
+    return false;
+}
+
+void TabManager::TickAutoRefresh() {
+    const uint64_t now = GetTickCount64();
+    for (auto& tab : m_tabs) {
+        if (!tab || tab->auto_refresh_sec <= 0 || !tab->webview || tab->is_internal_page || tab->is_native_start || tab->is_suspended || tab->is_discarded) {
+            continue;
+        }
+        if (tab->next_refresh_ms > 0 && now >= tab->next_refresh_ms) {
+            tab->next_refresh_ms = now + static_cast<uint64_t>(tab->auto_refresh_sec) * 1000ULL;
+            tab->webview->Reload();
+        }
+    }
+}
+
+int TabManager::ActiveTabBlockedCount() const {
+    const auto* tab = ActiveTab();
+    return tab ? tab->blocked_count : 0;
+}
+
+void TabManager::ToggleActiveSiteShield() {
+    auto* tab = ActiveTab();
+    if (!tab || tab->is_internal_page) {
+        m_config.ad_shield_enabled = !m_config.ad_shield_enabled;
+        if (m_onConfigDirty) m_onConfigDirty();
+        NotifyChanged(false);
+        PushSnapshotToInternalTabs();
+        return;
+    }
+    const std::string host = ExtractHost(WideToUtf8(tab->url));
+    if (host.empty()) return;
+    if (!m_config.ad_shield_enabled) {
+        m_config.ad_shield_enabled = true;
+        m_config.shield_whitelist.erase(host);
+    } else if (m_config.shield_whitelist.contains(host)) {
+        m_config.shield_whitelist.erase(host);
+    } else {
+        m_config.shield_whitelist.insert(host);
+    }
+    if (m_onConfigDirty) m_onConfigDirty();
+    ReloadOrStop();
+    NotifyChanged(false);
+    PushSnapshotToInternalTabs();
+}
+
+bool TabManager::HasSplitView() const {
+    return SplitTabIndex() >= 0;
+}
+
+int TabManager::SplitTabIndex() const {
+    if (m_splitTabId == -1 || m_activeIndex < 0) return -1;
+    for (int i = 0; i < static_cast<int>(m_tabs.size()); ++i) {
+        if (m_tabs[i]->id == m_splitTabId && i != m_activeIndex) return i;
+    }
+    return -1;
+}
+
+int TabManager::SplitDividerX() const {
+    const int w = std::max<int>(1, m_viewport.right - m_viewport.left);
+    return m_viewport.left + static_cast<int>(std::lround(static_cast<float>(w) * ClampSplitRatio(m_splitRatio)));
+}
+
+void TabManager::ToggleSplitViewWithTab(int index) {
+    if (index < 0 || index >= static_cast<int>(m_tabs.size())) return;
+    const int target_id = m_tabs[index]->id;
+    if (m_splitTabId == target_id) {
+        CloseSplitView();
+        return;
+    }
+    if (index == m_activeIndex) {
+        if (HasSplitView()) {
+            CloseSplitView();
+            return;
+        }
+        // Pick adjacent tab or create a fresh tab for the right split pane
+        if (m_tabs.size() > 1) {
+            const int other = (m_activeIndex + 1 < static_cast<int>(m_tabs.size())) ? (m_activeIndex + 1) : (m_activeIndex - 1);
+            m_splitTabId = m_tabs[other]->id;
+        } else {
+            const int new_idx = CreateTab(m_config.home_url, false, false);
+            m_splitTabId = m_tabs[new_idx]->id;
+        }
+    } else {
+        m_splitTabId = target_id;
+    }
+    ActivateTab(m_activeIndex);
+}
+
+void TabManager::CloseSplitView() {
+    if (m_splitTabId == -1) return;
+    m_splitTabId = -1;
+    ActivateTab(m_activeIndex);
+}
+
+void TabManager::SetSplitRatio(float ratio) {
+    m_splitRatio = ClampSplitRatio(ratio);
+    LayoutVisibleControllers();
+    NotifyChanged(false);
+}
+
+void TabManager::SetTabGroup(int index, const std::wstring& name, uint32_t color_rgb) {
+    if (index < 0 || index >= static_cast<int>(m_tabs.size())) return;
+    m_tabs[index]->group_name = name;
+    m_tabs[index]->group_color = color_rgb;
+    m_collapsedGroups.erase(name);
+    NotifyChanged(false);
+}
+
+void TabManager::ClearTabGroup(int index) {
+    if (index < 0 || index >= static_cast<int>(m_tabs.size())) return;
+    m_tabs[index]->group_name.clear();
+    m_tabs[index]->group_color = 0;
+    NotifyChanged(false);
+}
+
+void TabManager::ToggleGroupCollapse(const std::wstring& group_name) {
+    if (group_name.empty()) return;
+    if (m_collapsedGroups.contains(group_name)) {
+        m_collapsedGroups.erase(group_name);
+    } else {
+        m_collapsedGroups.insert(group_name);
+    }
+    NotifyChanged(false);
+}
+
+bool TabManager::IsGroupCollapsed(const std::wstring& group_name) const {
+    return !group_name.empty() && m_collapsedGroups.contains(group_name);
+}
+
+void TabManager::RenameTabGroup(const std::wstring& old_name, const std::wstring& new_name) {
+    if (old_name.empty() || new_name.empty() || old_name == new_name) return;
+    bool changed = false;
+    for (auto& t : m_tabs) {
+        if (t && t->group_name == old_name) {
+            t->group_name = new_name;
+            changed = true;
+        }
+    }
+    if (m_collapsedGroups.erase(old_name) > 0) {
+        m_collapsedGroups.insert(new_name);
+    }
+    if (changed) NotifyChanged(false);
+}
+
+void TabManager::SetTabGroupColor(const std::wstring& group_name, uint32_t color_rgb) {
+    if (group_name.empty()) return;
+    bool changed = false;
+    for (auto& t : m_tabs) {
+        if (t && t->group_name == group_name) {
+            t->group_color = color_rgb;
+            changed = true;
+        }
+    }
+    if (changed) NotifyChanged(false);
+}
+
+void TabManager::UngroupTabs(const std::wstring& group_name) {
+    if (group_name.empty()) return;
+    bool changed = false;
+    for (auto& t : m_tabs) {
+        if (t && t->group_name == group_name) {
+            t->group_name.clear();
+            t->group_color = 0;
+            changed = true;
+        }
+    }
+    m_collapsedGroups.erase(group_name);
+    if (changed) NotifyChanged(false);
+}
+
+void TabManager::CloseTabGroup(const std::wstring& group_name) {
+    if (group_name.empty()) return;
+    m_collapsedGroups.erase(group_name);
+    for (int i = static_cast<int>(m_tabs.size()) - 1; i >= 0; --i) {
+        if (m_tabs[static_cast<size_t>(i)] && m_tabs[static_cast<size_t>(i)]->group_name == group_name) {
+            CloseTab(i);
+        }
+    }
+}
+
+
+
+bool TabManager::IsTabProtectedFromSleep(const BrowserTab* tab) const {
+    if (!tab || tab->is_internal_page || tab->is_native_start) return false;
+    const std::string host = !tab->cached_page_host.empty() ? tab->cached_page_host : ExtractHost(WideToUtf8(tab->url));
+    return IsHostProtectedFromSleep(host, m_config.never_sleep_sites);
+}
+
+bool TabManager::IsActiveSiteProtected() const {
+    return IsTabProtectedFromSleep(ActiveTab());
+}
+
+bool TabManager::ToggleSiteProtectedForTab(int index) {
+    if (index < 0 || index >= static_cast<int>(m_tabs.size())) return false;
+    const auto& tab = m_tabs[static_cast<size_t>(index)];
+    if (!tab || tab->is_internal_page || tab->is_native_start) return false;
+    const std::string host = NormalizeProtectedHost(WideToUtf8(tab->url));
+    if (host.empty()) return false;
+    m_config.never_sleep_customized = true;
+    bool now_protected = false;
+    if (m_config.never_sleep_sites.contains(host)) {
+        m_config.never_sleep_sites.erase(host);
+        now_protected = false;
+    } else {
+        m_config.never_sleep_sites.insert(host);
+        now_protected = true;
+        if (tab->webview) {
+            ComPtr<ICoreWebView2_19> wv19;
+            if (SUCCEEDED(tab->webview.As(&wv19)) && wv19) {
+                wv19->put_MemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL);
+            }
+        }
+    }
+    if (m_onConfigDirty) m_onConfigDirty();
+    NotifyChanged(false);
+    PushSnapshotToInternalTabs();
+    return now_protected;
+}
+
+bool TabManager::SleepTab(int index) {
+    if (index < 0 || index >= static_cast<int>(m_tabs.size())) return false;
+    if (index == m_activeIndex) return false;
+    auto& tab = m_tabs[static_cast<size_t>(index)];
+    if (!tab || !tab->webview || tab->is_internal_page || tab->is_native_start || tab->is_suspended) return false;
+    ComPtr<ICoreWebView2_19> wv19;
+    if (SUCCEEDED(tab->webview.As(&wv19)) && wv19) {
+        wv19->put_MemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW);
+    }
+    ComPtr<ICoreWebView2_3> wv3;
+    if (SUCCEEDED(tab->webview.As(&wv3)) && wv3) {
+        auto alive = m_alive;
+        const int tid = tab->id;
+        wv3->TrySuspend(Callback<ICoreWebView2TrySuspendCompletedHandler>(
+            [this, alive, tid](HRESULT err, BOOL ok) -> HRESULT {
+                if (!alive->load(std::memory_order_acquire)) return S_OK;
+                if (SUCCEEDED(err) && ok) {
+                    if (BrowserTab* t = FindTabById(tid); t && ActiveTab() != t) {
+                        t->is_suspended = true;
+                        NotifyChanged(false);
+                        PushSnapshotToInternalTabs();
+                    }
+                }
+                return S_OK;
+            }).Get());
+        return true;
+    }
+    return false;
+}
+
+
+void TabManager::SyncAdShieldForTab(BrowserTab& tab) {
+    const bool whitelisted = !tab.cached_page_host.empty() && m_config.shield_whitelist.contains(tab.cached_page_host);
+    const bool want = m_config.ad_shield_enabled && !tab.is_internal_page && !tab.is_native_start && !whitelisted;
+    ApplyAdShieldFilters(tab, want);
+}
+
+void TabManager::HandleBrowserProcessCrash() {
+    ReleaseSharedEnvironment();
+    m_env.Reset();
+    m_envReady = false;
+    m_envInitializing = false;
+    m_browserPid = 0;
+    DestroyPooledFlyout();
+    EvictStalePooledController(true);
+    for (auto& tab : m_tabs) {
+        if (!tab) continue;
+        tab->tokens = {};
+        tab->ad_filter_attached = false;
+        tab->controller.Reset();
+        tab->webview.Reset();
+        if (!tab->is_native_start) {
+            tab->is_discarded = true;
+            tab->is_suspended = false;
+        }
+    }
+    if (auto* act = ActiveTab(); act && !act->is_native_start) {
+        act->is_discarded = false;
+        EnsureEnvironmentInitialized();
+    }
+    NotifyChanged(true);
+    PushSnapshotToInternalTabs();
+}
+
+std::unique_ptr<BrowserTab> TabManager::DetachTab(int index) {
+    if (m_tabs.size() <= 1 || index < 0 || index >= static_cast<int>(m_tabs.size())) return nullptr;
+    auto tab = std::move(m_tabs[static_cast<size_t>(index)]);
+    if (!tab) return nullptr;
+    const int old_id = tab->id;
+    const bool was_fs = tab->contains_fullscreen;
+    if (old_id == m_splitTabId) m_splitTabId = -1;
+    ApplyAdShieldFilters(*tab, false);
+    UnregisterTabTokens(*tab);
+    if (tab->controller) {
+        tab->controller->put_IsVisible(FALSE);
+    }
+    std::erase(m_mruTabIds, old_id);
+    m_tabs.erase(m_tabs.begin() + index);
+    if (m_onTabClosed) m_onTabClosed(old_id);
+    if (was_fs && m_onFullscreenChanged) m_onFullscreenChanged(false);
+    m_activeIndex = ComputeActiveIndexAfterClose(m_activeIndex, index, static_cast<int>(m_tabs.size()));
+    if (m_activeIndex >= 0 && m_activeIndex < static_cast<int>(m_tabs.size())) {
+        ActivateTab(m_activeIndex);
+    }
+    return tab;
+}
+
+int TabManager::AdoptTab(std::unique_ptr<BrowserTab> tab) {
+    if (!tab) return -1;
+    tab->id = m_nextTabId++;
+    tab->parent_tab_id = -1;
+    tab->last_active_ms = GetTickCount64();
+    const int new_id = tab->id;
+    ComPtr<ICoreWebView2Controller> live_ctrl = tab->controller;
+    m_tabs.push_back(std::move(tab));
+    const int idx = static_cast<int>(m_tabs.size()) - 1;
+    m_activeIndex = idx;
+    m_mruTabIds.push_back(new_id);
+    if (live_ctrl) {
+        live_ctrl->put_ParentWindow(m_hwnd);
+        ConfigureAttachedController(new_id, live_ctrl.Get(), true);
+        live_ctrl->put_IsVisible(TRUE);
+        LayoutVisibleControllers();
+    } else if (!m_tabs[static_cast<size_t>(idx)]->is_native_start) {
+        if (m_envReady) AttachWebViewToTab(new_id);
+        else EnsureEnvironmentInitialized();
+    }
+    NotifyChanged(true);
+    return new_id;
+}
+
+void TabManager::ApplyDecodedFavicon(int tab_id, uint32_t w, uint32_t h, std::vector<uint8_t>&& bgra) {
+    BrowserTab* t = FindTabById(tab_id);
+    if (!t || w == 0 || h == 0 || bgra.empty()) return;
+    t->favicon.width = w;
+    t->favicon.height = h;
+    t->favicon.bgra = std::move(bgra);
+    t->favicon.generation = ++m_faviconGen;
+    NotifyChanged(false);
+}
+
+bool TabManager::HasProtectedOrAudibleLiveTab() const {
+    for (const auto& t : m_tabs) {
+        if (!t || t->is_suspended || t->is_discarded || !t->webview) continue;
+        if (t->is_playing_audio || IsTabProtectedFromSleep(t.get())) return true;
+    }
+    return false;
+}
+
+std::vector<UiProcessEntry> TabManager::CollectProcessList() const {
+    std::vector<UiProcessEntry> out;
+    auto read_mb = [](DWORD pid) -> uint64_t {
+        HANDLE hp = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ, FALSE, pid);
+        if (!hp) return 0;
+        PROCESS_MEMORY_COUNTERS_EX pmc{};
+        pmc.cb = sizeof(pmc);
+        uint64_t mb = 0;
+        if (K32GetProcessMemoryInfo(hp, reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&pmc), sizeof(pmc))) {
+            mb = static_cast<uint64_t>(pmc.WorkingSetSize / (1024ULL * 1024ULL));
+        }
+        CloseHandle(hp);
+        return mb;
+    };
+    {
+        PROCESS_MEMORY_COUNTERS_EX pmc{};
+        pmc.cb = sizeof(pmc);
+        uint64_t host_mb = 0;
+        if (K32GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&pmc), sizeof(pmc))) {
+            host_mb = static_cast<uint64_t>(pmc.WorkingSetSize / (1024ULL * 1024ULL));
+        }
+        out.push_back({static_cast<uint32_t>(GetCurrentProcessId()), "BrowseBai Host", host_mb, false});
+    }
+    if (!m_env) return out;
+    ComPtr<ICoreWebView2Environment8> env8;
+    if (FAILED(m_env.As(&env8)) || !env8) return out;
+    ComPtr<ICoreWebView2ProcessInfoCollection> infos;
+    if (FAILED(env8->GetProcessInfos(&infos)) || !infos) return out;
+    UINT32 count = 0;
+    if (FAILED(infos->get_Count(&count))) return out;
+    for (UINT32 i = 0; i < count; ++i) {
+        ComPtr<ICoreWebView2ProcessInfo> info;
+        if (FAILED(infos->GetValueAtIndex(i, &info)) || !info) continue;
+        COREWEBVIEW2_PROCESS_KIND kind{};
+        INT32 pid = 0;
+        if (SUCCEEDED(info->get_Kind(&kind)) && SUCCEEDED(info->get_ProcessId(&pid)) && pid > 0) {
+            const int kcode = static_cast<int>(kind);
+            const bool can_kill = (kind != COREWEBVIEW2_PROCESS_KIND_BROWSER);
+            out.push_back({
+                static_cast<uint32_t>(pid),
+                std::string(FormatProcessKindLabel(kcode)),
+                read_mb(static_cast<DWORD>(pid)),
+                can_kill
+            });
+        }
+    }
+    return out;
+}
+
+bool TabManager::TerminateProcessByPid(uint32_t pid) {
+    if (pid == 0 || pid == GetCurrentProcessId() || pid == m_browserPid) return false;
+    bool is_owned = false;
+    if (m_env) {
+        ComPtr<ICoreWebView2Environment8> env8;
+        ComPtr<ICoreWebView2ProcessInfoCollection> infos;
+        if (SUCCEEDED(m_env.As(&env8)) && env8 && SUCCEEDED(env8->GetProcessInfos(&infos)) && infos) {
+            UINT32 count = 0;
+            if (SUCCEEDED(infos->get_Count(&count))) {
+                for (UINT32 i = 0; i < count; ++i) {
+                    ComPtr<ICoreWebView2ProcessInfo> info;
+                    INT32 p = 0;
+                    COREWEBVIEW2_PROCESS_KIND k{};
+                    if (SUCCEEDED(infos->GetValueAtIndex(i, &info)) && info &&
+                        SUCCEEDED(info->get_ProcessId(&p)) && SUCCEEDED(info->get_Kind(&k)) &&
+                        static_cast<uint32_t>(p) == pid && k != COREWEBVIEW2_PROCESS_KIND_BROWSER) {
+                        is_owned = true;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    if (!is_owned) return false;
+    HANDLE hp = OpenProcess(PROCESS_TERMINATE, FALSE, pid);
+    if (!hp) return false;
+    const BOOL ok = TerminateProcess(hp, 1);
+    CloseHandle(hp);
+    return ok != FALSE;
+}
+
+
+
+std::vector<MruTabEntry> TabManager::BuildMruTabList() const {
+    std::vector<MruTabEntry> out;
+    std::vector<int> seen;
+    auto push_idx = [&](int idx) {
+        if (idx < 0 || idx >= static_cast<int>(m_tabs.size())) return;
+        const auto& t = m_tabs[static_cast<size_t>(idx)];
+        if (!t) return;
+        if (std::find(seen.begin(), seen.end(), idx) != seen.end()) return;
+        seen.push_back(idx);
+        std::wstring host_w;
+        if (!t->is_internal_page && !t->is_native_start) {
+            const std::string h = !t->cached_page_host.empty() ? t->cached_page_host : ExtractHost(WideToUtf8(t->url));
+            host_w = Utf8ToWide(h);
+        }
+        out.push_back({idx, t->title.empty() ? L"New Tab" : t->title, std::move(host_w), t->is_private, t->is_suspended});
+    };
+    if (m_activeIndex >= 0) push_idx(m_activeIndex);
+    for (auto it = m_mruTabIds.rbegin(); it != m_mruTabIds.rend(); ++it) {
+        for (int i = 0; i < static_cast<int>(m_tabs.size()); ++i) {
+            if (m_tabs[static_cast<size_t>(i)] && m_tabs[static_cast<size_t>(i)]->id == *it) {
+                push_idx(i);
+                break;
+            }
+        }
+    }
+    for (int i = 0; i < static_cast<int>(m_tabs.size()); ++i) push_idx(i);
+    return out;
+}
+
+} // namespace browsebai

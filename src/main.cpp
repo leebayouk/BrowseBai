@@ -23,6 +23,8 @@
 #include <atomic>
 #include "bg_worker.hpp"
 #include "d2d_shared.hpp"
+#include "window_dialogs.hpp"
+#include "mru_strip_popup.hpp"
 #include "app_menu.hpp"
 #include "ui_popups.hpp"
 #include "ui_sounds.hpp"
@@ -113,300 +115,6 @@ int64_t QueryCombinedJobRamBytes() {
         }
     }
     return total > 0 ? total : read_proc_ws(GetCurrentProcess());
-}
-
-void RegisterDefaultBrowserUser() {
-    wchar_t exe_buf[MAX_PATH]{};
-    if (GetModuleFileNameW(nullptr, exe_buf, MAX_PATH) == 0) return;
-    const std::wstring exe(exe_buf);
-    const std::wstring open_cmd = L"\"" + exe + L"\" \"%1\"";
-    const std::wstring icon_val = exe + L",0";
-
-    auto set_reg_str = [](const wchar_t* subkey, const wchar_t* val_name, const std::wstring& val) {
-        HKEY hk = nullptr;
-        if (RegCreateKeyExW(HKEY_CURRENT_USER, subkey, 0, nullptr, 0, KEY_WRITE, nullptr, &hk, nullptr) == ERROR_SUCCESS) {
-            RegSetValueExW(hk, val_name, 0, REG_SZ,
-                           reinterpret_cast<const BYTE*>(val.c_str()),
-                           static_cast<DWORD>((val.size() + 1) * sizeof(wchar_t)));
-            RegCloseKey(hk);
-        }
-    };
-
-    set_reg_str(L"Software\\Classes\\BrowseBaiURL", nullptr, L"BrowseBai HTML Document");
-    set_reg_str(L"Software\\Classes\\BrowseBaiURL\\DefaultIcon", nullptr, icon_val);
-    set_reg_str(L"Software\\Classes\\BrowseBaiURL\\shell\\open\\command", nullptr, open_cmd);
-
-    set_reg_str(L"Software\\Clients\\StartMenuInternet\\BrowseBai", nullptr, L"BrowseBai");
-    set_reg_str(L"Software\\Clients\\StartMenuInternet\\BrowseBai\\Capabilities", L"ApplicationName", L"BrowseBai");
-    set_reg_str(L"Software\\Clients\\StartMenuInternet\\BrowseBai\\Capabilities", L"ApplicationDescription", L"Ultra-Light Windows Browser");
-    set_reg_str(L"Software\\Clients\\StartMenuInternet\\BrowseBai\\Capabilities\\URLAssociations", L"http", L"BrowseBaiURL");
-    set_reg_str(L"Software\\Clients\\StartMenuInternet\\BrowseBai\\Capabilities\\URLAssociations", L"https", L"BrowseBaiURL");
-    set_reg_str(L"Software\\Clients\\StartMenuInternet\\BrowseBai\\DefaultIcon", nullptr, icon_val);
-    set_reg_str(L"Software\\Clients\\StartMenuInternet\\BrowseBai\\shell\\open\\command", nullptr, open_cmd);
-
-    set_reg_str(L"Software\\RegisteredApplications", L"BrowseBai", L"Software\\Clients\\StartMenuInternet\\BrowseBai\\Capabilities");
-    ShellExecuteW(nullptr, L"open", L"ms-settings:defaultapps", nullptr, nullptr, SW_SHOWNORMAL);
-}
-
-constexpr UINT_PTR kSuspendTimerId = 1;
-constexpr UINT_PTR kLoadAnimTimerId = 2;
-constexpr UINT_PTR kTabAnimTimerId = 3;
-constexpr UINT_PTR kConfigSaveTimerId = 4;
-constexpr UINT_PTR kSuggestTimerId = 5;
-constexpr UINT_PTR kAutoRefreshTimerId = 6;
-constexpr int kUrlEditId = 2001;
-constexpr int kVertFilterEditId = 2004;
-constexpr int kQlTitleEditId = 2006;
-constexpr int kQlUrlEditId = 2007;
-constexpr int kQlSaveBtnId = 2008;
-constexpr int kQlCancelBtnId = 2009;
-constexpr UINT WM_APP_UPDATE_RESULT = WM_APP + 10;
-constexpr UINT WM_APP_STORE_RESULT = WM_APP + 12;
-constexpr UINT WM_APP_DETECT_RESULT = WM_APP + 13;
-constexpr UINT WM_APP_INTERNAL_ACTION = WM_APP + 14;
-constexpr UINT WM_APP_UPDATE_PROGRESS = WM_APP + 15;
-constexpr UINT WM_APP_EXT_ICONS_READY = WM_APP + 16;
-constexpr UINT WM_APP_QL_ICONS_READY = WM_APP + 17;
-constexpr UINT WM_APP_SUGGEST_READY = WM_APP + 18;
-constexpr UINT WM_APP_FAVICON_READY = WM_APP + 19;
-
-struct DecodedTabFaviconPayload {
-    int tab_id = 0;
-    uint32_t w = 0;
-    uint32_t h = 0;
-    std::vector<uint8_t> bgra;
-};
-
-struct WebSuggestPayload {
-    uint64_t gen = 0;
-    std::string query;
-    std::vector<std::string> suggestions;
-};
-
-struct DecodedQuickLinkIcon {
-    std::string host;
-    uint32_t w = 0;
-    uint32_t h = 0;
-    std::vector<uint8_t> bgra;
-};
-
-struct DecodedExtIcon {
-    std::wstring id;
-    uint32_t w = 0;
-    uint32_t h = 0;
-    std::vector<uint8_t> bgra;
-};
-
-struct PendingInternalAction {
-    std::string action;
-    std::string value;
-};
-
-std::filesystem::path BrowseForPath(HWND owner, bool pick_folder) {
-    ComPtr<IFileOpenDialog> dlg;
-    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg))) || !dlg) {
-        return {};
-    }
-    DWORD opts = 0;
-    dlg->GetOptions(&opts);
-    if (pick_folder) {
-        dlg->SetOptions(opts | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM);
-        dlg->SetTitle(L"Select Unpacked Extension Folder (containing manifest.json)");
-    } else {
-        dlg->SetOptions(opts | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST);
-        dlg->SetTitle(L"Select Chromium Extension ZIP (e.g. Mister Download Manager)");
-        static constexpr COMDLG_FILTERSPEC kFilters[] = {
-            {L"Extension Archive (*.zip)", L"*.zip"},
-            {L"All Files (*.*)", L"*.*"},
-        };
-        dlg->SetFileTypes(2, kFilters);
-    }
-
-    if (FAILED(dlg->Show(owner))) return {};
-    ComPtr<IShellItem> item;
-    if (FAILED(dlg->GetResult(&item)) || !item) return {};
-    PWSTR path_raw = nullptr;
-    if (FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &path_raw)) || !path_raw) return {};
-    std::filesystem::path result(path_raw);
-    CoTaskMemFree(path_raw);
-    return result;
-}
-
-
-std::filesystem::path BrowseSaveHtml(HWND owner, const wchar_t* title, const wchar_t* default_name) {
-    ComPtr<IFileSaveDialog> dlg;
-    if (FAILED(CoCreateInstance(CLSID_FileSaveDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg))) || !dlg) {
-        return {};
-    }
-    dlg->SetTitle(title);
-    dlg->SetFileName(default_name);
-    dlg->SetDefaultExtension(L"html");
-    static constexpr COMDLG_FILTERSPEC kFilters[] = {
-        {L"HTML Document (*.html)", L"*.html;*.htm"},
-        {L"All Files (*.*)", L"*.*"},
-    };
-    dlg->SetFileTypes(2, kFilters);
-    if (FAILED(dlg->Show(owner))) return {};
-    ComPtr<IShellItem> item;
-    if (FAILED(dlg->GetResult(&item)) || !item) return {};
-    PWSTR path_raw = nullptr;
-    if (FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &path_raw)) || !path_raw) return {};
-    std::filesystem::path result(path_raw);
-    CoTaskMemFree(path_raw);
-    return result;
-}
-
-std::filesystem::path BrowseSaveBackup(HWND owner) {
-    ComPtr<IFileSaveDialog> dlg;
-    if (FAILED(CoCreateInstance(CLSID_FileSaveDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg))) || !dlg) {
-        return {};
-    }
-    DWORD opts = 0;
-    dlg->GetOptions(&opts);
-    dlg->SetOptions(opts | FOS_FORCEFILESYSTEM | FOS_OVERWRITEPROMPT | FOS_PATHMUSTEXIST);
-    dlg->SetTitle(L"Export BrowseBai Settings Backup");
-    dlg->SetFileName(L"BrowseBai-Backup.bbbackup");
-    dlg->SetDefaultExtension(L"bbbackup");
-    static constexpr COMDLG_FILTERSPEC kFilters[] = {
-        {L"BrowseBai Backup (*.bbbackup;*.ini)", L"*.bbbackup;*.ini"},
-        {L"All Files (*.*)", L"*.*"},
-    };
-    dlg->SetFileTypes(2, kFilters);
-    if (FAILED(dlg->Show(owner))) return {};
-    ComPtr<IShellItem> item;
-    if (FAILED(dlg->GetResult(&item)) || !item) return {};
-    PWSTR path_raw = nullptr;
-    if (FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &path_raw)) || !path_raw) return {};
-    std::filesystem::path result(path_raw);
-    CoTaskMemFree(path_raw);
-    return result;
-}
-
-std::filesystem::path BrowseOpenBackup(HWND owner) {
-    ComPtr<IFileOpenDialog> dlg;
-    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg))) || !dlg) {
-        return {};
-    }
-    DWORD opts = 0;
-    dlg->GetOptions(&opts);
-    dlg->SetOptions(opts | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST | FOS_PATHMUSTEXIST);
-    dlg->SetTitle(L"Import BrowseBai Settings Backup");
-    static constexpr COMDLG_FILTERSPEC kFilters[] = {
-        {L"BrowseBai Backup (*.bbbackup;*.ini)", L"*.bbbackup;*.ini"},
-        {L"All Files (*.*)", L"*.*"},
-    };
-    dlg->SetFileTypes(2, kFilters);
-    if (FAILED(dlg->Show(owner))) return {};
-    ComPtr<IShellItem> item;
-    if (FAILED(dlg->GetResult(&item)) || !item) return {};
-    PWSTR path_raw = nullptr;
-    if (FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &path_raw)) || !path_raw) return {};
-    std::filesystem::path result(path_raw);
-    CoTaskMemFree(path_raw);
-    return result;
-}
-
-std::filesystem::path BrowseOpenHtml(HWND owner) {
-    ComPtr<IFileOpenDialog> dlg;
-    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg))) || !dlg) {
-        return {};
-    }
-    DWORD opts = 0;
-    dlg->GetOptions(&opts);
-    dlg->SetOptions(opts | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST);
-    dlg->SetTitle(L"Import Bookmarks HTML (Chrome / Edge / Brave / BrowseBai)");
-    static constexpr COMDLG_FILTERSPEC kFilters[] = {
-        {L"HTML Bookmarks (*.html;*.htm)", L"*.html;*.htm"},
-        {L"All Files (*.*)", L"*.*"},
-    };
-    dlg->SetFileTypes(2, kFilters);
-    if (FAILED(dlg->Show(owner))) return {};
-    ComPtr<IShellItem> item;
-    if (FAILED(dlg->GetResult(&item)) || !item) return {};
-    PWSTR path_raw = nullptr;
-    if (FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &path_raw)) || !path_raw) return {};
-    std::filesystem::path result(path_raw);
-    CoTaskMemFree(path_raw);
-    return result;
-}
-
-std::filesystem::path BrowseOpenImage(HWND owner) {
-    ComPtr<IFileOpenDialog> dlg;
-    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg))) || !dlg) {
-        return {};
-    }
-    DWORD opts = 0;
-    dlg->GetOptions(&opts);
-    dlg->SetOptions(opts | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST);
-    dlg->SetTitle(L"Select Start Page Wallpaper Image");
-    static constexpr COMDLG_FILTERSPEC kFilters[] = {
-        {L"Images (*.png;*.jpg;*.jpeg;*.webp;*.bmp)", L"*.png;*.jpg;*.jpeg;*.webp;*.bmp"},
-        {L"All Files (*.*)", L"*.*"},
-    };
-    dlg->SetFileTypes(2, kFilters);
-    if (FAILED(dlg->Show(owner))) return {};
-    ComPtr<IShellItem> item;
-    if (FAILED(dlg->GetResult(&item)) || !item) return {};
-    PWSTR path_raw = nullptr;
-    if (FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &path_raw)) || !path_raw) return {};
-    std::filesystem::path result(path_raw);
-    CoTaskMemFree(path_raw);
-    return result;
-}
-
-std::filesystem::path BrowseSelectFolder(HWND owner, const wchar_t* title) {
-    ComPtr<IFileOpenDialog> dlg;
-    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg))) || !dlg) {
-        return {};
-    }
-    DWORD opts = 0;
-    dlg->GetOptions(&opts);
-    dlg->SetOptions(opts | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM);
-    dlg->SetTitle(title ? title : L"Select Folder");
-    if (FAILED(dlg->Show(owner))) return {};
-    ComPtr<IShellItem> item;
-    if (FAILED(dlg->GetResult(&item)) || !item) return {};
-    PWSTR path_raw = nullptr;
-    if (FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &path_raw)) || !path_raw) return {};
-    std::filesystem::path result(path_raw);
-    CoTaskMemFree(path_raw);
-    return result;
-}
-
-
-void SetHostEcoQoS(bool enable) {
-    PROCESS_POWER_THROTTLING_STATE pts{};
-    pts.Version = PROCESS_POWER_THROTTLING_CURRENT_VERSION;
-    const ULONG mask = PROCESS_POWER_THROTTLING_EXECUTION_SPEED | PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION;
-    pts.ControlMask = mask;
-    pts.StateMask = enable ? mask : 0;
-    SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &pts, sizeof(pts));
-
-    MEMORY_PRIORITY_INFORMATION mpi{};
-    mpi.MemoryPriority = enable ? MEMORY_PRIORITY_VERY_LOW : MEMORY_PRIORITY_NORMAL;
-    SetProcessInformation(GetCurrentProcess(), ProcessMemoryPriority, &mpi, sizeof(mpi));
-}
-
-void TrimHostWorkingSet() {
-    SetProcessWorkingSetSizeEx(GetCurrentProcess(), static_cast<SIZE_T>(-1), static_cast<SIZE_T>(-1), 0);
-}
-
-void CopyTextToClipboard(HWND owner, const std::wstring& text) {
-    if (text.empty() || !OpenClipboard(owner)) return;
-    EmptyClipboard();
-    const size_t bytes = (text.size() + 1) * sizeof(wchar_t);
-    HGLOBAL hMem = GlobalAlloc(GMEM_MOVEABLE, bytes);
-    if (hMem) {
-        void* ptr = GlobalLock(hMem);
-        if (ptr) {
-            std::memcpy(ptr, text.c_str(), bytes);
-            GlobalUnlock(hMem);
-            SetClipboardData(CF_UNICODETEXT, hMem);
-        } else {
-            GlobalFree(hMem);
-        }
-    }
-    CloseClipboard();
 }
 
 bool IsClickableHit(HitKind k) {
@@ -1013,6 +721,10 @@ private:
         st.drag_tab_index = m_dragTabIndex;
         st.drag_tab_x = m_isDraggingTab ? (m_dragPointerX - m_dragGrabOffsetX) : -1.0f;
         st.drag_tab_y = m_isDraggingTab ? (m_dragPointerY - m_dragGrabOffsetY) : -1.0f;
+        const float tab_strip_bot_st = (m_config.compact_mode ? 30.0f : 34.0f) * m_renderer.Metrics().scale;
+        st.show_detach_cue = m_isDraggingTab && m_tabs &&
+            ShouldShowDetachCue(m_dragPointerY, tab_strip_bot_st, m_renderer.Metrics().scale,
+                                static_cast<int>(m_tabs->Tabs().size()), m_config.vertical_tabs_enabled);
         st.vert_tab_scroll_y = m_vertTabScrollY;
         st.nav_progress = m_navAnim.progress;
         st.nav_progress_alpha = m_navAnim.alpha;
@@ -2900,6 +2612,7 @@ public:
         if (vk == VK_F11) { SetFullscreenMode(!m_isFullscreen); return true; }
         if (vk == VK_F5 && m_tabs) { m_tabs->ReloadOrStop(); return true; }
         if (vk == VK_F6 && !m_isFullscreen && m_urlEdit) { FocusUrlEdit(); return true; }
+        if (vk == VK_ESCAPE && m_mruStrip.IsVisible()) { KillTimer(m_hwnd, kMruCtrlTimerId); m_mruStrip.Hide(); return true; }
         if (vk == VK_ESCAPE && shift && !ctrl && !m_isFullscreen && m_tabs) { m_tabs->OpenOrFocusInternalTab(kTasksUrlW); return true; }
         if (!ctrl && (GetKeyState(VK_MENU) & 0x8000) && m_tabs) {
             if (vk == VK_LEFT) { m_tabs->GoBack(); return true; }
@@ -2980,7 +2693,10 @@ public:
             }
         }
         if (vk == VK_TAB && m_tabs->Tabs().size() > 1) {
-            m_tabs->CycleMruTab(shift);
+            const float sc = m_renderer.Metrics().scale;
+            const uint32_t acc = GetAccentPalette(m_config.accent_color).rgb;
+            m_mruStrip.ShowOrStep(m_hInst, m_hwnd, sc, acc, m_tabs->BuildMruTabList(), shift);
+            if (m_hwnd) SetTimer(m_hwnd, kMruCtrlTimerId, 30, nullptr);
             return true;
         }
         return false;
@@ -3094,7 +2810,9 @@ private:
         const int w = std::max<int>(320, rc.right - rc.left);
         const int h = std::max<int>(200, rc.bottom - rc.top);
 
-        m_tabScrollX = std::clamp(m_tabScrollX, 0.0f, m_renderer.MaxTabScrollX(w, m_tabs.get()));
+        const float max_hs = m_renderer.MaxTabScrollX(w, m_tabs.get());
+        m_tabScrollX = std::clamp(m_tabScrollX, 0.0f, max_hs);
+        m_tabScrollTargetX = std::clamp(m_tabScrollTargetX, 0.0f, max_hs);
         const int v_top_h = m_renderer.TopChromeTotalHeight(m_isFullscreen, m_config.show_bookmarks_bar, HasUpdateBanner(), HasPermissionBanner(), HasExtensionPromptBar(), m_config.vertical_tabs_enabled, m_config.compact_mode);
         const int v_bot_h = 0;
         m_vertTabScrollY = std::clamp(m_vertTabScrollY, 0.0f, m_renderer.MaxVerticalTabScrollY(std::max<int>(1, h - v_top_h - v_bot_h), m_tabs.get()));
@@ -3318,18 +3036,16 @@ private:
                 if (left_w > 0 && pt.x >= 0 && pt.x < left_w && pt.y >= rail_top && pt.y < (rc.bottom - rc.top - bot_h)) {
                     const float max_v = m_renderer.MaxVerticalTabScrollY(std::max<int>(1, (rc.bottom - rc.top) - rail_top - bot_h), m_tabs.get());
                     const int delta = GET_WHEEL_DELTA_WPARAM(wp);
-                    m_vertTabScrollY = std::clamp(m_vertTabScrollY - static_cast<float>(delta) * 0.45f, 0.0f, max_v);
-                    m_renderer.RebuildHitRegions(BuildRenderState());
-                    InvalidateAllChrome();
+                    m_vertTabScrollTargetY = std::clamp(m_vertTabScrollTargetY - static_cast<float>(delta) * 0.55f, 0.0f, max_v);
+                    StartTabAnimTimer(16);
                     return 0;
                 }
                 const int h_tab_h = static_cast<int>(std::lround((m_config.compact_mode ? 30.0f : 34.0f) * m_renderer.Metrics().scale));
                 if (!m_config.vertical_tabs_enabled && pt.y >= 0 && pt.y < h_tab_h) {
                     const float max_scroll = m_renderer.MaxTabScrollX(rc.right - rc.left, m_tabs.get());
                     const int delta = GET_WHEEL_DELTA_WPARAM(wp);
-                    m_tabScrollX = std::clamp(m_tabScrollX - static_cast<float>(delta) * 0.5f, 0.0f, max_scroll);
-                    m_renderer.RebuildHitRegions(BuildRenderState());
-                    InvalidateAllChrome();
+                    m_tabScrollTargetX = std::clamp(m_tabScrollTargetX - static_cast<float>(delta) * 0.65f, 0.0f, max_scroll);
+                    StartTabAnimTimer(16);
                     return 0;
                 }
                 break;
@@ -3338,6 +3054,8 @@ private:
             case WM_LBUTTONDOWN: {
                 m_tabHoverCard.Hide();
                 m_ctxMenu.Hide();
+                KillTimer(m_hwnd, kMruCtrlTimerId);
+                m_mruStrip.Hide();
                 m_quickSwitcher.Hide();
                 if (m_isFullscreen) return 0;
                 HideAutocomplete();
@@ -3523,7 +3241,12 @@ private:
                         }
                         m_renderer.StepTabAnimations(rs, dt);
                         m_renderer.RebuildHitRegions(rs);
-                        InvalidateTabStrip();
+                        if (rs.show_detach_cue || m_lastShowDetachCue) {
+                            m_lastShowDetachCue = rs.show_detach_cue;
+                            InvalidateAllChrome();
+                        } else {
+                            InvalidateTabStrip();
+                        }
                         UpdateWindow(m_hwnd);
                         return 0;
                     }
@@ -3933,7 +3656,8 @@ private:
                     RECT wrc{}; GetClientRect(m_hwnd, &wrc);
                     const float max_s = m_renderer.MaxTabScrollX(wrc.right - wrc.left, m_tabs.get());
                     const float step = (hit.kind == HitKind::TabScrollLeft ? -180.0f : 180.0f) * m_renderer.Metrics().scale;
-                    m_tabScrollX = ComputeTabStripScrollStep(m_tabScrollX, step, max_s);
+                    m_tabScrollTargetX = ComputeTabStripScrollStep(m_tabScrollTargetX, step, max_s);
+                    StartTabAnimTimer(16);
                     m_renderer.MarkHitsDirty(); InvalidateAllChrome();
                 }
                 else if (hit.kind == HitKind::TabClose && m_tabs) m_tabs->CloseTab(hit.index);
@@ -4023,6 +3747,7 @@ private:
                         GetWindowTextW(m_vertFilterEdit, buf, 256);
                         m_vertTabFilter = buf;
                         m_vertTabScrollY = 0.0f;
+            m_vertTabScrollTargetY = 0.0f;
                         m_renderer.RebuildHitRegions(BuildRenderState());
                         InvalidateAllChrome();
                     } else if (code == EN_SETFOCUS || code == EN_KILLFOCUS) {
@@ -4123,19 +3848,42 @@ private:
                             rs_anim.drag_tab_index = target_idx;
                         }
                     }
+                    bool scroll_moving = false;
+                    const float next_sx = StepSmoothScroll(m_tabScrollX, m_tabScrollTargetX, dt, 18.0f);
+                    if (std::abs(next_sx - m_tabScrollX) > 0.01f) {
+                        m_tabScrollX = next_sx;
+                        rs_anim.tab_scroll_x = m_tabScrollX;
+                        scroll_moving = (std::abs(m_tabScrollTargetX - m_tabScrollX) > 0.45f);
+                        m_renderer.MarkHitsDirty();
+                    }
+                    const float next_sy = StepSmoothScroll(m_vertTabScrollY, m_vertTabScrollTargetY, dt, 18.0f);
+                    if (std::abs(next_sy - m_vertTabScrollY) > 0.01f) {
+                        m_vertTabScrollY = next_sy;
+                        rs_anim.vert_tab_scroll_y = m_vertTabScrollY;
+                        scroll_moving = scroll_moving || (std::abs(m_vertTabScrollTargetY - m_vertTabScrollY) > 0.45f);
+                        m_renderer.MarkHitsDirty();
+                    }
                     const bool tabs_moving = m_renderer.StepTabAnimations(rs_anim, dt);
-                    if (m_isDraggingTab) {
+                    if (m_isDraggingTab || scroll_moving) {
                         m_renderer.RebuildHitRegions(rs_anim);
                     }
-                    if (!tabs_moving && !sidebar_moving && !update_moving && !m_isDraggingTab) {
+                    if (!tabs_moving && !sidebar_moving && !update_moving && !scroll_moving && !m_isDraggingTab) {
                         KillTimer(m_hwnd, kTabAnimTimerId);
                         m_tabAnimActive = false;
                         m_tabAnimIntervalMs = 0;
                     }
-                    if (sidebar_moving || update_moving) {
+                    if (sidebar_moving || update_moving || (scroll_moving && m_config.vertical_tabs_enabled)) {
                         InvalidateAllChrome();
                     } else {
                         InvalidateTabStrip();
+                    }
+                } else if (wp == kMruCtrlTimerId) {
+                    if (!m_mruStrip.IsVisible()) {
+                        KillTimer(m_hwnd, kMruCtrlTimerId);
+                    } else if ((GetAsyncKeyState(VK_CONTROL) & 0x8000) == 0) {
+                        KillTimer(m_hwnd, kMruCtrlTimerId);
+                        const int chosen = m_mruStrip.CommitAndHide();
+                        if (chosen >= 0 && m_tabs) m_tabs->ActivateTab(chosen);
                     }
                 }
                 return 0;
@@ -4482,7 +4230,13 @@ private:
             if (wp == VK_RETURN) { self->SaveQuickLinkFromPopup(); return 0; }
             if (wp == VK_ESCAPE) { self->HideAddQuickLinkPopup(); return 0; }
             if (wp == VK_TAB) {
-                SetFocus(hwnd == self->m_qlTitleEdit ? self->m_qlUrlEdit : self->m_qlTitleEdit);
+                if (self->m_renamingGroupName.empty()) {
+                    HWND next = (hwnd == self->m_qlTitleEdit) ? self->m_qlUrlEdit : self->m_qlTitleEdit;
+                    if (next) {
+                        SetFocus(next);
+                        SendMessageW(next, EM_SETSEL, 0, -1);
+                    }
+                }
                 return 0;
             }
         }
@@ -4807,6 +4561,7 @@ private:
     float m_dragGrabOffsetY = 0.0f;
     double m_lastDragPaintSec = 0.0;
     bool m_dragNeedsFlush = false;
+    bool m_lastShowDetachCue = false;
     bool m_dragTimerPrecisionActive = false;
     UINT m_tabAnimIntervalMs = 0;
     double m_lastHoverHitSec = 0.0;
@@ -4817,7 +4572,9 @@ private:
     mutable std::wstring m_cachedSecUrlW;
     mutable UrlSecurityKind m_cachedSecKind = UrlSecurityKind::Internal;
     float m_tabScrollX = 0.0f;
+    float m_tabScrollTargetX = 0.0f;
     float m_vertTabScrollY = 0.0f;
+    float m_vertTabScrollTargetY = 0.0f;
     float m_sidebarAnimW = 0.0f;
     std::wstring m_vertTabFilter;
     RuntimeScanReport m_runtimeReport;
@@ -4835,6 +4592,7 @@ private:
     ToastPopup m_toast;
     DarkContextMenuPopup m_ctxMenu;
     QuickSwitcherPopup m_quickSwitcher;
+    MruStripPopup m_mruStrip;
     int m_dragBookmarkIndex = -1;
     bool m_isDraggingBookmark = false;
     int m_editingBookmarkIndex = -1;

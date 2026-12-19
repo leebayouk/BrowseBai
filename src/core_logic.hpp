@@ -363,5 +363,7 @@ bool ShouldPaintRegion(int reg_left, int reg_top, int reg_right, int reg_bottom,
 std::string_view FormatProcessKindLabel(int kind_code);
 size_t ClampDroppedUrlFileBytes(size_t file_size);
 std::string EscapeCommandLineArg(std::string_view arg);
+float StepSmoothScroll(float current, float target, float dt_sec, float rate = 18.0f);
+bool ShouldShowDetachCue(float pointer_y, float tab_strip_bottom_y, float scale, int tab_count, bool vertical_tabs);
 
 } // namespace browsebai

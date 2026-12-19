@@ -1236,9 +1236,9 @@ int main() {
     // 104. v2.5.0: Version string bumped to 2.5.0 in UiPageSnapshot & Settings page
     {
         UiPageSnapshot s250;
-        assert(s250.app_version == "3.0.0");
+        assert(s250.app_version == "3.1.0");
         const std::string j250 = SerializeSnapshotJson(s250);
-        assert(j250.find("\"app_version\":\"3.0.0\"") != std::string::npos);
+        assert(j250.find("\"app_version\":\"3.1.0\"") != std::string::npos);
     }
 
     // 106. v2.5.0: All 6 toolbar flyouts still emit clean escJsAttr & render()
@@ -1737,10 +1737,10 @@ int main() {
 
     // 153. v3.0.0: FormatProcessKindLabel maps WebView2 process kind codes cleanly
     {
-        assert(FormatProcessKindLabel(0) == "Browser");
-        assert(FormatProcessKindLabel(1) == "Renderer");
-        assert(FormatProcessKindLabel(4) == "GPU");
-        assert(FormatProcessKindLabel(99) == "Helper");
+        assert(FormatProcessKindLabel(0) == "BrowseBai Engine");
+        assert(FormatProcessKindLabel(1) == "BrowseBai Tab Renderer");
+        assert(FormatProcessKindLabel(4) == "BrowseBai GPU");
+        assert(FormatProcessKindLabel(99) == "BrowseBai Helper");
     }
 
     // 154. v3.0.0: ClampDroppedUrlFileBytes enforces 16 KB cap on dropped .url shortcuts
@@ -1781,6 +1781,41 @@ int main() {
         assert(tm_html.find("toggle_tab_protect") != std::string::npos);
     }
 
-    std::cout << "All BrowseBai v3.0.0 pure-logic tests passed (153 suites).\n";
+    
+    // 158. v3.1.0: StepSmoothScroll eases smoothly toward target and snaps cleanly near target
+    {
+        const float sc1 = StepSmoothScroll(0.0f, 100.0f, 0.016f, 18.0f);
+        assert(sc1 > 15.0f && sc1 < 45.0f);
+        const float sc2 = StepSmoothScroll(sc1, 100.0f, 0.016f, 18.0f);
+        assert(sc2 > sc1 && sc2 < 100.0f);
+        assert(StepSmoothScroll(99.7f, 100.0f, 0.016f, 18.0f) == 100.0f);
+    }
+
+    // 159. v3.1.0: ShouldShowDetachCue activates cleanly between 22px and 42px downward drag
+    {
+        assert(!ShouldShowDetachCue(50.0f, 34.0f, 1.0f, 3, false));
+        assert(ShouldShowDetachCue(56.0f, 34.0f, 1.0f, 3, false));
+        assert(ShouldShowDetachCue(70.0f, 34.0f, 1.0f, 3, false));
+        assert(!ShouldShowDetachCue(76.0f, 34.0f, 1.0f, 3, false));
+        assert(!ShouldShowDetachCue(60.0f, 34.0f, 1.0f, 1, false));
+        assert(!ShouldShowDetachCue(60.0f, 34.0f, 1.0f, 3, true));
+    }
+
+    // 160. v3.1.0: FormatProcessKindLabel brands all process types as BrowseBai
+    {
+        for (int k = 0; k <= 8; ++k) {
+            assert(FormatProcessKindLabel(k).starts_with("BrowseBai "));
+        }
+    }
+
+    // 161. v3.1.0: Task Manager HTML renders BrowseBai Engine Processes section
+    {
+        UiPageSnapshot s310;
+        const std::string tm_html = BuildInternalPageHtml(kTasksUrl, s310);
+        assert(tm_html.find("BrowseBai Engine Processes") != std::string::npos);
+        assert(tm_html.find("Live tabs and BrowseBai engine processes") != std::string::npos);
+    }
+
+    std::cout << "All BrowseBai v3.1.0 pure-logic tests passed (157 suites).\n";
     return 0;
 }

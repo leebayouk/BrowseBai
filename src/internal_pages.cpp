@@ -922,12 +922,12 @@ std::string BuildTasksPage(const UiPageSnapshot& snap) {
       << TopNavHtml("tasks")
       << "<main class='container'>"
       << "<section class='card'><div style='display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap'>"
-      << "<div><h2 style='margin-bottom:4px'>BrowseBai Task Manager</h2><div class='row-desc' id='tm-summary'>Live tabs and WebView2 engine processes</div></div>"
+      << "<div><h2 style='margin-bottom:4px'>BrowseBai Task Manager</h2><div class='row-desc' id='tm-summary'>Live tabs and BrowseBai engine processes</div></div>"
       << "<div class='actions'><button class='btn' onclick=\"send('refresh_tasks')\">Refresh</button>"
       << "<button class='btn primary' onclick=\"send('trim_ram_now')\">Trim RAM Now</button></div></div>"
       << "<div class='ram-strip' id='tm-kpis' style='margin-top:12px'></div></section>"
       << "<section class='card'><h2>Open Tabs (Current Window)</h2><div id='tm-tabs' class='list'></div></section>"
-      << "<section class='card'><h2>Browser &amp; WebView2 Processes</h2><div id='tm-procs' class='list'></div></section>"
+      << "<section class='card'><h2>BrowseBai Engine Processes</h2><div id='tm-procs' class='list'></div></section>"
       << "</main>" << SharedBridgeScript(snap) << R"JS(<script>
 function renderPage(){
   const tabs=STATE.task_tabs||[];

@@ -2828,14 +2828,14 @@ bool ShouldPaintRegion(int reg_left, int reg_top, int reg_right, int reg_bottom,
 
 std::string_view FormatProcessKindLabel(int kind_code) {
     switch (kind_code) {
-        case 0: return "Browser";
-        case 1: return "Renderer";
-        case 2: return "Utility";
-        case 3: return "Sandbox Helper";
-        case 4: return "GPU";
-        case 5: return "PPAPI Plugin";
-        case 6: return "PPAPI Broker";
-        default: return "Helper";
+        case 0: return "BrowseBai Engine";
+        case 1: return "BrowseBai Tab Renderer";
+        case 2: return "BrowseBai Utility";
+        case 3: return "BrowseBai Sandbox";
+        case 4: return "BrowseBai GPU";
+        case 5: return "BrowseBai Plugin";
+        case 6: return "BrowseBai Broker";
+        default: return "BrowseBai Helper";
     }
 }
 
@@ -2854,6 +2854,22 @@ std::string EscapeCommandLineArg(std::string_view arg) {
     }
     out.push_back('"');
     return out;
+}
+
+
+float StepSmoothScroll(float current, float target, float dt_sec, float rate) {
+    if (std::abs(target - current) <= 0.45f) return target;
+    const float alpha = ComputeExpSmoothAlpha(dt_sec, rate);
+    const float next = current + (target - current) * alpha;
+    return (std::abs(target - next) <= 0.45f) ? target : next;
+}
+
+bool ShouldShowDetachCue(float pointer_y, float tab_strip_bottom_y, float scale, int tab_count, bool vertical_tabs) {
+    if (vertical_tabs || tab_count <= 1) return false;
+    const float s = std::max<float>(1.0f, scale);
+    const float cue_y = tab_strip_bottom_y + 22.0f * s;
+    const float detach_y = tab_strip_bottom_y + 42.0f * s;
+    return pointer_y >= cue_y && pointer_y < detach_y;
 }
 
 } // namespace browsebai

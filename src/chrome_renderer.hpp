@@ -1,7 +1,10 @@
 #pragma once
 
 #include <windows.h>
-#include <d2d1.h>
+#include <d2d1_1.h>
+#include <d3d11.h>
+#include <dcomp.h>
+#include <dxgi1_2.h>
 #include <dwrite.h>
 #include <wrl/client.h>
 
@@ -143,6 +146,7 @@ struct ChromeRenderState {
     int drag_tab_index = -1;
     float drag_tab_x = -1.0f;
     float drag_tab_y = -1.0f;
+    bool show_detach_cue = false;
     bool vertical_tabs_enabled = false;
     bool sidebar_collapsed = false;
     bool compact_mode = false;
@@ -223,6 +227,7 @@ private:
     };
 
     bool EnsureRenderTarget(int w, int h);
+    bool BindSwapChainTargetBitmap();
     void BuildCachedGeometries();
     void RecreateTextFormats();
     void PaintStripCached(HDC paint_dc, OffscreenStrip& strip, int dest_y, int w, int strip_h,
@@ -245,6 +250,14 @@ private:
     Microsoft::WRL::ComPtr<ID2D1Factory> m_d2dFactory;
     HWND m_hwnd = nullptr;
     Microsoft::WRL::ComPtr<ID2D1RenderTarget> m_rt;
+    Microsoft::WRL::ComPtr<ID2D1DeviceContext> m_d2dContext;
+    Microsoft::WRL::ComPtr<IDXGISwapChain1> m_swapChain;
+    Microsoft::WRL::ComPtr<ID2D1Bitmap1> m_swapTargetBitmap;
+    Microsoft::WRL::ComPtr<IDCompositionTarget> m_dcompTarget;
+    Microsoft::WRL::ComPtr<IDCompositionVisual> m_dcompVisual;
+    UINT m_swapW = 0;
+    UINT m_swapH = 0;
+    bool m_swapHasPresented = false;
     Microsoft::WRL::ComPtr<ID2D1HwndRenderTarget> m_hwndTarget;
     Microsoft::WRL::ComPtr<ID2D1DCRenderTarget> m_dcTarget;
     Microsoft::WRL::ComPtr<IDWriteFactory> m_dwrite;

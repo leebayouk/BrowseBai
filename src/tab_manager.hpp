@@ -16,6 +16,7 @@
 #include "config.hpp"
 #include "core_logic.hpp"
 #include "internal_pages.hpp"
+#include "mru_strip_popup.hpp"
 
 namespace browsebai {
 
@@ -155,6 +156,7 @@ public:
     bool ReopenClosedTab();
     void ActivateTab(int index);
     bool CycleMruTab(bool reverse);
+    std::vector<MruTabEntry> BuildMruTabList() const;
     void MoveTab(int from_index, int to_index, bool notify = true);
     std::unique_ptr<BrowserTab> DetachTab(int index);
     int AdoptTab(std::unique_ptr<BrowserTab> tab);

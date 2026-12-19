@@ -300,6 +300,17 @@ void ChromeRenderer::ReleaseResources() {
     m_brFadeActive.Reset();
     m_brFadeHover.Reset();
     m_brFadeIdle.Reset();
+    if (m_d2dContext) m_d2dContext->SetTarget(nullptr);
+    m_swapTargetBitmap.Reset();
+    m_d2dContext.Reset();
+    if (m_dcompVisual) m_dcompVisual->SetContent(nullptr);
+    if (m_dcompTarget) m_dcompTarget->SetRoot(nullptr);
+    m_dcompVisual.Reset();
+    m_dcompTarget.Reset();
+    m_swapChain.Reset();
+    m_swapW = 0;
+    m_swapH = 0;
+    m_swapHasPresented = false;
     m_rt.Reset();
     m_hwndTarget.Reset();
     m_dcTarget.Reset();
@@ -308,9 +319,46 @@ void ChromeRenderer::ReleaseResources() {
     m_leftStrip.Release();
 }
 
+bool ChromeRenderer::BindSwapChainTargetBitmap() {
+    if (!m_d2dContext || !m_swapChain) return false;
+    m_d2dContext->SetTarget(nullptr);
+    m_swapTargetBitmap.Reset();
+    ComPtr<IDXGISurface> backbuf;
+    if (FAILED(m_swapChain->GetBuffer(0, IID_PPV_ARGS(&backbuf))) || !backbuf) return false;
+    const D2D1_BITMAP_PROPERTIES1 bp = D2D1::BitmapProperties1(
+        D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
+        D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE),
+        96.0f, 96.0f);
+    if (FAILED(m_d2dContext->CreateBitmapFromDxgiSurface(backbuf.Get(), &bp, m_swapTargetBitmap.GetAddressOf())) || !m_swapTargetBitmap) {
+        return false;
+    }
+    m_d2dContext->SetTarget(m_swapTargetBitmap.Get());
+    m_d2dContext->SetDpi(96.0f, 96.0f);
+    return true;
+}
+
 bool ChromeRenderer::EnsureRenderTarget(int w, int h) {
     if (m_rt) {
-        if (m_hwndTarget && w > 0 && h > 0) {
+        if (m_d2dContext && m_swapChain && w > 0 && h > 0) {
+            const UINT uw = static_cast<UINT>(w);
+            const UINT uh = static_cast<UINT>(h);
+            if (m_swapW != uw || m_swapH != uh) {
+                m_d2dContext->SetTarget(nullptr);
+                m_swapTargetBitmap.Reset();
+                if (FAILED(m_swapChain->ResizeBuffers(2, uw, uh, DXGI_FORMAT_B8G8R8A8_UNORM, 0)) ||
+                    !BindSwapChainTargetBitmap()) {
+                    ReleaseResources();
+                } else {
+                    m_swapW = uw;
+                    m_swapH = uh;
+                    m_swapHasPresented = false;
+                    m_fullRepaintNeeded = true;
+                    return true;
+                }
+            } else {
+                return true;
+            }
+        } else if (m_hwndTarget && w > 0 && h > 0) {
             const D2D1_SIZE_U cur = m_hwndTarget->GetPixelSize();
             if (cur.width != static_cast<UINT32>(w) || cur.height != static_cast<UINT32>(h)) {
                 if (FAILED(m_hwndTarget->Resize(D2D1::SizeU(static_cast<UINT32>(w), static_cast<UINT32>(h))))) {
@@ -328,6 +376,56 @@ bool ChromeRenderer::EnsureRenderTarget(int w, int h) {
     }
     if (!m_d2dFactory) return false;
 
+    // Tier 1 GPU path: D3D11 + DXGI Flip Model + DirectComposition (topmost=FALSE sits cleanly behind EDIT & WebView2)
+    if (m_hwnd && w > 0 && h > 0) {
+        IDXGIDevice* dxgi_dev = GetSharedDxgiDevice();
+        ID2D1Device* d2d_dev = GetSharedD2DDevice();
+        IDCompositionDevice* dcomp_dev = GetSharedDCompDevice();
+        if (dxgi_dev && d2d_dev && dcomp_dev) {
+            ComPtr<IDXGIAdapter> adapter;
+            ComPtr<IDXGIFactory2> dxgi_factory;
+            if (SUCCEEDED(dxgi_dev->GetAdapter(&adapter)) && adapter &&
+                SUCCEEDED(adapter->GetParent(IID_PPV_ARGS(&dxgi_factory))) && dxgi_factory) {
+                DXGI_SWAP_CHAIN_DESC1 scd{};
+                scd.Width = static_cast<UINT>(w);
+                scd.Height = static_cast<UINT>(h);
+                scd.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+                scd.SampleDesc.Count = 1;
+                scd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+                scd.BufferCount = 2;
+                scd.Scaling = DXGI_SCALING_STRETCH;
+                scd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
+                scd.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
+
+                ComPtr<IDXGISwapChain1> sc;
+                ComPtr<ID2D1DeviceContext> dc;
+                ComPtr<IDCompositionTarget> target;
+                ComPtr<IDCompositionVisual> visual;
+                if (SUCCEEDED(dxgi_factory->CreateSwapChainForComposition(dxgi_dev, &scd, nullptr, sc.GetAddressOf())) && sc &&
+                    SUCCEEDED(d2d_dev->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, dc.GetAddressOf())) && dc &&
+                    SUCCEEDED(dcomp_dev->CreateTargetForHwnd(m_hwnd, FALSE, target.GetAddressOf())) && target &&
+                    SUCCEEDED(dcomp_dev->CreateVisual(visual.GetAddressOf())) && visual &&
+                    SUCCEEDED(visual->SetContent(sc.Get())) &&
+                    SUCCEEDED(target->SetRoot(visual.Get())) &&
+                    SUCCEEDED(dcomp_dev->Commit())) {
+                    m_swapChain = std::move(sc);
+                    m_d2dContext = std::move(dc);
+                    m_dcompTarget = std::move(target);
+                    m_dcompVisual = std::move(visual);
+                    m_swapW = static_cast<UINT>(w);
+                    m_swapH = static_cast<UINT>(h);
+                    m_swapHasPresented = false;
+                    if (BindSwapChainTargetBitmap()) {
+                        m_rt = m_d2dContext;
+                        m_fullRepaintNeeded = true;
+                    } else {
+                        ReleaseResources();
+                    }
+                }
+            }
+        }
+    }
+
     D2D1_RENDER_TARGET_PROPERTIES props = D2D1::RenderTargetProperties(
         D2D1_RENDER_TARGET_TYPE_DEFAULT,
         D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE),
@@ -335,8 +433,8 @@ bool ChromeRenderer::EnsureRenderTarget(int w, int h) {
         D2D1_RENDER_TARGET_USAGE_NONE,
         D2D1_FEATURE_LEVEL_DEFAULT);
 
-    // Primary GPU path: ID2D1HwndRenderTarget (100% WS_CLIPCHILDREN-safe with GDI EDIT controls & WebView2)
-    if (m_hwnd && w > 0 && h > 0) {
+    // Tier 2 GPU fallback: ID2D1HwndRenderTarget
+    if (!m_rt && m_hwnd && w > 0 && h > 0) {
         D2D1_HWND_RENDER_TARGET_PROPERTIES hwnd_props = D2D1::HwndRenderTargetProperties(
             m_hwnd,
             D2D1::SizeU(static_cast<UINT32>(w), static_cast<UINT32>(h)),
@@ -347,7 +445,7 @@ bool ChromeRenderer::EnsureRenderTarget(int w, int h) {
         }
     }
 
-    // Automatic fallback if hardware HWND target is unavailable
+    // Tier 3 GDI fallback: ID2D1DCRenderTarget
     if (!m_rt) {
         if (FAILED(m_d2dFactory->CreateDCRenderTarget(&props, m_dcTarget.GetAddressOf())) || !m_dcTarget) {
             return false;
@@ -2068,6 +2166,18 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state, const R
                 DrawGlyph(HitKind::TabMute, hreg.rect, m_brAccent.Get(), tab->is_muted);
             }
         }
+        if (state.show_detach_cue && state.is_dragging_tab && m_brDynamic && m_badgeFormat) {
+            const float cue_w = 152.0f * s;
+            const float cue_h = 22.0f * s;
+            const float cx = (state.drag_tab_x >= 0.0f) ? (state.drag_tab_x + 76.0f * s) : (wf * 0.5f);
+            const float x1 = std::clamp(cx - cue_w * 0.5f, 8.0f * s, std::max<float>(8.0f * s, wf - cue_w - 8.0f * s));
+            const float y1 = std::max<float>(tab_h + 6.0f * s, chrome_h - cue_h - 6.0f * s);
+            const D2D1_ROUNDED_RECT crr = D2D1::RoundedRect(D2D1::RectF(x1, y1, x1 + cue_w, y1 + cue_h), 11.0f * s, 11.0f * s);
+            m_brDynamic->SetColor(D2D1::ColorF(0x0F172Au, 0.94f));
+            m_rt->FillRoundedRectangle(crr, m_brDynamic.Get());
+            m_rt->DrawRoundedRectangle(crr, m_brAccent.Get(), 1.2f);
+            m_rt->DrawTextW(L"Detach to new window", 20, m_badgeFormat.Get(), crr.rect, m_brAccent.Get());
+        }
     };
 
     // Full-Height Left Vertical Tabs Sidebar (v2.3.0)
@@ -2431,7 +2541,7 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state, const R
             // Design 3: Bottom centered frosted status capsule with live RAM readout
             if (m_subFormat) {
                 m_scratchSub.clear();
-                m_scratchSub.append(L"BrowseBai v3.0.0  \u2022  ");
+                m_scratchSub.append(L"BrowseBai v3.1.0  \u2022  ");
                 if (state.total_ram_mb > 0) {
                     m_scratchSub.append(std::to_wstring(state.total_ram_mb));
                     m_scratchSub.append(L" MB RAM  \u2022  ");
@@ -2464,8 +2574,13 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state, const R
         dirty_ptr = dirty_arr;
     }
 
-    if (m_hwndTarget) {
-        // GPU-accelerated single-pass Direct2D frame with dirty-rect region skipping (RETAIN_CONTENTS)
+    const bool use_dcomp = (m_d2dContext && m_swapChain);
+    if (use_dcomp && !m_swapHasPresented) {
+        dirty_ptr = nullptr;
+    }
+
+    if (use_dcomp || m_hwndTarget) {
+        // GPU-accelerated single-pass Direct2D frame (Tier 1: D3D11+DComp Flip Model, Tier 2: HwndRenderTarget)
         m_rt->BeginDraw();
         m_rt->SetTransform(D2D1::Matrix3x2F::Identity());
 
@@ -2504,7 +2619,30 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state, const R
         const HRESULT hr = m_rt->EndDraw();
         if (hr == D2DERR_RECREATE_TARGET) {
             ReleaseResources();
+            if (use_dcomp) ResetSharedGpuDevices();
             return;
+        }
+        if (use_dcomp) {
+            DXGI_PRESENT_PARAMETERS pp{};
+            RECT drect{};
+            if (m_swapHasPresented && dirty_ptr) {
+                drect.left = std::clamp(dirty_ptr[0], 0, w);
+                drect.top = std::clamp(dirty_ptr[1], 0, h);
+                drect.right = std::clamp(dirty_ptr[2], drect.left, w);
+                drect.bottom = std::clamp(dirty_ptr[3], drect.top, h);
+                if (drect.right > drect.left && drect.bottom > drect.top) {
+                    pp.DirtyRectsCount = 1;
+                    pp.pDirtyRects = &drect;
+                }
+            }
+            const UINT sync_interval = state.is_dragging_tab ? 0u : 1u;
+            const HRESULT phr = m_swapChain->Present1(sync_interval, 0, &pp);
+            if (phr == DXGI_ERROR_DEVICE_REMOVED || phr == DXGI_ERROR_DEVICE_RESET) {
+                ReleaseResources();
+                ResetSharedGpuDevices();
+                return;
+            }
+            m_swapHasPresented = true;
         }
         return;
     }
