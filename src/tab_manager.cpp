@@ -192,12 +192,98 @@ bool DecodePngBytesToPbgra(const std::vector<uint8_t>& bytes, uint32_t& out_w, u
 struct SharedWebViewEnvState {
     ComPtr<ICoreWebView2Environment> env;
     bool initializing = false;
-    std::vector<std::function<void(ICoreWebView2Environment*)>> waiters;
+    int retry_attempt = 0;
+    UINT_PTR retry_timer_id = 0;
+    std::vector<std::function<void(ICoreWebView2Environment*, HRESULT)>> waiters;
 };
 
 SharedWebViewEnvState& GetSharedWebViewEnv() {
     static SharedWebViewEnvState s_state;
     return s_state;
+}
+
+void StartSharedWebViewEnvAttempt();
+
+void CALLBACK SharedEnvRetryTimerProc(HWND, UINT, UINT_PTR id, DWORD) {
+    KillTimer(nullptr, id);
+    auto& sh = GetSharedWebViewEnv();
+    if (sh.retry_timer_id == id) {
+        sh.retry_timer_id = 0;
+    }
+    if (!sh.initializing || sh.env) return;
+    StartSharedWebViewEnvAttempt();
+}
+
+void CompleteSharedWebViewEnvAttempt(HRESULT result, ICoreWebView2Environment* env) {
+    auto& sh = GetSharedWebViewEnv();
+    if (SUCCEEDED(result) && env) {
+        sh.env = env;
+        sh.initializing = false;
+        sh.retry_attempt = 0;
+        auto callbacks = std::move(sh.waiters);
+        sh.waiters.clear();
+        for (auto& cb : callbacks) {
+            if (cb) cb(sh.env.Get(), S_OK);
+        }
+        return;
+    }
+
+    if (ShouldRetryWebViewEnvError(static_cast<uint32_t>(result), sh.retry_attempt, 4)) {
+        const uint32_t delay_ms = ComputeWebViewEnvRetryDelayMs(sh.retry_attempt);
+        ++sh.retry_attempt;
+        if (sh.retry_timer_id != 0) {
+            KillTimer(nullptr, sh.retry_timer_id);
+            sh.retry_timer_id = 0;
+        }
+        sh.retry_timer_id = SetTimer(nullptr, 0, delay_ms, SharedEnvRetryTimerProc);
+        if (sh.retry_timer_id != 0) {
+            return;
+        }
+    }
+
+    sh.initializing = false;
+    sh.retry_attempt = 0;
+    auto callbacks = std::move(sh.waiters);
+    sh.waiters.clear();
+    for (auto& cb : callbacks) {
+        if (cb) cb(nullptr, result);
+    }
+}
+
+void StartSharedWebViewEnvAttempt() {
+    auto options = Microsoft::WRL::Make<CoreWebView2EnvironmentOptions>();
+    options->put_AdditionalBrowserArguments(
+        L"--disable-background-networking --disable-sync --disable-breakpad "
+        L"--disable-component-update --disable-domain-reliability --metrics-recording-only "
+        L"--no-first-run --disable-speech-api --disk-cache-size=104857600 --enable-smooth-scrolling --enable-features=BackForwardCache "
+        L"--disable-features=msEdgeSidebarV2,msEdgeCollections,msEdgeShoppingAssistant,msEdgeReadAloud,msEdgeDiscover,Translate,OptimizationHints,AutofillServerCommunication,InterestFeedContentSuggestions,MediaEngagementBypassAutoplayPolicies");
+
+    ComPtr<ICoreWebView2EnvironmentOptions2> options2;
+    if (SUCCEEDED(options.As(&options2)) && options2) {
+        options2->put_ExclusiveUserDataFolderAccess(TRUE);
+    }
+    ComPtr<ICoreWebView2EnvironmentOptions3> options3;
+    if (SUCCEEDED(options.As(&options3)) && options3) {
+        options3->put_IsCustomCrashReportingEnabled(TRUE);
+    }
+    ComPtr<ICoreWebView2EnvironmentOptions6> options6;
+    if (SUCCEEDED(options.As(&options6)) && options6) {
+        options6->put_AreBrowserExtensionsEnabled(TRUE);
+    }
+
+    const auto profile_dir = GetAppDataDir() / L"Profile";
+    const HRESULT create_hr = CreateCoreWebView2EnvironmentWithOptions(
+        nullptr,
+        profile_dir.c_str(),
+        options.Get(),
+        Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>(
+            [](HRESULT result, ICoreWebView2Environment* env) -> HRESULT {
+                CompleteSharedWebViewEnvAttempt(result, env);
+                return S_OK;
+            }).Get());
+    if (FAILED(create_hr)) {
+        CompleteSharedWebViewEnvAttempt(create_hr, nullptr);
+    }
 }
 
 } // namespace
@@ -369,6 +455,11 @@ void TabManager::Initialize(std::function<void(bool sync_url_bar)> on_state_chan
 
 void TabManager::ReleaseSharedEnvironment() {
     auto& shared = GetSharedWebViewEnv();
+    if (shared.retry_timer_id != 0) {
+        KillTimer(nullptr, shared.retry_timer_id);
+        shared.retry_timer_id = 0;
+    }
+    shared.retry_attempt = 0;
     shared.waiters.clear();
     shared.initializing = false;
     shared.env.Reset();
@@ -377,12 +468,15 @@ void TabManager::ReleaseSharedEnvironment() {
 void TabManager::EnsureEnvironmentInitialized() {
     if (m_envReady || m_envInitializing) return;
 
-    auto on_ready = [this, alive = m_alive](ICoreWebView2Environment* env) {
+    auto on_ready = [this, alive = m_alive](ICoreWebView2Environment* env, HRESULT hr) {
         if (!alive->load(std::memory_order_acquire)) return;
         m_envInitializing = false;
         if (!env) {
+            const bool is_lock_err = ShouldRetryWebViewEnvError(static_cast<uint32_t>(hr), 0, 1);
             MessageBoxW(m_hwnd,
-                        L"Microsoft Edge WebView2 Runtime was not found. Please install the Evergreen WebView2 Runtime.",
+                        is_lock_err
+                            ? L"BrowseBai's profile folder is currently in use by another process. Close any other BrowseBai instance and try again."
+                            : L"Microsoft Edge WebView2 Runtime was not found. Please install the Evergreen WebView2 Runtime.",
                         L"BrowseBai", MB_ICONERROR | MB_OK);
             return;
         }
@@ -407,7 +501,7 @@ void TabManager::EnsureEnvironmentInitialized() {
 
     auto& shared = GetSharedWebViewEnv();
     if (shared.env) {
-        on_ready(shared.env.Get());
+        on_ready(shared.env.Get(), S_OK);
         return;
     }
 
@@ -415,46 +509,8 @@ void TabManager::EnsureEnvironmentInitialized() {
     shared.waiters.push_back(std::move(on_ready));
     if (shared.initializing) return;
     shared.initializing = true;
-
-    auto options = Microsoft::WRL::Make<CoreWebView2EnvironmentOptions>();
-    options->put_AdditionalBrowserArguments(
-        L"--disable-background-networking --disable-sync --disable-breakpad "
-        L"--disable-component-update --disable-domain-reliability --metrics-recording-only "
-        L"--no-first-run --disable-speech-api --disk-cache-size=104857600 --enable-smooth-scrolling --enable-features=BackForwardCache "
-        L"--disable-features=msEdgeSidebarV2,msEdgeCollections,msEdgeShoppingAssistant,msEdgeReadAloud,msEdgeDiscover,Translate,OptimizationHints,AutofillServerCommunication,InterestFeedContentSuggestions,MediaEngagementBypassAutoplayPolicies");
-
-    ComPtr<ICoreWebView2EnvironmentOptions2> options2;
-    if (SUCCEEDED(options.As(&options2)) && options2) {
-        options2->put_ExclusiveUserDataFolderAccess(FALSE);
-    }
-    ComPtr<ICoreWebView2EnvironmentOptions3> options3;
-    if (SUCCEEDED(options.As(&options3)) && options3) {
-        options3->put_IsCustomCrashReportingEnabled(TRUE);
-    }
-    ComPtr<ICoreWebView2EnvironmentOptions6> options6;
-    if (SUCCEEDED(options.As(&options6)) && options6) {
-        options6->put_AreBrowserExtensionsEnabled(TRUE);
-    }
-
-    const auto profile_dir = GetAppDataDir() / L"Profile";
-    CreateCoreWebView2EnvironmentWithOptions(
-        nullptr,
-        profile_dir.c_str(),
-        options.Get(),
-        Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>(
-            [](HRESULT result, ICoreWebView2Environment* env) -> HRESULT {
-                auto& sh = GetSharedWebViewEnv();
-                sh.initializing = false;
-                if (SUCCEEDED(result) && env) {
-                    sh.env = env;
-                }
-                auto callbacks = std::move(sh.waiters);
-                sh.waiters.clear();
-                for (auto& cb : callbacks) {
-                    if (cb) cb(sh.env.Get());
-                }
-                return S_OK;
-            }).Get());
+    shared.retry_attempt = 0;
+    StartSharedWebViewEnvAttempt();
 }
 
 bool TabManager::IsActiveTabNativeStart() const {

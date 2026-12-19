@@ -365,5 +365,7 @@ size_t ClampDroppedUrlFileBytes(size_t file_size);
 std::string EscapeCommandLineArg(std::string_view arg);
 float StepSmoothScroll(float current, float target, float dt_sec, float rate = 18.0f);
 bool ShouldShowDetachCue(float pointer_y, float tab_strip_bottom_y, float scale, int tab_count, bool vertical_tabs);
+bool ShouldRetryWebViewEnvError(uint32_t hresult_u32, int attempt, int max_retries = 4);
+uint32_t ComputeWebViewEnvRetryDelayMs(int attempt);
 
 } // namespace browsebai

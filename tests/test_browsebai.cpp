@@ -1236,9 +1236,9 @@ int main() {
     // 104. v2.5.0: Version string bumped to 2.5.0 in UiPageSnapshot & Settings page
     {
         UiPageSnapshot s250;
-        assert(s250.app_version == "3.1.0");
+        assert(s250.app_version == "3.1.1");
         const std::string j250 = SerializeSnapshotJson(s250);
-        assert(j250.find("\"app_version\":\"3.1.0\"") != std::string::npos);
+        assert(j250.find("\"app_version\":\"3.1.1\"") != std::string::npos);
     }
 
     // 106. v2.5.0: All 6 toolbar flyouts still emit clean escJsAttr & render()
@@ -1816,6 +1816,27 @@ int main() {
         assert(tm_html.find("Live tabs and BrowseBai engine processes") != std::string::npos);
     }
 
-    std::cout << "All BrowseBai v3.1.0 pure-logic tests passed (157 suites).\n";
+    
+    // 162. v3.1.1: ShouldRetryWebViewEnvError retries sharing/lock/state errors up to max_retries
+    {
+        assert(ShouldRetryWebViewEnvError(0x80070020u, 0, 4));  // ERROR_SHARING_VIOLATION
+        assert(ShouldRetryWebViewEnvError(0x80070021u, 2, 4));  // ERROR_LOCK_VIOLATION
+        assert(ShouldRetryWebViewEnvError(0x8007139Fu, 3, 4));  // ERROR_INVALID_STATE
+        assert(!ShouldRetryWebViewEnvError(0x80070020u, 4, 4)); // retries exhausted
+        assert(!ShouldRetryWebViewEnvError(0x80070020u, -1, 4));
+        assert(!ShouldRetryWebViewEnvError(0x80070002u, 0, 4)); // ERROR_FILE_NOT_FOUND -> do not retry
+        assert(!ShouldRetryWebViewEnvError(0x00000000u, 0, 4)); // S_OK -> do not retry
+    }
+
+    // 163. v3.1.1: ComputeWebViewEnvRetryDelayMs uses bounded backoff delays
+    {
+        assert(ComputeWebViewEnvRetryDelayMs(0) == 250u);
+        assert(ComputeWebViewEnvRetryDelayMs(1) == 250u);
+        assert(ComputeWebViewEnvRetryDelayMs(2) == 350u);
+        assert(ComputeWebViewEnvRetryDelayMs(3) == 500u);
+        assert(ComputeWebViewEnvRetryDelayMs(10) == 500u);
+    }
+
+    std::cout << "All BrowseBai v3.1.1 pure-logic tests passed (159 suites).\n";
     return 0;
 }

@@ -2872,4 +2872,17 @@ bool ShouldShowDetachCue(float pointer_y, float tab_strip_bottom_y, float scale,
     return pointer_y >= cue_y && pointer_y < detach_y;
 }
 
+
+bool ShouldRetryWebViewEnvError(uint32_t hresult_u32, int attempt, int max_retries) {
+    if (attempt < 0 || attempt >= max_retries) return false;
+    // ERROR_SHARING_VIOLATION (0x80070020), ERROR_LOCK_VIOLATION (0x80070021), ERROR_INVALID_STATE (0x8007139F)
+    return hresult_u32 == 0x80070020u || hresult_u32 == 0x80070021u || hresult_u32 == 0x8007139Fu;
+}
+
+uint32_t ComputeWebViewEnvRetryDelayMs(int attempt) {
+    if (attempt <= 1) return 250u;
+    if (attempt == 2) return 350u;
+    return 500u;
+}
+
 } // namespace browsebai
