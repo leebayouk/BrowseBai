@@ -414,16 +414,14 @@ public:
         m_tabs = std::make_unique<TabManager>(m_hwnd, m_config);
         m_tabs->Initialize(
             [this](bool sync_url) {
-                const bool dl_now = m_tabs->HasActiveDownloadBar();
                 const bool perm_now = (m_tabs->ActivePermissionPrompt() != nullptr);
                 const bool aud_now = m_tabs->HasAnyAudibleTab();
                 const size_t tab_n = m_tabs->Tabs().size();
                 const bool blk_pos = (m_tabs->ActiveTabBlockedCount() > 0);
                 const bool zoom_now = ShowZoomPill();
-                if (dl_now != m_lastDownloadBarVisible || perm_now != m_lastPermBannerVisible ||
+                if (perm_now != m_lastPermBannerVisible ||
                     aud_now != m_lastAudibleVisible || tab_n != m_lastTabCount ||
                     blk_pos != m_lastBlockedBadge || zoom_now != m_lastShowZoomPill) {
-                    m_lastDownloadBarVisible = dl_now;
                     m_lastPermBannerVisible = perm_now;
                     m_lastAudibleVisible = aud_now;
                     m_lastTabCount = tab_n;
@@ -906,7 +904,6 @@ private:
         }
         st.has_prompt_bar = HasExtensionPromptBar();
         st.pinned_extensions = &m_pinnedBadges;
-        st.has_download_bar = (m_tabs && m_tabs->HasActiveDownloadBar());
         st.update_available = m_lastUpdate.update_available;
         st.active_bookmarked = (m_tabs && m_tabs->IsActiveTabBookmarked());
         st.show_zoom_pill = ShowZoomPill();
@@ -982,7 +979,7 @@ private:
     void ShowToast(const std::wstring& message) {
         if (!m_hwnd || message.empty()) return;
         const float s = m_renderer.Metrics().scale;
-        const int bot_h = m_renderer.BottomChromeHeight(m_isFullscreen, m_tabs && m_tabs->HasActiveDownloadBar(), m_config.compact_mode);
+        const int bot_h = 0;
         const uint32_t acc_rgb = GetAccentPalette(m_config.accent_color).rgb;
         m_toast.Show(m_hInst, m_hwnd, s, acc_rgb, message, bot_h + static_cast<int>(std::lround(16.0f * s)));
     }
@@ -1142,9 +1139,6 @@ private:
                 LayoutControls();
                 InvalidateAllChrome();
                 break;
-            case AppMenuCommand::PictureInPicture:
-                m_tabs->TriggerActivePictureInPicture();
-                break;
             case AppMenuCommand::CheckDependencies:
                 m_runtimeReport = ScanPcRuntimeDependencies();
                 if (m_runtimeReport.all_ok) {
@@ -1161,9 +1155,6 @@ private:
             case AppMenuCommand::CheckUpdates:
                 m_tabs->OpenOrFocusInternalTab(kSettingsUrlW);
                 StartUpdateCheckAsync(true);
-                break;
-            case AppMenuCommand::ViewSource:
-                m_tabs->ViewPageSource();
                 break;
             case AppMenuCommand::Settings:
                 m_tabs->OpenOrFocusInternalTab(kSettingsUrlW);
@@ -1385,7 +1376,7 @@ private:
         RECT rc{};
         GetClientRect(m_hwnd, &rc);
         const float s = m_renderer.Metrics().scale;
-        const int bot_h = m_renderer.BottomChromeHeight(m_isFullscreen, m_tabs && m_tabs->HasActiveDownloadBar(), m_config.compact_mode);
+        const int bot_h = 0;
         const int pill_h = static_cast<int>(std::lround(24.0f * s));
         const int max_w = std::min<int>(static_cast<int>(std::lround(520.0f * s)), (rc.right - rc.left) - 24);
         const int est_w = std::clamp(static_cast<int>(status_url.size() * 7.2f * s) + 20, 80, std::max<int>(80, max_w));
@@ -2430,7 +2421,6 @@ private:
         if (action == "dl_dismiss") {
             try {
                 m_tabs->DismissDownloadById(std::stoi(value));
-                m_lastDownloadBarVisible = m_tabs->HasActiveDownloadBar();
                 LayoutControls();
                 InvalidateAllChrome();
             } catch (...) {}
@@ -2567,11 +2557,11 @@ private:
         InvalidateRect(m_hwnd, &top_rc, FALSE);
         const int left_w = static_cast<int>(std::lround(m_sidebarAnimW));
         if (left_w > 0) {
-            const int rail_top = m_config.vertical_tabs_enabled ? static_cast<int>(std::lround((m_config.compact_mode ? 36.0f : 40.0f) * m_renderer.Metrics().scale)) : m_renderer.Metrics().chrome_h;
+            const int rail_top = m_config.vertical_tabs_enabled ? static_cast<int>(std::lround((m_config.compact_mode ? 36.0f : 40.0f) * m_renderer.Metrics().scale)) : static_cast<int>(std::lround((m_config.compact_mode ? 64.0f : 72.0f) * m_renderer.Metrics().scale));
             RECT left_rc{0, rail_top, left_w, rc.bottom};
             InvalidateRect(m_hwnd, &left_rc, FALSE);
         }
-        const int bot_h = m_renderer.BottomChromeHeight(false, m_tabs && m_tabs->HasActiveDownloadBar(), m_config.compact_mode);
+        const int bot_h = 0;
         if (bot_h > 0) {
             RECT bot_rc{0, rc.bottom - bot_h, rc.right, rc.bottom};
             InvalidateRect(m_hwnd, &bot_rc, FALSE);
@@ -2601,7 +2591,7 @@ private:
 
         m_tabScrollX = std::clamp(m_tabScrollX, 0.0f, m_renderer.MaxTabScrollX(w, m_tabs.get()));
         const int v_top_h = m_renderer.TopChromeTotalHeight(m_isFullscreen, m_config.show_bookmarks_bar, HasUpdateBanner(), HasPermissionBanner(), HasExtensionPromptBar(), m_config.vertical_tabs_enabled, m_config.compact_mode);
-        const int v_bot_h = m_renderer.BottomChromeHeight(m_isFullscreen, m_tabs && m_tabs->HasActiveDownloadBar(), m_config.compact_mode);
+        const int v_bot_h = 0;
         m_vertTabScrollY = std::clamp(m_vertTabScrollY, 0.0f, m_renderer.MaxVerticalTabScrollY(std::max<int>(1, h - v_top_h - v_bot_h), m_tabs.get()));
 
         if (m_isFullscreen) {
@@ -2679,7 +2669,6 @@ private:
                 RecreateEditFonts();
                 m_appMenu.Hide();
                 m_autoPopup.Hide();
-                m_tabHoverCard.Hide();
                 m_tabHoverCard.Hide();
                 HideAutocomplete();
                 if (m_tabs) m_tabs->DestroyPooledFlyout();
@@ -2803,8 +2792,8 @@ private:
                 RECT rc{};
                 GetClientRect(m_hwnd, &rc);
                 const int left_w = m_renderer.LeftChromeWidth(false, m_config.vertical_tabs_enabled, m_config.sidebar_collapsed, m_config.compact_mode);
-                const int rail_top = m_config.vertical_tabs_enabled ? static_cast<int>(std::lround((m_config.compact_mode ? 36.0f : 40.0f) * m_renderer.Metrics().scale)) : m_renderer.Metrics().chrome_h;
-                const int bot_h = m_renderer.BottomChromeHeight(false, m_tabs && m_tabs->HasActiveDownloadBar(), m_config.compact_mode);
+                const int rail_top = m_config.vertical_tabs_enabled ? static_cast<int>(std::lround((m_config.compact_mode ? 36.0f : 40.0f) * m_renderer.Metrics().scale)) : static_cast<int>(std::lround((m_config.compact_mode ? 64.0f : 72.0f) * m_renderer.Metrics().scale));
+                const int bot_h = 0;
                 if (left_w > 0 && pt.x >= 0 && pt.x < left_w && pt.y >= rail_top && pt.y < (rc.bottom - rc.top - bot_h)) {
                     const float max_v = m_renderer.MaxVerticalTabScrollY(std::max<int>(1, (rc.bottom - rc.top) - rail_top - bot_h), m_tabs.get());
                     const int delta = GET_WHEEL_DELTA_WPARAM(wp);
@@ -2845,7 +2834,6 @@ private:
                 } else if (m_tabs) {
                     std::wstring pid;
                     if (hit.kind == HitKind::Bookmark) pid = L"__flyout:bookmarks";
-                    else if (hit.kind == HitKind::HistoryBtn) pid = L"__flyout:history";
                     else if (hit.kind == HitKind::Downloads) pid = L"__flyout:downloads";
                     else if (hit.kind == HitKind::Extensions || hit.kind == HitKind::ExtensionsOverflow) pid = L"__flyout:extensions";
                     else if (hit.kind == HitKind::ShieldToggle) pid = L"__flyout:shield";
@@ -3188,6 +3176,7 @@ private:
                 else if (hit.kind == HitKind::Maximize) ShowWindow(m_hwnd, IsZoomed(m_hwnd) ? SW_RESTORE : SW_MAXIMIZE);
                 else if (hit.kind == HitKind::Close) PostMessageW(m_hwnd, WM_CLOSE, 0, 0);
                 else if (hit.kind == HitKind::NewTab && m_tabs) m_tabs->CreateTab(m_config.home_url, true, false);
+                else if (hit.kind == HitKind::SidebarCollapse) ToggleSidebarCollapsed();
                 else if ((hit.kind == HitKind::TabScrollLeft || hit.kind == HitKind::TabScrollRight) && m_tabs) {
                     RECT wrc{}; GetClientRect(m_hwnd, &wrc);
                     const float max_s = m_renderer.MaxTabScrollX(wrc.right - wrc.left, m_tabs.get());
@@ -3207,10 +3196,7 @@ private:
                     POINT anc{static_cast<LONG>(hit.rect.right), static_cast<LONG>(hit.rect.bottom + 4.0f)};
                     ClientToScreen(m_hwnd, &anc);
                     m_tabs->OpenToolbarFlyout(m_hInst, anc.x, anc.y, "bookmarks", m_renderer.Metrics().scale);
-                } else if (hit.kind == HitKind::HistoryBtn && m_tabs) {
-                    POINT anc{static_cast<LONG>(hit.rect.right), static_cast<LONG>(hit.rect.bottom + 4.0f)};
-                    ClientToScreen(m_hwnd, &anc);
-                    m_tabs->OpenToolbarFlyout(m_hInst, anc.x, anc.y, "history", m_renderer.Metrics().scale);
+
                 } else if (hit.kind == HitKind::Downloads && m_tabs) {
                     POINT anc{static_cast<LONG>(hit.rect.right), static_cast<LONG>(hit.rect.bottom + 4.0f)};
                     ClientToScreen(m_hwnd, &anc);
@@ -3220,27 +3206,13 @@ private:
                     POINT anc{static_cast<LONG>(hit.rect.right), static_cast<LONG>(hit.rect.bottom + 4.0f)};
                     ClientToScreen(m_hwnd, &anc);
                     m_tabs->OpenToolbarFlyout(m_hInst, anc.x, anc.y, "extensions", m_renderer.Metrics().scale);
-                } else if (hit.kind == HitKind::Settings && m_tabs) {
-                    m_tabs->OpenOrFocusInternalTab(kSettingsUrlW);
+
                 } else if (hit.kind == HitKind::AppMenu) {
                     m_sounds.Play(UiSoundKind::Click);
                     ShowAppMenuAt(hit.rect);
                 } else if ((hit.kind == HitKind::StartSearch || hit.kind == HitKind::UrlBar) && m_urlEdit) {
                     FocusUrlEdit();
-                } else if (hit.kind == HitKind::StartNavTile && m_tabs) {
-                    switch (hit.index) {
-                        case 0: m_tabs->OpenOrFocusInternalTab(kBookmarksUrlW); break;
-                        case 1: m_tabs->OpenOrFocusInternalTab(kHistoryUrlW); break;
-                        case 2: m_tabs->OpenOrFocusInternalTab(kDownloadsUrlW); break;
-                        case 3: RefreshExtensionsAndMaybeDetect(false); m_tabs->OpenOrFocusInternalTab(kExtensionsUrlW); break;
-                        case 4: m_tabs->OpenOrFocusInternalTab(kSettingsUrlW); break;
-                        case 5: m_tabs->ReopenClosedTab(); break;
-                        case 6: m_tabs->CreateTab(L"https://chromewebstore.google.com/", true, false); break;
-                        case 7: m_tabs->CreateTab(L"https://microsoftedge.microsoft.com/addons/Microsoft-Edge-Extensions-Home", true, false); break;
-                        case 8: m_tabs->OpenOrFocusInternalTab(kSettingsUrlW); StartUpdateCheckAsync(true); break;
-                        case 9: m_tabs->CreateTab(m_config.home_url, true, true); break;
-                        default: break;
-                    }
+
                 } else if (hit.kind == HitKind::StartQuickLink && m_tabs && hit.index >= 0 &&
                            hit.index < static_cast<int>(m_config.quick_links.size())) {
                     m_tabs->NavigateActive(m_config.quick_links[static_cast<size_t>(hit.index)].url);
@@ -3282,14 +3254,6 @@ private:
                 } else if (hit.kind == HitKind::PromptEnable) EnableDetectedAt(0);
                 else if (hit.kind == HitKind::PromptDisable) DisableDetectedAt(0);
                 else if (hit.kind == HitKind::PromptReview && m_tabs) m_tabs->OpenOrFocusInternalTab(kExtensionsUrlW);
-                else if (hit.kind == HitKind::DlPauseResume && m_tabs) m_tabs->ToggleLatestDownloadPause();
-                else if (hit.kind == HitKind::DlOpenFolder && m_tabs) m_tabs->OpenLatestDownloadFolder();
-                else if (hit.kind == HitKind::DlDismiss && m_tabs) {
-                    m_tabs->CancelOrDismissLatestDownload();
-                    m_lastDownloadBarVisible = m_tabs->HasActiveDownloadBar();
-                    LayoutControls();
-                    InvalidateAllChrome();
-                }
                 return 0;
             }
 
@@ -3955,7 +3919,6 @@ private:
     bool m_trackingMouse = false;
     bool m_isFullscreen = false;
     bool m_isMinimized = false;
-    bool m_lastDownloadBarVisible = false;
     bool m_clearingBeforeExit = false;
     bool m_updateBannerDismissed = false;
     bool m_skipAutoUpdate = false;

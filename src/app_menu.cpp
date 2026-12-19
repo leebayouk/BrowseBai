@@ -309,6 +309,7 @@ void AppMenuPopup::EnsureD2D() {
             D2D1_RENDER_TARGET_USAGE_NONE,
             D2D1_FEATURE_LEVEL_DEFAULT);
         if (SUCCEEDED(m_d2dFactory->CreateDCRenderTarget(&props, m_dcTarget.GetAddressOf())) && m_dcTarget) {
+            m_dcTarget->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
             m_dcTarget->CreateSolidColorBrush(D2D1::ColorF(0x121824), m_brBg.GetAddressOf());
             m_dcTarget->CreateSolidColorBrush(D2D1::ColorF(0x2B3548), m_brBorder.GetAddressOf());
             m_dcTarget->CreateSolidColorBrush(D2D1::ColorF(0x1E293B), m_brHover.GetAddressOf());
@@ -489,25 +490,6 @@ void AppMenuPopup::DrawOriginalIcon(IconKind icon, const D2D1_RECT_F& r, ID2D1Br
         case IconKind::SplitPane:
             m_dcTarget->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(cx - 6.2f * s, cy - 5.0f * s, cx + 6.2f * s, cy + 5.0f * s), 2.0f * s, 2.0f * s), brush, lw, st);
             m_dcTarget->DrawLine({cx, cy - 4.6f * s}, {cx, cy + 4.6f * s}, m_brAccent.Get(), lw, st);
-            break;
-
-        case IconKind::TabStack:
-            m_dcTarget->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(cx - 6.0f * s, cy - 4.5f * s, cx + 4.0f * s, cy + 2.5f * s), 2.0f * s, 2.0f * s), brush, lw, st);
-            m_dcTarget->DrawLine({cx - 3.5f * s, cy + 5.0f * s}, {cx + 6.0f * s, cy + 5.0f * s}, m_brAccent.Get(), lw, st);
-            m_dcTarget->DrawLine({cx + 6.0f * s, cy - 1.5f * s}, {cx + 6.0f * s, cy + 5.0f * s}, m_brAccent.Get(), lw, st);
-            break;
-
-        case IconKind::PipWindow:
-            // Main screen frame with popped-out glowing corner mini-player
-            m_dcTarget->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(cx - 6.5f * s, cy - 5.0f * s, cx + 6.5f * s, cy + 5.0f * s), 2.0f * s, 2.0f * s), brush, lw, st);
-            m_dcTarget->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(cx + 0.5f * s, cy, cx + 5.2f * s, cy + 3.6f * s), 1.0f * s, 1.0f * s), m_brAccent.Get());
-            break;
-
-        case IconKind::ViewSource:
-            m_dcTarget->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(cx - 5.0f * s, cy - 5.5f * s, cx + 5.0f * s, cy + 5.5f * s), 1.5f * s, 1.5f * s), brush, lw, st);
-            m_dcTarget->DrawLine({cx - 2.8f * s, cy - 2.0f * s}, {cx + 2.8f * s, cy - 2.0f * s}, brush, lw, st);
-            m_dcTarget->DrawLine({cx - 2.8f * s, cy + 0.8f * s}, {cx + 2.8f * s, cy + 0.8f * s}, m_brAccent.Get(), lw, st);
-            m_dcTarget->DrawLine({cx - 2.8f * s, cy + 3.4f * s}, {cx + 1.0f * s, cy + 3.4f * s}, brush, lw, st);
             break;
 
         case IconKind::SettingsGear: {

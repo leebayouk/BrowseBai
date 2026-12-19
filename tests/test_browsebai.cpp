@@ -1234,9 +1234,9 @@ int main() {
     // 104. v2.5.0: Version string bumped to 2.5.0 in UiPageSnapshot & Settings page
     {
         UiPageSnapshot s250;
-        assert(s250.app_version == "2.5.2");
+        assert(s250.app_version == "2.6.0");
         const std::string j250 = SerializeSnapshotJson(s250);
-        assert(j250.find("\"app_version\":\"2.5.2\"") != std::string::npos);
+        assert(j250.find("\"app_version\":\"2.6.0\"") != std::string::npos);
     }
 
     // 106. v2.5.0: All 6 toolbar flyouts still emit clean escJsAttr & render()
@@ -1294,6 +1294,58 @@ int main() {
         assert(me252.find("sleep_trim_ram") == std::string::npos);
     }
 
-    std::cout << "All BrowseBai v2.5.2 pure-logic tests passed (106 suites).\n";
+    
+    // 111. v2.6.0: Standard horizontal chrome height parity (34 + 38 = 72px at 100%, 90px at 125%, 108px at 150%)
+    {
+        for (float sc : {1.0f, 1.25f, 1.5f}) {
+            ChromeLayoutInput in;
+            in.width = 1280; in.height = 800; in.scale = sc;
+            in.vertical_tabs_enabled = false;
+            in.compact_mode = false;
+            const auto r = ComputeChromeLayout(in);
+            assert(r.tab_bar_h == static_cast<int>(std::lround(34.0f * sc)));
+            assert(r.nav_bar_h == static_cast<int>(std::lround(38.0f * sc)));
+            assert(r.top_total_h == r.tab_bar_h + r.nav_bar_h);
+            assert(r.rail_top_y == r.top_total_h);
+        }
+    }
+
+    // 112. v2.6.0: Compact horizontal & vertical chrome heights stay strictly aligned with viewport.top
+    {
+        ChromeLayoutInput h_cmp;
+        h_cmp.width = 1280; h_cmp.height = 800; h_cmp.scale = 1.0f;
+        h_cmp.compact_mode = true;
+        const auto hr = ComputeChromeLayout(h_cmp);
+        assert(hr.tab_bar_h == 30 && hr.nav_bar_h == 34 && hr.top_total_h == 64);
+        assert(hr.viewport.top == 64.0f);
+
+        ChromeLayoutInput v_cmp = h_cmp;
+        v_cmp.vertical_tabs_enabled = true;
+        v_cmp.sidebar_width_px = 196;
+        const auto vr = ComputeChromeLayout(v_cmp);
+        assert(vr.tab_bar_h == 0 && vr.nav_bar_h == 36 && vr.rail_top_y == 36);
+        assert(vr.viewport.top == 36.0f && vr.viewport.left == 196.0f);
+    }
+
+    // 113. v2.6.0: Popup toggle bounce suppression handles exact boundary timestamps and clock safety
+    {
+        assert(!ShouldSuppressPopupReopen(0, 0, 260));
+        assert(ShouldSuppressPopupReopen(5000, 4740, 260));
+        assert(!ShouldSuppressPopupReopen(5001, 4740, 260));
+        assert(ShouldSuppressPopupReopen(5000, 4820, 180));
+        assert(!ShouldSuppressPopupReopen(5001, 4820, 180));
+    }
+
+    // 114. v2.6.0: Download icon progress fraction never returns NaN or out-of-range values
+    {
+        for (int64_t r : {-10LL, 0LL, 1LL, 250LL, 1000LL, 5000LL}) {
+            for (int64_t t : {-5LL, 0LL, 1000LL}) {
+                const float f = ComputeDownloadProgressFraction(r, t, false);
+                assert(std::isfinite(f) && f >= 0.0f && f <= 1.0f);
+            }
+        }
+    }
+
+    std::cout << "All BrowseBai v2.6.0 pure-logic tests passed (110 suites).\n";
     return 0;
 }

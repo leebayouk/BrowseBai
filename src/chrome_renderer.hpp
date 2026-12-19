@@ -1,9 +1,7 @@
 #pragma once
 
 #include <windows.h>
-#include <d2d1_1.h>
-#include <d3d11.h>
-#include <dxgi1_2.h>
+#include <d2d1.h>
 #include <dwrite.h>
 #include <wrl/client.h>
 
@@ -40,10 +38,8 @@ enum class HitKind {
     ShieldToggle,
     ZoomReset,
     Bookmark,
-    HistoryBtn,
     Downloads,
     Extensions,
-    Settings,
     AppMenu,
     PinnedExtension,
     ExtensionsOverflow,
@@ -57,15 +53,11 @@ enum class HitKind {
     BookmarkBarItem,
     SplitDivider,
     StartSearch,
-    StartNavTile,
     StartQuickLink,
     StartAddQuickLink,
     PromptEnable,
     PromptDisable,
     PromptReview,
-    DlPauseResume,
-    DlOpenFolder,
-    DlDismiss,
 };
 
 struct PinnedExtBadge {
@@ -96,7 +88,6 @@ struct ChromeLayoutMetrics {
     int update_bar_h = 40;
     int perm_bar_h = 36;
     int prompt_bar_h = 36;
-    int download_bar_h = 38;
     int win_btn_w = 46;
     int tab_max_w = 220;
     int tab_min_w = 104;
@@ -125,7 +116,6 @@ struct ChromeRenderState {
     int update_percent = 0;
     bool has_perm_banner = false;
     bool has_prompt_bar = false;
-    bool has_download_bar = false;
     bool update_available = false;
     bool active_bookmarked = false;
     bool show_zoom_pill = false;
@@ -201,13 +191,6 @@ public:
                              bool has_perm, bool has_prompt,
                              bool vertical_tabs = false, bool compact_mode = false) const;
     ChromeLayoutResult ComputeLayout(const ChromeRenderState& state, int edit_h_px = 20) const;
-    int BookmarksBarTopY() const { return m_metrics.chrome_h; }
-    int UpdateBarTopY(bool show_bm) const;
-    int PermBarTopY(bool show_bm, bool has_update) const;
-    int PromptBarTopY(bool show_bm, bool has_update, bool has_perm) const;
-    int RightToolbarWidth(bool show_zoom_pill, bool show_media_pill, size_t pinned_ext_count) const;
-    int UrlEditLeftInset(int blocked_count) const;
-    int BottomChromeHeight(bool is_fullscreen, bool has_download_bar, bool compact_mode = false) const;
     int LeftChromeWidth(bool is_fullscreen, bool vertical_tabs, bool sidebar_collapsed, bool compact_mode = false) const;
     int EffectiveLeftChromeWidth(const ChromeRenderState& state) const;
     float MaxVerticalTabScrollY(int avail_h, const TabManager* tabs) const;
@@ -238,7 +221,6 @@ private:
     IDWriteTextLayout* GetOrCreateTextLayout(const std::wstring& text, IDWriteTextFormat* fmt, float max_w, float max_h);
     void DrawSecurityIcon(UrlSecurityKind sec, const D2D1_RECT_F& r);
     void DrawShieldBadge(const D2D1_RECT_F& r, bool enabled, int blocked_count, bool hovered);
-    void DrawStartTileIcon(int tile_idx, const D2D1_RECT_F& r, ID2D1Brush* brush);
     ID2D1Bitmap* GetOrUploadFavicon(int tab_id, const TabFavicon& fav);
     ID2D1Bitmap* GetOrUploadExtIcon(const PinnedExtBadge& badge);
     ID2D1Bitmap* GetOrUploadQuickLinkIcon(const QuickLinkIconBadge& badge);
@@ -247,19 +229,10 @@ private:
 
     ChromeLayoutMetrics m_metrics{};
     OffscreenStrip m_topStrip;
-    OffscreenStrip m_botStrip;
     OffscreenStrip m_startStrip;
     OffscreenStrip m_leftStrip;
 
     Microsoft::WRL::ComPtr<ID2D1Factory> m_d2dFactory;
-    Microsoft::WRL::ComPtr<ID2D1Factory1> m_d2dFactory1;
-    Microsoft::WRL::ComPtr<ID3D11Device> m_d3dDevice;
-    Microsoft::WRL::ComPtr<ID2D1Device> m_d2dDevice;
-    Microsoft::WRL::ComPtr<ID2D1DeviceContext> m_d2dCtx;
-    Microsoft::WRL::ComPtr<IDXGISwapChain1> m_swapChain;
-    Microsoft::WRL::ComPtr<ID2D1Bitmap1> m_swapBitmap;
-    UINT m_swapW = 0;
-    UINT m_swapH = 0;
     HWND m_hwnd = nullptr;
     Microsoft::WRL::ComPtr<ID2D1RenderTarget> m_rt;
     Microsoft::WRL::ComPtr<ID2D1HwndRenderTarget> m_hwndTarget;
@@ -298,6 +271,9 @@ private:
     Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> m_brUpdateBg;
     Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> m_brDynamic;
     Microsoft::WRL::ComPtr<ID2D1RadialGradientBrush> m_brStartGlow;
+    Microsoft::WRL::ComPtr<ID2D1LinearGradientBrush> m_brFadeActive;
+    Microsoft::WRL::ComPtr<ID2D1LinearGradientBrush> m_brFadeHover;
+    Microsoft::WRL::ComPtr<ID2D1LinearGradientBrush> m_brFadeIdle;
     std::string m_lastStartBgPreset;
 
     std::unordered_map<int, CachedFaviconBitmap> m_faviconCache;
@@ -316,8 +292,7 @@ private:
     std::unordered_map<std::wstring, CachedTextLayout> m_textLayoutCache;
     uint64_t m_layoutUseSeq = 0;
     void EnsureBrandFormat();
-    void DrawTabFadeMask(const D2D1_RECT_F& fade_rc, uint32_t bg_rgb);
-    bool BindSwapChainTarget();
+    void DrawTabFadeMask(const D2D1_RECT_F& fade_rc, bool active, bool hovered);
     HitKind m_lastHoverKind = HitKind::None;
     int m_lastHoverIdx = -1;
     float m_hoverAlpha = 0.0f;

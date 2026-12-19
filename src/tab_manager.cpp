@@ -3250,18 +3250,6 @@ void TabManager::DismissDownloadById(int dl_id) {
     PushSnapshotToInternalTabs();
 }
 
-void TabManager::ToggleLatestDownloadPause() {
-    if (!m_downloads.empty()) ToggleDownloadPauseById(m_downloads.back()->id);
-}
-
-void TabManager::CancelOrDismissLatestDownload() {
-    if (!m_downloads.empty()) DismissDownloadById(m_downloads.back()->id);
-}
-
-void TabManager::OpenLatestDownloadFolder() {
-    if (!m_downloads.empty()) OpenDownloadFolderById(m_downloads.back()->id);
-}
-
 void TabManager::SaveSessionTabs() {
     m_config.session_tabs.clear();
     if (!m_config.restore_session) return;

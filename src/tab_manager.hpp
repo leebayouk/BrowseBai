@@ -166,7 +166,6 @@ public:
     void EnsureEnvironmentInitialized();
     void SyncAdShieldFilters();
     bool IsActiveTabNativeStart() const;
-    bool HasWarmPooledController() const { return m_pooledCtrl != nullptr; }
 
     // Audio, Pinning & Tab Actions
     void ToggleTabMute(int index);
@@ -241,10 +240,6 @@ public:
     void OpenDownloadFileById(int dl_id);
     void OpenDownloadFolderById(int dl_id);
     void DismissDownloadById(int dl_id);
-    void ToggleLatestDownloadPause();
-    void CancelOrDismissLatestDownload();
-    void OpenLatestDownloadFolder();
-    bool HasActiveDownloadBar() const { return false; }
 
     // Session & Privacy
     void SaveSessionTabs();
