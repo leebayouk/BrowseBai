@@ -21,6 +21,7 @@
 #include "app_menu.hpp"
 #include "ui_popups.hpp"
 #include "ui_sounds.hpp"
+#include "runtime_check.hpp"
 #include "chrome_renderer.hpp"
 #include "config.hpp"
 #include "core_logic.hpp"
@@ -148,6 +149,7 @@ constexpr UINT_PTR kConfigSaveTimerId = 4;
 constexpr UINT_PTR kSuggestTimerId = 5;
 constexpr int kUrlEditId = 2001;
 constexpr int kFindEditId = 2002;
+constexpr int kVertFilterEditId = 2004;
 constexpr int kQlTitleEditId = 2006;
 constexpr int kQlUrlEditId = 2007;
 constexpr int kQlSaveBtnId = 2008;
@@ -264,6 +266,30 @@ std::filesystem::path BrowseOpenHtml(HWND owner) {
     return result;
 }
 
+std::filesystem::path BrowseOpenImage(HWND owner) {
+    ComPtr<IFileOpenDialog> dlg;
+    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg))) || !dlg) {
+        return {};
+    }
+    DWORD opts = 0;
+    dlg->GetOptions(&opts);
+    dlg->SetOptions(opts | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST);
+    dlg->SetTitle(L"Select Start Page Wallpaper Image");
+    static constexpr COMDLG_FILTERSPEC kFilters[] = {
+        {L"Images (*.png;*.jpg;*.jpeg;*.webp;*.bmp)", L"*.png;*.jpg;*.jpeg;*.webp;*.bmp"},
+        {L"All Files (*.*)", L"*.*"},
+    };
+    dlg->SetFileTypes(2, kFilters);
+    if (FAILED(dlg->Show(owner))) return {};
+    ComPtr<IShellItem> item;
+    if (FAILED(dlg->GetResult(&item)) || !item) return {};
+    PWSTR path_raw = nullptr;
+    if (FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &path_raw)) || !path_raw) return {};
+    std::filesystem::path result(path_raw);
+    CoTaskMemFree(path_raw);
+    return result;
+}
+
 
 void SetHostEcoQoS(bool enable) {
     PROCESS_POWER_THROTTLING_STATE pts{};
@@ -340,6 +366,8 @@ public:
 
         m_renderer.Initialize(m_hwnd, m_dpi);
         m_sounds.SetEnabled(m_config.ui_sounds_enabled);
+        m_runtimeReport = ScanPcRuntimeDependencies();
+        m_sidebarAnimW = static_cast<float>(m_renderer.LeftChromeWidth(false, m_config.vertical_tabs_enabled, m_config.sidebar_collapsed));
         ApplyAccentColor();
         CreateChildControls();
         CreateTooltipControl();
@@ -838,8 +866,10 @@ private:
 
     void ToggleVerticalTabs() {
         m_config.vertical_tabs_enabled = !m_config.vertical_tabs_enabled;
+        if (!m_config.vertical_tabs_enabled) ClearVertTabFilter();
         m_sounds.Play(UiSoundKind::Click);
         ScheduleConfigSave();
+        StartTabAnimTimer();
         LayoutControls();
         InvalidateAllChrome();
         if (m_tabs) m_tabs->PushSnapshotToInternalTabs();
@@ -847,10 +877,30 @@ private:
 
     void ToggleSidebarCollapsed() {
         m_config.sidebar_collapsed = !m_config.sidebar_collapsed;
+        if (m_config.sidebar_collapsed) ClearVertTabFilter();
         m_sounds.Play(UiSoundKind::Click);
         ScheduleConfigSave();
+        StartTabAnimTimer();
         LayoutControls();
         InvalidateAllChrome();
+    }
+
+    void ClearVertTabFilter() {
+        m_vertTabFilter.clear();
+        if (m_vertFilterEdit) SetWindowTextW(m_vertFilterEdit, L"");
+    }
+
+    void ActivateFirstFilteredTab() {
+        if (!m_tabs) return;
+        const std::string q = WideToUtf8(m_vertTabFilter);
+        for (int i = 0; i < static_cast<int>(m_tabs->Tabs().size()); ++i) {
+            const auto& tab = m_tabs->Tabs()[static_cast<size_t>(i)];
+            if (tab && MatchesTabFilter(WideToUtf8(tab->title), WideToUtf8(tab->url), q)) {
+                m_tabs->ActivateTab(i);
+                SetFocus(m_hwnd);
+                return;
+            }
+        }
     }
 
     void SwitchWorkspace(const std::string& target_raw) {
@@ -1054,6 +1104,19 @@ private:
             case AppMenuCommand::ToggleMuteAll:
                 m_tabs->ToggleMuteAllAudibleTabs();
                 break;
+            case AppMenuCommand::CheckDependencies:
+                m_runtimeReport = ScanPcRuntimeDependencies();
+                if (m_runtimeReport.all_ok) {
+                    m_bannerNotice = L"PC Runtime Check passed: all required files (WebView2 Evergreen, VC++ x64, Direct2D) are installed.";
+                    m_tabs->OpenOrFocusInternalTab(kSettingsUrlW);
+                } else {
+                    std::wstring msg;
+                    PromptAndInstallMissingRuntimes(m_runtimeReport, m_hwnd, msg);
+                    m_runtimeReport = ScanPcRuntimeDependencies();
+                    m_bannerNotice = msg;
+                }
+                m_tabs->PushSnapshotToInternalTabs();
+                break;
             case AppMenuCommand::CheckUpdates:
                 m_tabs->OpenOrFocusInternalTab(kSettingsUrlW);
                 StartUpdateCheckAsync(true);
@@ -1204,6 +1267,16 @@ private:
         m_origFindProc = reinterpret_cast<WNDPROC>(
             SetWindowLongPtrW(m_findEdit, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(FindEditProc)));
 
+        m_vertFilterEdit = CreateWindowExW(
+            0, L"EDIT", L"",
+            WS_CHILD | ES_AUTOHSCROLL,
+            0, 0, 160, 20,
+            m_hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kVertFilterEditId)), m_hInst, nullptr);
+        SendMessageW(m_vertFilterEdit, WM_SETFONT, reinterpret_cast<WPARAM>(m_editFont), TRUE);
+        SetWindowLongPtrW(m_vertFilterEdit, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
+        m_origVertFilterProc = reinterpret_cast<WNDPROC>(
+            SetWindowLongPtrW(m_vertFilterEdit, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(VertFilterEditProc)));
+
         // Floating autocomplete dropdown popup above WebView2
 
     }
@@ -1216,6 +1289,7 @@ private:
                                  CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
         if (m_urlEdit) SendMessageW(m_urlEdit, WM_SETFONT, reinterpret_cast<WPARAM>(m_editFont), TRUE);
         if (m_findEdit) SendMessageW(m_findEdit, WM_SETFONT, reinterpret_cast<WPARAM>(m_editFont), TRUE);
+        if (m_vertFilterEdit) SendMessageW(m_vertFilterEdit, WM_SETFONT, reinterpret_cast<WPARAM>(m_editFont), TRUE);
     }
 
     void CreateTooltipControl() {
@@ -1394,6 +1468,8 @@ private:
         s.accent_color = m_config.accent_color;
         s.memory_mode = NormalizeMemoryMode(m_config.memory_mode);
         s.start_bg_preset = NormalizeStartBgPreset(m_config.start_bg_preset);
+        s.start_wallpaper_path = WideToUtf8(m_config.start_wallpaper_path);
+        s.runtime_deps = m_runtimeReport.items;
         s.active_workspace = NormalizeWorkspaceName(m_config.active_workspace);
         for (const auto& wn : DefaultWorkspaceNames()) {
             int cnt = 0;
@@ -1934,10 +2010,59 @@ private:
             return;
         }
         if (action == "check_update") { StartUpdateCheckAsync(true); return; }
+        if (action == "pick_start_wallpaper") {
+            const auto img = BrowseOpenImage(m_hwnd);
+            if (!img.empty()) {
+                m_config.start_wallpaper_path = img.wstring();
+                m_sounds.Play(UiSoundKind::Notify);
+                m_bannerNotice = L"Start Page wallpaper updated: " + img.filename().wstring();
+                ScheduleConfigSave();
+                InvalidateAllChrome();
+                m_tabs->PushSnapshotToInternalTabs();
+            }
+            return;
+        }
+        if (action == "clear_start_wallpaper") {
+            m_config.start_wallpaper_path.clear();
+            m_sounds.Play(UiSoundKind::Click);
+            m_bannerNotice = L"Cleared custom Start Page wallpaper.";
+            ScheduleConfigSave();
+            InvalidateAllChrome();
+            m_tabs->PushSnapshotToInternalTabs();
+            return;
+        }
+        if (action == "rescan_runtime_deps") {
+            m_runtimeReport = ScanPcRuntimeDependencies();
+            m_sounds.Play(UiSoundKind::Click);
+            m_bannerNotice = m_runtimeReport.all_ok
+                ? L"PC scan complete: all required runtime files are installed."
+                : (L"PC scan found " + std::to_wstring(m_runtimeReport.missing_count) + L" missing runtime file(s).");
+            m_tabs->PushSnapshotToInternalTabs();
+            return;
+        }
+        if (action == "install_missing_deps") {
+            m_runtimeReport = ScanPcRuntimeDependencies();
+            std::wstring msg;
+            PromptAndInstallMissingRuntimes(m_runtimeReport, m_hwnd, msg);
+            m_runtimeReport = ScanPcRuntimeDependencies();
+            m_bannerNotice = msg;
+            m_tabs->PushSnapshotToInternalTabs();
+            return;
+        }
+        if (action == "install_runtime_dep") {
+            std::wstring msg;
+            InstallRuntimeDependencyById(value, m_hwnd, msg);
+            m_runtimeReport = ScanPcRuntimeDependencies();
+            m_bannerNotice = msg;
+            m_tabs->PushSnapshotToInternalTabs();
+            return;
+        }
         if (action == "toggle_vertical_tabs") {
             m_config.vertical_tabs_enabled = (value == "1" || value == "true");
+            if (!m_config.vertical_tabs_enabled) ClearVertTabFilter();
             m_sounds.Play(UiSoundKind::Click);
             ScheduleConfigSave();
+            StartTabAnimTimer();
             LayoutControls();
             InvalidateAllChrome();
             m_tabs->PushSnapshotToInternalTabs();
@@ -2332,6 +2457,7 @@ private:
 
             if (m_urlEdit) ShowWindow(m_urlEdit, SW_HIDE);
             if (m_findEdit) ShowWindow(m_findEdit, SW_HIDE);
+            if (m_vertFilterEdit) ShowWindow(m_vertFilterEdit, SW_HIDE);
 
             DWORD corner = 1 /*DWMWCP_DONOTROUND*/;
             DwmSetWindowAttribute(m_hwnd, 33, &corner, sizeof(corner));
@@ -2436,7 +2562,21 @@ private:
 
         const int top_h = m_renderer.TopChromeTotalHeight(false, m_config.show_bookmarks_bar, HasUpdateBanner(), HasPermissionBanner(), HasExtensionPromptBar(), m_findVisible);
         const int bot_h = m_renderer.BottomChromeHeight(false, m_tabs && m_tabs->HasActiveDownloadBar());
-        const int left_w = m_renderer.LeftChromeWidth(false, m_config.vertical_tabs_enabled, m_config.sidebar_collapsed);
+        const int left_w = static_cast<int>(std::lround(m_sidebarAnimW));
+        if (m_vertFilterEdit) {
+            const bool show_vf = m_config.vertical_tabs_enabled && !m_config.sidebar_collapsed &&
+                                 left_w >= static_cast<int>(std::lround(140.0f * s));
+            if (show_vf) {
+                const int vf_x = static_cast<int>(std::lround(14.0f * s));
+                const int vf_y = top_h + static_cast<int>(std::lround(45.0f * s));
+                const int vf_w = std::max<int>(40, left_w - static_cast<int>(std::lround(28.0f * s)));
+                const int vf_h = static_cast<int>(std::lround(20.0f * s));
+                MoveWindow(m_vertFilterEdit, vf_x, vf_y, vf_w, vf_h, TRUE);
+                if (!IsWindowVisible(m_vertFilterEdit)) ShowWindow(m_vertFilterEdit, SW_SHOW);
+            } else if (IsWindowVisible(m_vertFilterEdit)) {
+                ShowWindow(m_vertFilterEdit, SW_HIDE);
+            }
+        }
         if (m_tabs) {
             RECT vp{left_w, top_h, std::max<int>(left_w + 1, w), std::max<int>(top_h + 1, h - bot_h)};
             m_tabs->ResizeViewport(vp);
@@ -3051,6 +3191,17 @@ private:
                     if (code == EN_CHANGE) UpdateAutocomplete();
                     else if (code == EN_SETFOCUS) InvalidateAllChrome();
                     else if (code == EN_KILLFOCUS) { HideAutocomplete(); InvalidateAllChrome(); }
+                } else if (cid == kVertFilterEditId) {
+                    if (code == EN_CHANGE && m_vertFilterEdit) {
+                        wchar_t buf[256]{};
+                        GetWindowTextW(m_vertFilterEdit, buf, 256);
+                        m_vertTabFilter = buf;
+                        m_vertTabScrollY = 0.0f;
+                        m_renderer.RebuildHitRegions(BuildRenderState());
+                        InvalidateAllChrome();
+                    } else if (code == EN_SETFOCUS || code == EN_KILLFOCUS) {
+                        InvalidateAllChrome();
+                    }
                 }
                 return 0;
             }
@@ -3111,7 +3262,16 @@ private:
                     const double now_s = QueryNowSec();
                     const float dt = static_cast<float>(std::clamp(now_s - m_lastTabAnimSec, 0.004, 0.05));
                     m_lastTabAnimSec = now_s;
-                    if (!m_renderer.StepTabAnimations(BuildRenderState(), dt)) {
+                    const float target_sw = static_cast<float>(m_renderer.LeftChromeWidth(m_isFullscreen, m_config.vertical_tabs_enabled, m_config.sidebar_collapsed));
+                    bool sidebar_moving = false;
+                    const float prev_sw = m_sidebarAnimW;
+                    m_sidebarAnimW = StepSidebarAnimWidth(m_sidebarAnimW, target_sw, dt, sidebar_moving);
+                    const bool sw_changed = (std::abs(m_sidebarAnimW - prev_sw) > 0.25f);
+                    if (sw_changed) {
+                        LayoutControls();
+                    }
+                    const bool tabs_moving = m_renderer.StepTabAnimations(BuildRenderState(), dt);
+                    if (!tabs_moving && !sidebar_moving) {
                         KillTimer(m_hwnd, kTabAnimTimerId);
                         m_tabAnimActive = false;
                     }
@@ -3641,6 +3801,34 @@ private:
         return CallWindowProcW(self->m_origFindProc, hwnd, msg, wp, lp);
     }
 
+    static LRESULT CALLBACK VertFilterEditProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+        auto* self = reinterpret_cast<BrowserWindow*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+        if (!self) return DefWindowProcW(hwnd, msg, wp, lp);
+        if (msg == WM_CHAR) {
+            if (wp == VK_RETURN || wp == VK_ESCAPE || wp == VK_TAB || wp == 1) {
+                return 0;
+            }
+        }
+        if (msg == WM_KEYDOWN) {
+            if (wp == VK_RETURN) {
+                self->ActivateFirstFilteredTab();
+                return 0;
+            }
+            if (wp == VK_ESCAPE) {
+                self->ClearVertTabFilter();
+                self->m_renderer.RebuildHitRegions(self->BuildRenderState());
+                self->InvalidateAllChrome();
+                SetFocus(self->m_hwnd);
+                return 0;
+            }
+            if (wp == 'A' && (GetKeyState(VK_CONTROL) & 0x8000)) {
+                SendMessageW(hwnd, EM_SETSEL, 0, -1);
+                return 0;
+            }
+        }
+        return CallWindowProcW(self->m_origVertFilterProc, hwnd, msg, wp, lp);
+    }
+
     static LRESULT CALLBACK StaticWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         BrowserWindow* self = nullptr;
         if (msg == WM_NCCREATE) {
@@ -3658,6 +3846,7 @@ private:
     HWND m_hwnd = nullptr;
     HWND m_urlEdit = nullptr;
     HWND m_findEdit = nullptr;
+    HWND m_vertFilterEdit = nullptr;
     HWND m_tooltip = nullptr;
     HWND m_hoverPreview = nullptr;
     HWND m_qlAddWnd = nullptr;
@@ -3666,6 +3855,7 @@ private:
     WNDPROC m_origQlEditProc = nullptr;
     WNDPROC m_origEditProc = nullptr;
     WNDPROC m_origFindProc = nullptr;
+    WNDPROC m_origVertFilterProc = nullptr;
     HBRUSH m_editBgBrush = nullptr;
     HBRUSH m_hoverBgBrush = nullptr;
     HFONT m_editFont = nullptr;
@@ -3703,6 +3893,9 @@ private:
     float m_dragStartX = 0.0f;
     float m_tabScrollX = 0.0f;
     float m_vertTabScrollY = 0.0f;
+    float m_sidebarAnimW = 0.0f;
+    std::wstring m_vertTabFilter;
+    RuntimeScanReport m_runtimeReport;
     NavProgressState m_navAnim{};
     double m_lastLoadAnimSec = 0.0;
     double m_lastTabAnimSec = 0.0;
@@ -3812,6 +4005,13 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmd_line, int) {
     }
 
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    {
+        const auto startup_scan = browsebai::ScanPcRuntimeDependencies();
+        if (startup_scan.missing_critical_count > 0) {
+            std::wstring rt_msg;
+            browsebai::PromptAndInstallMissingRuntimes(startup_scan, nullptr, rt_msg);
+        }
+    }
     browsebai::BrowserWindow app;
     int code = 0;
     if (app.Create(hInst, startup_url, skip_auto_update)) {

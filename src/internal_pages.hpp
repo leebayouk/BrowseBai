@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime_check.hpp"
+
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -61,13 +63,15 @@ struct UiDownloadEntry {
 };
 
 struct UiPageSnapshot {
-    std::string app_version = "2.0.1";
+    std::string app_version = "2.0.2";
     std::string search_engine = "google";
     std::string accent_color = "cyan";
     std::string memory_mode = "balanced";
     std::string start_bg_preset = "slate";
+    std::string start_wallpaper_path;
     std::string active_workspace = "Daily";
     std::vector<std::pair<std::string, int>> workspace_counts;
+    std::vector<RuntimeDependencyItem> runtime_deps;
     uint64_t idle_suspend_minutes = 10;
     uint64_t hard_discard_minutes = 30;
     int tracking_prevention_level = 2;

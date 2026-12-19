@@ -276,4 +276,16 @@ bool ShouldHandoffDownloadToIdm(std::string_view filename, std::string_view url,
                                 int64_t total_bytes, int min_size_mb,
                                 std::string_view allowed_exts_csv);
 
+
+struct CoverCropRect {
+    float sx = 0.0f;
+    float sy = 0.0f;
+    float sw = 1.0f;
+    float sh = 1.0f;
+};
+
+bool MatchesTabFilter(std::string_view title, std::string_view url, std::string_view query);
+CoverCropRect ComputeCoverCropRect(float img_w, float img_h, float dest_w, float dest_h);
+float StepSidebarAnimWidth(float current_w, float target_w, float dt_sec, bool& moving_out);
+
 } // namespace browsebai

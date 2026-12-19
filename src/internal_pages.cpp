@@ -280,6 +280,7 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
       << "<div class='row'><div><div class='row-title'>Vertical Tabs Sidebar (Ctrl+Shift+Y)</div><div class='row-desc'>Move tabs into a collapsible frosted left sidebar rail</div></div>"
       << "<label class='switch'><input id='chk-vtabs' type='checkbox' onchange=\"send('toggle_vertical_tabs',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
       << "<div class='row'><div><div class='row-title'>Start Page Background</div><div class='row-desc'>Custom frosted backdrop and ambient radial glow for the Native Start Page</div></div><div id='startbg-pills' class='pills'></div></div>"
+      << "<div class='row'><div><div class='row-title'>Start Page Custom Wallpaper</div><div class='row-desc' id='wp-desc'>None (using frosted color preset)</div></div><div class='actions'><button class='btn primary' onclick=\"send('pick_start_wallpaper')\">Choose Image...</button><button class='btn' id='btn-clear-wp' onclick=\"send('clear_start_wallpaper')\">Clear</button></div></div>"
       << "<div class='row'><div><div class='row-title'>Tab Workspaces (Ctrl+Shift+W)</div><div class='row-desc'>Instantly swap saved tab groups without heavy multi-profile RAM overhead</div></div><div id='ws-pills' class='pills'></div></div>"
       << "<div class='row'><div><div class='row-title'>Auto-Detect Extensions on Startup</div><div class='row-desc'>Scan BrowseBai and local Chrome/Edge/Brave folders and prompt to enable or disable</div></div>"
       << "<label class='switch'><input id='chk-autodetect' type='checkbox' onchange=\"send('toggle_autodetect',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
@@ -318,6 +319,10 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
       << "<div id='whitelist-list'></div></div>"
       << "</section>"
       << "<section class='card'><h2>Site Permissions</h2><div id='perm-list'></div></section>"
+      << "<section class='card'><h2>PC Runtime &amp; Dependency Health</h2>"
+      << "<div class='row'><div><div class='row-title'>Required Windows Files</div><div class='row-desc' id='rt-summary'>Scans WebView2 Evergreen, VC++ x64, Direct2D, and system DLLs</div></div>"
+      << "<div class='actions'><button class='btn' onclick=\"send('rescan_runtime_deps')\">Re-Scan PC</button><button id='btn-install-missing-rt' class='btn primary' style='display:none' onclick=\"send('install_missing_deps')\">Install Missing</button></div></div>"
+      << "<div id='rt-dep-list' style='margin-top:8px'></div></section>"
       << "<section class='card'><h2>Updates &amp; About</h2>"
       << "<div class='row'><div><div class='row-title'>Auto-Update on Every Launch</div><div class='row-desc'>Automatically checks GitHub Releases on launch, downloads with a live progress bar, verifies SHA-256, and restarts</div></div>"
       << "<label class='switch'><input id='chk-autoupd' type='checkbox' onchange=\"send('toggle_autoupdate',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
@@ -362,6 +367,19 @@ function render(){
   const sndEl=document.getElementById('chk-sounds'); if(sndEl) sndEl.checked=!!STATE.ui_sounds_enabled;
   const vtEl=document.getElementById('chk-vtabs'); if(vtEl) vtEl.checked=!!STATE.vertical_tabs_enabled;
   const bgEl=document.getElementById('startbg-pills'); if(bgEl) bgEl.innerHTML=START_BGS.map(([id,lbl])=>`<button class="pill ${(STATE.start_bg_preset||'slate')===id?'active':''}" onclick="send('set_start_bg','${id}')">${lbl}</button>`).join('');
+  const wpDesc=document.getElementById('wp-desc');
+  const wpClear=document.getElementById('btn-clear-wp');
+  if(wpDesc){const wp=STATE.start_wallpaper_path||''; wpDesc.textContent=wp?('Active: '+wp.split(/[\\/]/).pop()):'None (using frosted color preset)'; if(wpClear) wpClear.style.display=wp?'inline-block':'none';}
+  const rtList=document.getElementById('rt-dep-list');
+  const rtSum=document.getElementById('rt-summary');
+  const rtBtn=document.getElementById('btn-install-missing-rt');
+  if(rtList){
+    const deps=STATE.runtime_deps||[];
+    const miss=deps.filter(d=>!d.installed);
+    if(rtSum) rtSum.textContent=miss.length?(miss.length+' missing file(s) detected on this PC'):('All '+deps.length+' required PC runtime files verified');
+    if(rtBtn) rtBtn.style.display=miss.length?'inline-block':'none';
+    rtList.innerHTML=deps.map(d=>`<div class='row' style='padding:8px 0'><div><div class='row-title'>${esc(d.name)} <span class='badge ${d.installed?'ok':'warn'}'>${d.installed?'Installed':'Missing'}</span></div><div class='row-desc'>${esc(d.detail)}</div></div>${(!d.installed&&d.can_install)?`<button class='btn primary' onclick="send('install_runtime_dep','${esc(d.id)}')">Install</button>`:''}</div>`).join('');
+  }
   const wsCounts=STATE.workspace_counts||{};
   const wsEl=document.getElementById('ws-pills'); if(wsEl) wsEl.innerHTML=WORKSPACES.map(w=>{const c=wsCounts[w]||0;return `<button class="pill ${(STATE.active_workspace||'Daily')===w?'active':''}" onclick="send('switch_workspace','${w}')">${w}${c>0?' ('+c+')':''}</button>`;}).join('');
   const iszEl=document.getElementById('idm-size-pills'); if(iszEl) iszEl.innerHTML=IDM_SIZES.map(([mb,lbl])=>`<button class="pill ${(STATE.idm_min_size_mb??5)===mb?'active':''}" onclick="send('set_idm_min_mb','${mb}')">${lbl}</button>`).join('');
@@ -571,6 +589,7 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
     j.append(",\"accent_color\":"); append_str(snap.accent_color);
     j.append(",\"memory_mode\":"); append_str(snap.memory_mode);
     j.append(",\"start_bg_preset\":"); append_str(snap.start_bg_preset);
+    j.append(",\"start_wallpaper_path\":"); append_str(snap.start_wallpaper_path);
     j.append(",\"active_workspace\":"); append_str(snap.active_workspace);
     j.append(",\"workspace_counts\":{");
     for (size_t i = 0; i < snap.workspace_counts.size(); ++i) {
@@ -580,6 +599,19 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
         j.append(std::to_string(snap.workspace_counts[i].second));
     }
     j.push_back('}');
+    j.append(",\"runtime_deps\":[");
+    for (size_t i = 0; i < snap.runtime_deps.size(); ++i) {
+        if (i) j.push_back(',');
+        const auto& d = snap.runtime_deps[i];
+        j.append("{\"id\":"); append_str(d.id);
+        j.append(",\"name\":"); append_str(d.name);
+        j.append(",\"detail\":"); append_str(d.detail);
+        j.append(",\"installed\":"); append_bool(d.installed);
+        j.append(",\"critical\":"); append_bool(d.critical);
+        j.append(",\"can_install\":"); append_bool(!d.installer_url.empty() || d.id == "webview2_loader");
+        j.push_back('}');
+    }
+    j.push_back(']');
     j.append(",\"idle_suspend_minutes\":"); append_u64(snap.idle_suspend_minutes);
     j.append(",\"hard_discard_minutes\":"); append_u64(snap.hard_discard_minutes);
     j.append(",\"tracking_prevention_level\":"); j.append(std::to_string(snap.tracking_prevention_level));

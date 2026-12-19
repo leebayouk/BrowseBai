@@ -41,6 +41,7 @@ enum class AppMenuCommand {
     ViewSource,
     Settings,
     CheckUpdates,
+    CheckDependencies,
     Exit,
 };
 

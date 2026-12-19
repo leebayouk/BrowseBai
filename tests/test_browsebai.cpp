@@ -9,6 +9,7 @@
 #include "core_logic.hpp"
 #include "internal_pages.hpp"
 #include "ui_sounds.hpp"
+#include "runtime_check.hpp"
 
 using namespace browsebai;
 
@@ -745,6 +746,54 @@ int main() {
     assert(sh201.find("toggle_site_dark") != std::string::npos);
     assert(sh201.find("Native Dark Mode") != std::string::npos);
 
-    std::cout << "All BrowseBai v2.0.1 pure-logic tests passed (65 suites).\n";
+    
+    // 66. v2.0.2: Vertical tab filter matching
+    assert(MatchesTabFilter("GitHub - leebayouk/BrowseBai", "https://github.com/leebayouk/BrowseBai", ""));
+    assert(MatchesTabFilter("GitHub - leebayouk/BrowseBai", "https://github.com/leebayouk/BrowseBai", "browsebai"));
+    assert(MatchesTabFilter("My Page", "https://youtube.com/watch?v=1", "YOUTUBE"));
+    assert(!MatchesTabFilter("GitHub", "https://github.com", "reddit"));
+
+    // 67. v2.0.2: Start Page custom wallpaper cover-fit crop & 60fps sidebar animation step
+    const auto crop_wide = ComputeCoverCropRect(1920.0f, 1080.0f, 800.0f, 800.0f);
+    assert(crop_wide.sy == 0.0f && std::abs(crop_wide.sw - 1080.0f) < 0.1f && std::abs(crop_wide.sx - 420.0f) < 0.1f);
+    const auto crop_tall = ComputeCoverCropRect(1000.0f, 2000.0f, 1000.0f, 500.0f);
+    assert(crop_tall.sx == 0.0f && std::abs(crop_tall.sh - 500.0f) < 0.1f && std::abs(crop_tall.sy - 750.0f) < 0.1f);
+
+    bool sb_moving = false;
+    const float sb_step = StepSidebarAnimWidth(52.0f, 224.0f, 0.016f, sb_moving);
+    assert(sb_moving && sb_step > 52.0f && sb_step < 224.0f);
+    const float sb_snap = StepSidebarAnimWidth(223.8f, 224.0f, 0.016f, sb_moving);
+    assert(!sb_moving && sb_snap == 224.0f);
+
+    // 68. v2.0.2: PC Runtime Dependency Scan report & prompt formatting
+    const auto rep_ok = BuildRuntimeScanReport({
+        {"webview2", "Microsoft Edge WebView2 Evergreen Runtime", "Installed (v159.0)", "https://go.microsoft.com/fwlink/p/?LinkId=2124703", "", true, true},
+        {"vcpp_x64", "Visual C++ v14 Redistributable (x64)", "Installed", "https://aka.ms/vc14/vc_redist.x64.exe", "", true, true},
+    });
+    assert(rep_ok.all_ok && rep_ok.missing_count == 0 && rep_ok.missing_critical_count == 0);
+
+    const auto rep_miss = BuildRuntimeScanReport({
+        {"webview2", "Microsoft Edge WebView2 Evergreen Runtime", "Missing", "https://go.microsoft.com/fwlink/p/?LinkId=2124703", "", false, true},
+        {"vcpp_x64", "Visual C++ v14 Redistributable (x64)", "Installed", "https://aka.ms/vc14/vc_redist.x64.exe", "", true, true},
+    });
+    assert(!rep_miss.all_ok && rep_miss.missing_count == 1 && rep_miss.missing_critical_count == 1);
+    const std::string prompt_txt = FormatMissingRuntimePrompt(rep_miss);
+    assert(prompt_txt.find("WebView2 Evergreen") != std::string::npos);
+    assert(prompt_txt.find("official Microsoft installer") != std::string::npos);
+
+    // 69. v2.0.2: Settings snapshot & HTML expose Custom Wallpaper & PC Runtime Health
+    UiPageSnapshot s202;
+    s202.start_wallpaper_path = "C:\\Users\\Admin\\Pictures\\wall.png";
+    s202.runtime_deps = rep_miss.items;
+    const std::string j202 = SerializeSnapshotJson(s202);
+    assert(j202.find("\"start_wallpaper_path\":") != std::string::npos);
+    assert(j202.find("\"runtime_deps\":[") != std::string::npos);
+    assert(j202.find("\"webview2\"") != std::string::npos);
+    const std::string st202 = BuildInternalPageHtml(kSettingsUrl, s202);
+    assert(st202.find("pick_start_wallpaper") != std::string::npos);
+    assert(st202.find("rescan_runtime_deps") != std::string::npos);
+    assert(st202.find("install_missing_deps") != std::string::npos);
+
+    std::cout << "All BrowseBai v2.0.2 pure-logic tests passed (69 suites).\n";
     return 0;
 }

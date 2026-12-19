@@ -129,6 +129,8 @@ AppConfig LoadConfig() {
             cfg.sidebar_collapsed = (line.substr(18) != "0");
         } else if (line.starts_with("start_bg=")) {
             cfg.start_bg_preset = NormalizeStartBgPreset(line.substr(9));
+        } else if (line.starts_with("start_wallpaper=")) {
+            cfg.start_wallpaper_path = Utf8ToWide(Trim(line.substr(16)));
         } else if (line.starts_with("active_ws=")) {
             cfg.active_workspace = NormalizeWorkspaceName(line.substr(10));
         } else if (line.starts_with("ws=")) {
@@ -268,6 +270,7 @@ void SaveConfig(const AppConfig& cfg) {
         out << "vertical_tabs=" << (cfg.vertical_tabs_enabled ? "1" : "0") << "\n";
         out << "sidebar_collapsed=" << (cfg.sidebar_collapsed ? "1" : "0") << "\n";
         out << "start_bg=" << NormalizeStartBgPreset(cfg.start_bg_preset) << "\n";
+        out << "start_wallpaper=" << Trim(WideToUtf8(cfg.start_wallpaper_path)) << "\n";
         out << "active_ws=" << NormalizeWorkspaceName(cfg.active_workspace) << "\n";
         for (const auto& [ws_name, wurls] : cfg.workspaces) {
             std::vector<std::string> u8;

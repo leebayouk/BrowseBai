@@ -167,6 +167,7 @@ void AppMenuPopup::BuildRows() {
     add_action(AppMenuCommand::ToggleMuteAll, IconKind::AudioMute,
                m_state.all_audible_muted ? L"Unmute all audio" : L"Mute all audio", L"Ctrl+Shift+M");
     add_action(AppMenuCommand::DevTools, IconKind::DevCode, L"Developer tools", L"F12");
+    add_action(AppMenuCommand::CheckDependencies, IconKind::SettingsGear, L"Check PC requirements", L"");
 
     add_sep();
     add_action(AppMenuCommand::Exit, IconKind::ExitDoor, L"Exit BrowseBai", L"Alt+F4");

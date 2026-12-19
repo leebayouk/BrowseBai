@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(BrowseBai VERSION 2.0.1 LANGUAGES CXX)
+project(BrowseBai VERSION 2.0.2 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -17,10 +17,11 @@ add_executable(BrowseBaiTests
     src/core_logic.cpp
     src/internal_pages.cpp
     src/ui_sounds.cpp
+    src/runtime_check.cpp
 )
 target_include_directories(BrowseBaiTests PRIVATE src)
 if(WIN32)
-    target_link_libraries(BrowseBaiTests PRIVATE winmm)
+    target_link_libraries(BrowseBaiTests PRIVATE winmm winhttp shell32 advapi32 ole32)
 endif()
 add_test(NAME BrowseBaiPureLogicTests COMMAND BrowseBaiTests)
 
@@ -31,6 +32,7 @@ if(WIN32)
         src/app_menu.cpp
         src/ui_popups.cpp
         src/ui_sounds.cpp
+        src/runtime_check.cpp
         src/core_logic.cpp
         src/internal_pages.cpp
         src/config.cpp

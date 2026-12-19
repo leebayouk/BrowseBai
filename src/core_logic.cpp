@@ -2106,4 +2106,44 @@ bool ShouldHandoffDownloadToIdm(std::string_view filename, std::string_view url,
     return false;
 }
 
+
+bool MatchesTabFilter(std::string_view title, std::string_view url, std::string_view query) {
+    const std::string q = ToLowerAscii(Trim(query));
+    if (q.empty()) return true;
+    const std::string tl = ToLowerAscii(title);
+    if (tl.find(q) != std::string::npos) return true;
+    const std::string ul = ToLowerAscii(url);
+    return ul.find(q) != std::string::npos;
+}
+
+CoverCropRect ComputeCoverCropRect(float img_w, float img_h, float dest_w, float dest_h) {
+    if (img_w <= 0.0f || img_h <= 0.0f || dest_w <= 0.0f || dest_h <= 0.0f) {
+        return {0.0f, 0.0f, std::max<float>(1.0f, img_w), std::max<float>(1.0f, img_h)};
+    }
+    const float img_aspect = img_w / img_h;
+    const float dst_aspect = dest_w / dest_h;
+    if (img_aspect > dst_aspect) {
+        const float crop_w = img_h * dst_aspect;
+        return {(img_w - crop_w) * 0.5f, 0.0f, crop_w, img_h};
+    }
+    const float crop_h = img_w / dst_aspect;
+    return {0.0f, (img_h - crop_h) * 0.5f, img_w, crop_h};
+}
+
+float StepSidebarAnimWidth(float current_w, float target_w, float dt_sec, bool& moving_out) {
+    const float diff = target_w - current_w;
+    if (std::abs(diff) <= 0.6f) {
+        moving_out = false;
+        return target_w;
+    }
+    const float alpha = ComputeExpSmoothAlpha(dt_sec, 18.0f);
+    const float next_w = current_w + diff * alpha;
+    if (std::abs(target_w - next_w) <= 0.6f) {
+        moving_out = false;
+        return target_w;
+    }
+    moving_out = true;
+    return next_w;
+}
+
 } // namespace browsebai
