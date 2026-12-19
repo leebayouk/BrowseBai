@@ -133,35 +133,6 @@ private:
 };
 
 
-class QuickNotesPopup {
-public:
-    QuickNotesPopup() = default;
-    ~QuickNotesPopup();
-
-    void Toggle(HINSTANCE hInst, HWND owner, float dpi_scale,
-                const std::wstring& initial_text,
-                std::function<void(const std::wstring&)> on_change);
-    void Hide();
-    bool IsVisible() const;
-
-private:
-    static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
-
-    HWND m_hwnd = nullptr;
-    HWND m_edit = nullptr;
-    HWND m_btnCopy = nullptr;
-    HWND m_btnClear = nullptr;
-    HWND m_lblCount = nullptr;
-    HFONT m_font = nullptr;
-    HFONT m_uiFont = nullptr;
-    HBRUSH m_bgBrush = nullptr;
-    HBRUSH m_barBrush = nullptr;
-    float m_scale = 1.0f;
-    bool m_suppressChange = false;
-    std::function<void(const std::wstring&)> m_onChange;
-};
-
-
 class ToastPopup {
 public:
     ToastPopup() = default;
@@ -192,51 +163,5 @@ private:
     Microsoft::WRL::ComPtr<IDWriteTextFormat> m_textFmt;
 };
 
-
-class FindBarPopup {
-public:
-    FindBarPopup() = default;
-    ~FindBarPopup();
-
-    void Show(HINSTANCE hInst, HWND owner, int anchor_right_x, int anchor_top_y,
-              float dpi_scale, uint32_t accent_rgb,
-              std::function<void(const std::wstring& query, bool forward)> on_find,
-              std::function<void()> on_close);
-    void Reposition(int anchor_right_x, int anchor_top_y, float dpi_scale);
-    void SetMatchCounts(int current, int total);
-    void Hide();
-    bool IsVisible() const;
-
-private:
-    bool EnsureD2D();
-    void ReleaseD2D();
-    void Paint(HDC paint_dc);
-    void TriggerFind(bool forward);
-    static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
-    static LRESULT CALLBACK EditProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
-
-    HWND m_hwnd = nullptr;
-    HWND m_edit = nullptr;
-    WNDPROC m_origEditProc = nullptr;
-    HFONT m_font = nullptr;
-    HBRUSH m_editBrush = nullptr;
-    float m_scale = 1.0f;
-    uint32_t m_accentRgb = 0x38BDF8u;
-    int m_width = 336;
-    int m_height = 40;
-    int m_current = 0;
-    int m_total = 0;
-    int m_hoverBtn = -1;
-    bool m_tracking = false;
-
-    std::function<void(const std::wstring&, bool)> m_onFind;
-    std::function<void()> m_onClose;
-
-    Microsoft::WRL::ComPtr<ID2D1Factory> m_d2dFactory;
-    Microsoft::WRL::ComPtr<IDWriteFactory> m_dwFactory;
-    Microsoft::WRL::ComPtr<ID2D1DCRenderTarget> m_dcTarget;
-    Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> m_brDynamic;
-    Microsoft::WRL::ComPtr<IDWriteTextFormat> m_badgeFmt;
-};
 
 } // namespace browsebai

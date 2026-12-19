@@ -135,19 +135,6 @@ AppConfig LoadConfig() {
             cfg.start_wallpaper_path = Utf8ToWide(Trim(line.substr(16)));
         } else if (line.starts_with("download_dir=")) {
             cfg.custom_download_dir = Utf8ToWide(Trim(line.substr(13)));
-        } else if (line.starts_with("active_ws=")) {
-            cfg.active_workspace = NormalizeWorkspaceName(line.substr(10));
-        } else if (line.starts_with("ws=")) {
-            const auto body = line.substr(3);
-            const auto tab = body.find('\t');
-            if (tab != std::string::npos) {
-                const std::string ws_name = NormalizeWorkspaceName(body.substr(0, tab));
-                const auto urls_u8 = ParseWorkspaceUrls(body.substr(tab + 1));
-                std::vector<std::wstring> wurls;
-                wurls.reserve(urls_u8.size());
-                for (const auto& u : urls_u8) wurls.push_back(Utf8ToWide(u));
-                cfg.workspaces[ws_name] = std::move(wurls);
-            }
         } else if (line.starts_with("custom_block=")) {
             const auto dom = NormalizeBlockDomain(line.substr(13));
             if (!dom.empty()) cfg.custom_ad_domains.insert(dom);
@@ -279,13 +266,6 @@ void SaveConfig(const AppConfig& cfg) {
         out << "start_bg=" << NormalizeStartBgPreset(cfg.start_bg_preset) << "\n";
         out << "start_wallpaper=" << Trim(WideToUtf8(cfg.start_wallpaper_path)) << "\n";
         out << "download_dir=" << Trim(WideToUtf8(cfg.custom_download_dir)) << "\n";
-        out << "active_ws=" << NormalizeWorkspaceName(cfg.active_workspace) << "\n";
-        for (const auto& [ws_name, wurls] : cfg.workspaces) {
-            std::vector<std::string> u8;
-            u8.reserve(wurls.size());
-            for (const auto& wu : wurls) u8.push_back(WideToUtf8(wu));
-            out << "ws=" << NormalizeWorkspaceName(ws_name) << "\t" << SerializeWorkspaceUrls(u8) << "\n";
-        }
         for (const auto& h : cfg.shield_whitelist) {
             out << "shield_allow=" << h << "\n";
         }
@@ -353,30 +333,5 @@ void SaveConfig(const AppConfig& cfg) {
     MoveFileExW(tmp.c_str(), dst.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
 }
 
-
-std::wstring LoadQuickNotes() {
-    const auto path = GetAppDataDir() / L"notes.txt";
-    std::ifstream in(path, std::ios::binary);
-    if (!in) return {};
-    std::string raw((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-    return Utf8ToWide(raw);
-}
-
-void SaveQuickNotes(const std::wstring& text) {
-    const auto dir = GetAppDataDir();
-    std::error_code ec;
-    std::filesystem::create_directories(dir, ec);
-    const auto dst = dir / L"notes.txt";
-    const auto tmp = dir / L"notes.txt.tmp";
-    {
-        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-        if (!out) return;
-        const std::string utf8 = WideToUtf8(text);
-        out.write(utf8.data(), static_cast<std::streamsize>(utf8.size()));
-        out.flush();
-        if (!out.good()) return;
-    }
-    MoveFileExW(tmp.c_str(), dst.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
-}
 
 } // namespace browsebai

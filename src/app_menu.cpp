@@ -63,9 +63,17 @@ bool AppMenuPopup::IsVisible() const {
     return m_hwnd && IsWindowVisible(m_hwnd);
 }
 
+bool AppMenuPopup::WasHiddenRecently(uint64_t within_ms) const {
+    return ShouldSuppressPopupReopen(GetTickCount64(), m_lastHiddenMs, within_ms);
+}
+
 void AppMenuPopup::Hide() {
-    if (m_hwnd) {
+    if (m_hwnd && IsWindowVisible(m_hwnd)) {
+        m_lastHiddenMs = GetTickCount64();
         ShowWindow(m_hwnd, SW_HIDE);
+        if (HWND owner = GetWindow(m_hwnd, GW_OWNER)) {
+            InvalidateRect(owner, nullptr, FALSE);
+        }
     }
     m_hoverCmd = AppMenuCommand::None;
     m_buffer.Release();
@@ -135,8 +143,6 @@ void AppMenuPopup::BuildRows() {
                m_state.vertical_tabs_enabled ? L"Horizontal tabs" : L"Vertical tabs", L"Ctrl+Shift+Y");
     add_action(AppMenuCommand::ToggleCompactMode, IconKind::BookmarksBar,
                m_state.compact_mode ? L"Standard density" : L"Compact mode", L"");
-    add_action(AppMenuCommand::CycleWorkspace, IconKind::WorkspaceCards, L"Switch workspace", L"Ctrl+Shift+W");
-    add_action(AppMenuCommand::SleepBackgroundTabs, IconKind::SleepMoon, L"Sleep background tabs", L"Ctrl+Shift+S");
 
     add_sep();
     add_section(L"LIBRARY");
@@ -164,14 +170,6 @@ void AppMenuPopup::BuildRows() {
         y += h;
     }
     add_action(AppMenuCommand::Print, IconKind::PrintDoc, L"Print / Save PDF", L"Ctrl+P");
-    add_action(AppMenuCommand::FindInPage, IconKind::FindPage, L"Find in page", L"Ctrl+F");
-    add_action(AppMenuCommand::ToggleReaderMode, IconKind::ReaderBook, L"Reader mode", L"Ctrl+Shift+R");
-    add_action(AppMenuCommand::ToggleQuickNotes, IconKind::NotesPad, L"Quick notes", L"Ctrl+Shift+O");
-    add_action(AppMenuCommand::SavePage, IconKind::SavePage, L"Save page as...", L"Ctrl+S");
-    add_action(AppMenuCommand::ToggleMuteAll, IconKind::AudioMute,
-               m_state.all_audible_muted ? L"Unmute all audio" : L"Mute all audio", L"Ctrl+Shift+M");
-    add_action(AppMenuCommand::TaskManager, IconKind::TaskPulse, L"Tab task manager", L"Shift+Esc");
-    add_action(AppMenuCommand::DevTools, IconKind::DevCode, L"Developer tools", L"F12");
     add_action(AppMenuCommand::CheckDependencies, IconKind::ShieldCheck, L"Check PC requirements", L"");
 
     add_sep();
@@ -488,32 +486,9 @@ void AppMenuPopup::DrawOriginalIcon(IconKind icon, const D2D1_RECT_F& r, ID2D1Br
             m_dcTarget->DrawRectangle(D2D1::RectF(cx - 3.5f * s, cy + 1.5f * s, cx + 3.5f * s, cy + 5.5f * s), brush, lw, st);
             break;
 
-        case IconKind::FindPage:
-            m_dcTarget->DrawLine({cx - 5.5f * s, cy - 4.0f * s}, {cx + 1.0f * s, cy - 4.0f * s}, brush, lw, st);
-            m_dcTarget->DrawLine({cx - 5.5f * s, cy}, {cx - 0.5f * s, cy}, brush, lw, st);
-            m_dcTarget->DrawEllipse(D2D1::Ellipse({cx + 2.2f * s, cy + 1.8f * s}, 2.8f * s, 2.8f * s), m_brAccent.Get(), lw, st);
-            m_dcTarget->DrawLine({cx + 4.2f * s, cy + 3.8f * s}, {cx + 6.0f * s, cy + 5.6f * s}, m_brAccent.Get(), lw, st);
-            break;
-
-        case IconKind::SavePage:
-            m_dcTarget->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(cx - 5.0f * s, cy - 5.5f * s, cx + 5.0f * s, cy + 5.5f * s), 1.5f * s, 1.5f * s), brush, lw, st);
-            m_dcTarget->DrawLine({cx, cy - 2.5f * s}, {cx, cy + 2.8f * s}, m_brAccent.Get(), lw, st);
-            m_dcTarget->DrawLine({cx - 2.5f * s, cy + 0.5f * s}, {cx, cy + 3.0f * s}, m_brAccent.Get(), lw, st);
-            m_dcTarget->DrawLine({cx + 2.5f * s, cy + 0.5f * s}, {cx, cy + 3.0f * s}, m_brAccent.Get(), lw, st);
-            break;
-
         case IconKind::SplitPane:
             m_dcTarget->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(cx - 6.2f * s, cy - 5.0f * s, cx + 6.2f * s, cy + 5.0f * s), 2.0f * s, 2.0f * s), brush, lw, st);
             m_dcTarget->DrawLine({cx, cy - 4.6f * s}, {cx, cy + 4.6f * s}, m_brAccent.Get(), lw, st);
-            break;
-
-        case IconKind::SleepMoon:
-            m_dcTarget->DrawLine({cx - 5.0f * s, cy - 4.0f * s}, {cx + 1.0f * s, cy - 4.0f * s}, m_brAccent.Get(), lw, st);
-            m_dcTarget->DrawLine({cx + 1.0f * s, cy - 4.0f * s}, {cx - 5.0f * s, cy + 2.0f * s}, m_brAccent.Get(), lw, st);
-            m_dcTarget->DrawLine({cx - 5.0f * s, cy + 2.0f * s}, {cx + 1.0f * s, cy + 2.0f * s}, m_brAccent.Get(), lw, st);
-            m_dcTarget->DrawLine({cx + 2.0f * s, cy + 0.5f * s}, {cx + 5.8f * s, cy + 0.5f * s}, brush, lw, st);
-            m_dcTarget->DrawLine({cx + 5.8f * s, cy + 0.5f * s}, {cx + 2.0f * s, cy + 5.0f * s}, brush, lw, st);
-            m_dcTarget->DrawLine({cx + 2.0f * s, cy + 5.0f * s}, {cx + 5.8f * s, cy + 5.0f * s}, brush, lw, st);
             break;
 
         case IconKind::TabStack:
@@ -526,29 +501,6 @@ void AppMenuPopup::DrawOriginalIcon(IconKind icon, const D2D1_RECT_F& r, ID2D1Br
             // Main screen frame with popped-out glowing corner mini-player
             m_dcTarget->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(cx - 6.5f * s, cy - 5.0f * s, cx + 6.5f * s, cy + 5.0f * s), 2.0f * s, 2.0f * s), brush, lw, st);
             m_dcTarget->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(cx + 0.5f * s, cy, cx + 5.2f * s, cy + 3.6f * s), 1.0f * s, 1.0f * s), m_brAccent.Get());
-            break;
-
-        case IconKind::AudioMute:
-            // Minimal speaker cone + wave or muted slash
-            m_dcTarget->DrawRectangle(D2D1::RectF(cx - 5.5f * s, cy - 2.0f * s, cx - 2.8f * s, cy + 2.0f * s), brush, lw, st);
-            m_dcTarget->DrawLine({cx - 2.8f * s, cy - 2.0f * s}, {cx + 0.8f * s, cy - 4.8f * s}, brush, lw, st);
-            m_dcTarget->DrawLine({cx + 0.8f * s, cy - 4.8f * s}, {cx + 0.8f * s, cy + 4.8f * s}, brush, lw, st);
-            m_dcTarget->DrawLine({cx + 0.8f * s, cy + 4.8f * s}, {cx - 2.8f * s, cy + 2.0f * s}, brush, lw, st);
-            if (m_state.all_audible_muted) {
-                m_dcTarget->DrawLine({cx + 3.0f * s, cy - 2.5f * s}, {cx + 6.2f * s, cy + 2.5f * s}, m_brDanger.Get(), lw, st);
-                m_dcTarget->DrawLine({cx + 6.2f * s, cy - 2.5f * s}, {cx + 3.0f * s, cy + 2.5f * s}, m_brDanger.Get(), lw, st);
-            } else {
-                m_dcTarget->DrawLine({cx + 3.2f * s, cy - 2.2f * s}, {cx + 4.6f * s, cy}, m_brAccent.Get(), lw, st);
-                m_dcTarget->DrawLine({cx + 4.6f * s, cy}, {cx + 3.2f * s, cy + 2.2f * s}, m_brAccent.Get(), lw, st);
-            }
-            break;
-
-        case IconKind::DevCode:
-            m_dcTarget->DrawLine({cx - 2.5f * s, cy - 4.0f * s}, {cx - 6.0f * s, cy}, brush, lw, st);
-            m_dcTarget->DrawLine({cx - 6.0f * s, cy}, {cx - 2.5f * s, cy + 4.0f * s}, brush, lw, st);
-            m_dcTarget->DrawLine({cx + 2.5f * s, cy - 4.0f * s}, {cx + 6.0f * s, cy}, brush, lw, st);
-            m_dcTarget->DrawLine({cx + 6.0f * s, cy}, {cx + 2.5f * s, cy + 4.0f * s}, brush, lw, st);
-            m_dcTarget->DrawLine({cx + 1.0f * s, cy - 4.5f * s}, {cx - 1.0f * s, cy + 4.5f * s}, m_brAccent.Get(), lw, st);
             break;
 
         case IconKind::ViewSource:
@@ -578,12 +530,6 @@ void AppMenuPopup::DrawOriginalIcon(IconKind icon, const D2D1_RECT_F& r, ID2D1Br
             m_dcTarget->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(cx - 4.8f * s, cy - 3.6f * s, cx - 1.6f * s, cy + 3.6f * s), 1.0f * s, 1.0f * s), m_brAccent.Get());
             break;
 
-        case IconKind::WorkspaceCards:
-            m_dcTarget->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(cx - 6.0f * s, cy - 4.6f * s, cx + 3.6f * s, cy + 2.4f * s), 1.8f * s, 1.8f * s), brush, lw, st);
-            m_dcTarget->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(cx - 2.6f * s, cy - 1.4f * s, cx + 6.0f * s, cy + 5.0f * s), 1.8f * s, 1.8f * s), m_brAccent.Get(), lw, st);
-            m_dcTarget->FillEllipse(D2D1::Ellipse({cx + 3.4f * s, cy + 2.2f * s}, 1.3f * s, 1.3f * s), m_brAccent.Get());
-            break;
-
         case IconKind::ShieldCheck:
             m_dcTarget->DrawLine({cx, cy - 6.0f * s}, {cx + 5.2f * s, cy - 3.6f * s}, brush, lw, st);
             m_dcTarget->DrawLine({cx + 5.2f * s, cy - 3.6f * s}, {cx + 4.4f * s, cy + 2.0f * s}, brush, lw, st);
@@ -593,29 +539,6 @@ void AppMenuPopup::DrawOriginalIcon(IconKind icon, const D2D1_RECT_F& r, ID2D1Br
             m_dcTarget->DrawLine({cx - 5.2f * s, cy - 3.6f * s}, {cx, cy - 6.0f * s}, brush, lw, st);
             m_dcTarget->DrawLine({cx - 2.2f * s, cy + 0.2f * s}, {cx - 0.4f * s, cy + 2.0f * s}, m_brAccent.Get(), lw, st);
             m_dcTarget->DrawLine({cx - 0.4f * s, cy + 2.0f * s}, {cx + 2.8f * s, cy - 1.8f * s}, m_brAccent.Get(), lw, st);
-            break;
-
-        case IconKind::ReaderBook:
-            m_dcTarget->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(cx - 5.6f * s, cy - 5.2f * s, cx + 5.6f * s, cy + 5.2f * s), 1.6f * s, 1.6f * s), brush, lw, st);
-            m_dcTarget->DrawLine({cx - 3.2f * s, cy - 2.2f * s}, {cx + 3.2f * s, cy - 2.2f * s}, m_brAccent.Get(), lw, st);
-            m_dcTarget->DrawLine({cx - 3.2f * s, cy + 0.4f * s}, {cx + 3.2f * s, cy + 0.4f * s}, brush, lw, st);
-            m_dcTarget->DrawLine({cx - 3.2f * s, cy + 3.0f * s}, {cx + 1.2f * s, cy + 3.0f * s}, brush, lw, st);
-            break;
-
-        case IconKind::TaskPulse:
-            m_dcTarget->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(cx - 6.0f * s, cy - 5.0f * s, cx + 6.0f * s, cy + 5.0f * s), 1.8f * s, 1.8f * s), brush, lw, st);
-            m_dcTarget->DrawLine({cx - 4.2f * s, cy + 0.5f * s}, {cx - 2.0f * s, cy + 0.5f * s}, m_brAccent.Get(), lw, st);
-            m_dcTarget->DrawLine({cx - 2.0f * s, cy + 0.5f * s}, {cx - 0.5f * s, cy - 2.8f * s}, m_brAccent.Get(), lw, st);
-            m_dcTarget->DrawLine({cx - 0.5f * s, cy - 2.8f * s}, {cx + 1.2f * s, cy + 2.8f * s}, m_brAccent.Get(), lw, st);
-            m_dcTarget->DrawLine({cx + 1.2f * s, cy + 2.8f * s}, {cx + 2.6f * s, cy + 0.5f * s}, m_brAccent.Get(), lw, st);
-            m_dcTarget->DrawLine({cx + 2.6f * s, cy + 0.5f * s}, {cx + 4.4f * s, cy + 0.5f * s}, m_brAccent.Get(), lw, st);
-            break;
-
-        case IconKind::NotesPad:
-            m_dcTarget->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(cx - 5.2f * s, cy - 5.6f * s, cx + 5.2f * s, cy + 5.6f * s), 1.8f * s, 1.8f * s), brush, lw, st);
-            m_dcTarget->DrawLine({cx - 2.8f * s, cy - 2.0f * s}, {cx + 2.8f * s, cy - 2.0f * s}, m_brAccent.Get(), lw, st);
-            m_dcTarget->DrawLine({cx - 2.8f * s, cy + 1.0f * s}, {cx + 2.8f * s, cy + 1.0f * s}, brush, lw, st);
-            m_dcTarget->DrawLine({cx - 2.8f * s, cy + 3.6f * s}, {cx + 0.8f * s, cy + 3.6f * s}, brush, lw, st);
             break;
 
         case IconKind::ExitDoor:

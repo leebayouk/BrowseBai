@@ -150,7 +150,6 @@ constexpr UINT_PTR kConfigSaveTimerId = 4;
 constexpr UINT_PTR kSuggestTimerId = 5;
 constexpr UINT_PTR kAutoRefreshTimerId = 6;
 constexpr int kUrlEditId = 2001;
-constexpr int kFindEditId = 2002;
 constexpr int kVertFilterEditId = 2004;
 constexpr int kQlTitleEditId = 2006;
 constexpr int kQlUrlEditId = 2007;
@@ -460,12 +459,6 @@ public:
             },
             [this](const std::wstring& status_url) {
                 UpdateHoverPreview(status_url);
-            },
-            [this](int cur, int tot) {
-                m_findCurrent = cur;
-                m_findTotal = tot;
-                m_findPopup.SetMatchCounts(cur, tot);
-                InvalidateAllChrome();
             },
             [this](int closed_tab_id) {
                 m_renderer.PruneTab(closed_tab_id);
@@ -899,7 +892,6 @@ private:
         st.width = std::max<int>(320, rc.right - rc.left);
         st.height = std::max<int>(200, rc.bottom - rc.top);
         st.is_fullscreen = m_isFullscreen;
-        st.find_visible = m_findVisible;
         st.show_bookmarks_bar = m_config.show_bookmarks_bar;
         st.bookmarks = &m_config.bookmarks;
         st.has_update_banner = HasUpdateBanner();
@@ -912,8 +904,6 @@ private:
         if (const auto* perm = m_tabs ? m_tabs->ActivePermissionPrompt() : nullptr) {
             st.perm_prompt_text = perm->display_label;
         }
-        st.has_audible_tab = (m_tabs && m_tabs->HasAnyAudibleTab());
-        st.all_audible_muted = (m_tabs && m_tabs->AreAllAudibleMuted());
         st.has_prompt_bar = HasExtensionPromptBar();
         st.pinned_extensions = &m_pinnedBadges;
         st.has_download_bar = (m_tabs && m_tabs->HasActiveDownloadBar());
@@ -928,8 +918,7 @@ private:
         st.nav_progress_alpha = m_navAnim.alpha;
         st.nav_progress_shimmer = m_navAnim.shimmer;
         st.active_ext_popup_id = m_tabs ? m_tabs->ActiveExtensionPopupId() : L"";
-        st.find_current = m_findCurrent;
-        st.find_total = m_findTotal;
+        st.app_menu_open = m_appMenu.IsVisible();
         if (const auto* tab = m_tabs ? m_tabs->ActiveTab() : nullptr) {
             st.url_security = ClassifyUrlSecurity(WideToUtf8(tab->url));
         }
@@ -990,53 +979,6 @@ private:
         }
     }
 
-    void SwitchWorkspace(const std::string& target_raw) {
-        if (!m_tabs) return;
-        const std::string cur = NormalizeWorkspaceName(m_config.active_workspace);
-        const std::string next = NormalizeWorkspaceName(target_raw);
-        if (cur == next) return;
-        m_config.workspaces[cur] = m_tabs->CaptureWorkspaceUrls();
-        m_config.active_workspace = next;
-        const auto it = m_config.workspaces.find(next);
-        const std::vector<std::wstring> target_urls = (it != m_config.workspaces.end()) ? it->second : std::vector<std::wstring>{};
-        m_tabs->RestoreWorkspaceUrls(target_urls);
-        TrimHostWorkingSet();
-        m_sounds.Play(UiSoundKind::Notify);
-        m_bannerNotice = L"Switched to workspace: " + Utf8ToWide(next);
-        ShowToast(m_bannerNotice);
-        ScheduleConfigSave();
-        LayoutControls();
-        InvalidateAllChrome();
-        m_tabs->PushSnapshotToInternalTabs();
-    }
-
-    void CycleWorkspace() {
-        const std::string next = NextWorkspaceName(m_config.active_workspace, DefaultWorkspaceNames());
-        SwitchWorkspace(next);
-    }
-
-    void MoveTabToWorkspace(int tab_index, const std::string& target_raw) {
-        if (!m_tabs || tab_index < 0 || tab_index >= static_cast<int>(m_tabs->Tabs().size())) return;
-        const std::string cur = NormalizeWorkspaceName(m_config.active_workspace);
-        const std::string next = NormalizeWorkspaceName(target_raw);
-        if (cur == next) return;
-        const std::wstring url = m_tabs->Tabs()[static_cast<size_t>(tab_index)]->url;
-        if (!url.empty()) {
-            m_config.workspaces[next].push_back(url);
-        }
-        m_tabs->CloseTab(tab_index);
-        TrimHostWorkingSet();
-        m_bannerNotice = L"Moved tab to workspace: " + Utf8ToWide(next);
-        ShowToast(m_bannerNotice);
-        ScheduleConfigSave();
-        m_tabs->PushSnapshotToInternalTabs();
-    }
-
-    void ToggleQuickNotes() {
-        m_quickNotes.Toggle(m_hInst, m_hwnd, m_renderer.Metrics().scale, LoadQuickNotes(),
-                            [](const std::wstring& txt) { SaveQuickNotes(txt); });
-    }
-
     void ShowToast(const std::wstring& message) {
         if (!m_hwnd || message.empty()) return;
         const float s = m_renderer.Metrics().scale;
@@ -1083,26 +1025,13 @@ private:
         }
     }
 
-    void SaveCurrentPageDialog() {
-        if (!m_tabs) return;
-        const auto* tab = m_tabs->ActiveTab();
-        std::wstring def_name = (tab && !tab->title.empty()) ? (tab->title + L".html") : L"page.html";
-        for (wchar_t& c : def_name) {
-            if (c == L'\\' || c == L'/' || c == L':' || c == L'*' || c == L'?' || c == L'"' || c == L'<' || c == L'>' || c == L'|') {
-                c = L'_';
-            }
-        }
-        const auto path = BrowseSaveHtml(m_hwnd, L"Save Page As HTML", def_name.c_str());
-        if (path.empty()) return;
-        m_tabs->SaveActivePageToFile(path, [this](bool ok) {
-            m_bannerNotice = ok ? L"Page saved successfully." : L"Could not save page HTML.";
-            if (m_tabs) m_tabs->PushSnapshotToInternalTabs();
-        });
-    }
-
     void ShowAppMenuAt(const D2D1_RECT_F& btn_rect) {
         if (m_appMenu.IsVisible()) {
             m_appMenu.Hide();
+            InvalidateAllChrome();
+            return;
+        }
+        if (m_appMenu.WasHiddenRecently(260)) {
             return;
         }
         POINT pt{static_cast<LONG>(btn_rect.right), static_cast<LONG>(btn_rect.bottom + 4.0f)};
@@ -1111,8 +1040,6 @@ private:
         AppMenuState st;
         st.bookmarks_bar_visible = m_config.show_bookmarks_bar;
         st.update_available = m_lastUpdate.update_available;
-        st.has_audible_tab = (m_tabs && m_tabs->HasAnyAudibleTab());
-        st.all_audible_muted = (m_tabs && m_tabs->AreAllAudibleMuted());
         st.split_view_active = (m_tabs && m_tabs->HasSplitView());
         st.combined_ram_bytes = QueryCombinedJobRamBytes();
         st.zoom_percent = static_cast<int>(std::lround((m_tabs ? m_tabs->ActiveZoomFactor() : 1.0) * 100.0));
@@ -1123,6 +1050,7 @@ private:
         m_appMenu.Show(m_hInst, m_hwnd, pt.x, pt.y, st, [this](AppMenuCommand cmd) {
             HandleAppMenuCommand(cmd);
         });
+        InvalidateAllChrome();
     }
 
     void HandleAppMenuCommand(AppMenuCommand cmd) {
@@ -1196,18 +1124,6 @@ private:
             case AppMenuCommand::Print:
                 m_tabs->ShowPrintDialog();
                 break;
-            case AppMenuCommand::FindInPage:
-                SetFindBarVisible(true);
-                break;
-            case AppMenuCommand::ToggleReaderMode:
-                if (m_tabs) m_tabs->ToggleActiveReaderMode();
-                break;
-            case AppMenuCommand::ToggleQuickNotes:
-                ToggleQuickNotes();
-                break;
-            case AppMenuCommand::SavePage:
-                SaveCurrentPageDialog();
-                break;
             case AppMenuCommand::ToggleVerticalTabs:
                 ToggleVerticalTabs();
                 break;
@@ -1221,24 +1137,13 @@ private:
                 ShowToast(m_config.compact_mode ? L"Compact mode enabled." : L"Standard density restored.");
                 if (m_tabs) m_tabs->PushSnapshotToInternalTabs();
                 break;
-            case AppMenuCommand::CycleWorkspace:
-                CycleWorkspace();
-                break;
             case AppMenuCommand::SplitView:
                 m_tabs->ToggleSplitViewWithTab(m_tabs->ActiveIndex());
                 LayoutControls();
                 InvalidateAllChrome();
                 break;
-            case AppMenuCommand::SleepBackgroundTabs:
-                m_tabs->SleepAllBackgroundTabs();
-                TrimHostWorkingSet();
-                InvalidateAllChrome();
-                break;
             case AppMenuCommand::PictureInPicture:
                 m_tabs->TriggerActivePictureInPicture();
-                break;
-            case AppMenuCommand::ToggleMuteAll:
-                m_tabs->ToggleMuteAllAudibleTabs();
                 break;
             case AppMenuCommand::CheckDependencies:
                 m_runtimeReport = ScanPcRuntimeDependencies();
@@ -1256,12 +1161,6 @@ private:
             case AppMenuCommand::CheckUpdates:
                 m_tabs->OpenOrFocusInternalTab(kSettingsUrlW);
                 StartUpdateCheckAsync(true);
-                break;
-            case AppMenuCommand::TaskManager:
-                if (m_tabs) m_tabs->OpenOrFocusInternalTab(kTasksUrlW);
-                break;
-            case AppMenuCommand::DevTools:
-                m_tabs->OpenDevTools();
                 break;
             case AppMenuCommand::ViewSource:
                 m_tabs->ViewPageSource();
@@ -1409,16 +1308,6 @@ private:
         m_origEditProc = reinterpret_cast<WNDPROC>(
             SetWindowLongPtrW(m_urlEdit, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(UrlEditProc)));
 
-        m_findEdit = CreateWindowExW(
-            0, L"EDIT", L"",
-            WS_CHILD | ES_AUTOHSCROLL,
-            100, 88, 220, 20,
-            m_hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kFindEditId)), m_hInst, nullptr);
-        SendMessageW(m_findEdit, WM_SETFONT, reinterpret_cast<WPARAM>(m_editFont), TRUE);
-        SetWindowLongPtrW(m_findEdit, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
-        m_origFindProc = reinterpret_cast<WNDPROC>(
-            SetWindowLongPtrW(m_findEdit, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(FindEditProc)));
-
         m_vertFilterEdit = CreateWindowExW(
             0, L"EDIT", L"",
             WS_CHILD | ES_AUTOHSCROLL,
@@ -1440,7 +1329,6 @@ private:
                                  DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
                                  CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
         if (m_urlEdit) SendMessageW(m_urlEdit, WM_SETFONT, reinterpret_cast<WPARAM>(m_editFont), TRUE);
-        if (m_findEdit) SendMessageW(m_findEdit, WM_SETFONT, reinterpret_cast<WPARAM>(m_editFont), TRUE);
         if (m_vertFilterEdit) SendMessageW(m_vertFilterEdit, WM_SETFONT, reinterpret_cast<WPARAM>(m_editFont), TRUE);
     }
 
@@ -1647,16 +1535,6 @@ private:
         s.start_wallpaper_path = WideToUtf8(m_config.start_wallpaper_path);
         s.custom_download_dir = WideToUtf8(m_config.custom_download_dir);
         s.runtime_deps = m_runtimeReport.items;
-        s.active_workspace = NormalizeWorkspaceName(m_config.active_workspace);
-        for (const auto& wn : DefaultWorkspaceNames()) {
-            int cnt = 0;
-            if (wn == s.active_workspace && m_tabs) {
-                cnt = static_cast<int>(m_tabs->Tabs().size());
-            } else if (auto it = m_config.workspaces.find(wn); it != m_config.workspaces.end()) {
-                cnt = static_cast<int>(it->second.size());
-            }
-            s.workspace_counts.push_back({wn, cnt});
-        }
         s.idle_suspend_minutes = m_config.idle_suspend_minutes;
         s.hard_discard_minutes = m_config.hard_discard_minutes;
         s.tracking_prevention_level = m_config.tracking_prevention_level;
@@ -1710,20 +1588,9 @@ private:
             }
         }
         if (m_tabs) {
-            const int act_idx = m_tabs->ActiveIndex();
             for (int ti = 0; ti < static_cast<int>(m_tabs->Tabs().size()); ++ti) {
                 const auto& t = m_tabs->Tabs()[static_cast<size_t>(ti)];
                 if (!t) continue;
-                std::string st_s = "loaded";
-                if (t->is_native_start) st_s = "start";
-                else if (ti == act_idx) st_s = "active";
-                else if (t->is_discarded) st_s = "discarded";
-                else if (t->is_suspended) st_s = "sleeping";
-                s.task_tabs.push_back({
-                    ti, WideToUtf8(t->title), WideToUtf8(t->url), st_s,
-                    ti == act_idx, t->is_pinned, t->is_private,
-                    t->is_playing_audio, t->is_muted, t->blocked_count, t->auto_refresh_sec
-                });
             }
         }
         s.update_status = m_updateInProgress ? WideToUtf8(m_updateStageText) : WideToUtf8(m_lastUpdate.message);
@@ -1746,7 +1613,6 @@ private:
             s.active_host = ExtractHost(s.active_url);
             s.active_site_shield_enabled = m_tabs->IsActiveSiteShieldEnabled();
         s.active_site_dark_mode = m_tabs->IsActiveSiteDarkModeEnabled();
-        s.active_reader_mode = m_tabs->IsActiveReaderModeEnabled();
         s.active_blocked_domains = m_tabs->ActiveTabBlockedDomains();
             s.active_blocked_count = m_tabs->ActiveTabBlockedCount();
         }
@@ -2123,11 +1989,6 @@ private:
             });
             return;
         }
-        if (action == "toggle_reader_mode") {
-            m_tabs->ToggleActiveReaderMode();
-            m_sounds.Play(UiSoundKind::Click);
-            return;
-        }
         if (action == "toggle_site_dark") {
             m_tabs->ToggleActiveSiteDarkMode();
             m_sounds.Play(UiSoundKind::Click);
@@ -2148,15 +2009,6 @@ private:
             m_tabs->PushSnapshotToInternalTabs();
             return;
         }
-        if (action == "sleep_trim_ram") {
-            const size_t slept = m_tabs->SleepAllBackgroundTabs();
-            TrimHostWorkingSet();
-            m_bannerNotice = L"Slept " + std::to_wstring(slept) + L" background tab(s) and trimmed host RAM.";
-            ShowToast(m_bannerNotice);
-            InvalidateAllChrome();
-            m_tabs->PushSnapshotToInternalTabs();
-            return;
-        }
         if (action == "jump_tab") {
             try { m_tabs->ActivateTab(std::stoi(value)); } catch (...) {}
             LayoutControls();
@@ -2165,12 +2017,6 @@ private:
         }
         if (action == "toggle_tab_mute") {
             try { m_tabs->ToggleTabMute(std::stoi(value)); } catch (...) {}
-            InvalidateAllChrome();
-            m_tabs->PushSnapshotToInternalTabs();
-            return;
-        }
-        if (action == "toggle_mute_all") {
-            m_tabs->ToggleMuteAllAudibleTabs();
             InvalidateAllChrome();
             m_tabs->PushSnapshotToInternalTabs();
             return;
@@ -2318,10 +2164,6 @@ private:
             ScheduleConfigSave();
             InvalidateAllChrome();
             m_tabs->PushSnapshotToInternalTabs();
-            return;
-        }
-        if (action == "switch_workspace") {
-            SwitchWorkspace(value);
             return;
         }
         if (action == "toggle_ui_sounds") {
@@ -2557,36 +2399,6 @@ private:
             }
             return;
         }
-        if (action == "task_focus") {
-            try { m_tabs->ActivateTab(std::stoi(value)); } catch (...) {}
-            return;
-        }
-        if (action == "task_sleep") {
-            try {
-                if (m_tabs->SleepTabByIndex(std::stoi(value))) ShowToast(L"Tab put to sleep.");
-            } catch (...) {}
-            return;
-        }
-        if (action == "task_discard") {
-            try {
-                if (m_tabs->DiscardTabByIndex(std::stoi(value))) {
-                    TrimHostWorkingSet();
-                    ShowToast(L"Tab discarded to free RAM.");
-                }
-            } catch (...) {}
-            return;
-        }
-        if (action == "task_reload") {
-            try { m_tabs->ReloadTabByIndex(std::stoi(value)); } catch (...) {}
-            return;
-        }
-        if (action == "task_close") {
-            try {
-                m_tabs->CloseTab(std::stoi(value));
-                TrimHostWorkingSet();
-            } catch (...) {}
-            return;
-        }
         if (action == "dl_retry") {
             try {
                 if (m_tabs->RetryDownloadById(std::stoi(value))) ShowToast(L"Retrying download...");
@@ -2629,18 +2441,12 @@ private:
     bool HandleAccelerator(UINT vk, bool ctrl, bool shift) {
         if (vk == VK_F11) { SetFullscreenMode(!m_isFullscreen); return true; }
         if (vk == VK_F5 && m_tabs) { m_tabs->ReloadOrStop(); return true; }
-        if (vk == VK_F12 && m_tabs) { m_tabs->OpenDevTools(); return true; }
-        if (vk == VK_ESCAPE && shift && !ctrl && !m_isFullscreen && m_tabs) {
-            m_tabs->OpenOrFocusInternalTab(kTasksUrlW);
-            return true;
-        }
         if (vk == VK_F6 && !m_isFullscreen && m_urlEdit) { FocusUrlEdit(); return true; }
         if (!ctrl && (GetKeyState(VK_MENU) & 0x8000) && m_tabs) {
             if (vk == VK_LEFT) { m_tabs->GoBack(); return true; }
             if (vk == VK_RIGHT) { m_tabs->GoForward(); return true; }
             if (vk == VK_HOME) { m_tabs->NavigateActive(m_config.home_url); return true; }
         }
-        if (vk == VK_ESCAPE && (m_findVisible || m_findPopup.IsVisible())) { SetFindBarVisible(false); return true; }
         if (!ctrl || !m_tabs) return false;
 
         if (vk == 'N' && shift) {
@@ -2649,20 +2455,12 @@ private:
         }
         if (vk == 'N' && !shift) { LaunchNewWindow(); return true; }
         if (vk == 'P' && !shift) { m_tabs->ShowPrintDialog(); return true; }
-        if (vk == 'S' && !shift) { SaveCurrentPageDialog(); return true; }
         if (vk == 'U' && !shift) { m_tabs->ViewPageSource(); return true; }
-        if (vk == 'I' && shift) { m_tabs->OpenDevTools(); return true; }
         if (vk == 'V' && shift && !m_isFullscreen) {
             m_tabs->ToggleSplitViewWithTab(m_tabs->ActiveIndex());
             LayoutControls(); InvalidateAllChrome(); return true;
         }
         if (vk == 'Y' && shift && !m_isFullscreen) { ToggleVerticalTabs(); return true; }
-        if (vk == 'W' && shift && !m_isFullscreen) { CycleWorkspace(); return true; }
-        if (vk == 'R' && shift && !m_isFullscreen) { m_tabs->ToggleActiveReaderMode(); return true; }
-        if (vk == 'O' && shift && !m_isFullscreen) { ToggleQuickNotes(); return true; }
-        if (vk == 'S' && shift) {
-            m_tabs->SleepAllBackgroundTabs(); TrimHostWorkingSet(); return true;
-        }
         if (vk == VK_DELETE && shift) {
             m_tabs->ClearBrowsingDataNow([this](bool ok) {
                 m_bannerNotice = ok ? L"Cleared cookies, cache, DOM storage, and download history." : L"Could not clear browsing data.";
@@ -2681,7 +2479,6 @@ private:
         }
         if (vk == 'W' && !shift) { m_tabs->CloseTab(m_tabs->ActiveIndex()); return true; }
         if (vk == 'L' && !m_isFullscreen && m_urlEdit) { FocusUrlEdit(); return true; }
-        if (vk == 'F' && !m_isFullscreen) { SetFindBarVisible(true); return true; }
         if (vk == 'H' && !m_isFullscreen) { m_tabs->OpenOrFocusInternalTab(kHistoryUrlW); return true; }
         if (vk == 'J' && !m_isFullscreen) { m_tabs->OpenOrFocusInternalTab(kDownloadsUrlW); return true; }
         if (vk == 'B' && shift && !m_isFullscreen) {
@@ -2692,7 +2489,6 @@ private:
             m_tabs->PushSnapshotToInternalTabs();
             return true;
         }
-        if (vk == 'M' && shift) { m_tabs->ToggleMuteAllAudibleTabs(); return true; }
         if (vk == 'P' && shift) { m_tabs->TriggerActivePictureInPicture(); return true; }
         if (vk == 'B' && !shift && !m_isFullscreen) { m_tabs->OpenOrFocusInternalTab(kBookmarksUrlW); return true; }
         if (vk == 'D' && !shift) { m_tabs->ToggleActiveTabBookmark(); return true; }
@@ -2715,55 +2511,6 @@ private:
         return false;
     }
 
-    void RepositionFindPopup() {
-        if (!m_findPopup.IsVisible() || !m_hwnd) return;
-        RECT rc{};
-        GetClientRect(m_hwnd, &rc);
-        const ChromeLayoutResult lay = m_renderer.ComputeLayout(BuildRenderState(), MeasureEditTextHeight());
-        POINT anc{rc.right - static_cast<LONG>(std::lround(14.0f * m_renderer.Metrics().scale)),
-                  static_cast<LONG>(std::lround(lay.viewport.top + 10.0f * m_renderer.Metrics().scale))};
-        ClientToScreen(m_hwnd, &anc);
-        m_findPopup.Reposition(anc.x, anc.y, m_renderer.Metrics().scale);
-    }
-
-    void SetFindBarVisible(bool visible) {
-        if (visible) {
-            if (m_findEdit) ShowWindow(m_findEdit, SW_HIDE);
-            RECT rc{};
-            GetClientRect(m_hwnd, &rc);
-            const ChromeLayoutResult lay = m_renderer.ComputeLayout(BuildRenderState(), MeasureEditTextHeight());
-            POINT anc{rc.right - static_cast<LONG>(std::lround(14.0f * m_renderer.Metrics().scale)),
-                      static_cast<LONG>(std::lround(lay.viewport.top + 10.0f * m_renderer.Metrics().scale))};
-            ClientToScreen(m_hwnd, &anc);
-            m_findPopup.Show(
-                m_hInst, m_hwnd, anc.x, anc.y,
-                m_renderer.Metrics().scale,
-                GetAccentPalette(m_config.accent_color).rgb,
-                [this](const std::wstring& q, bool forward) {
-                    if (m_tabs) m_tabs->FindInActivePage(q, !forward);
-                },
-                [this]() {
-                    m_findCurrent = 0;
-                    m_findTotal = 0;
-                    if (m_tabs) m_tabs->ClearFindInActivePage();
-                });
-            return;
-        }
-        m_findVisible = false;
-        m_findPopup.Hide();
-        if (m_findEdit) ShowWindow(m_findEdit, SW_HIDE);
-        if (m_tabs) m_tabs->ClearFindInActivePage();
-        m_findCurrent = 0;
-        m_findTotal = 0;
-    }
-
-    void TriggerFind(bool backwards) {
-        if (!m_findEdit || !m_tabs) return;
-        wchar_t buf[256]{};
-        GetWindowTextW(m_findEdit, buf, 256);
-        m_tabs->FindInActivePage(buf, backwards);
-    }
-
     void SetFullscreenMode(bool fullscreen) {
         if (m_isFullscreen == fullscreen) return;
         m_isFullscreen = fullscreen;
@@ -2776,7 +2523,6 @@ private:
             GetWindowPlacement(m_hwnd, &m_savedPlacement);
 
             if (m_urlEdit) ShowWindow(m_urlEdit, SW_HIDE);
-            if (m_findEdit) ShowWindow(m_findEdit, SW_HIDE);
             if (m_vertFilterEdit) ShowWindow(m_vertFilterEdit, SW_HIDE);
 
             DWORD corner = 1 /*DWMWCP_DONOTROUND*/;
@@ -2802,7 +2548,6 @@ private:
             SetWindowPos(m_hwnd, nullptr, 0, 0, 0, 0,
                          SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
             if (m_urlEdit) ShowWindow(m_urlEdit, SW_SHOW);
-            if (m_findEdit && m_findVisible) ShowWindow(m_findEdit, SW_SHOW);
         }
 
         LayoutControls();
@@ -2817,7 +2562,7 @@ private:
         }
         RECT rc{};
         GetClientRect(m_hwnd, &rc);
-        const int top_h = m_renderer.TopChromeTotalHeight(false, m_config.show_bookmarks_bar, HasUpdateBanner(), HasPermissionBanner(), HasExtensionPromptBar(), m_findVisible, m_config.vertical_tabs_enabled, m_config.compact_mode);
+        const int top_h = m_renderer.TopChromeTotalHeight(false, m_config.show_bookmarks_bar, HasUpdateBanner(), HasPermissionBanner(), HasExtensionPromptBar(), m_config.vertical_tabs_enabled, m_config.compact_mode);
         RECT top_rc{0, 0, rc.right, top_h};
         InvalidateRect(m_hwnd, &top_rc, FALSE);
         const int left_w = static_cast<int>(std::lround(m_sidebarAnimW));
@@ -2855,7 +2600,7 @@ private:
         const int h = std::max<int>(200, rc.bottom - rc.top);
 
         m_tabScrollX = std::clamp(m_tabScrollX, 0.0f, m_renderer.MaxTabScrollX(w, m_tabs.get()));
-        const int v_top_h = m_renderer.TopChromeTotalHeight(m_isFullscreen, m_config.show_bookmarks_bar, HasUpdateBanner(), HasPermissionBanner(), HasExtensionPromptBar(), m_findVisible, m_config.vertical_tabs_enabled, m_config.compact_mode);
+        const int v_top_h = m_renderer.TopChromeTotalHeight(m_isFullscreen, m_config.show_bookmarks_bar, HasUpdateBanner(), HasPermissionBanner(), HasExtensionPromptBar(), m_config.vertical_tabs_enabled, m_config.compact_mode);
         const int v_bot_h = m_renderer.BottomChromeHeight(m_isFullscreen, m_tabs && m_tabs->HasActiveDownloadBar(), m_config.compact_mode);
         m_vertTabScrollY = std::clamp(m_vertTabScrollY, 0.0f, m_renderer.MaxVerticalTabScrollY(std::max<int>(1, h - v_top_h - v_bot_h), m_tabs.get()));
 
@@ -2879,14 +2624,6 @@ private:
                        TRUE);
             SyncUrlEditVisibility();
         }
-        if (m_findEdit && m_findVisible) {
-            MoveWindow(m_findEdit,
-                       static_cast<int>(std::lround(lay.find_edit.left)),
-                       static_cast<int>(std::lround(lay.find_edit.top)),
-                       std::max<int>(60, static_cast<int>(std::lround(lay.find_edit.Width()))),
-                       std::max<int>(14, static_cast<int>(std::lround(lay.find_edit.Height()))),
-                       TRUE);
-        }
         const int left_w = lay.left_rail_w;
         if (m_vertFilterEdit) {
             const bool show_vf = m_config.vertical_tabs_enabled && !m_config.sidebar_collapsed &&
@@ -2903,7 +2640,6 @@ private:
                 ShowWindow(m_vertFilterEdit, SW_HIDE);
             }
         }
-        RepositionFindPopup();
         if (m_tabs) {
             RECT vp{
                 static_cast<LONG>(std::lround(lay.viewport.left)),
@@ -3098,6 +2834,30 @@ private:
                 const auto hit = m_renderer.HitTestPoint(px, py);
                 m_pressedKind = hit.kind;
                 m_pressedIndex = hit.index;
+                m_suppressToggleKind = HitKind::None;
+                m_suppressToggleIndex = -1;
+                if (hit.kind == HitKind::AppMenu) {
+                    if (m_appMenu.IsVisible() || m_appMenu.WasHiddenRecently(180)) {
+                        m_suppressToggleKind = hit.kind;
+                        m_suppressToggleIndex = hit.index;
+                        m_appMenu.Hide();
+                    }
+                } else if (m_tabs) {
+                    std::wstring pid;
+                    if (hit.kind == HitKind::Bookmark) pid = L"__flyout:bookmarks";
+                    else if (hit.kind == HitKind::HistoryBtn) pid = L"__flyout:history";
+                    else if (hit.kind == HitKind::Downloads) pid = L"__flyout:downloads";
+                    else if (hit.kind == HitKind::Extensions || hit.kind == HitKind::ExtensionsOverflow) pid = L"__flyout:extensions";
+                    else if (hit.kind == HitKind::ShieldToggle) pid = L"__flyout:shield";
+                    else if (hit.kind == HitKind::PinnedExtension && hit.index >= 0 && hit.index < static_cast<int>(m_pinnedBadges.size())) {
+                        pid = m_pinnedBadges[static_cast<size_t>(hit.index)].id;
+                    }
+                    if (!pid.empty() && (m_tabs->IsExtensionPopupOpenFor(pid) || m_tabs->WasPopupClosedRecentlyFor(pid, 180))) {
+                        m_suppressToggleKind = hit.kind;
+                        m_suppressToggleIndex = hit.index;
+                        m_tabs->CloseExtensionPopup();
+                    }
+                }
                 if (hit.kind != HitKind::None) InvalidateAllChrome();
                 if (hit.kind == HitKind::SplitDivider && m_tabs && m_tabs->HasSplitView()) {
                     m_isDraggingSplit = true;
@@ -3232,31 +2992,6 @@ private:
                 if (m_isFullscreen || !m_tabs) return 0;
                 const auto hit = m_renderer.HitTestPoint(static_cast<float>(GET_X_LPARAM(lp)),
                                                          static_cast<float>(GET_Y_LPARAM(lp)));
-                if (hit.kind == HitKind::WorkspacePill) {
-                    HMENU menu = CreatePopupMenu();
-                    const auto ws_list = DefaultWorkspaceNames();
-                    const std::string cur_ws = NormalizeWorkspaceName(m_config.active_workspace);
-                    for (size_t i = 0; i < ws_list.size(); ++i) {
-                        int cnt = 0;
-                        if (ws_list[i] == cur_ws) {
-                            cnt = static_cast<int>(m_tabs->Tabs().size());
-                        } else if (auto it = m_config.workspaces.find(ws_list[i]); it != m_config.workspaces.end()) {
-                            cnt = static_cast<int>(it->second.size());
-                        }
-                        std::wstring lbl = Utf8ToWide(ws_list[i]);
-                        if (cnt > 0) lbl += L"  (" + std::to_wstring(cnt) + L")";
-                        UINT flags = MF_STRING | (ws_list[i] == cur_ws ? MF_CHECKED : 0);
-                        AppendMenuW(menu, flags, static_cast<UINT_PTR>(i + 1), lbl.c_str());
-                    }
-                    POINT pt{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
-                    ClientToScreen(m_hwnd, &pt);
-                    const int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_LEFTALIGN, pt.x, pt.y, 0, m_hwnd, nullptr);
-                    DestroyMenu(menu);
-                    if (cmd >= 1 && static_cast<size_t>(cmd) <= ws_list.size()) {
-                        SwitchWorkspace(ws_list[static_cast<size_t>(cmd - 1)]);
-                    }
-                    return 0;
-                }
                 if (hit.kind == HitKind::StartQuickLink && hit.index >= 0 &&
                     hit.index < static_cast<int>(m_config.quick_links.size())) {
                     HMENU menu = CreatePopupMenu();
@@ -3296,18 +3031,6 @@ private:
                 if (hit.kind == HitKind::Bookmark && m_tabs) {
                     m_tabs->ToggleActiveTabBookmark();
                     InvalidateAllChrome();
-                    return 0;
-                }
-                if (hit.kind == HitKind::MediaMuteAll) {
-                    HMENU menu = CreatePopupMenu();
-                    AppendMenuW(menu, MF_STRING, 1, m_tabs->AreAllAudibleMuted() ? L"Unmute All Audio Tabs (Ctrl+Shift+M)" : L"Mute All Audio Tabs (Ctrl+Shift+M)");
-                    AppendMenuW(menu, MF_STRING, 2, L"Toggle Picture-in-Picture (Ctrl+Shift+P)");
-                    POINT pt{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
-                    ClientToScreen(m_hwnd, &pt);
-                    const int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTALIGN, pt.x, pt.y, 0, m_hwnd, nullptr);
-                    DestroyMenu(menu);
-                    if (cmd == 1) m_tabs->ToggleMuteAllAudibleTabs();
-                    else if (cmd == 2) m_tabs->TriggerActivePictureInPicture();
                     return 0;
                 }
                 if (hit.kind == HitKind::PinnedExtension && hit.index >= 0 && hit.index < static_cast<int>(m_pinnedBadges.size())) {
@@ -3359,14 +3082,6 @@ private:
                     AppendMenuW(ref_menu, MF_STRING | (tab->auto_refresh_sec == 300 ? MF_CHECKED : 0), 23, L"Every 5 min");
                     AppendMenuW(ref_menu, MF_STRING | (tab->auto_refresh_sec == 900 ? MF_CHECKED : 0), 24, L"Every 15 min");
                     AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(ref_menu), L"Auto-Refresh");
-                    HMENU ws_move_menu = CreatePopupMenu();
-                    const auto ws_all = DefaultWorkspaceNames();
-                    const std::string cur_ws_tab = NormalizeWorkspaceName(m_config.active_workspace);
-                    for (size_t wi = 0; wi < ws_all.size(); ++wi) {
-                        UINT wflags = MF_STRING | (ws_all[wi] == cur_ws_tab ? MF_GRAYED : 0);
-                        AppendMenuW(ws_move_menu, wflags, static_cast<UINT_PTR>(30 + wi), Utf8ToWide(ws_all[wi]).c_str());
-                    }
-                    AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(ws_move_menu), L"Move to Workspace");
                     HMENU grp_menu = CreatePopupMenu();
                     AppendMenuW(grp_menu, MF_STRING, 10, L"Work (Indigo)");
                     AppendMenuW(grp_menu, MF_STRING, 11, L"Media (Rose)");
@@ -3399,7 +3114,6 @@ private:
                     else if (cmd == 22) { m_tabs->SetTabAutoRefresh(hit.index, 60); UpdateAutoRefreshTimer(); ShowToast(L"Auto-Refresh set to 1 min."); }
                     else if (cmd == 23) { m_tabs->SetTabAutoRefresh(hit.index, 300); UpdateAutoRefreshTimer(); ShowToast(L"Auto-Refresh set to 5 min."); }
                     else if (cmd == 24) { m_tabs->SetTabAutoRefresh(hit.index, 900); UpdateAutoRefreshTimer(); ShowToast(L"Auto-Refresh set to 15 min."); }
-                    else if (cmd >= 30 && static_cast<size_t>(cmd - 30) < ws_all.size()) MoveTabToWorkspace(hit.index, ws_all[static_cast<size_t>(cmd - 30)]);
                     else if (cmd == 10) { m_tabs->SetTabGroup(hit.index, L"Work", 0x818CF8u); LayoutControls(); InvalidateAllChrome(); }
                     else if (cmd == 11) { m_tabs->SetTabGroup(hit.index, L"Media", 0xFB7185u); LayoutControls(); InvalidateAllChrome(); }
                     else if (cmd == 12) { m_tabs->SetTabGroup(hit.index, L"Dev", 0x34D399u); LayoutControls(); InvalidateAllChrome(); }
@@ -3461,6 +3175,15 @@ private:
 
                 const auto hit = m_renderer.HitTestPoint(static_cast<float>(GET_X_LPARAM(lp)),
                                                          static_cast<float>(GET_Y_LPARAM(lp)));
+                const bool suppress_toggle = (m_suppressToggleKind != HitKind::None &&
+                                              hit.kind == m_suppressToggleKind &&
+                                              hit.index == m_suppressToggleIndex);
+                m_suppressToggleKind = HitKind::None;
+                m_suppressToggleIndex = -1;
+                if (suppress_toggle) {
+                    InvalidateAllChrome();
+                    return 0;
+                }
                 if (hit.kind == HitKind::Minimize) ShowWindow(m_hwnd, SW_MINIMIZE);
                 else if (hit.kind == HitKind::Maximize) ShowWindow(m_hwnd, IsZoomed(m_hwnd) ? SW_RESTORE : SW_MAXIMIZE);
                 else if (hit.kind == HitKind::Close) PostMessageW(m_hwnd, WM_CLOSE, 0, 0);
@@ -3538,10 +3261,7 @@ private:
                     POINT anc{static_cast<LONG>(hit.rect.right), static_cast<LONG>(hit.rect.bottom + 4.0f)};
                     ClientToScreen(m_hwnd, &anc);
                     m_tabs->OpenExtensionPopup(m_hInst, anc.x, anc.y, pe.id, pe.name, pe.enabled, info.url, m_renderer.Metrics().scale);
-                } else if (hit.kind == HitKind::MediaMuteAll && m_tabs) {
-                    POINT anc{static_cast<LONG>(hit.rect.right), static_cast<LONG>(hit.rect.bottom + 4.0f)};
-                    ClientToScreen(m_hwnd, &anc);
-                    m_tabs->OpenToolbarFlyout(m_hInst, anc.x, anc.y, "media", m_renderer.Metrics().scale);
+
                 } else if (hit.kind == HitKind::BookmarkBarItem && hit.index >= 0 &&
                            hit.index < static_cast<int>(m_config.bookmarks.size()) && m_tabs) {
                     m_tabs->NavigateActive(m_config.bookmarks[static_cast<size_t>(hit.index)].url);
@@ -3562,9 +3282,6 @@ private:
                 } else if (hit.kind == HitKind::PromptEnable) EnableDetectedAt(0);
                 else if (hit.kind == HitKind::PromptDisable) DisableDetectedAt(0);
                 else if (hit.kind == HitKind::PromptReview && m_tabs) m_tabs->OpenOrFocusInternalTab(kExtensionsUrlW);
-                else if (hit.kind == HitKind::FindPrev) TriggerFind(true);
-                else if (hit.kind == HitKind::FindNext) TriggerFind(false);
-                else if (hit.kind == HitKind::FindClose) SetFindBarVisible(false);
                 else if (hit.kind == HitKind::DlPauseResume && m_tabs) m_tabs->ToggleLatestDownloadPause();
                 else if (hit.kind == HitKind::DlOpenFolder && m_tabs) m_tabs->OpenLatestDownloadFolder();
                 else if (hit.kind == HitKind::DlDismiss && m_tabs) {
@@ -3721,7 +3438,6 @@ private:
                         m_updateInProgress = false;
                         if (info->success) {
                             if (m_tabs) {
-                                m_config.workspaces[NormalizeWorkspaceName(m_config.active_workspace)] = m_tabs->CaptureWorkspaceUrls();
                     m_tabs->SaveSessionTabs();
                                 m_tabs->FlushDirtyConfig();
                             }
@@ -3925,9 +3641,7 @@ private:
                 m_appMenu.Hide();
                 m_autoPopup.Hide();
                 m_tabHoverCard.Hide();
-                m_quickNotes.Hide();
                 m_toast.Hide();
-                m_findPopup.Hide();
                 m_tabs.reset();
                 m_renderer.ReleaseResources();
                 ScheduleConfigSave();
@@ -4178,32 +3892,6 @@ private:
         return CallWindowProcW(self->m_origEditProc, hwnd, msg, wp, lp);
     }
 
-    static LRESULT CALLBACK FindEditProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
-        auto* self = reinterpret_cast<BrowserWindow*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
-        if (!self) return DefWindowProcW(hwnd, msg, wp, lp);
-        if (msg == WM_CHAR) {
-            if (wp == VK_RETURN || wp == VK_ESCAPE || wp == VK_TAB || wp == 1 /*Ctrl+A*/) {
-                return 0;
-            }
-        }
-        if (msg == WM_KEYDOWN) {
-            if (wp == VK_RETURN) {
-                const bool shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
-                self->TriggerFind(shift);
-                return 0;
-            }
-            if (wp == VK_ESCAPE) {
-                self->SetFindBarVisible(false);
-                return 0;
-            }
-            if (wp == 'A' && (GetKeyState(VK_CONTROL) & 0x8000)) {
-                SendMessageW(hwnd, EM_SETSEL, 0, -1);
-                return 0;
-            }
-        }
-        return CallWindowProcW(self->m_origFindProc, hwnd, msg, wp, lp);
-    }
-
     static LRESULT CALLBACK VertFilterEditProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         auto* self = reinterpret_cast<BrowserWindow*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
         if (!self) return DefWindowProcW(hwnd, msg, wp, lp);
@@ -4248,7 +3936,6 @@ private:
     HINSTANCE m_hInst = nullptr;
     HWND m_hwnd = nullptr;
     HWND m_urlEdit = nullptr;
-    HWND m_findEdit = nullptr;
     HWND m_vertFilterEdit = nullptr;
     HWND m_tooltip = nullptr;
     HWND m_hoverPreview = nullptr;
@@ -4268,7 +3955,6 @@ private:
     bool m_trackingMouse = false;
     bool m_isFullscreen = false;
     bool m_isMinimized = false;
-    bool m_findVisible = false;
     bool m_lastDownloadBarVisible = false;
     bool m_clearingBeforeExit = false;
     bool m_updateBannerDismissed = false;
@@ -4305,8 +3991,6 @@ private:
     NavProgressState m_navAnim{};
     double m_lastLoadAnimSec = 0.0;
     double m_lastTabAnimSec = 0.0;
-    int m_findCurrent = 0;
-    int m_findTotal = 0;
 
     LONG m_savedStyle = 0;
     WINDOWPLACEMENT m_savedPlacement{sizeof(WINDOWPLACEMENT)};
@@ -4315,9 +3999,7 @@ private:
     AppMenuPopup m_appMenu;
     AutocompletePopup m_autoPopup;
     TabHoverCardPopup m_tabHoverCard;
-    QuickNotesPopup m_quickNotes;
     ToastPopup m_toast;
-    FindBarPopup m_findPopup;
     bool m_lastShowZoomPill = false;
     UiSoundEngine m_sounds;
     AppConfig m_config;
@@ -4325,6 +4007,8 @@ private:
     HitRegion m_hover{};
     HitKind m_pressedKind = HitKind::None;
     int m_pressedIndex = -1;
+    HitKind m_suppressToggleKind = HitKind::None;
+    int m_suppressToggleIndex = -1;
 
     UpdateCheckResult m_lastUpdate;
     std::wstring m_bannerNotice;

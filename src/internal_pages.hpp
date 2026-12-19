@@ -64,30 +64,14 @@ struct UiDownloadEntry {
     int64_t eta_seconds = -1;
 };
 
-struct UiTaskTabEntry {
-    int index = 0;
-    std::string title;
-    std::string url;
-    std::string state; // "active", "loaded", "sleeping", "discarded", "start"
-    bool is_active = false;
-    bool is_pinned = false;
-    bool is_private = false;
-    bool is_audible = false;
-    bool is_muted = false;
-    int blocked_count = 0;
-    int auto_refresh_sec = 0;
-};
-
 struct UiPageSnapshot {
-    std::string app_version = "2.5.1";
+    std::string app_version = "2.5.2";
     std::string search_engine = "google";
     std::string accent_color = "cyan";
     std::string memory_mode = "balanced";
     std::string start_bg_preset = "slate";
     std::string start_wallpaper_path;
     std::string custom_download_dir;
-    std::string active_workspace = "Daily";
-    std::vector<std::pair<std::string, int>> workspace_counts;
     std::vector<RuntimeDependencyItem> runtime_deps;
     uint64_t idle_suspend_minutes = 10;
     uint64_t hard_discard_minutes = 30;
@@ -116,7 +100,6 @@ struct UiPageSnapshot {
     std::vector<UiExtensionEntry> extensions;
     std::vector<UiDetectedExtensionEntry> detected_extensions;
     std::vector<UiDownloadEntry> downloads;
-    std::vector<UiTaskTabEntry> task_tabs;
     std::vector<UiPermissionEntry> permissions;
     std::vector<UiMediaTabEntry> media_tabs;
     std::vector<std::string> shield_whitelist;
@@ -134,7 +117,6 @@ struct UiPageSnapshot {
     std::string active_host;
     bool active_site_shield_enabled = true;
     bool active_site_dark_mode = false;
-    bool active_reader_mode = false;
     double default_zoom = 1.0;
     std::vector<std::pair<std::string, double>> site_zooms;
     std::vector<std::string> active_blocked_domains;

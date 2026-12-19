@@ -184,8 +184,7 @@ std::string_view GetSearchEngineName(std::string_view engine_id) {
 bool IsInternalPageUrl(std::string_view url) {
     const std::string lower = ToLowerAscii(Trim(url));
     return lower == kNewTabUrl || lower == kSettingsUrl || lower == kBookmarksUrl ||
-           lower == kHistoryUrl || lower == kExtensionsUrl || lower == kDownloadsUrl ||
-           lower == kTasksUrl;
+           lower == kHistoryUrl || lower == kExtensionsUrl || lower == kDownloadsUrl;
 }
 
 std::string NormalizeAddressInput(std::string_view raw_input, std::string_view search_template) {
@@ -2000,63 +1999,6 @@ StartBgPreset GetStartBgPreset(std::string_view id) {
     return {"slate", "Frosted Slate", 0x111826u, 0x000000u, 0.16f};
 }
 
-std::vector<std::string> DefaultWorkspaceNames() {
-    return {"Daily", "Dev", "Gaming", "Study"};
-}
-
-std::string NormalizeWorkspaceName(std::string_view raw_name) {
-    std::string out = Trim(raw_name);
-    out.erase(std::remove_if(out.begin(), out.end(), [](unsigned char c) {
-        return c == '\t' || c == '\r' || c == '\n' || c == '|';
-    }), out.end());
-    if (out.size() > 24) out.resize(24);
-    if (out.empty()) return "Daily";
-    return out;
-}
-
-std::string NextWorkspaceName(std::string_view current, const std::vector<std::string>& names) {
-    if (names.empty()) return "Daily";
-    const std::string cur_l = ToLowerAscii(Trim(current));
-    for (size_t i = 0; i < names.size(); ++i) {
-        if (ToLowerAscii(names[i]) == cur_l) {
-            return names[(i + 1) % names.size()];
-        }
-    }
-    return names.front();
-}
-
-std::string SerializeWorkspaceUrls(const std::vector<std::string>& urls) {
-    std::string out;
-    size_t count = 0;
-    for (const auto& u : urls) {
-        std::string clean = Trim(u);
-        if (clean.empty()) continue;
-        clean.erase(std::remove_if(clean.begin(), clean.end(), [](unsigned char c) {
-            return c == '\t' || c == '\r' || c == '\n' || c == '|';
-        }), clean.end());
-        if (clean.empty()) continue;
-        if (!out.empty()) out.push_back('|');
-        out.append(clean);
-        if (++count >= 24) break;
-    }
-    return out;
-}
-
-std::vector<std::string> ParseWorkspaceUrls(std::string_view raw) {
-    std::vector<std::string> out;
-    size_t pos = 0;
-    while (pos < raw.size() && out.size() < 24) {
-        const size_t sep = raw.find('|', pos);
-        const std::string_view part = (sep == std::string_view::npos) ? raw.substr(pos) : raw.substr(pos, sep - pos);
-        const std::string clean = Trim(part);
-        if (!clean.empty()) out.push_back(clean);
-        if (sep == std::string_view::npos) break;
-        pos = sep + 1;
-    }
-    return out;
-}
-
-
 std::string NormalizeIdmExtensions(std::string_view raw_csv) {
     std::string out;
     std::unordered_set<std::string> seen;
@@ -2440,10 +2382,6 @@ float ComputeTabStripScrollStep(float current_scroll, float delta, float max_scr
     return std::clamp(current_scroll + delta, 0.0f, max_scroll);
 }
 
-std::string FormatQuickNotesCount(size_t char_count) {
-    return std::to_string(char_count) + (char_count == 1 ? " char" : " chars");
-}
-
 size_t SelectLruEvictionIndex(const std::vector<uint64_t>& last_used_stamps) {
     if (last_used_stamps.empty()) return 0;
     size_t best_idx = 0;
@@ -2464,6 +2402,11 @@ float ComputeDownloadProgressFraction(int64_t bytes_received, int64_t total_byte
         return std::clamp(static_cast<float>(bytes_received) / static_cast<float>(total_bytes), 0.0f, 1.0f);
     }
     return bytes_received > 0 ? 0.30f : 0.18f;
+}
+
+
+bool ShouldSuppressPopupReopen(uint64_t now_ms, uint64_t last_closed_ms, uint64_t window_ms) {
+    return last_closed_ms > 0 && now_ms >= last_closed_ms && (now_ms - last_closed_ms) <= window_ms;
 }
 
 } // namespace browsebai

@@ -113,7 +113,6 @@ struct BrowserTab {
     uint64_t last_active_ms = 0;
     int blocked_count = 0;
     std::vector<std::string> blocked_domains;
-    bool reader_mode = false;
     bool favicon_pending = false;
     int auto_refresh_sec = 0;
     uint64_t next_refresh_ms = 0;
@@ -139,7 +138,6 @@ public:
                     std::function<UiPageSnapshot()> snapshot_provider,
                     std::function<void()> on_profile_ready,
                     std::function<void(const std::wstring& status_url)> on_hover_url,
-                    std::function<void(int current, int total)> on_find_count,
                     std::function<void(int tab_id)> on_tab_closed,
                     std::function<void()> on_config_dirty,
                     std::function<void(const std::string& ext_id, ExtensionStoreKind store)> on_crx_download,
@@ -161,11 +159,7 @@ public:
     void CheckIdleSuspension();
     void SetWindowMinimized(bool minimized);
     void ApplyBackgroundEcoQoS(bool enable_eco);
-    size_t SleepAllBackgroundTabs();
     size_t DiscardAllBackgroundTabs();
-    bool SleepTabByIndex(int index);
-    bool DiscardTabByIndex(int index);
-    void ReloadTabByIndex(int index);
     void FlushDirtyConfig();
     void PushSnapshotToInternalTabs(bool force = true);
     void ApplyProfilePreferences();
@@ -177,14 +171,9 @@ public:
     // Audio, Pinning & Tab Actions
     void ToggleTabMute(int index);
     bool HasAnyAudibleTab() const;
-    bool AreAllAudibleMuted() const;
-    void ToggleMuteAllAudibleTabs();
     void TriggerActivePictureInPicture();
     void ShowPrintDialog();
-    void OpenDevTools();
     void ViewPageSource();
-    void SaveActivePageToFile(const std::filesystem::path& target_path,
-                              std::function<void(bool ok)> on_done);
     const PendingPermissionPrompt* ActivePermissionPrompt() const;
     void ResolvePendingPermission(bool allow, bool remember);
     void ToggleTabPin(int index);
@@ -199,8 +188,6 @@ public:
     int ActiveTabBlockedCount() const;
     std::vector<std::string> ActiveTabBlockedDomains() const;
     void ClearActiveSiteData(std::function<void(bool ok)> on_done = nullptr);
-    bool IsActiveReaderModeEnabled() const;
-    void ToggleActiveReaderMode();
     void SetTabAutoRefresh(int index, int seconds);
     bool HasAutoRefreshTabs() const;
     void TickAutoRefresh();
@@ -231,6 +218,7 @@ public:
     void CloseExtensionPopup();
     void DestroyPooledFlyout();
     bool IsExtensionPopupOpenFor(const std::wstring& ext_id) const;
+    bool WasPopupClosedRecentlyFor(const std::wstring& popup_id, uint64_t within_ms = 260) const;
     std::wstring ActiveExtensionPopupId() const { return (m_extPopupHwnd && IsWindowVisible(m_extPopupHwnd)) ? m_extPopupId : L""; }
 
     // Zoom
@@ -240,9 +228,6 @@ public:
     void SetDefaultZoom(double factor);
     void ClearSiteZoom(const std::string& host);
 
-    // Smarter Find in Page
-    void FindInActivePage(const std::wstring& query, bool backwards);
-    void ClearFindInActivePage();
 
     // Bookmarks
     bool IsActiveTabBookmarked() const;
@@ -263,8 +248,6 @@ public:
 
     // Session & Privacy
     void SaveSessionTabs();
-    std::vector<std::wstring> CaptureWorkspaceUrls() const;
-    void RestoreWorkspaceUrls(const std::vector<std::wstring>& urls);
     void ClearBrowsingDataNow(std::function<void(bool ok)> on_done);
 
     // Extensions
@@ -331,6 +314,8 @@ private:
     int m_extPopupAnchorY = 0;
     float m_extPopupScale = 1.0f;
     uint64_t m_extPopupOpenedMs = 0;
+    std::wstring m_lastClosedPopupId;
+    uint64_t m_lastClosedPopupMs = 0;
     bool m_extPopupIsFlyout = false;
     bool m_flyoutHidden = false;
     bool m_flyoutLoaded = false;
@@ -379,7 +364,6 @@ private:
     std::function<UiPageSnapshot()> m_snapshotProvider;
     std::function<void()> m_onProfileReady;
     std::function<void(const std::wstring&)> m_onHoverUrl;
-    std::function<void(int, int)> m_onFindCount;
     std::function<void(int)> m_onTabClosed;
     std::function<void()> m_onConfigDirty;
     std::function<void(const std::string&, ExtensionStoreKind)> m_onCrxDownload;

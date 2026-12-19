@@ -105,11 +105,6 @@ ChromeLayoutResult ComputeChromeLayout(const ChromeLayoutInput& in) {
         r.prompt_bar_h = ScaleLayoutPx(36, s);
         y += r.prompt_bar_h;
     }
-    if (in.find_visible) {
-        r.find_bar_y = y;
-        r.find_bar_h = ScaleLayoutPx(in.compact_mode ? 34 : 38, s);
-        y += r.find_bar_h;
-    }
     r.top_total_h = y;
     r.bottom_h = in.has_download_bar ? ScaleLayoutPx(in.compact_mode ? 34 : 38, s) : 0;
     r.left_rail_w = std::max<int>(0, in.sidebar_width_px);
@@ -130,7 +125,6 @@ ChromeLayoutResult ComputeChromeLayout(const ChromeLayoutInput& in) {
     const float tools_fixed_w = (btn_w + gap) * 3.0f;
     // Page actions: Bookmark + optional Media + optional Zoom + 1px divider
     float page_actions_w = (btn_w + gap) + 10.0f * s;
-    if (in.has_audible_tab) page_actions_w += (btn_w + gap);
     if (in.show_zoom_pill) page_actions_w += (48.0f * s + gap);
 
     const float min_url_w = 220.0f * s;
@@ -171,31 +165,14 @@ ChromeLayoutResult ComputeChromeLayout(const ChromeLayoutInput& in) {
         edit_y + edit_h
     };
 
-    // Floating-styled Find pill card aligned to top-right
-    if (in.find_visible) {
-        const float fp_w = std::min<float>(344.0f * s, static_cast<float>(w) - 24.0f * s);
-        const float fp_r = static_cast<float>(w) - 12.0f * s;
-        const float fp_l = std::max<float>(12.0f * s, fp_r - fp_w);
-        const float fp_t = static_cast<float>(r.find_bar_y) + 4.0f * s;
-        const float fp_b = static_cast<float>(r.find_bar_y + r.find_bar_h) - 4.0f * s;
-        r.find_pill = {fp_l, fp_t, fp_r, fp_b};
-        const float fe_y = fp_t + (fp_b - fp_t - edit_h) * 0.5f;
-        r.find_edit = {fp_l + 10.0f * s, fe_y, std::max<float>(fp_l + 80.0f * s, fp_r - 114.0f * s), fe_y + edit_h};
-    }
-
     // Vertical sidebar filter pill + bottom-anchored workspace pill
     if (r.left_rail_w > 0) {
         const float lw = static_cast<float>(r.left_rail_w);
-        const float rail_bot = static_cast<float>(h - r.bottom_h);
         const float vf_t = static_cast<float>(r.rail_top_y) + 42.0f * s;
         const float vf_b = vf_t + 26.0f * s;
         r.vert_filter_pill = {8.0f * s, vf_t, std::max<float>(24.0f * s, lw - 8.0f * s), vf_b};
         const float vfe_y = vf_t + (vf_b - vf_t - edit_h) * 0.5f;
         r.vert_filter_edit = {14.0f * s, vfe_y, std::max<float>(30.0f * s, lw - 14.0f * s), vfe_y + edit_h};
-        const float ws_min_top = static_cast<float>(r.rail_top_y) + 4.0f * s;
-        const float ws_bot = std::max<float>(ws_min_top, rail_bot - 8.0f * s);
-        const float ws_top = std::max<float>(ws_min_top, ws_bot - 28.0f * s);
-        r.rail_workspace_pill = {8.0f * s, ws_top, std::max<float>(24.0f * s, lw - 8.0f * s), ws_bot};
     }
 
     r.viewport = {

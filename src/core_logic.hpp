@@ -17,7 +17,6 @@ inline constexpr std::string_view kBookmarksUrl = "browsebai://bookmarks";
 inline constexpr std::string_view kHistoryUrl = "browsebai://history";
 inline constexpr std::string_view kExtensionsUrl = "browsebai://extensions";
 inline constexpr std::string_view kDownloadsUrl = "browsebai://downloads";
-inline constexpr std::string_view kTasksUrl = "browsebai://tasks";
 
 inline constexpr wchar_t kNewTabUrlW[] = L"browsebai://newtab";
 inline constexpr wchar_t kSettingsUrlW[] = L"browsebai://settings";
@@ -25,7 +24,6 @@ inline constexpr wchar_t kBookmarksUrlW[] = L"browsebai://bookmarks";
 inline constexpr wchar_t kHistoryUrlW[] = L"browsebai://history";
 inline constexpr wchar_t kExtensionsUrlW[] = L"browsebai://extensions";
 inline constexpr wchar_t kDownloadsUrlW[] = L"browsebai://downloads";
-inline constexpr wchar_t kTasksUrlW[] = L"browsebai://tasks";
 
 struct SemVer {
     int major = 0;
@@ -269,11 +267,6 @@ struct StartBgPreset {
 std::string NormalizeStartBgPreset(std::string_view raw_id);
 StartBgPreset GetStartBgPreset(std::string_view id);
 
-std::vector<std::string> DefaultWorkspaceNames();
-std::string NormalizeWorkspaceName(std::string_view raw_name);
-std::string NextWorkspaceName(std::string_view current, const std::vector<std::string>& names);
-std::string SerializeWorkspaceUrls(const std::vector<std::string>& urls);
-std::vector<std::string> ParseWorkspaceUrls(std::string_view raw);
 
 
 std::string NormalizeIdmExtensions(std::string_view raw_csv);
@@ -324,10 +317,12 @@ bool ValidateZipFilePaths(const std::filesystem::path& zip_path, std::string* ba
 
 
 float ComputeTabStripScrollStep(float current_scroll, float delta, float max_scroll);
-std::string FormatQuickNotesCount(size_t char_count);
 size_t SelectLruEvictionIndex(const std::vector<uint64_t>& last_used_stamps);
 
 
 float ComputeDownloadProgressFraction(int64_t bytes_received, int64_t total_bytes, bool completed);
+
+
+bool ShouldSuppressPopupReopen(uint64_t now_ms, uint64_t last_closed_ms, uint64_t window_ms = 260);
 
 } // namespace browsebai

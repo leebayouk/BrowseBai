@@ -52,10 +52,8 @@ struct ChromeLayoutInput {
     bool has_update_banner = false;
     bool has_perm_banner = false;
     bool has_prompt_bar = false;
-    bool find_visible = false;
     bool has_download_bar = false;
     bool show_zoom_pill = false;
-    bool has_audible_tab = false;
     int blocked_count = 0;
     size_t pinned_ext_count = 0;
     int edit_text_height_px = 20;
@@ -73,8 +71,6 @@ struct ChromeLayoutResult {
     int perm_bar_h = 0;
     int prompt_bar_y = 0;
     int prompt_bar_h = 0;
-    int find_bar_y = 0;
-    int find_bar_h = 0;
     int top_total_h = 0;
     int bottom_h = 0;
     int left_rail_w = 0;
@@ -86,11 +82,8 @@ struct ChromeLayoutResult {
 
     LayoutRect url_pill{};
     LayoutRect url_edit{};
-    LayoutRect find_pill{};
-    LayoutRect find_edit{};
     LayoutRect vert_filter_pill{};
     LayoutRect vert_filter_edit{};
-    LayoutRect rail_workspace_pill{};
     LayoutRect viewport{};
 };
 

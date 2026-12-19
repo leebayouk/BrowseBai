@@ -29,19 +29,10 @@ enum class AppMenuCommand {
     ZoomIn,
     ToggleFullscreen,
     Print,
-    FindInPage,
-    ToggleReaderMode,
-    ToggleQuickNotes,
-    TaskManager,
-    SavePage,
     SplitView,
     ToggleVerticalTabs,
     ToggleCompactMode,
-    CycleWorkspace,
-    SleepBackgroundTabs,
     PictureInPicture,
-    ToggleMuteAll,
-    DevTools,
     ViewSource,
     Settings,
     CheckUpdates,
@@ -52,12 +43,9 @@ enum class AppMenuCommand {
 struct AppMenuState {
     bool bookmarks_bar_visible = false;
     bool update_available = false;
-    bool has_audible_tab = false;
-    bool all_audible_muted = false;
     bool split_view_active = false;
     bool vertical_tabs_enabled = false;
     bool compact_mode = false;
-    std::wstring active_workspace;
     int64_t combined_ram_bytes = 0;
     int zoom_percent = 100;
     int default_zoom_percent = 100;
@@ -74,6 +62,7 @@ public:
               const AppMenuState& state, std::function<void(AppMenuCommand)> on_command);
     void Hide();
     bool IsVisible() const;
+    bool WasHiddenRecently(uint64_t within_ms = 260) const;
 
 private:
     enum class RowKind {
@@ -100,24 +89,15 @@ private:
         ClearSweep,
         ZoomLens,
         PrintDoc,
-        FindPage,
-        SavePage,
         TabStack,
         SplitPane,
-        SleepMoon,
         PipWindow,
-        AudioMute,
-        DevCode,
         ViewSource,
         SettingsGear,
         UpdateSpark,
         ExitDoor,
         VerticalRail,
-        WorkspaceCards,
         ShieldCheck,
-        ReaderBook,
-        NotesPad,
-        TaskPulse,
     };
 
     struct QuickTile {
@@ -168,6 +148,7 @@ private:
     static LRESULT CALLBACK StaticWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
 
     HWND m_hwnd = nullptr;
+    uint64_t m_lastHiddenMs = 0;
     HWND m_owner = nullptr;
     AppMenuState m_state{};
     std::function<void(AppMenuCommand)> m_onCommand;

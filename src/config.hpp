@@ -1,5 +1,5 @@
 #pragma once
-// bb-internal-rev: 251-leebayouk
+// bb-internal-rev: 252-leebayouk
 
 #include <cstdint>
 #include <filesystem>
@@ -58,7 +58,6 @@ struct AppConfig {
     std::string start_bg_preset = "slate";
     std::wstring start_wallpaper_path;
     std::wstring custom_download_dir;
-    std::string active_workspace = "Daily";
     std::string last_update_attempt_tag;
     std::wstring home_url = L"browsebai://newtab";
     std::unordered_set<std::string> dismissed_extensions;
@@ -75,7 +74,6 @@ struct AppConfig {
     std::vector<HistoryItem> history;
     std::vector<SavedDownloadItem> saved_downloads;
     std::vector<std::wstring> session_tabs;
-    std::unordered_map<std::string, std::vector<std::wstring>> workspaces;
 };
 
 std::vector<QuickLinkItem> DefaultQuickLinks();
@@ -83,8 +81,6 @@ std::filesystem::path GetAppDataDir();
 std::filesystem::path GetExeDir();
 AppConfig LoadConfig();
 void SaveConfig(const AppConfig& cfg);
-std::wstring LoadQuickNotes();
-void SaveQuickNotes(const std::wstring& text);
 
 std::string WideToUtf8(const std::wstring& w);
 std::wstring Utf8ToWide(const std::string& s);

@@ -82,7 +82,6 @@ std::string TopNavHtml(std::string_view active_key) {
            btn("bookmarks", "browsebai://bookmarks", "Bookmarks") +
            btn("history", "browsebai://history", "History") +
            btn("downloads", "browsebai://downloads", "Downloads") +
-           btn("tasks", "browsebai://tasks", "Tasks") +
            "</nav></header>";
 }
 
@@ -313,7 +312,6 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
       << "<section class='card'><h2>Search &amp; Startup</h2>"
       << "<div class='row set-row'><div><div class='row-title'>Default Search Engine</div><div class='row-desc'>Address bar and New Tab search provider</div></div><div id='se-pills' class='pills'></div></div>"
       << "<div class='row set-row'><div><div class='row-title'>Restore Open Tabs on Startup</div><div class='row-desc'>Reopen your previous tabs automatically</div></div><label class='switch'><input id='chk-restore' type='checkbox' onchange=\"send('toggle_restore',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
-      << "<div class='row set-row'><div><div class='row-title'>Tab Workspaces (Ctrl+Shift+W)</div><div class='row-desc'>Swap saved tab groups with zero multi-profile overhead</div></div><div id='ws-pills' class='pills'></div></div>"
       << "</section>"
       << "<section class='card'><h2>Browser Defaults</h2>"
       << "<div class='row set-row'><div><div class='row-title'>Default Windows Browser</div><div class='row-desc'>Register BrowseBai for HTTP/HTTPS links</div></div><button class='btn primary' onclick=\"send('set_default_browser')\">Set as Default</button></div>"
@@ -343,7 +341,7 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
       << "<div class='set-pane' data-pane='performance'>"
       << "<section class='card'><h2>Performance &amp; RAM Guard</h2>"
       << "<div class='ram-strip' id='ram-cards'></div>"
-      << "<div class='row set-row'><div><div class='row-title'>Live Memory &amp; Tab State</div><div class='row-desc' id='ram-live-desc'>Calculating live RAM usage...</div></div><div class='actions'><button class='btn primary' onclick=\"send('sleep_trim_ram')\">Sleep Tabs</button><button class='btn danger' onclick=\"send('discard_all_bg')\">Discard All Background</button></div></div>"
+      << "<div class='row set-row'><div><div class='row-title'>Live Memory &amp; Tab State</div><div class='row-desc' id='ram-live-desc'>Calculating live RAM usage...</div></div><div class='actions'><button class='btn danger' onclick=\"send('discard_all_bg')\">Discard All Background</button></div></div>"
       << "<div class='row set-row'><div><div class='row-title'>Memory Mode</div><div class='row-desc'>Balanced keeps a fast pool; Ultra-Light closes idle controllers immediately</div></div><div id='mem-mode-pills' class='pills'></div></div>"
       << "<div class='row set-row'><div><div class='row-title'>Auto-Suspend Idle Background Tabs</div><div class='row-desc'>Stage 1: pauses scripts via TrySuspend while preserving scroll state</div></div><div id='ram-pills' class='pills'></div></div>"
       << "<div class='row set-row'><div><div class='row-title'>Hard Discard Sleeping Tabs</div><div class='row-desc'>Stage 2: closes long-sleeping background WebViews to reclaim 100% renderer RAM</div></div><div id='discard-pills' class='pills'></div></div>"
@@ -396,7 +394,6 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
 const ENGINES=[['google','Google'],['duckduckgo','DuckDuckGo'],['brave','Brave Search'],['bing','Bing'],['startpage','Startpage']];
 const MEM_MODES=[['balanced','Balanced'],['ultralight','Ultra-Light']];
 const START_BGS=[['slate','Slate'],['indigo','Indigo'],['emerald','Emerald'],['crimson','Crimson'],['obsidian','OLED']];
-const WORKSPACES=['Daily','Dev','Gaming','Study'];
 const IDM_SIZES=[[0,'All'],[5,'5 MB'],[10,'10 MB'],[25,'25 MB'],[50,'50 MB']];
 const ZOOM_OPTS=[80,90,100,110,125,150];
 const RAM_OPTS=[[5,'5m'],[10,'10m'],[30,'30m'],[0,'Off']];
@@ -495,8 +492,6 @@ function render(){
     if(rtBtn) rtBtn.style.display=miss.length?'inline-block':'none';
     rtList.innerHTML=deps.map(d=>`<div class='row set-row' style='padding:6px 0'><div><div class='row-title'>${esc(d.name)} <span class='badge ${d.installed?'ok':'warn'}'>${d.installed?'Installed':'Missing'}</span></div><div class='row-desc'>${esc(d.detail)}</div></div>${(!d.installed&&d.can_install)?`<button class='btn primary' onclick="send('install_runtime_dep','${escJsAttr(d.id)}')">Install</button>`:''}</div>`).join('');
   }
-  const wsCounts=STATE.workspace_counts||{};
-  const wsEl=document.getElementById('ws-pills'); if(wsEl) wsEl.innerHTML=WORKSPACES.map(w=>{const c=wsCounts[w]||0;return `<button class="pill ${(STATE.active_workspace||'Daily')===w?'active':''}" onclick="send('switch_workspace','${w}')">${w}${c>0?' ('+c+')':''}</button>`;}).join('');
   const iszEl=document.getElementById('idm-size-pills'); if(iszEl) iszEl.innerHTML=IDM_SIZES.map(([mb,lbl])=>`<button class="pill ${(STATE.idm_min_size_mb??5)===mb?'active':''}" onclick="send('set_idm_min_mb','${mb}')">${lbl}</button>`).join('');
   const ieEl=document.getElementById('inp-idm-exts'); if(ieEl && document.activeElement!==ieEl) ieEl.value=STATE.idm_extensions||'';
   const dzEl=document.getElementById('def-zoom-pills'); if(dzEl) dzEl.innerHTML=ZOOM_OPTS.map(p=>`<button class="pill ${(STATE.default_zoom_pct||100)===p?'active':''}" onclick="send('set_default_zoom','${p}')">${p}%</button>`).join('');
@@ -690,57 +685,6 @@ render();
     return h.str();
 }
 
-std::string BuildTasksPage(const UiPageSnapshot& snap) {
-    std::ostringstream h;
-    h << "<!doctype html><html lang='en'><head><meta charset='utf-8'><title>Tab Task Manager - BrowseBai</title><style>"
-      << kSharedCss
-      << ".stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:16px}"
-      << ".st{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:12px 14px}"
-      << ".st-v{font-size:20px;font-weight:700;color:var(--text)}.st-l{font-size:12px;color:var(--muted);margin-top:2px}"
-      << "</style></head><body>"
-      << TopNavHtml("tasks")
-      << "<main class='container'>"
-      << "<div class='page-head'><div><h1>Tab Task Manager</h1><div class='sub'>Live tab states, memory actions, and blocked trackers</div></div>"
-      << "<div class='actions'><button class='btn' onclick=\"send('sleep_trim_ram')\">Sleep Background</button>"
-      << "<button class='btn' onclick=\"send('discard_all_bg')\">Discard Background</button></div></div>"
-      << "<div class='stats' id='task-stats'></div>"
-      << "<div id='task-list'></div></main>"
-      << SharedBridgeScript(snap)
-      << R"JS(<script>
-function badgeFor(st){
-  if(st==='active') return '<span class="badge ok">Active</span>';
-  if(st==='sleeping') return '<span class="badge">Sleeping</span>';
-  if(st==='discarded') return '<span class="badge warn">Discarded (0 MB)</span>';
-  if(st==='start') return '<span class="badge ok">Native Start (0 MB)</span>';
-  return '<span class="badge">Loaded</span>';
-}
-function render(){
-  const tabs=STATE.task_tabs||[];
-  const loaded=tabs.filter(t=>t.state==='active'||t.state==='loaded').length;
-  const saved=tabs.filter(t=>t.state==='sleeping'||t.state==='discarded'||t.state==='start').length;
-  const totalBlk=tabs.reduce((a,t)=>a+(t.blocked_count||0),0);
-  const stEl=document.getElementById('task-stats');
-  if(stEl){
-    stEl.innerHTML=`<div class='st'><div class='st-v'>${tabs.length}</div><div class='st-l'>Open Tabs</div></div>`
-      +`<div class='st'><div class='st-v'>${loaded}</div><div class='st-l'>Loaded WebViews</div></div>`
-      +`<div class='st'><div class='st-v'>${saved}</div><div class='st-l'>Sleeping / 0 MB</div></div>`
-      +`<div class='st'><div class='st-v'>${STATE.total_ram_mb||0} MB</div><div class='st-l'>Browser RAM</div></div>`
-      +`<div class='st'><div class='st-v'>${totalBlk}</div><div class='st-l'>Blocked Requests</div></div>`;
-  }
-  const el=document.getElementById('task-list');
-  if(!tabs.length){el.innerHTML='<div class="empty">No tabs open.</div>';return;}
-  el.innerHTML=tabs.map(t=>{
-    const flags=[t.is_pinned?'Pinned':'',t.is_private?'InPrivate':'',t.is_audible?(t.is_muted?'Muted':'Audio'):'',t.auto_refresh_sec>0?('Auto-Refresh '+t.auto_refresh_sec+'s'):'',t.blocked_count>0?(t.blocked_count+' blocked'):''].filter(Boolean).join(' &bull; ');
-    const canSleep=!t.is_active && (t.state==='loaded');
-    const canDiscard=!t.is_active && (t.state==='loaded'||t.state==='sleeping');
-    return `<div class="list-item"><div class="list-main"><div class="list-title">${esc(t.title||'New Tab')} ${badgeFor(t.state)}</div><div class="list-url">${esc(t.url)}${flags?(' &bull; '+flags):''}</div></div><div class="actions"><button class="btn primary" onclick="send('task_focus','${t.index}')">Focus</button>${canSleep?`<button class="btn" onclick="send('task_sleep','${t.index}')">Sleep</button>`:''}${canDiscard?`<button class="btn" onclick="send('task_discard','${t.index}')">Discard</button>`:''}<button class="btn" onclick="send('task_reload','${t.index}')">Reload</button><button class="btn danger" onclick="send('task_close','${t.index}')">Close</button></div></div>`;
-  }).join('');
-}
-render();
-</script></body></html>)JS";
-    return h.str();
-}
-
 } // namespace
 
 std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
@@ -766,15 +710,6 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
     j.append(",\"start_bg_preset\":"); append_str(snap.start_bg_preset);
     j.append(",\"start_wallpaper_path\":"); append_str(snap.start_wallpaper_path);
     j.append(",\"custom_download_dir\":"); append_str(snap.custom_download_dir);
-    j.append(",\"active_workspace\":"); append_str(snap.active_workspace);
-    j.append(",\"workspace_counts\":{");
-    for (size_t i = 0; i < snap.workspace_counts.size(); ++i) {
-        if (i) j.push_back(',');
-        append_str(snap.workspace_counts[i].first);
-        j.push_back(':');
-        j.append(std::to_string(snap.workspace_counts[i].second));
-    }
-    j.push_back('}');
     j.append(",\"runtime_deps\":[");
     for (size_t i = 0; i < snap.runtime_deps.size(); ++i) {
         if (i) j.push_back(',');
@@ -871,23 +806,6 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
         j.append(",\"eta_text\":"); append_str(FormatEtaSeconds(d.eta_seconds));
         j.push_back('}');
     }
-    j.append("],\"task_tabs\":[");
-    for (size_t i = 0; i < snap.task_tabs.size(); ++i) {
-        if (i) j.push_back(',');
-        const auto& t = snap.task_tabs[i];
-        j.append("{\"index\":"); j.append(std::to_string(t.index));
-        j.append(",\"title\":"); append_str(t.title);
-        j.append(",\"url\":"); append_str(t.url);
-        j.append(",\"state\":"); append_str(t.state);
-        j.append(",\"is_active\":"); append_bool(t.is_active);
-        j.append(",\"is_pinned\":"); append_bool(t.is_pinned);
-        j.append(",\"is_private\":"); append_bool(t.is_private);
-        j.append(",\"is_audible\":"); append_bool(t.is_audible);
-        j.append(",\"is_muted\":"); append_bool(t.is_muted);
-        j.append(",\"blocked_count\":"); j.append(std::to_string(t.blocked_count));
-        j.append(",\"auto_refresh_sec\":"); j.append(std::to_string(t.auto_refresh_sec));
-        j.push_back('}');
-    }
     j.append("],\"permissions\":[");
     for (size_t i = 0; i < snap.permissions.size(); ++i) {
         if (i) j.push_back(',');
@@ -905,7 +823,6 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
     j.append(",\"active_host\":"); append_str(snap.active_host);
     j.append(",\"active_site_shield_enabled\":"); append_bool(snap.active_site_shield_enabled);
     j.append(",\"active_site_dark_mode\":"); append_bool(snap.active_site_dark_mode);
-    j.append(",\"active_reader_mode\":"); append_bool(snap.active_reader_mode);
     j.append(",\"default_zoom_pct\":"); j.append(std::to_string(static_cast<int>(std::lround(ClampDefaultZoom(snap.default_zoom) * 100.0))));
     j.append(",\"site_zooms\":[");
     for (size_t i = 0; i < snap.site_zooms.size(); ++i) {
@@ -953,7 +870,6 @@ std::string BuildInternalPageHtml(std::string_view internal_url, const UiPageSna
     if (internal_url == kHistoryUrl) return BuildHistoryPage(snap);
     if (internal_url == kExtensionsUrl) return BuildExtensionsPage(snap);
     if (internal_url == kDownloadsUrl) return BuildDownloadsPage(snap);
-    if (internal_url == kTasksUrl) return BuildTasksPage(snap);
     return BuildNewTabPage(snap);
 }
 
@@ -1103,7 +1019,6 @@ function render(){
       +`<button class='btn ${siteOn?'dg':'pri'}' onclick="send('toggle_site_shield')">${siteOn?'Pause':'Resume'}</button></div>`
       +`<div class='list'><div class='row'><div class='row-main'><div class='row-t'>Cosmetic Hiding</div></div><button class='btn ${cosOn?'pri':''}' onclick="send('toggle_cosmetic','${cosOn?'0':'1'}')">${cosOn?'On':'Off'}</button></div>`
       +`<div class='row'><div class='row-main'><div class='row-t'>Native Dark Mode</div></div><button class='btn ${STATE.active_site_dark_mode?'pri':''}' onclick="send('toggle_site_dark')">${STATE.active_site_dark_mode?'On':'Off'}</button></div>`
-      +`<div class='row'><div class='row-main'><div class='row-t'>Native Reader Mode</div></div><button class='btn ${STATE.active_reader_mode?'pri':''}' onclick="send('toggle_reader_mode')">${STATE.active_reader_mode?'On':'Off'}</button></div>`
       +(STATE.active_blocked_domains||[]).slice(0,6).map(d=>`<div class='row'><div class='row-main'><div class='row-t'>${esc(d)}</div></div><button class='btn' onclick="send('add_custom_block','${escJsAttr(d)}')">Block</button></div>`).join('')
       +`</div><div class='ft'><button class='ft-link' onclick="send('clear_site_data')">Clear Site Data</button>`
       +`<button class='ft-link' onclick="send('open_internal','browsebai://settings')">Settings &rarr;</button></div>`;
@@ -1115,9 +1030,9 @@ function render(){
       +`<button class='btn ${m.muted?'pri':''}' onclick="send('toggle_tab_mute','${m.tab_index}')">${m.muted?'Unmute':'Mute'}</button></div>`).join('')
       :`<div class='empty'>No tabs playing audio.</div>`;
     app.innerHTML=`<div class='hd'><div class='hd-title'>Media <span class='cnt'>${mt.length}</span></div>`
-      +`<button class='hd-act' onclick="send('toggle_mute_all')">Mute All</button></div>`
+      +`</div>`
       +`<div class='list'>${rows}</div>`
-      +`<div class='ft'><button class='ft-link' onclick="send('sleep_trim_ram')">Sleep Background Tabs</button></div>`;
+      +``;
   } else {
     const exts=STATE.extensions||[];
     app.innerHTML=`<div class='hd'><div class='hd-title'>Extensions <span class='cnt'>${exts.length}</span></div>`

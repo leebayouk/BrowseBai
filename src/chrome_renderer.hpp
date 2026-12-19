@@ -30,7 +30,6 @@ enum class HitKind {
     TabScrollLeft,
     TabScrollRight,
     SidebarCollapse,
-    WorkspacePill,
     Minimize,
     Maximize,
     Close,
@@ -40,7 +39,6 @@ enum class HitKind {
     Home,
     ShieldToggle,
     ZoomReset,
-    MediaMuteAll,
     Bookmark,
     HistoryBtn,
     Downloads,
@@ -65,9 +63,6 @@ enum class HitKind {
     PromptEnable,
     PromptDisable,
     PromptReview,
-    FindPrev,
-    FindNext,
-    FindClose,
     DlPauseResume,
     DlOpenFolder,
     DlDismiss,
@@ -101,7 +96,6 @@ struct ChromeLayoutMetrics {
     int update_bar_h = 40;
     int perm_bar_h = 36;
     int prompt_bar_h = 36;
-    int find_bar_h = 36;
     int download_bar_h = 38;
     int win_btn_w = 46;
     int tab_max_w = 220;
@@ -125,14 +119,11 @@ struct ChromeRenderState {
     int width = 1280;
     int height = 820;
     bool is_fullscreen = false;
-    bool find_visible = false;
     bool show_bookmarks_bar = false;
     bool has_update_banner = false;
     bool update_in_progress = false;
     int update_percent = 0;
     bool has_perm_banner = false;
-    bool has_audible_tab = false;
-    bool all_audible_muted = false;
     bool has_prompt_bar = false;
     bool has_download_bar = false;
     bool update_available = false;
@@ -146,8 +137,7 @@ struct ChromeRenderState {
     float nav_progress_alpha = 0.0f;
     float nav_progress_shimmer = 0.0f;
     std::wstring active_ext_popup_id;
-    int find_current = 0;
-    int find_total = 0;
+    bool app_menu_open = false;
     UrlSecurityKind url_security = UrlSecurityKind::Internal;
     bool shield_enabled = true;
     int blocked_count = 0;
@@ -165,7 +155,6 @@ struct ChromeRenderState {
     bool vert_filter_focused = false;
     std::wstring start_wallpaper_path;
     std::string start_bg_preset = "slate";
-    std::wstring active_workspace = L"Daily";
     std::wstring search_engine_name;
     const std::vector<QuickLinkItem>* quick_links = nullptr;
     const std::vector<QuickLinkIconBadge>* quick_link_icons = nullptr;
@@ -209,14 +198,13 @@ public:
 
     const ChromeLayoutMetrics& Metrics() const { return m_metrics; }
     int TopChromeTotalHeight(bool is_fullscreen, bool show_bm, bool has_update,
-                             bool has_perm, bool has_prompt, bool find_visible,
+                             bool has_perm, bool has_prompt,
                              bool vertical_tabs = false, bool compact_mode = false) const;
     ChromeLayoutResult ComputeLayout(const ChromeRenderState& state, int edit_h_px = 20) const;
     int BookmarksBarTopY() const { return m_metrics.chrome_h; }
     int UpdateBarTopY(bool show_bm) const;
     int PermBarTopY(bool show_bm, bool has_update) const;
     int PromptBarTopY(bool show_bm, bool has_update, bool has_perm) const;
-    int FindBarTopY(bool show_bm, bool has_update, bool has_perm, bool has_prompt) const;
     int RightToolbarWidth(bool show_zoom_pill, bool show_media_pill, size_t pinned_ext_count) const;
     int UrlEditLeftInset(int blocked_count) const;
     int BottomChromeHeight(bool is_fullscreen, bool has_download_bar, bool compact_mode = false) const;

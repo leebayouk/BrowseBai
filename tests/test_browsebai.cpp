@@ -487,12 +487,10 @@ int main() {
     assert(fly_hi.find("Search recent history") != std::string::npos);
     const std::string fly_me = BuildToolbarFlyoutHtml("media", snap);
     assert(fly_me.find("let KIND='media';") != std::string::npos);
-    assert(fly_me.find("toggle_mute_all") != std::string::npos);
 
     // 37. v1.7.1: Live Memory & Tab State panel + Neon option in Settings
     const std::string st171 = BuildInternalPageHtml(kSettingsUrl, snap);
     assert(st171.find("Live Memory &amp; Tab State") != std::string::npos);
-    assert(st171.find("sleep_trim_ram") != std::string::npos);
     assert(st171.find("['neon','Neon','#22d3ee']") != std::string::npos);
     assert(st171.find("\"total_ram_mb\":142") != std::string::npos);
 
@@ -692,34 +690,16 @@ int main() {
     assert(GetStartBgPreset("emerald").bg_rgb == 0x0B1B1Au);
     assert(GetStartBgPreset("crimson").glow_rgb == 0xF43F5Eu);
 
-    // 62. v2.0.0: Workspace naming & cycling
-    const auto ws_names = DefaultWorkspaceNames();
-    assert(ws_names.size() == 4);
-    assert(NormalizeWorkspaceName("  Dev\t| ") == "Dev");
-    assert(NormalizeWorkspaceName("") == "Daily");
-    assert(NextWorkspaceName("Daily", ws_names) == "Dev");
-    assert(NextWorkspaceName("Study", ws_names) == "Daily");
-
-    // 63. v2.0.0: Workspace URL serialization & round-trip parsing
-    const std::vector<std::string> wurls = {"https://github.com", "https://youtube.com", "https://reddit.com"};
-    const std::string ser = SerializeWorkspaceUrls(wurls);
-    assert(ser == "https://github.com|https://youtube.com|https://reddit.com");
-    const auto parsed = ParseWorkspaceUrls(ser);
-    assert(parsed == wurls);
-
     // 64. v2.0.0: Settings snapshot & HTML expose Vertical Tabs, Start Page Background, and Workspaces
     UiPageSnapshot s200;
     s200.vertical_tabs_enabled = true;
     s200.start_bg_preset = "emerald";
-    s200.active_workspace = "Gaming";
     const std::string j200 = SerializeSnapshotJson(s200);
     assert(j200.find("\"vertical_tabs_enabled\":true") != std::string::npos);
     assert(j200.find("\"start_bg_preset\":\"emerald\"") != std::string::npos);
-    assert(j200.find("\"active_workspace\":\"Gaming\"") != std::string::npos);
     const std::string st200 = BuildInternalPageHtml(kSettingsUrl, s200);
     assert(st200.find("toggle_vertical_tabs") != std::string::npos);
     assert(st200.find("set_start_bg") != std::string::npos);
-    assert(st200.find("switch_workspace") != std::string::npos);
 
     
     // 64. v2.0.1: NormalizeIdmExtensions & ShouldHandoffDownloadToIdm
@@ -735,12 +715,10 @@ int main() {
     s201.active_site_dark_mode = true;
     s201.idm_min_size_mb = 25;
     s201.idm_extensions = "zip,iso";
-    s201.workspace_counts = {{"Daily", 4}, {"Dev", 2}};
     const std::string j201 = SerializeSnapshotJson(s201);
     assert(j201.find("\"active_site_dark_mode\":true") != std::string::npos);
     assert(j201.find("\"idm_min_size_mb\":25") != std::string::npos);
     assert(j201.find("\"idm_extensions\":\"zip,iso\"") != std::string::npos);
-    assert(j201.find("\"workspace_counts\":{\"Daily\":4,\"Dev\":2}") != std::string::npos);
     const std::string st201 = BuildInternalPageHtml(kSettingsUrl, s201);
     assert(st201.find("set_idm_min_mb") != std::string::npos);
     assert(st201.find("set_idm_exts") != std::string::npos);
@@ -817,18 +795,15 @@ int main() {
     s210.default_zoom = 1.10;
     s210.site_zooms = {{"github.com", 1.25}};
     s210.active_blocked_domains = {"doubleclick.net", "ads.example.com"};
-    s210.active_reader_mode = true;
     const std::string j210 = SerializeSnapshotJson(s210);
     assert(j210.find("\"default_zoom_pct\":110") != std::string::npos);
     assert(j210.find("\"host\":\"github.com\",\"pct\":125") != std::string::npos);
     assert(j210.find("\"doubleclick.net\"") != std::string::npos);
-    assert(j210.find("\"active_reader_mode\":true") != std::string::npos);
     const std::string st210 = BuildInternalPageHtml(kSettingsUrl, s210);
     assert(st210.find("set_default_zoom") != std::string::npos);
     assert(st210.find("clear_site_zoom") != std::string::npos);
     const std::string sh210 = BuildToolbarFlyoutHtml("shield", s210);
     assert(sh210.find("clear_site_data") != std::string::npos);
-    assert(sh210.find("toggle_reader_mode") != std::string::npos);
 
     
     // 73. v2.2.0: Download speed & ETA formatting and calculation
@@ -845,24 +820,16 @@ int main() {
     assert(ComputeDownloadEtaSeconds(1000, 0, 1000.0) == -1);
 
     // 74. v2.2.0: browsebai://tasks internal page recognition & HTML/JSON rendering
-    assert(IsInternalPageUrl("browsebai://tasks"));
+    assert(!IsInternalPageUrl("browsebai://tasks"));
     UiPageSnapshot s220;
     s220.custom_download_dir = "D:\\Downloads";
     s220.downloads.push_back({7, "game.zip", "https://example.com/game.zip", 1048576, 4194304, "in_progress", 1048576.0, 3});
-    s220.task_tabs.push_back({0, "GitHub", "https://github.com", "active", true, false, false, false, false, 4, 60});
-    s220.task_tabs.push_back({1, "YouTube", "https://youtube.com", "discarded", false, false, false, false, false, 12, 0});
     const std::string j220 = SerializeSnapshotJson(s220);
     assert(j220.find("\"custom_download_dir\":") != std::string::npos);
     assert(j220.find("\"speed_text\":\"1.0 MB/s\"") != std::string::npos);
     assert(j220.find("\"eta_text\":\"3s left\"") != std::string::npos);
-    assert(j220.find("\"task_tabs\":[") != std::string::npos);
-    assert(j220.find("\"state\":\"discarded\"") != std::string::npos);
 
     // 75. v2.2.0: Tasks, Downloads, and Settings pages expose task actions, Retry, and Custom Download Folder
-    const std::string tk220 = BuildInternalPageHtml(kTasksUrl, s220);
-    assert(tk220.find("Tab Task Manager") != std::string::npos);
-    assert(tk220.find("task_discard") != std::string::npos);
-    assert(tk220.find("task_sleep") != std::string::npos);
     const std::string dl220 = BuildInternalPageHtml(kDownloadsUrl, s220);
     assert(dl220.find("dl_retry") != std::string::npos);
     assert(dl220.find("pick_download_dir") != std::string::npos);
@@ -900,10 +867,9 @@ int main() {
     assert(ShouldShowZoomPill(1.00, 1.10));
 
     // 79. v2.2.1: Tasks page uses discard_all_bg and internal pages/flyouts define escJsAttr
-    const std::string tk221 = BuildInternalPageHtml(kTasksUrl, s220);
-    assert(tk221.find("send('discard_all_bg')") != std::string::npos);
-    assert(tk221.find("send('set_discard')") == std::string::npos);
-    assert(tk221.find("function escJsAttr(") != std::string::npos);
+    const std::string st221 = BuildInternalPageHtml(kSettingsUrl, s220);
+    assert(st221.find("send('discard_all_bg')") != std::string::npos);
+    assert(st221.find("function escJsAttr(") != std::string::npos);
     const std::string bm_fly221 = BuildToolbarFlyoutHtml("bookmarks", s220);
     assert(bm_fly221.find("function escJsAttr(") != std::string::npos);
     assert(bm_fly221.find("escJsAttr(b.url)") != std::string::npos);
@@ -941,7 +907,6 @@ int main() {
         assert(v_res.tab_bar_h == 0 && v_res.nav_bar_y == 0);
         assert(v_res.top_total_h < h_res.top_total_h);
         assert(v_res.rail_top_y == v_res.nav_bar_h);
-        assert(v_res.rail_workspace_pill.bottom < static_cast<float>(li.height));
     }
 
     // 83. v2.3.0: Responsive toolbar overflow on narrow windows protects URL bar width
@@ -950,7 +915,6 @@ int main() {
         narrow.width = 640; narrow.height = 720; narrow.scale = 1.0f;
         narrow.pinned_ext_count = 6;
         narrow.show_zoom_pill = true;
-        narrow.has_audible_tab = true;
         const auto nr = ComputeChromeLayout(narrow);
         assert(nr.has_overflow_ext);
         assert(nr.visible_pinned_ext_count < 6);
@@ -977,7 +941,7 @@ int main() {
             assert(fn_line.find("split(\"'\").join(\"\\\\'\")") != std::string::npos);
         };
         UiPageSnapshot sp;
-        for (std::string_view u : {kNewTabUrl, kSettingsUrl, kBookmarksUrl, kHistoryUrl, kExtensionsUrl, kDownloadsUrl, kTasksUrl}) {
+        for (std::string_view u : {kNewTabUrl, kSettingsUrl, kBookmarksUrl, kHistoryUrl, kExtensionsUrl, kDownloadsUrl}) {
             verify_script_integrity(BuildInternalPageHtml(u, sp));
         }
         for (std::string_view fk : {"bookmarks", "history", "downloads", "extensions", "shield", "media"}) {
@@ -1022,11 +986,9 @@ int main() {
         vi.vertical_tabs_enabled = true;
         vi.sidebar_width_px = 224;
         vi.show_bookmarks_bar = true;
-        vi.find_visible = true;
         const auto vr = ComputeChromeLayout(vi);
         assert(vr.nav_bar_y == 0 && vr.nav_bar_h == 40);
         assert(vr.bookmarks_bar_y == 40);
-        assert(vr.find_bar_y == vr.bookmarks_bar_y + vr.bookmarks_bar_h);
         assert(vr.rail_top_y == 40);
         assert(vr.viewport.left == 224.0f);
     }
@@ -1052,7 +1014,7 @@ int main() {
     {
         ChromeLayoutInput std_in;
         std_in.width = 1280; std_in.height = 800; std_in.scale = 1.0f;
-        std_in.show_bookmarks_bar = true; std_in.find_visible = true;
+        std_in.show_bookmarks_bar = true;
         std_in.compact_mode = false;
         const auto std_r = ComputeChromeLayout(std_in);
 
@@ -1094,7 +1056,6 @@ int main() {
         in.vertical_tabs_enabled = true;
         in.compact_mode = true;
         in.show_zoom_pill = true;
-        in.has_audible_tab = true;
         in.blocked_count = 5;
         in.pinned_ext_count = 4;
         const auto r = ComputeChromeLayout(in);
@@ -1111,8 +1072,8 @@ int main() {
         in.sidebar_width_px = 300;
         in.has_download_bar = true;
         const auto r = ComputeChromeLayout(in);
-        assert(r.rail_workspace_pill.top >= static_cast<float>(r.rail_top_y));
-        assert(r.rail_workspace_pill.bottom <= static_cast<float>(in.height - r.bottom_h));
+        assert(r.vert_filter_pill.top >= static_cast<float>(r.rail_top_y));
+        assert(r.viewport.left == 300.0f);
     }
 
     // 95. Audit fix: SplitUrlForDomainHighlight mutes userinfo@ and :port to prevent domain spoofing
@@ -1262,13 +1223,6 @@ int main() {
         assert(ComputeTabStripScrollStep(50.0f, 100.0f, 0.0f) == 0.0f);
     }
 
-    // 102. v2.5.0: FormatQuickNotesCount pluralization
-    {
-        assert(FormatQuickNotesCount(0) == "0 chars");
-        assert(FormatQuickNotesCount(1) == "1 char");
-        assert(FormatQuickNotesCount(42) == "42 chars");
-    }
-
     // 103. v2.5.0: SelectLruEvictionIndex picks least-recently-used cache slot
     {
         assert(SelectLruEvictionIndex({}) == 0);
@@ -1280,19 +1234,9 @@ int main() {
     // 104. v2.5.0: Version string bumped to 2.5.0 in UiPageSnapshot & Settings page
     {
         UiPageSnapshot s250;
-        assert(s250.app_version == "2.5.1");
+        assert(s250.app_version == "2.5.2");
         const std::string j250 = SerializeSnapshotJson(s250);
-        assert(j250.find("\"app_version\":\"2.5.1\"") != std::string::npos);
-    }
-
-    // 105. v2.5.0: Floating Find-in-Page keeps viewport top unchanged when find_visible=false
-    {
-        ChromeLayoutInput in;
-        in.width = 1280; in.height = 800; in.scale = 1.0f;
-        in.find_visible = false;
-        const auto r = ComputeChromeLayout(in);
-        assert(r.find_bar_h == 0);
-        assert(r.viewport.top == static_cast<float>(r.nav_bar_y + r.nav_bar_h));
+        assert(j250.find("\"app_version\":\"2.5.2\"") != std::string::npos);
     }
 
     // 106. v2.5.0: All 6 toolbar flyouts still emit clean escJsAttr & render()
@@ -1325,6 +1269,31 @@ int main() {
         assert(r.viewport.bottom == 800.0f);
     }
 
-    std::cout << "All BrowseBai v2.5.1 pure-logic tests passed (108 suites).\n";
+    
+    // 109. v2.5.2: ShouldSuppressPopupReopen prevents WA_INACTIVE + WM_LBUTTONUP double-toggle bounce
+    {
+        assert(!ShouldSuppressPopupReopen(1000, 0, 260));
+        assert(ShouldSuppressPopupReopen(1000, 1000, 260));
+        assert(ShouldSuppressPopupReopen(1150, 1000, 260));
+        assert(ShouldSuppressPopupReopen(1260, 1000, 260));
+        assert(!ShouldSuppressPopupReopen(1261, 1000, 260));
+        assert(!ShouldSuppressPopupReopen(900, 1000, 260));
+    }
+
+    // 110. v2.5.2: Removed features (Workspaces, Tasks, Reader Mode, Mute All, Sleep Background) are absent from UI
+    {
+        UiPageSnapshot sp;
+        const std::string st252 = BuildInternalPageHtml(kSettingsUrl, sp);
+        assert(st252.find("browsebai://tasks") == std::string::npos);
+        assert(st252.find("switch_workspace") == std::string::npos);
+        assert(st252.find("sleep_trim_ram") == std::string::npos);
+        const std::string sh252 = BuildToolbarFlyoutHtml("shield", sp);
+        assert(sh252.find("toggle_reader_mode") == std::string::npos);
+        const std::string me252 = BuildToolbarFlyoutHtml("media", sp);
+        assert(me252.find("toggle_mute_all") == std::string::npos);
+        assert(me252.find("sleep_trim_ram") == std::string::npos);
+    }
+
+    std::cout << "All BrowseBai v2.5.2 pure-logic tests passed (106 suites).\n";
     return 0;
 }
