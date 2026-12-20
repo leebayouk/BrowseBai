@@ -121,9 +121,8 @@ ChromeLayoutResult ComputeChromeLayout(const ChromeLayoutInput& in) {
     if (in.vertical_tabs_enabled) {
         right_cursor = static_cast<float>(w) - win_btn_w * 3.0f - pad;
     }
-    // Core right tools: AppMenu, Extensions, Downloads + optional SplitView when width permits
-    r.show_split_btn = ((right_cursor - nav_left) >= 260.0f * s);
-    const float tools_fixed_w = (btn_w + gap) * (r.show_split_btn ? 4.0f : 3.0f);
+    // Core right tools: AppMenu, Extensions, Downloads (3 buttons; Split View lives in App Menu)
+    const float tools_fixed_w = (btn_w + gap) * 3.0f;
     // Unified Omnibox (v3.4.0): Bookmark star + optional Zoom badge + right-side Shield pill inside url_pill
     const float inline_bm_w = 26.0f * s;
     const float inline_zoom_w = in.show_zoom_pill ? (44.0f * s + 3.0f * s) : 0.0f;
@@ -166,15 +165,19 @@ ChromeLayoutResult ComputeChromeLayout(const ChromeLayoutInput& in) {
         in_rx = r.zoom_pill.left - 4.0f * s;
     }
 
-    // Adaptive right-side Shield pill inside URL bar (full status text on wide windows, compact badge on narrow)
+    // Adaptive right-side single-line Shield pill inside URL bar
     const float avail_inside = in_rx - (nav_left + 30.0f * s);
     float shield_w = 24.0f * s;
-    if (avail_inside >= 310.0f * s) {
+    if (avail_inside >= 320.0f * s) {
         r.shield_pill_compact = false;
-        shield_w = (in.shield_enabled && in.blocked_count > 0) ? (158.0f * s) : (104.0f * s);
+        if (in.shield_enabled && in.blocked_count > 0) {
+            shield_w = (in.blocked_count >= 100 ? 190.0f : 176.0f) * s;
+        } else {
+            shield_w = 116.0f * s;
+        }
     } else if (avail_inside >= 170.0f * s) {
         r.shield_pill_compact = true;
-        shield_w = (in.shield_enabled && in.blocked_count > 0) ? (46.0f * s) : (26.0f * s);
+        shield_w = (in.shield_enabled && in.blocked_count > 0) ? (48.0f * s) : (26.0f * s);
     } else {
         r.shield_pill_compact = true;
         shield_w = 24.0f * s;

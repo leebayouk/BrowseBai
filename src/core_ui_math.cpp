@@ -870,34 +870,35 @@ StartBottomDockLayout ComputeStartBottomDockLayout(float start_w, float start_h,
                                                    float grid_bottom_y, float scale) {
     StartBottomDockLayout out;
     const float s = std::clamp(scale, 1.0f, 3.0f);
-    const float dock_h = 54.0f * s;
+    const float dock_h = 46.0f * s;
     const float dock_bottom = start_h - 18.0f * s;
     const float dock_top = dock_bottom - dock_h;
 
-    const float sp_h = 28.0f * s;
-    const float sp_w = std::min<float>(168.0f * s, std::max<float>(110.0f * s, start_w * 0.22f));
-    const float sp_x = 18.0f * s;
-    const float sp_y = start_h - 16.0f * s - sp_h;
-    if (start_w >= 460.0f * s && sp_y >= grid_bottom_y + 8.0f * s) {
-        out.show_shield = true;
-        out.shield_pill = {sp_x, sp_y, sp_x + sp_w, sp_y + sp_h};
-    }
-
-    const float max_dock_w = std::min<float>(520.0f * s, start_w - 48.0f * s);
-    if (max_dock_w >= 260.0f * s && dock_top >= grid_bottom_y + 16.0f * s) {
+    const float max_dock_w = std::min<float>(348.0f * s, start_w - 48.0f * s);
+    if (max_dock_w >= 248.0f * s && dock_top >= grid_bottom_y + 16.0f * s) {
         const float cx = start_w * 0.5f;
-        float dock_l = cx - max_dock_w * 0.5f;
-        float dock_r = cx + max_dock_w * 0.5f;
-        if (out.show_shield && dock_l < out.shield_pill.right + 12.0f * s) {
-            out.show_shield = false;
-        }
+        const float dock_l = cx - max_dock_w * 0.5f;
+        const float dock_r = cx + max_dock_w * 0.5f;
         out.show_dock = true;
         out.dock_outer = {dock_l, dock_top, dock_r, dock_bottom};
-        const float pad = 8.0f * s;
-        const float gap = 10.0f * s;
+        const float pad = 6.0f * s;
+        const float gap = 8.0f * s;
         const float btn_w = (max_dock_w - pad * 2.0f - gap) * 0.5f;
         out.recent_btn = {dock_l + pad, dock_top + pad, dock_l + pad + btn_w, dock_bottom - pad};
         out.downloads_btn = {dock_l + pad + btn_w + gap, dock_top + pad, dock_r - pad, dock_bottom - pad};
+    }
+
+    // Align bottom-left Shield pill to the exact vertical center of the bottom dock
+    const float sp_h = 30.0f * s;
+    const float sp_w = std::min<float>(154.0f * s, std::max<float>(118.0f * s, start_w * 0.16f));
+    const float sp_x = 18.0f * s;
+    const float sp_y = out.show_dock ? (dock_top + (dock_h - sp_h) * 0.5f) : (start_h - 18.0f * s - sp_h);
+    if (start_w >= 460.0f * s && sp_y >= grid_bottom_y + 8.0f * s) {
+        const bool overlaps_dock = out.show_dock && ((sp_x + sp_w + 14.0f * s) > out.dock_outer.left);
+        if (!overlaps_dock) {
+            out.show_shield = true;
+            out.shield_pill = {sp_x, sp_y, sp_x + sp_w, sp_y + sp_h};
+        }
     }
     return out;
 }
@@ -910,13 +911,13 @@ StartPageGridLayout ComputeStartPageGridLayout(float vp_w, float area_h, int ql_
     const float w = std::max<float>(320.0f, vp_w);
     const float h = std::max<float>(240.0f, area_h);
     g.cols = NormalizeStartGridCols(requested_cols);
-    g.max_cw = std::min<float>((g.cols == 5 ? 800.0f : 660.0f) * s, w - 48.0f * s);
+    g.max_cw = std::min<float>((g.cols == 5 ? 780.0f : 620.0f) * s, w - 48.0f * s);
     g.cx_mid = w * 0.5f;
     g.left_x = g.cx_mid - g.max_cw * 0.5f;
     g.gap = 10.0f * s;
     g.card_w = (g.max_cw - g.gap * static_cast<float>(g.cols - 1)) / static_cast<float>(g.cols);
     g.card_h = 42.0f * s;
-    g.sb_w = std::min<float>(540.0f * s, g.max_cw);
+    g.sb_w = std::min<float>(580.0f * s, g.max_cw);
     g.sb_x = g.cx_mid - g.sb_w * 0.5f;
     g.sb_h = 44.0f * s;
 
@@ -925,10 +926,10 @@ StartPageGridLayout ComputeStartPageGridLayout(float vp_w, float area_h, int ql_
     const int rows = (slots + g.cols - 1) / g.cols;
     const float grid_h = static_cast<float>(rows) * g.card_h +
                          static_cast<float>(std::max<int>(0, rows - 1)) * g.gap;
-    const float total_content_h = 134.0f * s + grid_h;
-    g.base_y = std::max<float>(24.0f * s, (h - total_content_h - 68.0f * s) * 0.44f);
-    g.sb_y = g.base_y + 66.0f * s;
-    g.grid_y = g.sb_y + 68.0f * s;
+    const float total_content_h = 128.0f * s + grid_h;
+    g.base_y = std::max<float>(28.0f * s, (h - total_content_h - 72.0f * s) * 0.45f);
+    g.sb_y = g.base_y + 62.0f * s;
+    g.grid_y = g.sb_y + 66.0f * s;
     g.grid_bottom_y = g.grid_y + grid_h;
     return g;
 }

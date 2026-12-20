@@ -497,9 +497,6 @@ void ChromeRenderer::RebuildHitRegions(const ChromeRenderState& state) {
     push_right(HitKind::AppMenu, -1, bw30);
     push_right(HitKind::Extensions, -1, bw30);
     push_right(HitKind::Downloads, -1, bw30);
-    if (lay.show_split_btn) {
-        push_right(HitKind::SplitViewToggle, -1, bw30);
-    }
     if (lay.has_overflow_ext) {
         push_right(HitKind::ExtensionsOverflow, -1, bw30);
     }
@@ -801,7 +798,6 @@ const wchar_t* ChromeRenderer::TooltipForHit(HitKind kind) const {
         case HitKind::StartRecentTabs: return L"Recent Tabs & Browsing History (Right-click to reopen closed tab)";
         case HitKind::StartDownloads: return L"Downloads (Ctrl+J)";
         case HitKind::StartShieldPill: return L"BrowseBai Shield & Privacy Settings";
-        case HitKind::SplitViewToggle: return L"Toggle Split View";
         case HitKind::NewTab: return L"New Tab (Ctrl+T)";
         case HitKind::TabScrollLeft: return L"Scroll Tabs Left";
         case HitKind::TabScrollRight: return L"Scroll Tabs Right";
@@ -859,33 +855,56 @@ void ChromeRenderer::DrawShieldBadge(const D2D1_RECT_F& r, bool enabled, int blo
             m_rt->FillRoundedRectangle(D2D1::RoundedRect(r, 6.0f * s, 6.0f * s), m_brTabActive.Get());
         }
     }
-    const float sx = r.left + (compact ? 12.0f : 13.5f) * s;
     const float cy = (r.top + r.bottom) * 0.5f;
-    ID2D1Brush* fg = enabled ? m_brOk.Get() : m_brMuted.Get();
-    ID2D1StrokeStyle* st = m_roundStroke.Get();
+    const float ph = std::max<float>(12.0f, r.bottom - r.top);
+    const float pw = std::max<float>(12.0f, r.right - r.left);
+    IDWriteTextFormat* pfmt = m_pillTextFormat ? m_pillTextFormat.Get() : m_textFormat.Get();
 
-    m_rt->DrawLine({sx, cy - 5.2f * s}, {sx + 4.6f * s, cy - 3.0f * s}, fg, 1.35f * s, st);
-    m_rt->DrawLine({sx + 4.6f * s, cy - 3.0f * s}, {sx + 3.9f * s, cy + 1.6f * s}, fg, 1.35f * s, st);
-    m_rt->DrawLine({sx + 3.9f * s, cy + 1.6f * s}, {sx, cy + 5.2f * s}, fg, 1.35f * s, st);
-    m_rt->DrawLine({sx, cy + 5.2f * s}, {sx - 3.9f * s, cy + 1.6f * s}, fg, 1.35f * s, st);
-    m_rt->DrawLine({sx - 3.9f * s, cy + 1.6f * s}, {sx - 4.6f * s, cy - 3.0f * s}, fg, 1.35f * s, st);
-    m_rt->DrawLine({sx - 4.6f * s, cy - 3.0f * s}, {sx, cy - 5.2f * s}, fg, 1.35f * s, st);
-    if (!enabled) {
-        m_rt->DrawLine({sx - 4.4f * s, cy - 4.4f * s}, {sx + 4.4f * s, cy + 4.4f * s}, m_brDanger.Get(), 1.4f * s, st);
-    } else {
-        m_rt->DrawLine({sx - 1.8f * s, cy + 0.1f * s}, {sx - 0.3f * s, cy + 1.8f * s}, fg, 1.25f * s, st);
-        m_rt->DrawLine({sx - 0.3f * s, cy + 1.8f * s}, {sx + 2.2f * s, cy - 1.5f * s}, fg, 1.25f * s, st);
-    }
-
-    if (!compact && m_subFormat) {
+    float sx = r.left + 12.0f * s;
+    float tx = sx + 7.0f * s;
+    if (!compact && pfmt) {
         if (m_cachedShieldFullCount != blocked_count || m_cachedShieldFullEnabled != enabled) {
             m_cachedShieldFullEnabled = enabled;
             m_cachedShieldFullCount = blocked_count;
             m_cachedShieldFullW = Utf8ToWide(FormatShieldPillLabel(enabled, blocked_count, false));
         }
-        m_rt->DrawTextW(m_cachedShieldFullW.c_str(), static_cast<UINT32>(m_cachedShieldFullW.size()), m_subFormat.Get(),
-                        D2D1::RectF(sx + 7.5f * s, r.top, r.right - 8.0f * s, r.bottom),
-                        enabled ? m_brOk.Get() : m_brMuted.Get());
+        const float max_tw = std::max<float>(12.0f, pw - 26.0f * s);
+        const float tw = std::min<float>(max_tw, MeasureTextWidth(m_cachedShieldFullW, pfmt, max_tw, ph));
+        const float ico_w = 10.0f * s;
+        const float ico_gap = 6.0f * s;
+        const float group_w = ico_w + ico_gap + tw;
+        const float start_x = std::max<float>(r.left + 8.0f * s, (r.left + r.right - group_w) * 0.5f);
+        sx = start_x + ico_w * 0.5f;
+        tx = start_x + ico_w + ico_gap;
+    } else if (compact && blocked_count <= 0) {
+        sx = (r.left + r.right) * 0.5f;
+    }
+
+    ID2D1Brush* fg = enabled ? m_brOk.Get() : m_brMuted.Get();
+    ID2D1StrokeStyle* st = m_roundStroke.Get();
+
+    m_rt->DrawLine({sx, cy - 5.0f * s}, {sx + 4.4f * s, cy - 2.9f * s}, fg, 1.35f * s, st);
+    m_rt->DrawLine({sx + 4.4f * s, cy - 2.9f * s}, {sx + 3.7f * s, cy + 1.5f * s}, fg, 1.35f * s, st);
+    m_rt->DrawLine({sx + 3.7f * s, cy + 1.5f * s}, {sx, cy + 5.0f * s}, fg, 1.35f * s, st);
+    m_rt->DrawLine({sx, cy + 5.0f * s}, {sx - 3.7f * s, cy + 1.5f * s}, fg, 1.35f * s, st);
+    m_rt->DrawLine({sx - 3.7f * s, cy + 1.5f * s}, {sx - 4.4f * s, cy - 2.9f * s}, fg, 1.35f * s, st);
+    m_rt->DrawLine({sx - 4.4f * s, cy - 2.9f * s}, {sx, cy - 5.0f * s}, fg, 1.35f * s, st);
+    if (!enabled) {
+        m_rt->DrawLine({sx - 4.2f * s, cy - 4.2f * s}, {sx + 4.2f * s, cy + 4.2f * s}, m_brDanger.Get(), 1.4f * s, st);
+    } else {
+        m_rt->DrawLine({sx - 1.7f * s, cy + 0.1f * s}, {sx - 0.3f * s, cy + 1.7f * s}, fg, 1.25f * s, st);
+        m_rt->DrawLine({sx - 0.3f * s, cy + 1.7f * s}, {sx + 2.1f * s, cy - 1.4f * s}, fg, 1.25f * s, st);
+    }
+
+    if (!compact && pfmt) {
+        const float draw_w = std::max<float>(8.0f, (r.right - 7.0f * s) - tx);
+        if (IDWriteTextLayout* tl = GetOrCreateTextLayout(m_cachedShieldFullW, pfmt, draw_w, ph)) {
+            m_rt->DrawTextLayout({tx, r.top}, tl, enabled ? m_brOk.Get() : m_brMuted.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        } else {
+            m_rt->DrawTextW(m_cachedShieldFullW.c_str(), static_cast<UINT32>(m_cachedShieldFullW.size()), pfmt,
+                            D2D1::RectF(tx, r.top, r.right - 7.0f * s, r.bottom),
+                            enabled ? m_brOk.Get() : m_brMuted.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        }
     } else if (blocked_count > 0 && m_badgeFormat) {
         wchar_t cnt_buf[16];
         const int cnt_len = (blocked_count > 99)
@@ -974,12 +993,6 @@ void ChromeRenderer::DrawGlyph(HitKind kind, const D2D1_RECT_F& r, ID2D1Brush* b
             }
         }
         m_rt->SetTransform(prev_xf);
-    } else if (kind == HitKind::SplitViewToggle) {
-        ID2D1Brush* sb = state_flag ? m_brAccent.Get() : brush;
-        m_rt->DrawRoundedRectangle(
-            D2D1::RoundedRect(D2D1::RectF(cx - 6.2f * s, cy - 5.0f * s, cx + 6.2f * s, cy + 5.0f * s), 2.0f * s, 2.0f * s),
-            sb, 1.4f * s, st);
-        m_rt->DrawLine({cx, cy - 4.8f * s}, {cx, cy + 4.8f * s}, sb, 1.35f * s, st);
     } else if (kind == HitKind::Downloads) {
         // Down arrow into open U-shaped tray
         m_rt->DrawLine({cx, cy - 5.8f * s}, {cx, cy + 1.4f * s}, brush, 1.55f * s, st);
@@ -1094,6 +1107,14 @@ void ChromeRenderer::DrawTopChrome(const ChromeRenderState& state, const ChromeL
                 m_cachedUrlLayoutPtr = ul;
             }
             m_rt->DrawTextLayout({tx_l, lay.url_pill.top}, ul, m_brMuted.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        }
+    } else if (!state.url_focused && state.show_native_start && m_textFormat) {
+        const float tx_l = lay.url_edit.left;
+        const float tx_r = lay.url_edit.right;
+        if (tx_r > tx_l + 24.0f * s) {
+            m_rt->DrawTextW(L"Search or enter address...", 26, m_textFormat.Get(),
+                            D2D1::RectF(tx_l, lay.url_pill.top, tx_r, lay.url_pill.bottom),
+                            m_brMuted.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
         }
     }
 
@@ -1395,7 +1416,6 @@ void ChromeRenderer::DrawTopChrome(const ChromeRenderState& state, const ChromeL
             DrawGlyph(hreg.kind, hreg.rect, m_brText.Get());
         } else if (hreg.kind == HitKind::Back || hreg.kind == HitKind::Forward || hreg.kind == HitKind::Reload ||
                    hreg.kind == HitKind::Home || hreg.kind == HitKind::Bookmark ||
-                   hreg.kind == HitKind::SplitViewToggle ||
                    hreg.kind == HitKind::Downloads || hreg.kind == HitKind::Extensions ||
                    hreg.kind == HitKind::AppMenu) {
             const bool enabled = (hreg.kind == HitKind::Back) ? (active_tab && active_tab->can_go_back)
@@ -1415,14 +1435,9 @@ void ChromeRenderer::DrawTopChrome(const ChromeRenderState& state, const ChromeL
             } else if ((hovered && enabled) || flyout_open) {
                 m_rt->FillRoundedRectangle(bpill, m_brTabActive.Get());
                 m_rt->DrawRoundedRectangle(bpill, flyout_open ? m_brAccent.Get() : m_brPillBorder.Get(), flyout_open ? 1.25f : 1.0f);
-            } else if (hreg.kind == HitKind::SplitViewToggle && state.has_split_view && m_brDynamic) {
-                m_brDynamic->SetColor(D2D1::ColorF(m_accentRgb, 0.16f));
-                m_rt->FillRoundedRectangle(bpill, m_brDynamic.Get());
-                m_rt->DrawRoundedRectangle(bpill, m_brAccent.Get(), 1.0f);
             }
             bool flag = false;
             if (hreg.kind == HitKind::Bookmark) flag = state.active_bookmarked;
-            else if (hreg.kind == HitKind::SplitViewToggle) flag = state.has_split_view;
             else if (hreg.kind == HitKind::Reload) flag = (active_tab && active_tab->is_loading);
             else if (hreg.kind == HitKind::Extensions) flag = (state.detected_extensions && !state.detected_extensions->empty());
             else if (hreg.kind == HitKind::AppMenu) flag = state.update_available;
@@ -1523,7 +1538,7 @@ void ChromeRenderer::DrawTopChrome(const ChromeRenderState& state, const ChromeL
         } else if (hreg.kind == HitKind::ShieldToggle) {
             DrawShieldBadge(hreg.rect, state.shield_enabled, state.blocked_count, hovered, lay.shield_pill_compact);
             if (state.active_site_has_permissions && m_brOk) {
-                m_rt->FillEllipse(D2D1::Ellipse({hreg.rect.left + 19.0f * s, hreg.rect.top + 7.5f * s}, 2.6f * s, 2.6f * s), m_brOk.Get());
+                m_rt->FillEllipse(D2D1::Ellipse({hreg.rect.right - 4.0f * s, hreg.rect.top + 4.0f * s}, 2.5f * s, 2.5f * s), m_brOk.Get());
             }
         } else if (hreg.kind == HitKind::TabGroupPill) {
             if (m_brDynamic) {
@@ -1651,9 +1666,9 @@ void ChromeRenderer::DrawLeftSidebar(const ChromeRenderState& state, const Chrom
             m_rt->FillRoundedRectangle(fr, m_brDynamic.Get());
         }
         m_rt->DrawRoundedRectangle(fr, state.vert_filter_focused ? m_brAccent.Get() : m_brPillBorder.Get(), 1.0f);
-        if (state.vert_tab_filter.empty() && !state.vert_filter_focused && m_subFormat) {
-            m_rt->DrawTextW(L"Filter tabs...", 14, m_subFormat.Get(),
-                            D2D1::RectF(16.0f * s, 42.0f * s, lwf - 14.0f * s, 68.0f * s), m_brMuted.Get());
+        if (state.vert_tab_filter.empty() && !state.vert_filter_focused && m_textFormat) {
+            m_rt->DrawTextW(L"Filter tabs...", 14, m_textFormat.Get(),
+                            D2D1::RectF(14.0f * s, 42.0f * s, lwf - 14.0f * s, 68.0f * s), m_brMuted.Get());
         }
     }
 

@@ -2,6 +2,13 @@
 
 All notable changes to BrowseBai are documented here.
 
+## v3.4.2
+- Fixed URL bar Shield pill text wrapping/clipping (`Shield: Active`) by enforcing `DWRITE_WORD_WRAPPING_NO_WRAP` across all badge/pill DirectWrite formats, adding `m_pillTextFormat` (11.5px Medium) and `MeasureTextWidth()` optical centering, and sizing the inline Shield pill cleanly for all blocked counts.
+- Removed the extra Split View toolbar icon so the right toolbar stays minimal (`Downloads`, `Extensions`, `Menu`); **Split view** (`Ctrl+Shift+V`) remains cleanly accessible in the App Menu under **Tabs & Window**.
+- Refined native Start Page placements and text alignment: mathematically centered the inline `[Logo] BrowseBai` header via DirectWrite metrics, harmonized the 580px search bar with the 620px 4-column shortcut grid, tightened the bottom **Recent Tabs** / **Downloads** dock to a compact 348px capsule with centered icon+label buttons, aligned the bottom-left **Shield** pill to the exact vertical center of the bottom dock, auto-sized the top-right date pill, and added a clean unfocused `"Search or enter address..."` placeholder in the Start Page URL bar.
+- Fixed `Filter tabs...` left alignment in Vertical Tabs, added an `m_alive` lifetime guard on `Ctrl+Shift+Delete`, fixed `Ctrl+T` URL bar focus visibility, and synced Bookmarks Bar favicons immediately on `Ctrl+D`.
+- Expanded pure-logic C++20 unit tests to 207 suites.
+
 ## v3.4.1
 - Fixed self-updater `Win32 error 13` (`ERROR_INVALID_DATA`) rollback bug caused by `GetFileVersionInfoW` reading the running `BrowseBai.exe` image from memory via `LoadLibraryExW`: replaced with a pure-C++ PE `VS_FIXEDFILEINFO` parser (`ExtractPeFileVersionFromBytes`), direct SHA-256 post-copy verification, `FILE_SHARE_DELETE` shared reads with 5-attempt antivirus-lock retries, `ERROR_USER_MAPPED_FILE` deferred fallback, and exact stage diagnostics.
 - Matched the native URL `EDIT` control background (`0x182233`) seamlessly to the v3.4.0 rounded address bar pill.

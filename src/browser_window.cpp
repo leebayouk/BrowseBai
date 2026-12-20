@@ -653,8 +653,7 @@ void BrowserWindow::FocusUrlEdit() {
 void BrowserWindow::SyncUrlEditVisibility() {
     if (!m_urlEdit || m_isFullscreen) return;
     const bool focused = (GetFocus() == m_urlEdit);
-    const bool is_start = (m_tabs && m_tabs->ActiveTab() && m_tabs->ActiveTab()->is_native_start);
-    const bool want_show = focused || is_start;
+    const bool want_show = focused;
     if (want_show && !IsWindowVisible(m_urlEdit)) {
         ShowWindow(m_urlEdit, SW_SHOW);
     } else if (!want_show && IsWindowVisible(m_urlEdit)) {

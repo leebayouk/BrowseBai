@@ -37,8 +37,10 @@ bool BrowserWindow::HandleAccelerator(UINT vk, bool ctrl, bool shift) {
     }
     if (vk == 'Y' && shift && !m_isFullscreen) { ToggleVerticalTabs(); return true; }
     if (vk == VK_DELETE && shift) {
-        m_tabs->ClearBrowsingDataNow([this](bool ok) {
+        m_tabs->ClearBrowsingDataNow([this, alive = m_alive](bool ok) {
+            if (!alive->load(std::memory_order_acquire)) return;
             m_bannerNotice = ok ? L"Cleared cookies, cache, DOM storage, and download history." : L"Could not clear browsing data.";
+            ShowToast(m_bannerNotice);
             if (m_tabs) m_tabs->PushSnapshotToInternalTabs();
         });
         return true;
@@ -46,10 +48,7 @@ bool BrowserWindow::HandleAccelerator(UINT vk, bool ctrl, bool shift) {
     if (vk == 'T' && shift) return m_tabs->ReopenClosedTab();
     if (vk == 'T' && !shift) {
         m_tabs->CreateTab(m_config.home_url, true, false);
-        if (!m_isFullscreen && m_urlEdit) {
-            SetFocus(m_urlEdit);
-            SendMessageW(m_urlEdit, EM_SETSEL, 0, -1);
-        }
+        FocusUrlEdit();
         return true;
     }
     if (vk == 'W' && !shift) { m_tabs->CloseTab(m_tabs->ActiveIndex()); return true; }
@@ -73,7 +72,7 @@ bool BrowserWindow::HandleAccelerator(UINT vk, bool ctrl, bool shift) {
     }
     if (vk == 'P' && shift) { m_tabs->TriggerActivePictureInPicture(); return true; }
     if (vk == 'B' && !shift && !m_isFullscreen) { m_tabs->OpenOrFocusInternalTab(kBookmarksUrlW); return true; }
-    if (vk == 'D' && !shift) { m_tabs->ToggleActiveTabBookmark(); return true; }
+    if (vk == 'D' && !shift) { m_tabs->ToggleActiveTabBookmark(); RebuildBookmarkIcons(); LayoutControls(); return true; }
     if (vk == VK_OEM_COMMA && !m_isFullscreen) { m_tabs->OpenOrFocusInternalTab(kSettingsUrlW); return true; }
     if (vk == 'R') { m_tabs->ReloadOrStop(); return true; }
     if (vk == VK_OEM_PLUS || vk == VK_ADD) { m_tabs->AdjustZoom(0.10); LayoutControls(); return true; }
@@ -993,11 +992,6 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
             } else if (hit.kind == HitKind::StartShieldPill && m_tabs) {
                 m_sounds.Play(UiSoundKind::Click);
                 m_tabs->OpenOrFocusInternalTab(kSettingsUrlW);
-            } else if (hit.kind == HitKind::SplitViewToggle && m_tabs) {
-                m_sounds.Play(UiSoundKind::Click);
-                m_tabs->ToggleSplitViewWithTab(m_tabs->ActiveIndex());
-                LayoutControls();
-                InvalidateAllChrome();
             } else if (hit.kind == HitKind::ShieldToggle && m_tabs) {
                 POINT anc{static_cast<LONG>(hit.rect.right), static_cast<LONG>(hit.rect.bottom + 4.0f)};
                 ClientToScreen(m_hwnd, &anc);

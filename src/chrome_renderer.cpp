@@ -78,6 +78,7 @@ void ChromeRenderer::RecreateTextFormats() {
     m_badgeFormat.Reset();
     m_brandFormat.Reset();
     m_subFormat.Reset();
+    m_pillTextFormat.Reset();
     if (!m_dwrite) return;
 
     m_uiFontFamily = L"Segoe UI";
@@ -115,13 +116,27 @@ void ChromeRenderer::RecreateTextFormats() {
     if (m_badgeFormat) {
         m_badgeFormat->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
         m_badgeFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+        m_badgeFormat->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
     }
-    m_dwrite->CreateTextFormat(m_uiFontFamily.c_str(), nullptr, DWRITE_FONT_WEIGHT_NORMAL,
+    m_dwrite->CreateTextFormat(m_uiFontFamily.c_str(), nullptr, DWRITE_FONT_WEIGHT_MEDIUM,
                                DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
-                               13.0f * m_metrics.scale, L"en-us", m_subFormat.GetAddressOf());
+                               11.5f * m_metrics.scale, L"en-us", m_subFormat.GetAddressOf());
     if (m_subFormat) {
         m_subFormat->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
         m_subFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+        m_subFormat->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+        DWRITE_TRIMMING trim{DWRITE_TRIMMING_GRANULARITY_CHARACTER, 0, 0};
+        m_subFormat->SetTrimming(&trim, m_ellipsisSign.Get());
+    }
+    m_dwrite->CreateTextFormat(m_uiFontFamily.c_str(), nullptr, DWRITE_FONT_WEIGHT_MEDIUM,
+                               DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
+                               11.5f * m_metrics.scale, L"en-us", m_pillTextFormat.GetAddressOf());
+    if (m_pillTextFormat) {
+        m_pillTextFormat->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+        m_pillTextFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+        m_pillTextFormat->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+        DWRITE_TRIMMING trim{DWRITE_TRIMMING_GRANULARITY_CHARACTER, 0, 0};
+        m_pillTextFormat->SetTrimming(&trim, m_ellipsisSign.Get());
     }
 }
 
@@ -512,6 +527,17 @@ IDWriteTextLayout* ChromeRenderer::GetOrCreateTextLayout(const std::wstring& tex
     IDWriteTextLayout* raw = layout.Get();
     m_textLayoutCache.emplace(TextLayoutKey{text, wb, hb, fmt_id}, CachedTextLayout{std::move(layout), ++m_layoutUseSeq});
     return raw;
+}
+
+
+float ChromeRenderer::MeasureTextWidth(const std::wstring& text, IDWriteTextFormat* fmt, float max_w, float max_h) {
+    if (IDWriteTextLayout* tl = GetOrCreateTextLayout(text, fmt, max_w, max_h)) {
+        DWRITE_TEXT_METRICS tm{};
+        if (SUCCEEDED(tl->GetMetrics(&tm))) {
+            return tm.widthIncludingTrailingWhitespace;
+        }
+    }
+    return static_cast<float>(text.size()) * 6.8f * m_metrics.scale;
 }
 
 void ChromeRenderer::DrawTabFadeMask(const D2D1_RECT_F& fade_rc, bool active, bool hovered) {

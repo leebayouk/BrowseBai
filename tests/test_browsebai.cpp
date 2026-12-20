@@ -1247,9 +1247,9 @@ int main() {
     // 104. v2.5.0: Version string bumped to 2.5.0 in UiPageSnapshot & Settings page
     {
         UiPageSnapshot s250;
-        assert(s250.app_version == "3.4.1");
+        assert(s250.app_version == "3.4.2");
         const std::string j250 = SerializeSnapshotJson(s250);
-        assert(j250.find("\"app_version\":\"3.4.1\"") != std::string::npos);
+        assert(j250.find("\"app_version\":\"3.4.2\"") != std::string::npos);
     }
 
     // 106. v2.5.0: All 6 toolbar flyouts still emit clean escJsAttr & render()
@@ -2273,7 +2273,7 @@ int main() {
 
     // 203. v3.4.0: ComputeStartBottomDockLayout hides shield pill cleanly when medium width would overlap dock
     {
-        const auto d = ComputeStartBottomDockLayout(680.0f, 700.0f, 420.0f, 1.0f);
+        const auto d = ComputeStartBottomDockLayout(520.0f, 700.0f, 420.0f, 1.0f);
         assert(d.show_dock);
         assert(!d.show_shield);
     }
@@ -2328,12 +2328,12 @@ int main() {
     {
         const auto g4 = ComputeStartPageGridLayout(1280.0f, 760.0f, 6, true, 1.0f, 4);
         assert(g4.cols == 4 && g4.card_h == 42.0f && g4.gap == 10.0f);
-        assert(g4.sb_y == g4.base_y + 66.0f && g4.grid_y == g4.sb_y + 68.0f);
+        assert(g4.sb_y == g4.base_y + 62.0f && g4.grid_y == g4.sb_y + 66.0f);
         assert(g4.grid_bottom_y > g4.grid_y);
         assert(std::abs((g4.left_x + g4.max_cw * 0.5f) - g4.cx_mid) < 0.01f);
 
         const auto g5 = ComputeStartPageGridLayout(1440.0f, 800.0f, 9, true, 1.0f, 5);
-        assert(g5.cols == 5 && g5.max_cw == 800.0f);
+        assert(g5.cols == 5 && g5.max_cw == 780.0f);
         assert(g5.grid_bottom_y - g5.grid_y < (42.0f * 3.0f));
     }
 
@@ -2344,6 +2344,44 @@ int main() {
         assert(gn.card_h == 42.0f * 1.25f);
     }
 
-    std::cout << "All BrowseBai v3.4.1 pure-logic tests passed (204 suites).\n";
+    
+    // 209. v3.4.2: Bottom-left Shield pill shares exact vertical center with compact 348px Bottom Dock
+    {
+        const auto d = ComputeStartBottomDockLayout(1920.0f, 1080.0f, 520.0f, 1.0f);
+        assert(d.show_dock && d.show_shield);
+        assert(std::abs(d.dock_outer.Width() - 348.0f) < 0.01f);
+        const float dock_cy = (d.dock_outer.top + d.dock_outer.bottom) * 0.5f;
+        const float shield_cy = (d.shield_pill.top + d.shield_pill.bottom) * 0.5f;
+        assert(std::abs(dock_cy - shield_cy) < 0.01f);
+    }
+
+    // 210. v3.4.2: Inline Shield pill reserves ample width for single-line "Shield: Active" and 3-digit blocked counts
+    {
+        ChromeLayoutInput li;
+        li.width = 1440; li.height = 900; li.scale = 1.0f;
+        li.shield_enabled = true; li.blocked_count = 0;
+        const auto r0 = ComputeChromeLayout(li);
+        assert(!r0.shield_pill_compact && r0.shield_pill.Width() >= 115.0f);
+
+        li.blocked_count = 14;
+        const auto r14 = ComputeChromeLayout(li);
+        assert(!r14.shield_pill_compact && r14.shield_pill.Width() >= 175.0f);
+
+        li.blocked_count = 250;
+        const auto r250 = ComputeChromeLayout(li);
+        assert(!r250.shield_pill_compact && r250.shield_pill.Width() >= 189.0f);
+    }
+
+    // 211. v3.4.2: Toolbar right tools stay compact (3 core buttons) with Split View in App Menu
+    {
+        ChromeLayoutInput li;
+        li.width = 1280; li.height = 800; li.scale = 1.0f;
+        li.pinned_ext_count = 2;
+        const auto r = ComputeChromeLayout(li);
+        assert(r.visible_pinned_ext_count == 2 && !r.has_overflow_ext);
+        assert(r.url_pill.Width() >= 600.0f);
+    }
+
+    std::cout << "All BrowseBai v3.4.2 pure-logic tests passed (207 suites).\n";
     return 0;
 }

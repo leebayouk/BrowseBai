@@ -49,7 +49,6 @@ enum class HitKind {
     ShieldToggle,
     ZoomReset,
     Bookmark,
-    SplitViewToggle,
     Downloads,
     Extensions,
     AppMenu,
@@ -246,6 +245,7 @@ private:
     void DrawLeftSidebar(const ChromeRenderState& state, const ChromeLayoutResult& lay, int left_w, int rail_top_y, int rail_h);
     void DrawStartPage(const ChromeRenderState& state, int left_w, int top_h, int start_w, int start_h);
     IDWriteTextLayout* GetOrCreateTextLayout(const std::wstring& text, IDWriteTextFormat* fmt, float max_w, float max_h);
+    float MeasureTextWidth(const std::wstring& text, IDWriteTextFormat* fmt, float max_w, float max_h);
     void DrawSecurityIcon(UrlSecurityKind sec, const D2D1_RECT_F& r);
     void DrawShieldBadge(const D2D1_RECT_F& r, bool enabled, int blocked_count, bool hovered, bool compact = true);
     ID2D1Bitmap* GetOrUploadFavicon(int tab_id, const TabFavicon& fav);
@@ -280,6 +280,7 @@ private:
     Microsoft::WRL::ComPtr<IDWriteTextFormat> m_badgeFormat;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> m_brandFormat;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> m_subFormat;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> m_pillTextFormat;
 
     // Cached speaker geometries (unit-centered at 0,0, translated via transform on draw)
     Microsoft::WRL::ComPtr<ID2D1PathGeometry> m_speakerCone;

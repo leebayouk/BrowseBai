@@ -87,7 +87,6 @@ struct ChromeLayoutResult {
     LayoutRect zoom_pill{};
     LayoutRect shield_pill{};
     bool shield_pill_compact = false;
-    bool show_split_btn = true;
     LayoutRect vert_filter_pill{};
     LayoutRect vert_filter_edit{};
     LayoutRect viewport{};
