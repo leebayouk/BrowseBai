@@ -398,7 +398,10 @@ void ChromeRenderer::RebuildHitRegions(const ChromeRenderState& state) {
                         if (!gt || gt->group_name != tab->group_name) break;
                         if (gi != active_idx_hit && gi != state.tabs->SplitTabIndex()) ++hidden_n;
                     }
-                    pill_lbl = Utf8ToWide(FormatCollapsedGroupLabel(WideToUtf8(tab->group_name), hidden_n));
+                    if (hidden_n > 0) {
+                        pill_lbl += L" +";
+                        pill_lbl += std::to_wstring(hidden_n);
+                    }
                 }
                 const float gw = std::clamp(static_cast<float>(pill_lbl.size()) * 7.2f * s + 18.0f * s, 44.0f * s, 108.0f * s);
                 D2D1_RECT_F gr = D2D1::RectF(x, 7.0f * s, x + gw, tab_h - 5.0f * s);

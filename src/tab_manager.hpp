@@ -162,6 +162,9 @@ public:
     std::unique_ptr<BrowserTab> DetachTab(int index);
     int AdoptTab(std::unique_ptr<BrowserTab> tab, int insert_index = -1);
     void ApplyDecodedFavicon(int tab_id, uint32_t w, uint32_t h, std::vector<uint8_t>&& bgra);
+    void SetWebContextMenuHandler(std::function<void(std::vector<DarkContextMenuItem>, std::function<void(int)>, std::function<void()>)> cb) {
+        m_onWebContextMenu = std::move(cb);
+    }
     bool HasProtectedOrAudibleLiveTab() const;
     std::vector<UiProcessEntry> CollectProcessList() const;
     bool TerminateProcessByPid(uint32_t pid);
@@ -390,7 +393,9 @@ private:
     std::function<void(int)> m_onTabClosed;
     std::function<void()> m_onConfigDirty;
     std::function<void(const std::string&, ExtensionStoreKind)> m_onCrxDownload;
+    void CloseTabEntryUnnotified(int idx);
     std::function<void(int, uint32_t, uint32_t, std::vector<uint8_t>&&)> m_onFaviconReady;
+    std::function<void(std::vector<DarkContextMenuItem>, std::function<void(int)>, std::function<void()>)> m_onWebContextMenu;
 };
 
 } // namespace browsebai

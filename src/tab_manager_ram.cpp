@@ -193,8 +193,12 @@ void TabManager::ToggleActiveSiteDarkMode() {
 
 bool TabManager::IsActiveSiteShieldEnabled() const {
     if (!m_config.ad_shield_enabled) return false;
+    if (m_config.shield_whitelist.empty()) return true;
     const auto* tab = ActiveTab();
-    if (!tab || tab->is_internal_page) return true;
+    if (!tab || tab->is_internal_page || tab->is_native_start) return true;
+    if (!tab->cached_page_host.empty()) {
+        return !m_config.shield_whitelist.contains(tab->cached_page_host);
+    }
     const std::string host = ExtractHost(WideToUtf8(tab->url));
     return host.empty() || !m_config.shield_whitelist.contains(host);
 }

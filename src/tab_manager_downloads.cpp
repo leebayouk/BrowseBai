@@ -743,7 +743,8 @@ void TabManager::ResolvePendingPermission(bool allow, bool remember) {
 
     if (remember) {
         m_config.site_permissions[MakePermissionKey(prompt.host, prompt.kind)] = allow;
-        SaveConfig(m_config);
+        if (m_onConfigDirty) m_onConfigDirty();
+        else SaveConfig(m_config);
         PushSnapshotToInternalTabs();
     }
     if (prompt.args) {
@@ -767,29 +768,36 @@ void TabManager::DuplicateTab(int index) {
     CreateTab(m_tabs[index]->url, true, m_tabs[index]->is_private);
 }
 
+void TabManager::CloseTabEntryUnnotified(int idx) {
+    if (idx < 0 || idx >= static_cast<int>(m_tabs.size()) || !m_tabs[static_cast<size_t>(idx)]) return;
+    auto& tab = m_tabs[static_cast<size_t>(idx)];
+    const int cid = tab->id;
+    if (cid == m_splitTabId) m_splitTabId = -1;
+    if (!tab->is_private && !tab->is_internal_page && !tab->is_native_start &&
+        IsRestorableTabUrl(WideToUtf8(tab->url))) {
+        m_closedTabs.push_back(tab->url);
+        if (m_closedTabs.size() > 30) m_closedTabs.erase(m_closedTabs.begin());
+    }
+    RecycleOrCloseController(*tab);
+    std::erase(m_mruTabIds, cid);
+    m_tabs.erase(m_tabs.begin() + idx);
+    if (m_onTabClosed) m_onTabClosed(cid);
+}
+
 void TabManager::CloseOtherTabs(int index) {
     if (index < 0 || index >= static_cast<int>(m_tabs.size())) return;
-    const int keep_id = m_tabs[index]->id;
+    const int keep_id = m_tabs[static_cast<size_t>(index)]->id;
     bool removed_any = false;
     for (int i = static_cast<int>(m_tabs.size()) - 1; i >= 0; --i) {
-        if (m_tabs[i]->id != keep_id && !m_tabs[i]->is_pinned) {
-            const int cid = m_tabs[i]->id;
-            if (cid == m_splitTabId) m_splitTabId = -1;
-            if (!m_tabs[i]->is_private && IsRestorableTabUrl(WideToUtf8(m_tabs[i]->url))) {
-                m_closedTabs.push_back(m_tabs[i]->url);
-                if (m_closedTabs.size() > 30) m_closedTabs.erase(m_closedTabs.begin());
-            }
-            RecycleOrCloseController(*m_tabs[i]);
-            std::erase(m_mruTabIds, cid);
-            m_tabs.erase(m_tabs.begin() + i);
-            if (m_onTabClosed) m_onTabClosed(cid);
+        if (m_tabs[static_cast<size_t>(i)]->id != keep_id && !m_tabs[static_cast<size_t>(i)]->is_pinned) {
+            CloseTabEntryUnnotified(i);
             removed_any = true;
         }
     }
     if (!removed_any) return;
     int new_active = 0;
     for (int i = 0; i < static_cast<int>(m_tabs.size()); ++i) {
-        if (m_tabs[i]->id == keep_id) { new_active = i; break; }
+        if (m_tabs[static_cast<size_t>(i)]->id == keep_id) { new_active = i; break; }
     }
     ActivateTab(new_active);
 }
@@ -799,24 +807,15 @@ void TabManager::CloseTabsToRight(int index) {
     const int active_id = ActiveTab() ? ActiveTab()->id : -1;
     bool removed_any = false;
     for (int i = static_cast<int>(m_tabs.size()) - 1; i > index; --i) {
-        if (!m_tabs[i]->is_pinned) {
-            const int cid = m_tabs[i]->id;
-            if (cid == m_splitTabId) m_splitTabId = -1;
-            if (!m_tabs[i]->is_private && IsRestorableTabUrl(WideToUtf8(m_tabs[i]->url))) {
-                m_closedTabs.push_back(m_tabs[i]->url);
-                if (m_closedTabs.size() > 30) m_closedTabs.erase(m_closedTabs.begin());
-            }
-            RecycleOrCloseController(*m_tabs[i]);
-            std::erase(m_mruTabIds, cid);
-            m_tabs.erase(m_tabs.begin() + i);
-            if (m_onTabClosed) m_onTabClosed(cid);
+        if (!m_tabs[static_cast<size_t>(i)]->is_pinned) {
+            CloseTabEntryUnnotified(i);
             removed_any = true;
         }
     }
     if (!removed_any) return;
     int new_active = std::min<int>(index, static_cast<int>(m_tabs.size()) - 1);
     for (int i = 0; i < static_cast<int>(m_tabs.size()); ++i) {
-        if (m_tabs[i]->id == active_id) { new_active = i; break; }
+        if (m_tabs[static_cast<size_t>(i)]->id == active_id) { new_active = i; break; }
     }
     ActivateTab(new_active);
 }
@@ -909,8 +908,9 @@ double TabManager::ActiveZoomFactor() const {
 }
 
 bool TabManager::IsActiveTabBookmarked() const {
+    if (m_config.bookmarks.empty()) return false;
     const auto* tab = ActiveTab();
-    if (!tab || !IsRestorableTabUrl(WideToUtf8(tab->url))) return false;
+    if (!tab || tab->is_internal_page || tab->is_native_start || tab->url.empty()) return false;
     for (const auto& bm : m_config.bookmarks) {
         if (bm.url == tab->url) return true;
     }
@@ -927,7 +927,8 @@ bool TabManager::ToggleActiveTabBookmark() {
     } else {
         m_config.bookmarks.push_back({tab->title, tab->url});
     }
-    SaveConfig(m_config);
+    if (m_onConfigDirty) m_onConfigDirty();
+    else SaveConfig(m_config);
     NotifyChanged(false);
     PushSnapshotToInternalTabs();
     return true;
@@ -1057,6 +1058,7 @@ void TabManager::SaveSessionTabs() {
 
 size_t TabManager::CloseDuplicateTabs() {
     if (m_tabs.size() <= 1) return 0;
+    const int active_id = ActiveTab() ? ActiveTab()->id : -1;
     std::vector<std::string> urls;
     urls.reserve(m_tabs.size());
     for (const auto& t : m_tabs) {
@@ -1068,8 +1070,18 @@ size_t TabManager::CloseDuplicateTabs() {
         const int idx = *it;
         if (idx < 0 || idx >= static_cast<int>(m_tabs.size()) || m_tabs.size() <= 1) continue;
         if (m_tabs[static_cast<size_t>(idx)] && m_tabs[static_cast<size_t>(idx)]->is_pinned) continue;
-        CloseTab(idx);
+        CloseTabEntryUnnotified(idx);
         ++closed;
+    }
+    if (closed > 0) {
+        int new_active = std::clamp(m_activeIndex, 0, static_cast<int>(m_tabs.size()) - 1);
+        for (int i = 0; i < static_cast<int>(m_tabs.size()); ++i) {
+            if (m_tabs[static_cast<size_t>(i)] && m_tabs[static_cast<size_t>(i)]->id == active_id) {
+                new_active = i;
+                break;
+            }
+        }
+        ActivateTab(new_active);
     }
     return closed;
 }

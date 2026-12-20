@@ -793,11 +793,7 @@ bool DarkContextMenuPopup::EnsureD2D() {
         if (m_labelFmt) {
             m_labelFmt->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
             m_labelFmt->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
-            DWRITE_TRIMMING trim{DWRITE_TRIMMING_GRANULARITY_CHARACTER, 0, 0};
-            ComPtr<IDWriteInlineObject> ell;
-            if (SUCCEEDED(m_dwFactory->CreateEllipsisTrimmingSign(m_labelFmt.Get(), ell.GetAddressOf())) && ell) {
-                m_labelFmt->SetTrimming(&trim, ell.Get());
-            }
+            ConfigureEllipsis(m_dwFactory.Get(), m_labelFmt.Get());
         }
     }
     if (!m_scFmt) {
