@@ -150,8 +150,9 @@ size_t TabManager::DiscardAllBackgroundTabs() {
 
 void TabManager::ApplySiteDarkMode(BrowserTab& tab) {
     if (!tab.webview || tab.is_internal_page || tab.is_native_start) return;
-    const std::string host = TabHostUtf8(tab);
-    const bool want_dark = !host.empty() && m_config.dark_mode_sites.contains(host);
+    const bool want_dark = !m_config.dark_mode_sites.empty() &&
+                           !TabHostUtf8(tab).empty() &&
+                           m_config.dark_mode_sites.contains(TabHostUtf8(tab));
     if (want_dark) {
         static constexpr const wchar_t* kDarkCssJs =
             L"(() => {"
@@ -162,8 +163,10 @@ void TabManager::ApplySiteDarkMode(BrowserTab& tab) {
             L"img,video,picture,canvas,svg,iframe,[style*=\"background-image\"]{filter:invert(1) hue-rotate(180deg)!important}';"
             L"  (document.head || document.documentElement).appendChild(s);"
             L"})();";
+        tab.dark_css_injected = true;
         tab.webview->ExecuteScript(kDarkCssJs, nullptr);
-    } else {
+    } else if (tab.dark_css_injected) {
+        tab.dark_css_injected = false;
         static constexpr const wchar_t* kRemoveDarkJs =
             L"(() => { const el = document.getElementById('bb-site-dark'); if (el) el.remove(); })();";
         tab.webview->ExecuteScript(kRemoveDarkJs, nullptr);
@@ -573,6 +576,7 @@ std::unique_ptr<BrowserTab> TabManager::DetachTab(int index) {
         tab->controller->put_IsVisible(FALSE);
     }
     std::erase(m_mruTabIds, old_id);
+    m_tabsById.erase(old_id);
     m_tabs.erase(m_tabs.begin() + index);
     if (m_onTabClosed) m_onTabClosed(old_id);
     if (was_fs && m_onFullscreenChanged) m_onFullscreenChanged(false);
@@ -593,6 +597,7 @@ int TabManager::AdoptTab(std::unique_ptr<BrowserTab> tab, int insert_index) {
     tab->last_active_ms = GetTickCount64();
     const int new_id = tab->id;
     ComPtr<ICoreWebView2Controller> live_ctrl = tab->controller;
+    m_tabsById[new_id] = tab.get();
     int idx = static_cast<int>(m_tabs.size());
     if (insert_index >= 0 && insert_index <= static_cast<int>(m_tabs.size())) {
         m_tabs.insert(m_tabs.begin() + insert_index, std::move(tab));

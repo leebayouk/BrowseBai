@@ -913,4 +913,18 @@ StartPageGridLayout ComputeStartPageGridLayout(float vp_w, float area_h, int ql_
     return g;
 }
 
+
+LoadingBarDirtyRect ComputeLoadingBarDirtyRect(int client_w, int nav_bar_y, int nav_bar_h, float scale) {
+    LoadingBarDirtyRect r;
+    if (client_w <= 0 || nav_bar_h <= 0) return r;
+    const float s = std::clamp(scale, 1.0f, 3.0f);
+    const int bottom = nav_bar_y + nav_bar_h + 1;
+    const int bar_h = std::max<int>(4, static_cast<int>(std::ceil(3.5f * s)));
+    r.left = 0;
+    r.top = std::max<int>(0, bottom - bar_h - 1);
+    r.right = client_w;
+    r.bottom = bottom;
+    return r;
+}
+
 } // namespace browsebai

@@ -117,6 +117,14 @@ void UiSoundEngine::EnsureLoaded(UiSoundKind kind) {
     }
 }
 
+void UiSoundEngine::AdoptPrewarmed(std::array<std::vector<uint8_t>, static_cast<std::size_t>(UiSoundKind::Count)>&& wavs) {
+    for (std::size_t i = 0; i < m_cache.size(); ++i) {
+        if (m_cache[i].empty() && !wavs[i].empty()) {
+            m_cache[i] = std::move(wavs[i]);
+        }
+    }
+}
+
 void UiSoundEngine::Play(UiSoundKind kind) {
     if (!m_enabled) return;
     PlayForce(kind);

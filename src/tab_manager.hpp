@@ -10,6 +10,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -108,6 +109,9 @@ struct BrowserTab {
     bool is_internal_page = false;
     bool is_native_start = false;
     bool ad_filter_attached = false;
+    bool dark_css_injected = false;
+    bool cosmetic_css_injected = false;
+    bool snapshot_dirty = false;
     bool is_pinned = false;
     bool is_private = false;
     bool contains_fullscreen = false;
@@ -310,6 +314,12 @@ private:
     void NavigateTabToCurrentUrl(BrowserTab* tab);
     void AttachWebViewToTab(int tab_id);
     void ConfigureAttachedController(int tab_id, ICoreWebView2Controller* controller, bool skip_initial_navigate = false);
+    void WireResourceShieldEvents(BrowserTab& tab, int tab_id);
+    void WireContextMenuEvents(BrowserTab& tab);
+    void WireDownloadEvents(BrowserTab& tab);
+    void WireNavigationEvents(BrowserTab& tab, int tab_id);
+    void WireTabLifecycleEvents(BrowserTab& tab, int tab_id);
+    void PrewarmPooledController();
     void OpenTabForNewWindowRequest(ICoreWebView2NewWindowRequestedEventArgs* args, bool is_private, const std::wstring& target_url, int parent_tab_id = -1);
     void ApplyAdShieldFilters(BrowserTab& tab, bool enable);
     void SyncAdShieldForTab(BrowserTab& tab);
@@ -329,6 +339,7 @@ private:
     RECT m_viewport{};
     Microsoft::WRL::ComPtr<ICoreWebView2Environment> m_env;
     std::vector<std::unique_ptr<BrowserTab>> m_tabs;
+    std::unordered_map<int, BrowserTab*> m_tabsById;
     std::vector<std::wstring> m_closedTabs;
     std::vector<int> m_mruTabIds;
     std::vector<std::unique_ptr<DownloadItem>> m_downloads;

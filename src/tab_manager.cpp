@@ -249,6 +249,7 @@ TabManager::~TabManager() {
             }
         }
     }
+    m_tabsById.clear();
     m_tabs.clear();
     m_env.Reset();
 
@@ -446,6 +447,7 @@ void TabManager::EnsureEnvironmentInitialized() {
                 OpenExtensionPopup(p.hInst, p.anchor_x, p.anchor_y, p.ext_id, p.ext_name, p.ext_enabled, p.url, p.dpi_scale);
             }
         }
+        PrewarmPooledController();
     };
 
     auto& shared = GetSharedWebViewEnv();
@@ -516,6 +518,7 @@ int TabManager::CreateTab(const std::wstring& initial_url, bool activate, bool i
     tab->last_active_ms = GetTickCount64();
     const bool needs_webview = !tab->is_native_start && !(lazy && !activate);
     const int tab_id = tab->id;
+    m_tabsById[tab_id] = tab.get();
     m_tabs.push_back(std::move(tab));
     const int idx = static_cast<int>(m_tabs.size()) - 1;
 
@@ -688,8 +691,13 @@ void TabManager::ActivateTab(int index) {
         }
     }
     LayoutVisibleControllers();
-    if (auto* act = ActiveTab(); act && act->controller && !act->is_native_start && !act->is_internal_page) {
-        act->controller->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+    if (auto* act = ActiveTab()) {
+        if (act->is_internal_page && act->snapshot_dirty && act->webview) {
+            act->snapshot_dirty = false;
+            PushSnapshotToInternalTabs(true);
+        } else if (act->controller && !act->is_native_start && !act->is_internal_page) {
+            act->controller->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+        }
     }
     if (m_onHoverUrl) m_onHoverUrl(L"");
     if (m_onFullscreenChanged) {
@@ -777,16 +785,18 @@ void TabManager::FetchFaviconForTab(int tab_id) {
 void TabManager::PushSnapshotToInternalTabs(bool force) {
     if (!m_snapshotProvider) return;
     const bool flyout_live = (m_extPopupIsFlyout && !m_flyoutHidden && m_extPopupWebView != nullptr);
-    bool has_internal = flyout_live;
-    if (!has_internal) {
-        for (const auto& tab : m_tabs) {
-            if (tab && tab->webview && tab->is_internal_page) {
-                has_internal = true;
-                break;
-            }
+    const int active_id = ActiveTab() ? ActiveTab()->id : -1;
+    bool has_visible_target = flyout_live;
+    for (auto& tab : m_tabs) {
+        if (!tab || !tab->webview || !tab->is_internal_page) continue;
+        const bool is_visible = (tab->id == active_id) || (m_splitTabId != -1 && tab->id == m_splitTabId);
+        if (ShouldPushSnapshotToTab(true, is_visible)) {
+            has_visible_target = true;
+        } else {
+            tab->snapshot_dirty = true;
         }
     }
-    if (!has_internal) return;
+    if (!has_visible_target) return;
 
     const uint64_t now = GetTickCount64();
     if (ShouldThrottleSnapshotPush(now, m_lastSnapshotPushMs, force)) {
@@ -797,7 +807,10 @@ void TabManager::PushSnapshotToInternalTabs(bool force) {
     const std::wstring script = L"if(window.__bbUpdate){window.__bbUpdate(" +
                                 Utf8ToWide(SerializeSnapshotJson(m_snapshotProvider())) + L");}";
     for (auto& tab : m_tabs) {
-        if (tab && tab->webview && tab->is_internal_page) {
+        if (!tab || !tab->webview || !tab->is_internal_page) continue;
+        const bool is_visible = (tab->id == active_id) || (m_splitTabId != -1 && tab->id == m_splitTabId);
+        if (ShouldPushSnapshotToTab(true, is_visible)) {
+            tab->snapshot_dirty = false;
             tab->webview->ExecuteScript(script.c_str(), nullptr);
         }
     }
@@ -909,6 +922,43 @@ void TabManager::EvictStalePooledController(bool force) {
         m_pooledWebView.Reset();
         m_pooledAtMs = 0;
     }
+}
+
+void TabManager::PrewarmPooledController() {
+    const bool is_ultralight = (NormalizeMemoryMode(m_config.memory_mode) == "ultralight");
+    if (!ShouldPrewarmPooledController(m_envReady && m_env != nullptr, m_pooledCtrl != nullptr,
+                                       is_ultralight, IsActiveTabNativeStart())) {
+        return;
+    }
+    auto alive = m_alive;
+    m_env->CreateCoreWebView2Controller(
+        m_hwnd,
+        Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
+            [this, alive](HRESULT hr, ICoreWebView2Controller* controller) -> HRESULT {
+                if (!alive->load(std::memory_order_acquire) || FAILED(hr) || !controller) {
+                    if (controller) controller->Close();
+                    return S_OK;
+                }
+                if (m_pooledCtrl) {
+                    controller->Close();
+                    return S_OK;
+                }
+                controller->put_IsVisible(FALSE);
+                ComPtr<ICoreWebView2> wv;
+                controller->get_CoreWebView2(&wv);
+                if (wv) {
+                    ComPtr<ICoreWebView2_19> wv19;
+                    if (SUCCEEDED(wv.As(&wv19)) && wv19) {
+                        wv19->put_MemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW);
+                    }
+                    m_pooledCtrl = controller;
+                    m_pooledWebView = std::move(wv);
+                    m_pooledAtMs = GetTickCount64();
+                } else {
+                    controller->Close();
+                }
+                return S_OK;
+            }).Get());
 }
 
 void TabManager::NavigateActive(const std::wstring& raw_input) {
@@ -1033,7 +1083,8 @@ void TabManager::ResizeViewport(const RECT& bounds) {
 void TabManager::FlushDirtyConfig() {
     if (m_historyDirty) {
         m_historyDirty = false;
-        SaveConfig(m_config);
+        if (m_onConfigDirty) m_onConfigDirty();
+        else SaveConfig(m_config);
     }
 }
 

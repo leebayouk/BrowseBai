@@ -1,0 +1,60 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace browsebai {
+
+inline constexpr int kMaxStartQuickLinks = 16;
+
+struct UiRectF {
+    float left = 0.0f;
+    float top = 0.0f;
+    float right = 0.0f;
+    float bottom = 0.0f;
+    float Width() const { return right > left ? (right - left) : 0.0f; }
+    float Height() const { return bottom > top ? (bottom - top) : 0.0f; }
+};
+
+struct StartBottomDockLayout {
+    UiRectF recent_btn{};
+    bool show_dock = false;
+};
+
+struct StartPageGridLayout {
+    int cols = 4;
+    float max_cw = 660.0f;
+    float cx_mid = 0.0f;
+    float left_x = 0.0f;
+    float base_y = 0.0f;
+    float sb_w = 540.0f;
+    float sb_x = 0.0f;
+    float sb_y = 0.0f;
+    float sb_h = 44.0f;
+    float grid_y = 0.0f;
+    float gap = 10.0f;
+    float card_w = 150.0f;
+    float card_h = 42.0f;
+    float grid_bottom_y = 0.0f;
+};
+
+std::string FormatShieldPillLabel(bool enabled, int blocked_count, bool compact = false);
+StartBottomDockLayout ComputeStartBottomDockLayout(float start_w, float start_h,
+                                                   float grid_bottom_y, float scale);
+StartPageGridLayout ComputeStartPageGridLayout(float vp_w, float area_h, int ql_count,
+                                               bool show_add, float scale, int requested_cols);
+
+struct LoadingBarDirtyRect {
+    int left = 0;
+    int top = 0;
+    int right = 0;
+    int bottom = 0;
+    bool Empty() const { return right <= left || bottom <= top; }
+};
+
+LoadingBarDirtyRect ComputeLoadingBarDirtyRect(int client_w, int nav_bar_y, int nav_bar_h, float scale);
+
+} // namespace browsebai

@@ -614,6 +614,7 @@ void BrowserWindow::HandleInternalUiAction(const std::string& action, const std:
         const auto img = BrowseOpenImage(m_hwnd);
         if (!img.empty()) {
             m_config.start_wallpaper_path = img.wstring();
+            StartWallpaperDecodeAsync();
             m_sounds.Play(UiSoundKind::Notify);
             m_bannerNotice = L"Start Page wallpaper updated: " + img.filename().wstring();
             ScheduleConfigSave();
@@ -643,6 +644,7 @@ void BrowserWindow::HandleInternalUiAction(const std::string& action, const std:
     }
     if (action == "clear_start_wallpaper") {
         m_config.start_wallpaper_path.clear();
+        StartWallpaperDecodeAsync();
         m_sounds.Play(UiSoundKind::Click);
         m_bannerNotice = L"Cleared custom Start Page wallpaper.";
         ScheduleConfigSave();

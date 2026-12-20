@@ -5,6 +5,7 @@ int main() {
     RunCoreLogicSuites();
     RunChromeUiSuites();
     RunV350HygieneSuites();
-    std::cout << "All BrowseBai v3.5.0 pure-logic tests passed (213 suites).\n";
+    RunV351OptimizationSuites();
+    std::cout << "All BrowseBai v3.5.1 pure-logic tests passed (220 suites).\n";
     return 0;
 }

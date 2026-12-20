@@ -63,35 +63,26 @@ ID2D1Bitmap* ChromeRenderer::GetOrLoadBrandLogo() {
     return m_brandLogoBitmap.Get();
 }
 
-ID2D1Bitmap* ChromeRenderer::GetOrLoadStartWallpaper(const std::wstring& path) {
-    if (path.empty()) {
-        m_startWallpaperBitmap.Reset();
-        m_loadedWallpaperPath.clear();
-        m_wallpaperAttempted = false;
-        return nullptr;
-    }
-    if (path != m_loadedWallpaperPath) {
-        m_startWallpaperBitmap.Reset();
-        m_loadedWallpaperPath = path;
-        m_wallpaperAttempted = false;
-    }
-    if (m_startWallpaperBitmap) return m_startWallpaperBitmap.Get();
-    if (m_wallpaperAttempted || !m_rt) return nullptr;
-    m_wallpaperAttempted = true;
+bool DecodeStartWallpaperFilePbgra(const std::wstring& path, uint32_t& out_w, uint32_t& out_h,
+                                   std::vector<uint8_t>& out_pbgra) {
+    out_w = 0;
+    out_h = 0;
+    out_pbgra.clear();
+    if (path.empty()) return false;
 
-    IWICImagingFactory* wic = GetSharedUiWicFactory();
-    if (!wic) {
-        return nullptr;
+    ComPtr<IWICImagingFactory> wic;
+    if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic))) || !wic) {
+        return false;
     }
     ComPtr<IWICBitmapDecoder> dec;
     if (FAILED(wic->CreateDecoderFromFilename(path.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, &dec)) || !dec) {
-        return nullptr;
+        return false;
     }
     ComPtr<IWICBitmapFrameDecode> frame;
-    if (FAILED(dec->GetFrame(0, &frame)) || !frame) return nullptr;
+    if (FAILED(dec->GetFrame(0, &frame)) || !frame) return false;
 
     UINT ow = 0, oh = 0;
-    if (FAILED(frame->GetSize(&ow, &oh)) || ow == 0 || oh == 0) return nullptr;
+    if (FAILED(frame->GetSize(&ow, &oh)) || ow == 0 || oh == 0) return false;
 
     ComPtr<IWICBitmapSource> src = frame;
     constexpr UINT kMaxDim = 2560;
@@ -109,21 +100,82 @@ ID2D1Bitmap* ChromeRenderer::GetOrLoadStartWallpaper(const std::wstring& path) {
     }
 
     ComPtr<IWICFormatConverter> conv;
-    if (FAILED(wic->CreateFormatConverter(&conv)) || !conv) return nullptr;
+    if (FAILED(wic->CreateFormatConverter(&conv)) || !conv) return false;
     if (FAILED(conv->Initialize(src.Get(), GUID_WICPixelFormat32bppPBGRA,
                                 WICBitmapDitherTypeNone, nullptr, 0.0, WICBitmapPaletteTypeCustom))) {
-        return nullptr;
+        return false;
     }
 
     const UINT stride = ow * 4;
-    std::vector<uint8_t> pixels(static_cast<size_t>(stride) * oh);
-    if (FAILED(conv->CopyPixels(nullptr, stride, static_cast<UINT>(pixels.size()), pixels.data()))) {
+    out_pbgra.resize(static_cast<size_t>(stride) * oh);
+    if (FAILED(conv->CopyPixels(nullptr, stride, static_cast<UINT>(out_pbgra.size()), out_pbgra.data()))) {
+        out_pbgra.clear();
+        return false;
+    }
+    out_w = ow;
+    out_h = oh;
+    return true;
+}
+
+void ChromeRenderer::SetDecodedStartWallpaper(const std::wstring& path, uint32_t w, uint32_t h,
+                                              const std::vector<uint8_t>& pbgra) {
+    m_startWallpaperBitmap.Reset();
+    m_loadedWallpaperPath = path;
+    m_wallpaperAttempted = true;
+    if (path.empty() || w == 0 || h == 0 || pbgra.size() < static_cast<size_t>(w) * h * 4u) {
+        m_pendingWallpaperPath.clear();
+        m_pendingWallpaperPbgra.clear();
+        m_pendingWallpaperW = 0;
+        m_pendingWallpaperH = 0;
+        return;
+    }
+    if (m_rt) {
+        D2D1_BITMAP_PROPERTIES props = D2D1::BitmapProperties(
+            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96.0f, 96.0f);
+        if (SUCCEEDED(m_rt->CreateBitmap(D2D1::SizeU(w, h), pbgra.data(), w * 4, props, m_startWallpaperBitmap.GetAddressOf()))) {
+            m_pendingWallpaperPath.clear();
+            m_pendingWallpaperPbgra.clear();
+            m_pendingWallpaperW = 0;
+            m_pendingWallpaperH = 0;
+            return;
+        }
+    }
+    m_pendingWallpaperPath = path;
+    m_pendingWallpaperW = w;
+    m_pendingWallpaperH = h;
+    m_pendingWallpaperPbgra = pbgra;
+}
+
+ID2D1Bitmap* ChromeRenderer::GetOrLoadStartWallpaper(const std::wstring& path) {
+    if (path.empty()) {
+        m_startWallpaperBitmap.Reset();
+        m_loadedWallpaperPath.clear();
+        m_pendingWallpaperPath.clear();
+        m_pendingWallpaperPbgra.clear();
+        m_wallpaperAttempted = false;
         return nullptr;
     }
-    D2D1_BITMAP_PROPERTIES props = D2D1::BitmapProperties(
-        D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96.0f, 96.0f);
-    m_rt->CreateBitmap(D2D1::SizeU(ow, oh), pixels.data(), stride, props, m_startWallpaperBitmap.GetAddressOf());
-    return m_startWallpaperBitmap.Get();
+    if (path != m_loadedWallpaperPath) {
+        m_startWallpaperBitmap.Reset();
+        m_loadedWallpaperPath = path;
+        m_wallpaperAttempted = false;
+    }
+    if (m_startWallpaperBitmap) return m_startWallpaperBitmap.Get();
+    if (!m_rt) return nullptr;
+    if (m_pendingWallpaperPath == path && m_pendingWallpaperW > 0 && m_pendingWallpaperH > 0 &&
+        m_pendingWallpaperPbgra.size() >= static_cast<size_t>(m_pendingWallpaperW) * m_pendingWallpaperH * 4u) {
+        D2D1_BITMAP_PROPERTIES props = D2D1::BitmapProperties(
+            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96.0f, 96.0f);
+        if (SUCCEEDED(m_rt->CreateBitmap(D2D1::SizeU(m_pendingWallpaperW, m_pendingWallpaperH),
+                                         m_pendingWallpaperPbgra.data(), m_pendingWallpaperW * 4, props,
+                                         m_startWallpaperBitmap.GetAddressOf()))) {
+            m_pendingWallpaperPbgra.clear();
+            m_pendingWallpaperPbgra.shrink_to_fit();
+            m_wallpaperAttempted = true;
+            return m_startWallpaperBitmap.Get();
+        }
+    }
+    return nullptr;
 }
 
 void ChromeRenderer::DrawStartPage(const ChromeRenderState& state, int left_w, int top_h, int start_w, int start_h) {

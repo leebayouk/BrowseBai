@@ -170,7 +170,15 @@ bool BrowserWindow::Create(HINSTANCE hInst, const std::wstring& startup_url, boo
             PostOwnedMessage(hwnd, WM_APP_FAVICON_READY, std::make_unique<DecodedTabFaviconPayload>(DecodedTabFaviconPayload{tab_id, w, h, std::move(bgra)}), alive);
         });
 
-    SyncNativeMessagingHostsToEdge();
+    ShowWindow(m_hwnd, spawn_screen_pt ? SW_SHOWNORMAL : SW_SHOWMAXIMIZED);
+    LayoutControls();
+    UpdateWindow(m_hwnd);
+
+    GlobalBgWorker().Enqueue([]() {
+        SyncNativeMessagingHostsToEdge();
+    });
+    StartPrewarmSoundsAsync();
+    StartWallpaperDecodeAsync();
     RebuildPinnedExtensionBadges();
     RebuildQuickLinkIcons();
     RebuildBookmarkIcons();
@@ -183,9 +191,6 @@ bool BrowserWindow::Create(HINSTANCE hInst, const std::wstring& startup_url, boo
 
     m_cachedRamMb = static_cast<uint64_t>(std::max<int64_t>(0, QueryCombinedJobRamBytes() / (1024LL * 1024LL)));
     SetTimer(m_hwnd, kSuspendTimerId, 30000, nullptr);
-    ShowWindow(m_hwnd, spawn_screen_pt ? SW_SHOWNORMAL : SW_SHOWMAXIMIZED);
-    UpdateWindow(m_hwnd);
-    LayoutControls();
     return true;
 }
 
@@ -256,7 +261,8 @@ void BrowserWindow::StartTabAnimTimer(UINT interval_ms) {
 void BrowserWindow::StartUpdateDownloadAsync() {
     if (m_updateInProgress || !m_lastUpdate.update_available) return;
     m_config.last_update_attempt_tag = m_lastUpdate.latest_tag;
-    SaveConfig(m_config);
+    ScheduleConfigSave();
+    FlushConfigSave(false);
     m_updateInProgress = true;
     m_updateBannerDismissed = false;
     m_updateErrorText.clear();
@@ -941,27 +947,37 @@ bool BrowserWindow::AcceptAutocompleteSelection() {
 
 void BrowserWindow::RefreshExtensionsAndMaybeDetect(bool run_detector) {
     if (!m_tabs) return;
-    m_tabs->GetInstalledExtensions([this, run_detector](std::vector<ExtensionInfo> exts) {
+    m_tabs->GetInstalledExtensions([this, alive = m_alive, run_detector](std::vector<ExtensionInfo> exts) {
+        if (!alive->load(std::memory_order_acquire)) return;
         m_cachedExtensions = std::move(exts);
-        SyncNativeMessagingHostsToEdge();
 
-        // Sync any currently-loaded or pinned BrowseBai-staged extensions into saved_extension_folders
+        // Offload registry sync & staged extension folder probing to background worker
         {
-            std::error_code ec;
-            const auto bb_ext_root = GetAppDataDir() / L"Extensions";
-            const std::string root_l = ToLowerAscii(WideToUtf8(bb_ext_root.wstring()));
-            for (const auto& e : m_cachedExtensions) {
-                const auto dir = LocateExtensionManifestDir(e.id, e.name);
-                if (!dir.empty() && ToLowerAscii(WideToUtf8(dir.wstring())).starts_with(root_l)) {
-                    RememberSavedExtensionFolder(dir);
+            auto exts_copy = m_cachedExtensions;
+            auto pinned_copy = m_config.pinned_extensions;
+            GlobalBgWorker().Enqueue([alive, hwnd = m_hwnd, exts_copy = std::move(exts_copy), pinned_copy = std::move(pinned_copy)]() {
+                if (!alive->load(std::memory_order_acquire)) return;
+                SyncNativeMessagingHostsToEdge();
+                auto payload = std::make_unique<ExtFolderSyncPayload>();
+                std::error_code ec;
+                const auto bb_ext_root = GetAppDataDir() / L"Extensions";
+                const std::string root_l = ToLowerAscii(WideToUtf8(bb_ext_root.wstring()));
+                for (const auto& e : exts_copy) {
+                    const auto dir = LocateExtensionManifestDir(e.id, e.name);
+                    if (!dir.empty() && ToLowerAscii(WideToUtf8(dir.wstring())).starts_with(root_l)) {
+                        payload->folders_to_remember.push_back(dir);
+                    }
                 }
-            }
-            for (const auto& pid : m_config.pinned_extensions) {
-                const auto cand = bb_ext_root / Utf8ToWide(pid);
-                if (std::filesystem::exists(cand / L"manifest.json", ec)) {
-                    RememberSavedExtensionFolder(cand);
+                for (const auto& pid : pinned_copy) {
+                    const auto cand = bb_ext_root / Utf8ToWide(pid);
+                    if (std::filesystem::exists(cand / L"manifest.json", ec)) {
+                        payload->folders_to_remember.push_back(cand);
+                    }
                 }
-            }
+                if (!payload->folders_to_remember.empty()) {
+                    PostOwnedMessage(hwnd, WM_APP_EXT_FOLDERS_SYNC, std::move(payload), alive);
+                }
+            });
         }
 
         // Auto-restore any user-enabled extensions that WebView2 dropped between sessions
@@ -989,7 +1005,8 @@ void BrowserWindow::RefreshExtensionsAndMaybeDetect(bool run_detector) {
                 auto any_ok = std::make_shared<bool>(false);
                 for (const auto& mf : missing_folders) {
                     m_tabs->InstallExtensionFromFolder(std::filesystem::path(Utf8ToWide(mf)),
-                        [this, run_detector, any_ok](bool ok, const std::wstring&) {
+                        [this, alive, run_detector, any_ok](bool ok, const std::wstring&) {
+                            if (!alive->load(std::memory_order_acquire)) return;
                             if (ok) *any_ok = true;
                             if (m_savedExtsRestoring > 0) --m_savedExtsRestoring;
                             if (m_savedExtsRestoring == 0) {
@@ -1140,6 +1157,35 @@ void BrowserWindow::StartUpdateCheckAsync(bool show_checking_status) {
     });
 }
 
+void BrowserWindow::StartWallpaperDecodeAsync() {
+    if (!m_hwnd) return;
+    const std::wstring wp_path = m_config.start_wallpaper_path;
+    if (wp_path.empty()) {
+        m_renderer.SetDecodedStartWallpaper(L"", 0, 0, {});
+        return;
+    }
+    GlobalBgWorker().Enqueue([alive = m_alive, hwnd = m_hwnd, wp_path]() {
+        if (!alive->load(std::memory_order_acquire)) return;
+        auto payload = std::make_unique<DecodedWallpaperPayload>();
+        payload->path = wp_path;
+        if (DecodeStartWallpaperFilePbgra(wp_path, payload->w, payload->h, payload->pbgra)) {
+            PostOwnedMessage(hwnd, WM_APP_WALLPAPER_READY, std::move(payload), alive);
+        }
+    });
+}
+
+void BrowserWindow::StartPrewarmSoundsAsync() {
+    if (!m_hwnd || !m_config.ui_sounds_enabled) return;
+    GlobalBgWorker().Enqueue([alive = m_alive, hwnd = m_hwnd]() {
+        if (!alive->load(std::memory_order_acquire)) return;
+        auto payload = std::make_unique<PrewarmedSoundsPayload>();
+        for (std::size_t i = 0; i < payload->wavs.size(); ++i) {
+            payload->wavs[i] = SynthesizeUiSoundWav(static_cast<UiSoundKind>(i));
+        }
+        PostOwnedMessage(hwnd, WM_APP_SOUNDS_READY, std::move(payload), alive);
+    });
+}
+
 void BrowserWindow::SetFullscreenMode(bool fullscreen) {
     if (m_isFullscreen == fullscreen) return;
     m_isFullscreen = fullscreen;
@@ -1231,6 +1277,18 @@ void BrowserWindow::InvalidateHoverTransition(const HitRegion& prev_hit, const H
     if (!m_hwnd || m_isFullscreen) return;
     if (prev_hit.kind != HitKind::None) InvalidateChromeRect(prev_hit.rect, 12);
     if (next_hit.kind != HitKind::None) InvalidateChromeRect(next_hit.rect, 12);
+}
+
+void BrowserWindow::InvalidateLoadingProgressBar() {
+    if (!m_hwnd || m_isFullscreen) return;
+    RECT rc{};
+    GetClientRect(m_hwnd, &rc);
+    const auto lay = m_renderer.ComputeLayout(BuildRenderState(), MeasureEditTextHeight());
+    const auto dr = ComputeLoadingBarDirtyRect(rc.right - rc.left, lay.nav_bar_y, lay.nav_bar_h, m_renderer.Metrics().scale);
+    if (!dr.Empty()) {
+        RECT r{dr.left, dr.top, dr.right, dr.bottom};
+        InvalidateRect(m_hwnd, &r, FALSE);
+    }
 }
 
 void BrowserWindow::InvalidateTabStrip() {

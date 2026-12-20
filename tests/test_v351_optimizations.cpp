@@ -1,0 +1,96 @@
+#include "test_suites.hpp"
+#include "core_extensions.hpp"
+#include "core_logic.hpp"
+#include "core_ui_math.hpp"
+#include "ui_sounds.hpp"
+
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
+#include <cassert>
+#include <string>
+#include <string_view>
+
+using namespace browsebai;
+
+void RunV351OptimizationSuites() {
+    // 218. v3.5.1: ExtractAsciiHostFromWide extracts lowercase ASCII hosts with zero heap allocations
+    {
+        char buf[256];
+        auto extract = [&](std::wstring_view u) -> std::string {
+            const size_t n = ExtractAsciiHostFromWide(u, buf, sizeof(buf));
+            return std::string(buf, n);
+        };
+        assert(extract(L"https://Ads.DoubleClick.Net:443/pagead/js?x=1") == "ads.doubleclick.net");
+        assert(extract(L"http://user:pass@Sub.Example.COM./path#frag") == "sub.example.com");
+        assert(extract(L"https://[::1]:8080/api") == "[::1]");
+        assert(extract(L"") == "");
+        assert(extract(L"https://") == "");
+        assert(ExtractAsciiHostFromWide(L"https://m\u00FCnchen.de/test", buf, sizeof(buf)) == 0);
+        char tiny[4];
+        assert(ExtractAsciiHostFromWide(L"https://example.com/", tiny, sizeof(tiny)) == 0);
+    }
+
+    // 219. v3.5.1: ExtractAsciiHostFromWide integrates directly with AdTrackerDomainSet zero-alloc lookup
+    {
+        char buf[256];
+        const size_t n1 = ExtractAsciiHostFromWide(L"https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js", buf, sizeof(buf));
+        assert(n1 > 0 && IsBlockedAdOrTrackerHost(std::string_view(buf, n1), "news.ycombinator.com"));
+
+        const size_t n2 = ExtractAsciiHostFromWide(L"https://cdn.github.com/assets/app.js", buf, sizeof(buf));
+        assert(n2 > 0 && !IsBlockedAdOrTrackerHost(std::string_view(buf, n2), "github.com"));
+    }
+
+    // 220. v3.5.1: ComputeLoadingBarDirtyRect returns a tight bottom-strip dirty rect instead of full chrome
+    {
+        const auto r1 = ComputeLoadingBarDirtyRect(1920, 34, 38, 1.0f);
+        assert(!r1.Empty());
+        assert(r1.left == 0 && r1.right == 1920);
+        assert(r1.bottom == 73 && (r1.bottom - r1.top) <= 8);
+
+        const auto r_hidpi = ComputeLoadingBarDirtyRect(2560, 51, 57, 1.5f);
+        assert(!r_hidpi.Empty() && (r_hidpi.bottom - r_hidpi.top) <= 10);
+
+        const auto r_empty = ComputeLoadingBarDirtyRect(0, 34, 38, 1.0f);
+        assert(r_empty.Empty());
+    }
+
+    // 221. v3.5.1: ShouldTrimRuntimeHistory caps in-memory session history cleanly at 500 entries
+    {
+        assert(kMaxRuntimeHistoryItems == 500);
+        assert(!ShouldTrimRuntimeHistory(0));
+        assert(!ShouldTrimRuntimeHistory(500));
+        assert(ShouldTrimRuntimeHistory(501));
+        assert(!ShouldTrimRuntimeHistory(100, 0));
+    }
+
+    // 222. v3.5.1: ShouldPrewarmPooledController only pre-warms when idle on native Start Page outside ultralight mode
+    {
+        assert(ShouldPrewarmPooledController(true, false, false, true));
+        assert(!ShouldPrewarmPooledController(false, false, false, true));
+        assert(!ShouldPrewarmPooledController(true, true, false, true));
+        assert(!ShouldPrewarmPooledController(true, false, true, true));
+        assert(!ShouldPrewarmPooledController(true, false, false, false));
+    }
+
+    // 223. v3.5.1: ShouldPushSnapshotToTab skips hidden background internal tabs
+    {
+        assert(ShouldPushSnapshotToTab(true, true));
+        assert(!ShouldPushSnapshotToTab(true, false));
+        assert(!ShouldPushSnapshotToTab(false, true));
+        assert(!ShouldPushSnapshotToTab(false, false));
+    }
+
+    // 224. v3.5.1: UiSoundEngine::AdoptPrewarmed accepts asynchronously synthesized WAV buffers safely
+    {
+        UiSoundEngine eng;
+        eng.SetEnabled(false);
+        std::array<std::vector<uint8_t>, static_cast<std::size_t>(UiSoundKind::Count)> wavs;
+        for (std::size_t i = 0; i < wavs.size(); ++i) {
+            wavs[i] = SynthesizeUiSoundWav(static_cast<UiSoundKind>(i));
+            assert(wavs[i].size() > 44u);
+        }
+        eng.AdoptPrewarmed(std::move(wavs));
+        assert(!eng.IsEnabled());
+    }
+}

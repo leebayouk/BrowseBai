@@ -363,6 +363,11 @@ bool LaunchInstallerElevated(const std::filesystem::path& exe_path, const wchar_
 
 } // namespace
 
+bool HasLocalWebView2LoaderDll() {
+    std::error_code ec;
+    return std::filesystem::exists(GetExeDir() / L"WebView2Loader.dll", ec) && !ec;
+}
+
 RuntimeScanReport ScanPcRuntimeDependencies() {
     std::vector<RuntimeDependencyItem> items;
     items.reserve(6);

@@ -71,6 +71,9 @@ constexpr UINT WM_APP_SUGGEST_READY = WM_APP + 18;
 constexpr UINT WM_APP_FAVICON_READY = WM_APP + 19;
 constexpr UINT WM_APP_RUNTIME_RESULT = WM_APP + 20;
 constexpr UINT WM_APP_BM_ICONS_READY = WM_APP + 21;
+constexpr UINT WM_APP_WALLPAPER_READY = WM_APP + 22;
+constexpr UINT WM_APP_SOUNDS_READY = WM_APP + 23;
+constexpr UINT WM_APP_EXT_FOLDERS_SYNC = WM_APP + 24;
 
 struct DecodedTabFaviconPayload {
     int tab_id = 0;
@@ -102,6 +105,21 @@ struct DecodedExtIcon {
 struct PendingInternalAction {
     std::string action;
     std::string value;
+};
+
+struct DecodedWallpaperPayload {
+    std::wstring path;
+    uint32_t w = 0;
+    uint32_t h = 0;
+    std::vector<uint8_t> pbgra;
+};
+
+struct PrewarmedSoundsPayload {
+    std::array<std::vector<uint8_t>, static_cast<std::size_t>(UiSoundKind::Count)> wavs;
+};
+
+struct ExtFolderSyncPayload {
+    std::vector<std::filesystem::path> folders_to_remember;
 };
 
 struct RuntimeCheckResultPayload {
@@ -263,6 +281,8 @@ private:
     void StartRuntimeInstallAsync(const std::string& dep_id, bool install_all_missing);
 
     void StartUpdateCheckAsync(bool show_checking_status);
+    void StartWallpaperDecodeAsync();
+    void StartPrewarmSoundsAsync();
 
     void HandleInternalUiAction(const std::string& action, const std::string& value);
 
@@ -281,6 +301,7 @@ private:
     void InvalidateHoverTransition(const HitRegion& prev_hit, const HitRegion& next_hit);
 
     void InvalidateTabStrip();
+    void InvalidateLoadingProgressBar();
 
     void SyncUrlBarFromActiveTab();
 
@@ -291,6 +312,8 @@ private:
     void HandleDroppedFiles(const std::vector<std::wstring>& paths, POINT screen_pt);
 
     LRESULT HandleMessage(UINT msg, WPARAM wp, LPARAM lp);
+    bool HandleAsyncAppMessage(UINT msg, WPARAM wp, LPARAM lp, LRESULT& out_res);
+    void HandleRightClickContextMenu(int px, int py);
 
     static LRESULT CALLBACK QuickLinkEditProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
 

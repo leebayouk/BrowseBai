@@ -40,6 +40,7 @@ std::string FormatRuntimeDiagnosticsText(const RuntimeScanReport& report,
                                          uint64_t total_ram_mb);
 
 #ifdef _WIN32
+bool HasLocalWebView2LoaderDll();
 RuntimeScanReport ScanPcRuntimeDependencies();
 bool InstallRuntimeDependencyById(const std::string& dep_id, HWND owner, std::wstring& status_out);
 bool InstallMissingRuntimesNow(const RuntimeScanReport& report, HWND owner, std::wstring& summary_out);

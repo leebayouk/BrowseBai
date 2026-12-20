@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(BrowseBai VERSION 3.5.0 LANGUAGES CXX)
+project(BrowseBai VERSION 3.5.1 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -17,6 +17,7 @@ add_executable(BrowseBaiTests
     tests/test_core_logic.cpp
     tests/test_chrome_ui.cpp
     tests/test_v350_hygiene.cpp
+    tests/test_v351_optimizations.cpp
     src/core_logic.cpp
     src/core_extensions.cpp
     src/core_shield.cpp
@@ -40,6 +41,7 @@ if(WIN32)
         src/browser_window_icons.cpp
         src/window_actions.cpp
         src/window_input.cpp
+        src/window_async.cpp
         src/window_dialogs.cpp
         src/mru_strip_popup.cpp
         src/chrome_renderer.cpp
@@ -63,6 +65,7 @@ if(WIN32)
         src/tab_manager.cpp
         src/tab_manager_events.cpp
         src/tab_manager_ram.cpp
+        src/tab_manager_flyouts.cpp
         src/tab_manager_downloads.cpp
         ${CMAKE_BINARY_DIR}/generated/app.rc
         resources/app.manifest

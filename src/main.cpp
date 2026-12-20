@@ -269,7 +269,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmd_line, int) {
     }
 
     OleInitialize(nullptr);
-    {
+    if (!browsebai::HasLocalWebView2LoaderDll()) {
         const auto startup_scan = browsebai::ScanPcRuntimeDependencies();
         if (startup_scan.missing_critical_count > 0) {
             std::wstring rt_msg;

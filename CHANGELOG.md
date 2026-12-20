@@ -2,6 +2,25 @@
 
 All notable changes to BrowseBai are documented here.
 
+## v3.5.1
+- Cold startup & first-paint speedups:
+  - Replaced the duplicate synchronous startup runtime scan in `wWinMain` with a fast `HasLocalWebView2LoaderDll()` check so the single async runtime scan runs after launch.
+  - Moved `ShowWindow()` and `UpdateWindow()` ahead of background prep in `BrowserWindow::Create()`, and offloaded `SyncNativeMessagingHostsToEdge()`, UI sound WAV synthesis (`UiSoundEngine::AdoptPrewarmed`), custom Start Page wallpaper WIC decoding (`DecodeStartWallpaperFilePbgra`), and staged extension folder scanning onto `GlobalBgWorker()`.
+- Rendering & hot-path responsiveness:
+  - Replaced full-chrome invalidation during page loads (`kLoadAnimTimerId`) with a tight `InvalidateLoadingProgressBar()` strip via `ComputeLoadingBarDirtyRect()`.
+  - Upgraded `ChromeRenderer::GetOrCreateTextLayout()` to an O(1) `std::list` LRU cache (192 entries).
+  - Removed redundant 200ms chrome repaints on blocked ad requests now that the URL bar Shield button is icon-only.
+- WebView2 network, IPC & memory optimizations:
+  - Added zero-allocation stack-buffer host parsing (`ExtractAsciiHostFromWide()`) inside `WebResourceRequested`.
+  - Eliminated triple `WideToUtf8()` conversion in `NavigationCompleted`, capped in-memory session history at 500 entries (`kMaxRuntimeHistoryItems`), and gated dark-mode/cosmetic removal `ExecuteScript` calls on per-tab injection flags (`dark_css_injected`, `cosmetic_css_injected`).
+  - Restricted `kPreconnectScript` hover listeners to top-level frames (`window === window.top`) and gated cosmetic style injection when disabled.
+  - Switched `PushSnapshotToInternalTabs()` to update only active/visible internal tabs and flyouts (marking background internal tabs dirty for lazy refresh on `ActivateTab()`).
+  - Added O(1) `TabManager::FindTabById()` backed by `m_tabsById` and idle `PrewarmPooledController()` when on the native Start Page (outside `ultralight` mode).
+- Bug fixes & structural refactors:
+  - Added `m_alive` lifetime guards to async `GetInstalledExtensions` and `InstallExtensionFromFolder` callbacks and removed remaining UI-thread synchronous `SaveConfig()` calls.
+  - Extracted `src/core_extensions.hpp` and `src/core_ui_math.hpp`, decomposed `ConfigureAttachedController()` into 5 `Wire*Events` helpers, split `src/tab_manager_flyouts.cpp` from `src/tab_manager_downloads.cpp`, and split `src/window_async.cpp` from `src/window_input.cpp`.
+- Expanded pure-logic C++20 unit tests to 220 suites.
+
 ## v3.5.0
 - Minimal icon-only Shield button in the URL bar: removed the `Shield: Active (N blocked)` pill text for a cleaner 24px icon-only button while moving the live blocked count into the hover tooltip.
 - Codebase modularization for faster parallel MSVC `/MP` builds:

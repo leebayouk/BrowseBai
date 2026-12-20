@@ -306,4 +306,61 @@ bool IsCustomBlockedHost(std::string_view req_host, std::string_view page_host,
 }
 
 
+
+size_t ExtractAsciiHostFromWide(std::wstring_view url, char* out_buf, size_t out_cap) noexcept {
+    if (!out_buf || out_cap == 0 || url.empty()) return 0;
+    const size_t scheme = url.find(L"://");
+    const size_t start = (scheme == std::wstring_view::npos) ? 0 : (scheme + 3);
+    if (start >= url.size()) return 0;
+    size_t end = url.find_first_of(L"/?#", start);
+    if (end == std::wstring_view::npos) end = url.size();
+    size_t host_start = start;
+    for (size_t i = end; i > start; --i) {
+        if (url[i - 1] == L'@') {
+            host_start = i;
+            break;
+        }
+    }
+    if (host_start >= end) return 0;
+    size_t host_end = end;
+    if (url[host_start] == L'[') {
+        const size_t rb = url.find(L']', host_start + 1);
+        if (rb != std::wstring_view::npos && rb < end) {
+            host_end = rb + 1;
+        }
+    } else {
+        for (size_t i = host_start; i < end; ++i) {
+            if (url[i] == L':') {
+                host_end = i;
+                break;
+            }
+        }
+    }
+    while (host_end > host_start && url[host_end - 1] == L'.') {
+        --host_end;
+    }
+    const size_t len = host_end - host_start;
+    if (len == 0 || len > out_cap) return 0;
+    for (size_t i = 0; i < len; ++i) {
+        const wchar_t wc = url[host_start + i];
+        if (wc <= 0x20 || wc > 0x7E) return 0;
+        char c = static_cast<char>(wc);
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c + ('a' - 'A'));
+        out_buf[i] = c;
+    }
+    return len;
+}
+
+bool ShouldTrimRuntimeHistory(size_t current_size, size_t max_entries) noexcept {
+    return max_entries > 0 && current_size > max_entries;
+}
+
+bool ShouldPrewarmPooledController(bool env_ready, bool has_pooled, bool is_ultralight, bool on_native_start) noexcept {
+    return env_ready && !has_pooled && !is_ultralight && on_native_start;
+}
+
+bool ShouldPushSnapshotToTab(bool is_internal_page, bool is_active_or_split) noexcept {
+    return is_internal_page && is_active_or_split;
+}
+
 } // namespace browsebai

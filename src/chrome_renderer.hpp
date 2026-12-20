@@ -10,6 +10,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <list>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -190,6 +191,9 @@ struct ChromeRenderState {
 
 using OffscreenStrip = DibBackBuffer;
 
+bool DecodeStartWallpaperFilePbgra(const std::wstring& path, uint32_t& out_w, uint32_t& out_h,
+                                   std::vector<uint8_t>& out_pbgra);
+
 class ChromeRenderer {
 public:
     ChromeRenderer() = default;
@@ -201,6 +205,7 @@ public:
     void ReleaseResources();
     void ReleaseOffscreenStrips();
     void TrimCaches();
+    void SetDecodedStartWallpaper(const std::wstring& path, uint32_t w, uint32_t h, const std::vector<uint8_t>& pbgra);
 
     const ChromeLayoutMetrics& Metrics() const { return m_metrics; }
     int TopChromeTotalHeight(bool is_fullscreen, bool show_bm, bool has_update,
@@ -316,6 +321,10 @@ private:
     Microsoft::WRL::ComPtr<ID2D1Bitmap> m_brandLogoBitmap;
     Microsoft::WRL::ComPtr<ID2D1Bitmap> m_startWallpaperBitmap;
     std::wstring m_loadedWallpaperPath;
+    std::wstring m_pendingWallpaperPath;
+    uint32_t m_pendingWallpaperW = 0;
+    uint32_t m_pendingWallpaperH = 0;
+    std::vector<uint8_t> m_pendingWallpaperPbgra;
     bool m_wallpaperAttempted = false;
     bool m_brandLogoAttempted = false;
     std::unordered_map<int, float> m_tabAnimX;
@@ -366,14 +375,14 @@ private:
     };
     struct CachedTextLayout {
         Microsoft::WRL::ComPtr<IDWriteTextLayout> layout;
-        uint64_t last_used = 0;
+        std::list<TextLayoutKey>::iterator lru_it;
     };
+    std::list<TextLayoutKey> m_textLayoutLru;
     std::unordered_map<TextLayoutKey, CachedTextLayout, TextLayoutKeyHash, TextLayoutKeyEq> m_textLayoutCache;
     std::wstring m_cachedUrlText;
     UINT32 m_cachedUrlPrefLen = 0;
     UINT32 m_cachedUrlDomLen = 0;
     IDWriteTextLayout* m_cachedUrlLayoutPtr = nullptr;
-    uint64_t m_layoutUseSeq = 0;
     void EnsureBrandFormat();
     void DrawTabFadeMask(const D2D1_RECT_F& fade_rc, bool active, bool hovered);
     HitKind m_lastHoverKind = HitKind::None;

@@ -24,6 +24,7 @@ public:
     bool IsEnabled() const { return m_enabled; }
     void Play(UiSoundKind kind);
     void PlayForce(UiSoundKind kind);
+    void AdoptPrewarmed(std::array<std::vector<uint8_t>, static_cast<std::size_t>(UiSoundKind::Count)>&& wavs);
 
 private:
     void EnsureLoaded(UiSoundKind kind);

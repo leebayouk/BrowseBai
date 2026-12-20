@@ -238,6 +238,7 @@ void ChromeRenderer::ReleaseOffscreenStrips() {
 
 void ChromeRenderer::TrimCaches() {
     m_textLayoutCache.clear();
+    m_textLayoutLru.clear();
     m_cachedUrlLayoutPtr = nullptr;
     if (m_faviconCache.size() > 128) m_faviconCache.clear();
     if (m_extIconCache.size() > 64) m_extIconCache.clear();
@@ -249,6 +250,7 @@ void ChromeRenderer::ReleaseResources() {
     m_prevDirtyRect = {};
     m_faviconCache.clear();
     m_textLayoutCache.clear();
+    m_textLayoutLru.clear();
     m_cachedUrlLayoutPtr = nullptr;
     m_extIconCache.clear();
     m_qlIconCache.clear();
@@ -512,23 +514,26 @@ IDWriteTextLayout* ChromeRenderer::GetOrCreateTextLayout(const std::wstring& tex
     const TextLayoutKeyView view{text, wb, hb, fmt_id};
     auto it = m_textLayoutCache.find(view);
     if (it != m_textLayoutCache.end()) {
-        it->second.last_used = ++m_layoutUseSeq;
+        m_textLayoutLru.splice(m_textLayoutLru.begin(), m_textLayoutLru, it->second.lru_it);
         return it->second.layout.Get();
     }
-    if (m_textLayoutCache.size() >= 128) {
-        auto victim = m_textLayoutCache.begin();
-        for (auto cit = m_textLayoutCache.begin(); cit != m_textLayoutCache.end(); ++cit) {
-            if (cit->second.last_used < victim->second.last_used) victim = cit;
+    if (m_textLayoutCache.size() >= 192 && !m_textLayoutLru.empty()) {
+        const TextLayoutKey& oldest = m_textLayoutLru.back();
+        auto victim = m_textLayoutCache.find(oldest);
+        if (victim != m_textLayoutCache.end()) {
+            if (victim->second.layout.Get() == m_cachedUrlLayoutPtr) m_cachedUrlLayoutPtr = nullptr;
+            m_textLayoutCache.erase(victim);
         }
-        if (victim->second.layout.Get() == m_cachedUrlLayoutPtr) m_cachedUrlLayoutPtr = nullptr;
-        m_textLayoutCache.erase(victim);
+        m_textLayoutLru.pop_back();
     }
     ComPtr<IDWriteTextLayout> layout;
     if (FAILED(m_dwrite->CreateTextLayout(text.c_str(), static_cast<UINT32>(text.size()), fmt, max_w, max_h, layout.GetAddressOf())) || !layout) {
         return nullptr;
     }
     IDWriteTextLayout* raw = layout.Get();
-    m_textLayoutCache.emplace(TextLayoutKey{text, wb, hb, fmt_id}, CachedTextLayout{std::move(layout), ++m_layoutUseSeq});
+    TextLayoutKey key{text, wb, hb, fmt_id};
+    m_textLayoutLru.push_front(key);
+    m_textLayoutCache.emplace(std::move(key), CachedTextLayout{std::move(layout), m_textLayoutLru.begin()});
     return raw;
 }
 

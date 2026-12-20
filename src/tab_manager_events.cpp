@@ -276,9 +276,28 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
                 settings->put_IsWebMessageEnabled(TRUE);
             }
 
+            WireResourceShieldEvents(*tab, tab_id);
+            WireContextMenuEvents(*tab);
+            WireTabLifecycleEvents(*tab, tab_id);
+            WireDownloadEvents(*tab);
+            WireNavigationEvents(*tab, tab_id);
+
+            if (!skip_initial_navigate) {
+                NavigateTabToCurrentUrl(tab);
+            }
+
+    if (!m_profileNotified) {
+        m_profileNotified = true;
+        if (m_onProfileReady) m_onProfileReady();
+    }
+}
+
+
+void TabManager::WireResourceShieldEvents(BrowserTab& tab, int tab_id) {
+    auto alive = m_alive;
             // Native Network-Level Ad & Tracker Shield (WebResourceRequested)
-            ApplyAdShieldFilters(*tab, m_config.ad_shield_enabled);
-            tab->webview->add_WebResourceRequested(
+            ApplyAdShieldFilters(tab, m_config.ad_shield_enabled);
+            tab.webview->add_WebResourceRequested(
                 Callback<ICoreWebView2WebResourceRequestedEventHandler>(
                     [this, alive, tab_id](ICoreWebView2*, ICoreWebView2WebResourceRequestedEventArgs* args) -> HRESULT {
                         if (!alive->load(std::memory_order_acquire) || !args || !m_env) return S_OK;
@@ -305,10 +324,19 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
                             CoTaskMemFree(uri_raw);
                             return S_OK;
                         }
-                        const std::string req_url = WideToUtf8(uri_raw);
-                        CoTaskMemFree(uri_raw);
-
-                        const std::string req_host = ExtractHost(req_url);
+                        char host_buf[256];
+                        std::string req_host_fallback;
+                        std::string_view req_host;
+                        const size_t host_len = ExtractAsciiHostFromWide(wsv, host_buf, sizeof(host_buf));
+                        if (host_len > 0) {
+                            CoTaskMemFree(uri_raw);
+                            req_host = std::string_view(host_buf, host_len);
+                        } else {
+                            const std::string req_url = WideToUtf8(uri_raw);
+                            CoTaskMemFree(uri_raw);
+                            req_host_fallback = ExtractHost(req_url);
+                            req_host = req_host_fallback;
+                        }
                         if (req_host.empty()) return S_OK;
                         if (m_config.custom_ad_domains.empty() && !page_host.empty() && req_host == page_host) {
                             return S_OK;
@@ -320,24 +348,22 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
                                     nullptr, 204, L"Blocked", L"Content-Type: text/plain", &empty_resp)) && empty_resp) {
                                 args->put_Response(empty_resp.Get());
                                 ++t->blocked_count;
-                                const std::string& blk_host = req_host;
-                                if (!blk_host.empty() && t->blocked_domains.size() < 20 &&
-                                    std::find(t->blocked_domains.begin(), t->blocked_domains.end(), blk_host) == t->blocked_domains.end()) {
-                                    t->blocked_domains.push_back(blk_host);
-                                }
-                                const uint64_t now = GetTickCount64();
-                                if (!ShouldThrottleEvent(now, t->last_block_ui_ms, 200)) {
-                                    t->last_block_ui_ms = now;
-                                    if (ActiveTab() == t) NotifyChanged(false);
+                                if (t->blocked_domains.size() < 20 &&
+                                    std::find(t->blocked_domains.begin(), t->blocked_domains.end(), req_host) == t->blocked_domains.end()) {
+                                    t->blocked_domains.emplace_back(req_host);
                                 }
                             }
                         }
                         return S_OK;
-                    }).Get(), &tab->tokens.web_res);
+                    }).Get(), &tab.tokens.web_res);
 
             // Smarter Context Menu: Open link in InPrivate, Copy clean link, Search selection
+}
+
+void TabManager::WireContextMenuEvents(BrowserTab& tab) {
+    auto alive = m_alive;
             ComPtr<ICoreWebView2_11> wv11;
-            if (SUCCEEDED(tab->webview.As(&wv11)) && wv11) {
+            if (SUCCEEDED(tab.webview.As(&wv11)) && wv11) {
                 wv11->add_ContextMenuRequested(
                     Callback<ICoreWebView2ContextMenuRequestedEventHandler>(
                         [this, alive](ICoreWebView2*, ICoreWebView2ContextMenuRequestedEventArgs* args) -> HRESULT {
@@ -523,11 +549,15 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
                                 }
                             }
                             return S_OK;
-                        }).Get(), &tab->tokens.ctx_menu);
+                        }).Get(), &tab.tokens.ctx_menu);
             }
 
             // Site Permissions Manager (Camera, Microphone, Notifications, Geolocation, Clipboard)
-            tab->webview->add_PermissionRequested(
+}
+
+void TabManager::WireTabLifecycleEvents(BrowserTab& tab, int tab_id) {
+    auto alive = m_alive;
+            tab.webview->add_PermissionRequested(
                 Callback<ICoreWebView2PermissionRequestedEventHandler>(
                     [this, alive](ICoreWebView2*, ICoreWebView2PermissionRequestedEventArgs* args) -> HRESULT {
                         if (!alive->load(std::memory_order_acquire) || !args) return S_OK;
@@ -563,10 +593,10 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
                             NotifyChanged(false);
                         }
                         return S_OK;
-                    }).Get(), &tab->tokens.permission);
+                    }).Get(), &tab.tokens.permission);
 
             // Crash recovery
-            tab->webview->add_ProcessFailed(
+            tab.webview->add_ProcessFailed(
                 Callback<ICoreWebView2ProcessFailedEventHandler>(
                     [this, alive, tab_id](ICoreWebView2*, ICoreWebView2ProcessFailedEventArgs* args) -> HRESULT {
                         if (!alive->load(std::memory_order_acquire)) return S_OK;
@@ -587,10 +617,10 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
                             }
                         }
                         return S_OK;
-                    }).Get(), &tab->tokens.proc_failed);
+                    }).Get(), &tab.tokens.proc_failed);
 
             // Secure WebMessage bridge gated strictly to internal browsebai:// pages
-            tab->webview->add_WebMessageReceived(
+            tab.webview->add_WebMessageReceived(
                 Callback<ICoreWebView2WebMessageReceivedEventHandler>(
                     [this, alive, tab_id](ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs* args) -> HRESULT {
                         if (!alive->load(std::memory_order_acquire) || !m_onInternalAction) return S_OK;
@@ -607,23 +637,23 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
                         const std::string value = (sep == std::string::npos) ? "" : msg.substr(sep + 1);
                         m_onInternalAction(action, value);
                         return S_OK;
-                    }).Get(), &tab->tokens.web_msg);
+                    }).Get(), &tab.tokens.web_msg);
 
             // Favicons (ICoreWebView2_15)
             ComPtr<ICoreWebView2_15> wv15;
-            if (SUCCEEDED(tab->webview.As(&wv15)) && wv15) {
+            if (SUCCEEDED(tab.webview.As(&wv15)) && wv15) {
                 wv15->add_FaviconChanged(
                     Callback<ICoreWebView2FaviconChangedEventHandler>(
                         [this, alive, tab_id](ICoreWebView2*, IUnknown*) -> HRESULT {
                             if (!alive->load(std::memory_order_acquire)) return S_OK;
                             FetchFaviconForTab(tab_id);
                             return S_OK;
-                        }).Get(), &tab->tokens.favicon);
+                        }).Get(), &tab.tokens.favicon);
             }
 
             // Bottom-left hover link preview (ICoreWebView2_12)
             ComPtr<ICoreWebView2_12> wv12;
-            if (SUCCEEDED(tab->webview.As(&wv12)) && wv12) {
+            if (SUCCEEDED(tab.webview.As(&wv12)) && wv12) {
                 wv12->add_StatusBarTextChanged(
                     Callback<ICoreWebView2StatusBarTextChangedEventHandler>(
                         [this, alive, tab_id](ICoreWebView2* sender, IUnknown*) -> HRESULT {
@@ -640,12 +670,12 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
                                 }
                             }
                             return S_OK;
-                        }).Get(), &tab->tokens.status_bar);
+                        }).Get(), &tab.tokens.status_bar);
             }
 
             // Audio & Mute (ICoreWebView2_8)
             ComPtr<ICoreWebView2_8> wv8;
-            if (SUCCEEDED(tab->webview.As(&wv8)) && wv8) {
+            if (SUCCEEDED(tab.webview.As(&wv8)) && wv8) {
                 wv8->add_IsDocumentPlayingAudioChanged(
                     Callback<ICoreWebView2IsDocumentPlayingAudioChangedEventHandler>(
                         [this, alive, tab_id](ICoreWebView2* sender, IUnknown*) -> HRESULT {
@@ -660,7 +690,7 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
                                 NotifyChanged(false);
                             }
                             return S_OK;
-                        }).Get(), &tab->tokens.audio);
+                        }).Get(), &tab.tokens.audio);
 
                 wv8->add_IsMutedChanged(
                     Callback<ICoreWebView2IsMutedChangedEventHandler>(
@@ -676,12 +706,16 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
                                 NotifyChanged(false);
                             }
                             return S_OK;
-                        }).Get(), &tab->tokens.muted);
+                        }).Get(), &tab.tokens.muted);
             }
 
             // Downloads (ICoreWebView2_4) with proper token tracking
+}
+
+void TabManager::WireDownloadEvents(BrowserTab& tab) {
+    auto alive = m_alive;
             ComPtr<ICoreWebView2_4> wv4;
-            if (SUCCEEDED(tab->webview.As(&wv4)) && wv4) {
+            if (SUCCEEDED(tab.webview.As(&wv4)) && wv4) {
                 wv4->add_DownloadStarting(
                     Callback<ICoreWebView2DownloadStartingEventHandler>(
                         [this, alive](ICoreWebView2*, ICoreWebView2DownloadStartingEventArgs* args) -> HRESULT {
@@ -831,12 +865,12 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
                             NotifyChanged(false);
                             PushSnapshotToInternalTabs();
                             return S_OK;
-                        }).Get(), &tab->tokens.download);
+                        }).Get(), &tab.tokens.download);
             }
 
             // Permanently suppress Microsoft Edge / WebView2's built-in default Downloads popup
             ComPtr<ICoreWebView2_9> wv9;
-            if (SUCCEEDED(tab->webview.As(&wv9)) && wv9) {
+            if (SUCCEEDED(tab.webview.As(&wv9)) && wv9) {
                 wv9->add_IsDefaultDownloadDialogOpenChanged(
                     Callback<ICoreWebView2IsDefaultDownloadDialogOpenChangedEventHandler>(
                         [alive](ICoreWebView2* sender, IUnknown*) -> HRESULT {
@@ -849,10 +883,14 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
                                 }
                             }
                             return S_OK;
-                        }).Get(), &tab->tokens.dl_dialog);
+                        }).Get(), &tab.tokens.dl_dialog);
             }
 
-            tab->webview->add_ContainsFullScreenElementChanged(
+}
+
+void TabManager::WireNavigationEvents(BrowserTab& tab, int tab_id) {
+    auto alive = m_alive;
+            tab.webview->add_ContainsFullScreenElementChanged(
                 Callback<ICoreWebView2ContainsFullScreenElementChangedEventHandler>(
                     [this, alive, tab_id](ICoreWebView2* sender, IUnknown*) -> HRESULT {
                         if (!alive->load(std::memory_order_acquire)) return S_OK;
@@ -865,19 +903,28 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
                             m_onFullscreenChanged(t->contains_fullscreen);
                         }
                         return S_OK;
-                    }).Get(), &tab->tokens.fullscreen);
+                    }).Get(), &tab.tokens.fullscreen);
 
-            // v2.7.0: Pre-paint cosmetic ad hiding + 80ms hover link preconnect
+            // v3.5.1: Gated pre-paint cosmetic ad hiding + top-frame-only 80ms hover link preconnect
             {
-                static constexpr const wchar_t* kPrePaintScript =
+                if (m_config.ad_shield_enabled && m_config.cosmetic_hiding_enabled) {
+                    static constexpr const wchar_t* kCosmeticHideScript =
+                        L"(() => {"
+                        L"  if (location.protocol !== 'http:' && location.protocol !== 'https:') return;"
+                        L"  if (!document.getElementById('bb-cosmetic-hide')) {"
+                        L"    const s = document.createElement('style');"
+                        L"    s.id = 'bb-cosmetic-hide';"
+                        L"    s.textContent = 'ins.adsbygoogle,[id^=\"google_ads_iframe\"],[data-ad-slot],iframe[src*=\"doubleclick.net\"],iframe[src*=\"googlesyndication.com\"],.adsbygoogle{display:none!important;visibility:hidden!important;height:0!important;min-height:0!important}';"
+                        L"    (document.head || document.documentElement).appendChild(s);"
+                        L"  }"
+                        L"})();";
+                    tab.cosmetic_css_injected = true;
+                    tab.webview->AddScriptToExecuteOnDocumentCreated(kCosmeticHideScript, nullptr);
+                }
+                static constexpr const wchar_t* kPreconnectScript =
                     L"(() => {"
+                    L"  if (window !== window.top) return;"
                     L"  if (location.protocol !== 'http:' && location.protocol !== 'https:') return;"
-                    L"  if (!document.getElementById('bb-cosmetic-hide')) {"
-                    L"    const s = document.createElement('style');"
-                    L"    s.id = 'bb-cosmetic-hide';"
-                    L"    s.textContent = 'ins.adsbygoogle,[id^=\"google_ads_iframe\"],[data-ad-slot],iframe[src*=\"doubleclick.net\"],iframe[src*=\"googlesyndication.com\"],.adsbygoogle{display:none!important;visibility:hidden!important;height:0!important;min-height:0!important}';"
-                    L"    (document.head || document.documentElement).appendChild(s);"
-                    L"  }"
                     L"  if (window.__bbPreconnectInstalled) return;"
                     L"  window.__bbPreconnectInstalled = true;"
                     L"  const seen = new Set(); let timer = 0;"
@@ -897,10 +944,10 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
                     L"    }, 80);"
                     L"  }, {passive: true});"
                     L"})();";
-                tab->webview->AddScriptToExecuteOnDocumentCreated(kPrePaintScript, nullptr);
+                tab.webview->AddScriptToExecuteOnDocumentCreated(kPreconnectScript, nullptr);
             }
 
-            tab->webview->add_NavigationStarting(
+            tab.webview->add_NavigationStarting(
                 Callback<ICoreWebView2NavigationStartingEventHandler>(
                     [this, alive, tab_id](ICoreWebView2* sender, ICoreWebView2NavigationStartingEventArgs* args) -> HRESULT {
                         if (!alive->load(std::memory_order_acquire)) return S_OK;
@@ -949,9 +996,9 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
                         t->blocked_count = 0; t->blocked_domains.clear();
                         NotifyChanged(true);
                         return S_OK;
-                    }).Get(), &tab->tokens.nav_start);
+                    }).Get(), &tab.tokens.nav_start);
 
-            tab->webview->add_NavigationCompleted(
+            tab.webview->add_NavigationCompleted(
                 Callback<ICoreWebView2NavigationCompletedEventHandler>(
                     [this, alive, tab_id](ICoreWebView2* sender, ICoreWebView2NavigationCompletedEventArgs* args) -> HRESULT {
                         if (!alive->load(std::memory_order_acquire)) return S_OK;
@@ -994,32 +1041,39 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
                         t->can_go_back = (back == TRUE);
                         t->can_go_forward = (fwd == TRUE);
 
+                        std::string page_utf8;
                         LPWSTR uri_raw = nullptr;
                         if (SUCCEEDED(sender->get_Source(&uri_raw)) && uri_raw) {
                             std::wstring src(uri_raw);
                             CoTaskMemFree(uri_raw);
                             const bool is_synthetic = (src == L"about:blank" || src.starts_with(L"data:"));
                             if (!(is_synthetic && t->is_internal_page)) {
-                                t->url = src;
-                                t->is_internal_page = IsInternalPageUrl(WideToUtf8(src));
+                                t->url = std::move(src);
+                                page_utf8 = WideToUtf8(t->url);
+                                t->is_internal_page = IsInternalPageUrl(page_utf8);
                             }
                         }
+                        if (page_utf8.empty() && !t->url.empty()) {
+                            page_utf8 = WideToUtf8(t->url);
+                        }
 
-                        if (!t->is_private) {
-                            const std::string page_utf8 = WideToUtf8(t->url);
-                            if (IsRestorableTabUrl(page_utf8)) {
-                                if (m_config.history.empty() || m_config.history.back().url != t->url) {
-                                    m_config.history.push_back({t->title, t->url});
-                                    m_historyDirty = true; // debounced flush on timer / exit
+                        if (!t->is_private && IsRestorableTabUrl(page_utf8)) {
+                            if (m_config.history.empty() || m_config.history.back().url != t->url) {
+                                m_config.history.push_back({t->title, t->url});
+                                if (ShouldTrimRuntimeHistory(m_config.history.size(), kMaxRuntimeHistoryItems)) {
+                                    const size_t excess = m_config.history.size() - kMaxRuntimeHistoryItems;
+                                    m_config.history.erase(m_config.history.begin(),
+                                                           m_config.history.begin() + static_cast<ptrdiff_t>(excess));
                                 }
+                                m_historyDirty = true;
                             }
                         }
 
                         if (!t->is_internal_page && sender) {
-                            t->cached_page_host = ExtractHost(WideToUtf8(t->url));
+                            t->cached_page_host = ExtractHost(page_utf8);
                             const bool hide_cosmetic = m_config.ad_shield_enabled && m_config.cosmetic_hiding_enabled &&
                                                        !t->cached_page_host.empty() && !m_config.shield_whitelist.contains(t->cached_page_host);
-                            if (!hide_cosmetic) {
+                            if (!hide_cosmetic && t->cosmetic_css_injected) {
                                 sender->ExecuteScript(L"(() => { const el = document.getElementById('bb-cosmetic-hide'); if (el) el.remove(); })();", nullptr);
                             }
                         }
@@ -1044,10 +1098,10 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
                         FetchFaviconForTab(tab_id);
                         NotifyChanged(true);
                         return S_OK;
-                    }).Get(), &tab->tokens.nav_done);
+                    }).Get(), &tab.tokens.nav_done);
 
             // SPA navigation sync (YouTube, GitHub, Gemini, Reddit history.pushState)
-            tab->webview->add_SourceChanged(
+            tab.webview->add_SourceChanged(
                 Callback<ICoreWebView2SourceChangedEventHandler>(
                     [this, alive, tab_id](ICoreWebView2* sender, ICoreWebView2SourceChangedEventArgs*) -> HRESULT {
                         if (!alive->load(std::memory_order_acquire)) return S_OK;
@@ -1070,9 +1124,9 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
                             }
                         }
                         return S_OK;
-                    }).Get(), &tab->tokens.source_changed);
+                    }).Get(), &tab.tokens.source_changed);
 
-            tab->webview->add_HistoryChanged(
+            tab.webview->add_HistoryChanged(
                 Callback<ICoreWebView2HistoryChangedEventHandler>(
                     [this, alive, tab_id](ICoreWebView2* sender, IUnknown*) -> HRESULT {
                         if (!alive->load(std::memory_order_acquire)) return S_OK;
@@ -1088,9 +1142,9 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
                             NotifyChanged(false);
                         }
                         return S_OK;
-                    }).Get(), &tab->tokens.history_changed);
+                    }).Get(), &tab.tokens.history_changed);
 
-            tab->webview->add_DocumentTitleChanged(
+            tab.webview->add_DocumentTitleChanged(
                 Callback<ICoreWebView2DocumentTitleChangedEventHandler>(
                     [this, alive, tab_id](ICoreWebView2* sender, IUnknown*) -> HRESULT {
                         if (!alive->load(std::memory_order_acquire)) return S_OK;
@@ -1109,9 +1163,9 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
                             NotifyChanged(false);
                         }
                         return S_OK;
-                    }).Get(), &tab->tokens.title);
+                    }).Get(), &tab.tokens.title);
 
-            tab->webview->add_NewWindowRequested(
+            tab.webview->add_NewWindowRequested(
                 Callback<ICoreWebView2NewWindowRequestedEventHandler>(
                     [this, alive, tab_id](ICoreWebView2*, ICoreWebView2NewWindowRequestedEventArgs* args) -> HRESULT {
                         if (!alive->load(std::memory_order_acquire) || !args) return S_OK;
@@ -1125,9 +1179,9 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
                         }
                         OpenTabForNewWindowRequest(args, priv, target, tab_id);
                         return S_OK;
-                    }).Get(), &tab->tokens.new_win);
+                    }).Get(), &tab.tokens.new_win);
 
-            tab->webview->add_WindowCloseRequested(
+            tab.webview->add_WindowCloseRequested(
                 Callback<ICoreWebView2WindowCloseRequestedEventHandler>(
                     [this, alive, tab_id](ICoreWebView2*, IUnknown*) -> HRESULT {
                         if (!alive->load(std::memory_order_acquire)) return S_OK;
@@ -1139,16 +1193,8 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
                             }
                         }
                         return S_OK;
-                    }).Get(), &tab->tokens.win_close);
+                    }).Get(), &tab.tokens.win_close);
 
-            if (!skip_initial_navigate) {
-                NavigateTabToCurrentUrl(tab);
-            }
-
-    if (!m_profileNotified) {
-        m_profileNotified = true;
-        if (m_onProfileReady) m_onProfileReady();
-    }
 }
 
 void TabManager::OpenTabForNewWindowRequest(ICoreWebView2NewWindowRequestedEventArgs* args,
@@ -1190,6 +1236,7 @@ void TabManager::OpenTabForNewWindowRequest(ICoreWebView2NewWindowRequestedEvent
     tab->is_loading = true;
     tab->last_active_ms = GetTickCount64();
     const int new_tab_id = tab->id;
+    m_tabsById[new_tab_id] = tab.get();
     m_tabs.push_back(std::move(tab));
     const int new_idx = static_cast<int>(m_tabs.size()) - 1;
     ActivateTab(new_idx);

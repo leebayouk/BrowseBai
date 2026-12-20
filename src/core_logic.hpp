@@ -9,6 +9,9 @@
 #include <unordered_set>
 #include <vector>
 
+#include "core_extensions.hpp"
+#include "core_ui_math.hpp"
+
 namespace browsebai {
 
 inline constexpr std::string_view kNewTabUrl = "browsebai://newtab";
@@ -194,7 +197,6 @@ bool ShouldAutoInstallUpdate(std::string_view current_ver,
                              std::string_view last_attempted_tag,
                              bool auto_install_enabled);
 bool DoesExeVersionSatisfyTag(std::string_view exe_file_ver, std::string_view target_tag);
-std::string ExtractPeFileVersionFromBytes(const uint8_t* data, size_t size);
 
 
 bool IsBlockedAdOrTrackerUrl(std::string_view request_url, std::string_view page_host);
@@ -204,8 +206,6 @@ float ClampSplitRatio(float ratio);
 std::string ExtractReleaseTagFromRedirectUrl(std::string_view location_url);
 std::string SanitizeCacheFilename(std::string_view host);
 std::string FormatUpdateErrorSummary(std::string_view raw_log);
-uint32_t ParseUpdatedFromPidArg(std::string_view arg);
-bool IsValidPeHeader(const uint8_t* data, size_t size);
 
 
 struct CrxDownloadMatch {
@@ -223,10 +223,6 @@ std::string BuildExtensionFallbackPopupHtml(std::string_view ext_name,
                                             std::string_view accent_hex = "#38bdf8");
 
 
-std::string ComputeExtensionIdFromPublicKey(const uint8_t* key_data, size_t key_size);
-std::string Base64EncodeBytes(const uint8_t* data, size_t size);
-std::string ExtractCrxPublicKeyBase64(const uint8_t* crx_data, size_t crx_size, std::string_view expected_ext_id = {});
-std::string InjectManifestKey(std::string_view manifest_json, std::string_view key_b64);
 
 
 struct ExtensionIdentity {
@@ -315,11 +311,8 @@ bool ShouldPersistZoomEvent(bool is_navigating, bool is_loading, bool is_interna
                             uint64_t now_ms, uint64_t suppress_until_ms);
 
 
-bool IsSafeArchiveEntryPath(std::string_view entry_path);
 bool ValidateZipCentralDirectory(const uint8_t* cd_data, size_t cd_size,
                                  uint32_t expected_entries, std::string* bad_entry_out = nullptr);
-bool ValidateZipArchiveBytes(const uint8_t* data, size_t size, std::string* bad_entry_out = nullptr);
-bool ValidateZipFilePaths(const std::filesystem::path& zip_path, std::string* bad_entry_out = nullptr);
 
 
 float ComputeTabStripScrollStep(float current_scroll, float delta, float max_scroll);
@@ -371,7 +364,6 @@ float StepSmoothScroll(float current, float target, float dt_sec, float rate = 1
 bool ShouldShowDetachCue(float pointer_y, float tab_strip_bottom_y, float scale, int tab_count, bool vertical_tabs);
 bool ShouldRetryWebViewEnvError(uint32_t hresult_u32, int attempt, int max_retries = 4);
 uint32_t ComputeWebViewEnvRetryDelayMs(int attempt);
-inline constexpr int kMaxStartQuickLinks = 16;
 float ComputeStartPageContentHeight(int ql_count, bool show_add_tile, float scale, int cols = 4);
 int ComputeQuickLinkDropIndex(float probe_x, float probe_y, float grid_left, float grid_top,
                               float card_w, float card_h, float gap, int cols, int ql_count);
@@ -405,42 +397,14 @@ bool ShouldHideBuiltinContextMenuName(std::string_view name);
 std::string ExtractDroppedWebUrl(std::string_view raw_text);
 std::string DeriveShortcutTitleFromUrl(std::string_view url);
 
-struct UiRectF {
-    float left = 0.0f;
-    float top = 0.0f;
-    float right = 0.0f;
-    float bottom = 0.0f;
-    float Width() const { return right > left ? (right - left) : 0.0f; }
-    float Height() const { return bottom > top ? (bottom - top) : 0.0f; }
-};
 
-struct StartBottomDockLayout {
-    UiRectF recent_btn{};
-    bool show_dock = false;
-};
 
-std::string FormatShieldPillLabel(bool enabled, int blocked_count, bool compact = false);
-StartBottomDockLayout ComputeStartBottomDockLayout(float start_w, float start_h,
-                                                   float grid_bottom_y, float scale);
 
-struct StartPageGridLayout {
-    int cols = 4;
-    float max_cw = 660.0f;
-    float cx_mid = 0.0f;
-    float left_x = 0.0f;
-    float base_y = 0.0f;
-    float sb_w = 540.0f;
-    float sb_x = 0.0f;
-    float sb_y = 0.0f;
-    float sb_h = 44.0f;
-    float grid_y = 0.0f;
-    float gap = 10.0f;
-    float card_w = 150.0f;
-    float card_h = 42.0f;
-    float grid_bottom_y = 0.0f;
-};
+inline constexpr size_t kMaxRuntimeHistoryItems = 500;
 
-StartPageGridLayout ComputeStartPageGridLayout(float vp_w, float area_h, int ql_count,
-                                               bool show_add, float scale, int requested_cols);
+size_t ExtractAsciiHostFromWide(std::wstring_view url, char* out_buf, size_t out_cap) noexcept;
+bool ShouldTrimRuntimeHistory(size_t current_size, size_t max_entries = kMaxRuntimeHistoryItems) noexcept;
+bool ShouldPrewarmPooledController(bool env_ready, bool has_pooled, bool is_ultralight, bool on_native_start) noexcept;
+bool ShouldPushSnapshotToTab(bool is_internal_page, bool is_active_or_split) noexcept;
 
 } // namespace browsebai
