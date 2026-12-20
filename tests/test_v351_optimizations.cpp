@@ -230,4 +230,37 @@ void RunV351OptimizationSuites() {
         assert(args.find("--media-cache-size=33554432") != std::string_view::npos);
         assert(args.find("  ") == std::string_view::npos);
     }
+
+    // 238. v3.5.6: ComputeStartSearchEditRect fits cleanly inside Start Page search pill across 100/125/150% DPI
+    {
+        for (float sc : {1.0f, 1.25f, 1.5f}) {
+            const auto sg = ComputeStartPageGridLayout(1280.0f, 760.0f, 8, true, sc, 4);
+            const auto er = ComputeStartSearchEditRect(0.0f, 72.0f * sc, sg, sc, static_cast<int>(18.0f * sc));
+            const float sb_left = sg.sb_x;
+            const float sb_right = sg.sb_x + sg.sb_w;
+            const float sb_top = 72.0f * sc + sg.sb_y;
+            const float sb_bot = sb_top + sg.sb_h;
+            assert(er.left >= sb_left + 37.0f * sc);
+            assert(er.right <= sb_right - 19.0f * sc);
+            assert(er.Width() >= 200.0f * sc);
+            assert(er.top > sb_top && er.bottom < sb_bot);
+        }
+    }
+
+    // 239. v3.5.6: ComputeStartSearchEditRect shifts cleanly when vertical tabs left rail is open
+    {
+        const auto sg = ComputeStartPageGridLayout(1000.0f, 700.0f, 4, true, 1.0f, 4);
+        const auto er0 = ComputeStartSearchEditRect(0.0f, 72.0f, sg, 1.0f, 18);
+        const auto er_rail = ComputeStartSearchEditRect(220.0f, 40.0f, sg, 1.0f, 18);
+        assert(std::abs((er_rail.left - er0.left) - 220.0f) < 0.01f);
+        assert(std::abs((er_rail.top - er0.top) - (-32.0f)) < 0.01f);
+    }
+
+    // 240. v3.5.6: ShouldFocusStartSearchOnNewTab targets Start Page search only on active non-split non-fullscreen Start Page
+    {
+        assert(ShouldFocusStartSearchOnNewTab(true, false, false));
+        assert(!ShouldFocusStartSearchOnNewTab(false, false, false));
+        assert(!ShouldFocusStartSearchOnNewTab(true, true, false));
+        assert(!ShouldFocusStartSearchOnNewTab(true, false, true));
+    }
 }

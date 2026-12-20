@@ -2,6 +2,11 @@
 
 All notable changes to BrowseBai are documented here.
 
+## v3.5.6
+- Made the native Start Page search bar directly typeable (`m_startSearchEdit` / `StartSearchEditProc`) with matching pill styling, accent focus ring, I-beam hover cursor, and full live autocomplete + web search suggestions anchored directly underneath the centered pill.
+- Auto-focuses search immediately with zero clicks whenever you open a New Tab (`+` button, `Ctrl+T`, App Menu New Tab / InPrivate, or launching directly onto the Start Page) via `FocusNewTabSearch()`.
+- Expanded pure-logic C++20 unit tests to 236 suites.
+
 ## v3.5.5
 - Fixed right-edge clipping inside narrow scrollable web panels (such as Facebook Reels comment reactions) on Windows 10 by enabling 0px-layout-width overlay scrollbars (`FluentOverlayScrollbar`, `FluentScrollbar`, `OverlayScrollbar:mode/overlay`) via `DefaultWebView2BrowserArgs()` instead of classic 17px non-overlay scrollbars.
 - Expanded pure-logic C++20 unit tests to 233 suites.

@@ -136,6 +136,8 @@ struct ChromeRenderState {
     bool active_bookmarked = false;
     bool show_zoom_pill = false;
     bool url_focused = false;
+    bool start_search_focused = false;
+    bool start_search_has_text = false;
     double active_zoom = 1.0;
     float tab_scroll_x = 0.0f;
     float vert_tab_scroll_y = 0.0f;

@@ -177,6 +177,9 @@ bool BrowserWindow::Create(HINSTANCE hInst, const std::wstring& startup_url, boo
     ShowWindow(m_hwnd, spawn_screen_pt ? SW_SHOWNORMAL : SW_SHOWMAXIMIZED);
     LayoutControls();
     UpdateWindow(m_hwnd);
+    if (m_tabs && m_tabs->IsActiveTabNativeStart()) {
+        FocusNewTabSearch();
+    }
 
     GlobalBgWorker().Enqueue([]() {
         SyncNativeMessagingHostsToEdge();
@@ -306,12 +309,49 @@ int BrowserWindow::MeasureEditTextHeight() const {
     return ok ? std::max<int>(14, static_cast<int>(tm.tmHeight) + 2) : fallback;
 }
 
+HWND BrowserWindow::ActiveSearchEdit() const {
+    const HWND f = GetFocus();
+    if (f && f == m_urlEdit) return m_urlEdit;
+    if (f && f == m_startSearchEdit) return m_startSearchEdit;
+    return nullptr;
+}
+
 void BrowserWindow::FocusUrlEdit() {
     if (m_isFullscreen || !m_urlEdit) return;
     if (!IsWindowVisible(m_urlEdit)) ShowWindow(m_urlEdit, SW_SHOW);
     SetFocus(m_urlEdit);
     SendMessageW(m_urlEdit, EM_SETSEL, 0, -1);
     InvalidateAllChrome();
+}
+
+void BrowserWindow::FocusStartSearchEdit() {
+    if (m_isFullscreen || !m_startSearchEdit || !m_tabs ||
+        !m_tabs->IsActiveTabNativeStart() || m_tabs->HasSplitView()) {
+        FocusUrlEdit();
+        return;
+    }
+    if (!m_hasLastStartSearchRect) {
+        LayoutControls();
+    }
+    if (!IsWindowVisible(m_startSearchEdit)) ShowWindow(m_startSearchEdit, SW_SHOW);
+    SetFocus(m_startSearchEdit);
+    SendMessageW(m_startSearchEdit, EM_SETSEL, 0, -1);
+    InvalidateAllChrome();
+}
+
+void BrowserWindow::FocusNewTabSearch() {
+    if (m_isFullscreen) return;
+    const bool is_start = (m_tabs && m_tabs->IsActiveTabNativeStart());
+    const bool has_split = (m_tabs && m_tabs->HasSplitView());
+    if (ShouldFocusStartSearchOnNewTab(is_start, has_split, m_isFullscreen) && m_startSearchEdit) {
+        m_suppressAutoChange = true;
+        SetWindowTextW(m_startSearchEdit, L"");
+        m_suppressAutoChange = false;
+        LayoutControls();
+        FocusStartSearchEdit();
+    } else {
+        FocusUrlEdit();
+    }
 }
 
 void BrowserWindow::SyncUrlEditVisibility() {
@@ -322,6 +362,34 @@ void BrowserWindow::SyncUrlEditVisibility() {
         ShowWindow(m_urlEdit, SW_SHOW);
     } else if (!want_show && IsWindowVisible(m_urlEdit)) {
         ShowWindow(m_urlEdit, SW_HIDE);
+    }
+}
+
+void BrowserWindow::SyncStartSearchEditVisibility() {
+    if (!m_startSearchEdit) return;
+    const bool on_start = (!m_isFullscreen && !m_isMinimized && m_tabs &&
+                           m_tabs->IsActiveTabNativeStart() && !m_tabs->HasSplitView());
+    if (!on_start) {
+        if (GetFocus() == m_startSearchEdit && m_hwnd) {
+            SetFocus(m_hwnd);
+        }
+        if (GetWindowTextLengthW(m_startSearchEdit) > 0) {
+            m_suppressAutoChange = true;
+            SetWindowTextW(m_startSearchEdit, L"");
+            m_suppressAutoChange = false;
+        }
+        if (IsWindowVisible(m_startSearchEdit)) {
+            ShowWindow(m_startSearchEdit, SW_HIDE);
+        }
+        return;
+    }
+    const bool focused = (GetFocus() == m_startSearchEdit);
+    const bool has_text = (GetWindowTextLengthW(m_startSearchEdit) > 0);
+    const bool want_show = focused || has_text;
+    if (want_show && !IsWindowVisible(m_startSearchEdit)) {
+        ShowWindow(m_startSearchEdit, SW_SHOW);
+    } else if (!want_show && IsWindowVisible(m_startSearchEdit)) {
+        ShowWindow(m_startSearchEdit, SW_HIDE);
     }
 }
 
@@ -359,6 +427,8 @@ ChromeRenderState BrowserWindow::BuildRenderState() const {
     st.active_bookmarked = (m_tabs && m_tabs->IsActiveTabBookmarked());
     st.show_zoom_pill = ShowZoomPill();
     st.url_focused = (m_urlEdit && GetFocus() == m_urlEdit);
+    st.start_search_focused = (m_startSearchEdit && GetFocus() == m_startSearchEdit);
+    st.start_search_has_text = (m_startSearchEdit && GetWindowTextLengthW(m_startSearchEdit) > 0);
     st.active_zoom = m_tabs ? m_tabs->ActiveZoomFactor() : 1.0;
     st.tab_scroll_x = m_tabScrollX;
     st.is_dragging_tab = m_isDraggingTab;
@@ -543,16 +613,14 @@ void BrowserWindow::HandleAppMenuCommand(AppMenuCommand cmd) {
     switch (cmd) {
         case AppMenuCommand::NewTab:
             m_tabs->CreateTab(m_config.home_url, true, false);
-            if (!m_isFullscreen && m_urlEdit) {
-                SetFocus(m_urlEdit);
-                SendMessageW(m_urlEdit, EM_SETSEL, 0, -1);
-            }
+            FocusNewTabSearch();
             break;
         case AppMenuCommand::NewWindow:
             LaunchNewWindow();
             break;
         case AppMenuCommand::NewPrivateTab:
             m_tabs->CreateTab(m_config.home_url, true, true);
+            FocusNewTabSearch();
             break;
         case AppMenuCommand::ReopenClosedTab:
             m_tabs->ReopenClosedTab();
@@ -682,6 +750,7 @@ void BrowserWindow::UpdateAutoRefreshTimer() {
 void BrowserWindow::CreateChildControls() {
     m_editBgBrush.Reset(CreateSolidBrush(RGB(15, 22, 35)));
     m_filterBgBrush.Reset(CreateSolidBrush(RGB(30, 41, 59)));
+    m_startSearchBgBrush.Reset(CreateSolidBrush(RGB(28, 38, 56)));
     m_hoverBgBrush.Reset(CreateSolidBrush(RGB(20, 26, 36)));
     RecreateEditFonts();
 
@@ -705,6 +774,16 @@ void BrowserWindow::CreateChildControls() {
     m_origVertFilterProc = reinterpret_cast<WNDPROC>(
         SetWindowLongPtrW(m_vertFilterEdit, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(VertFilterEditProc)));
 
+    m_startSearchEdit = CreateWindowExW(
+        0, L"EDIT", L"",
+        WS_CHILD | ES_AUTOHSCROLL,
+        0, 0, 420, 20,
+        m_hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kStartSearchEditId)), m_hInst, nullptr);
+    SendMessageW(m_startSearchEdit, WM_SETFONT, reinterpret_cast<WPARAM>(m_editFont.Get()), TRUE);
+    SetWindowLongPtrW(m_startSearchEdit, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
+    m_origStartSearchProc = reinterpret_cast<WNDPROC>(
+        SetWindowLongPtrW(m_startSearchEdit, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(StartSearchEditProc)));
+
     // Floating autocomplete dropdown popup above WebView2
 
 }
@@ -724,6 +803,7 @@ void BrowserWindow::RecreateEditFonts() {
     if (!m_qlBorderPen) m_qlBorderPen.Reset(CreatePen(PS_SOLID, 1, RGB(58, 76, 104)));
     if (m_urlEdit) SendMessageW(m_urlEdit, WM_SETFONT, reinterpret_cast<WPARAM>(m_editFont.Get()), TRUE);
     if (m_vertFilterEdit) SendMessageW(m_vertFilterEdit, WM_SETFONT, reinterpret_cast<WPARAM>(m_editFont.Get()), TRUE);
+    if (m_startSearchEdit) SendMessageW(m_startSearchEdit, WM_SETFONT, reinterpret_cast<WPARAM>(m_editFont.Get()), TRUE);
 }
 
 void BrowserWindow::CreateTooltipControl() {
@@ -796,7 +876,9 @@ void BrowserWindow::HideAutocomplete() {
 }
 
 void BrowserWindow::RenderAutocompleteList() {
-    if (!m_urlEdit) return;
+    HWND anchor_edit = ActiveSearchEdit();
+    if (!anchor_edit) anchor_edit = m_urlEdit;
+    if (!anchor_edit) return;
     if (m_autoItems.empty()) {
         HideAutocomplete();
         return;
@@ -814,11 +896,12 @@ void BrowserWindow::RenderAutocompleteList() {
     }
 
     RECT edit_rc{};
-    GetWindowRect(m_urlEdit, &edit_rc);
+    GetWindowRect(anchor_edit, &edit_rc);
     const float s = m_renderer.Metrics().scale;
-    const int left_x = edit_rc.left - static_cast<int>(20.0f * s);
-    const int top_y = edit_rc.bottom + static_cast<int>(6.0f * s);
-    const int width = (edit_rc.right - edit_rc.left) + static_cast<int>(30.0f * s);
+    const bool is_start_box = (anchor_edit == m_startSearchEdit);
+    const int left_x = edit_rc.left - static_cast<int>((is_start_box ? 34.0f : 20.0f) * s);
+    const int top_y = edit_rc.bottom + static_cast<int>((is_start_box ? 12.0f : 6.0f) * s);
+    const int width = (edit_rc.right - edit_rc.left) + static_cast<int>((is_start_box ? 50.0f : 30.0f) * s);
     const uint32_t acc_rgb = GetAccentPalette(m_config.accent_color).rgb;
 
     m_autoPopup.Show(m_hInst, m_hwnd, left_x, top_y, width, s, acc_rgb, std::move(rows),
@@ -826,11 +909,12 @@ void BrowserWindow::RenderAutocompleteList() {
 }
 
 void BrowserWindow::UpdateAutocomplete() {
-    if (!m_urlEdit || GetFocus() != m_urlEdit || m_suppressAutoChange) {
+    HWND active_edit = ActiveSearchEdit();
+    if (!active_edit || m_suppressAutoChange) {
         return;
     }
     wchar_t buf[512]{};
-    GetWindowTextW(m_urlEdit, buf, 512);
+    GetWindowTextW(active_edit, buf, 512);
     const std::string query = Trim(WideToUtf8(buf));
 
     if (query.empty()) {
@@ -893,10 +977,10 @@ void BrowserWindow::UpdateAutocomplete() {
         }
     }
 
-    if (!m_urlSuppressInline && m_urlEdit) {
+    if (!m_urlSuppressInline && active_edit) {
         DWORD sel_s = 0, sel_e = 0;
-        SendMessageW(m_urlEdit, EM_GETSEL, reinterpret_cast<WPARAM>(&sel_s), reinterpret_cast<LPARAM>(&sel_e));
-        const int cur_len = GetWindowTextLengthW(m_urlEdit);
+        SendMessageW(active_edit, EM_GETSEL, reinterpret_cast<WPARAM>(&sel_s), reinterpret_cast<LPARAM>(&sel_e));
+        const int cur_len = GetWindowTextLengthW(active_edit);
         const std::string raw_typed = WideToUtf8(buf);
         if (sel_s == sel_e && static_cast<int>(sel_e) == cur_len) {
             const std::string inline_full = FindInlineAutocompleteUrl(raw_typed, m_autoItems);
@@ -904,8 +988,8 @@ void BrowserWindow::UpdateAutocomplete() {
                 const std::wstring full_w = Utf8ToWide(inline_full);
                 if (full_w.size() > static_cast<size_t>(cur_len)) {
                     m_suppressAutoChange = true;
-                    SetWindowTextW(m_urlEdit, full_w.c_str());
-                    SendMessageW(m_urlEdit, EM_SETSEL, static_cast<WPARAM>(cur_len), static_cast<LPARAM>(full_w.size()));
+                    SetWindowTextW(active_edit, full_w.c_str());
+                    SendMessageW(active_edit, EM_SETSEL, static_cast<WPARAM>(cur_len), static_cast<LPARAM>(full_w.size()));
                     m_suppressAutoChange = false;
                 }
             }
@@ -932,6 +1016,11 @@ bool BrowserWindow::AcceptAutocompleteAt(int sel) {
     const int open_idx = m_autoItems[static_cast<size_t>(sel)].open_tab_index;
     const std::wstring url = Utf8ToWide(m_autoItems[static_cast<size_t>(sel)].url);
     HideAutocomplete();
+    if (m_startSearchEdit && GetWindowTextLengthW(m_startSearchEdit) > 0) {
+        m_suppressAutoChange = true;
+        SetWindowTextW(m_startSearchEdit, L"");
+        m_suppressAutoChange = false;
+    }
     m_sounds.Play(UiSoundKind::Click);
     if (m_tabs) {
         if (open_idx >= 0 && open_idx < static_cast<int>(m_tabs->Tabs().size())) {
@@ -1203,6 +1292,7 @@ void BrowserWindow::SetFullscreenMode(bool fullscreen) {
 
         if (m_urlEdit) ShowWindow(m_urlEdit, SW_HIDE);
         if (m_vertFilterEdit) ShowWindow(m_vertFilterEdit, SW_HIDE);
+        if (m_startSearchEdit) ShowWindow(m_startSearchEdit, SW_HIDE);
 
         DWORD corner = 1 /*DWMWCP_DONOTROUND*/;
         DwmSetWindowAttribute(m_hwnd, 33, &corner, sizeof(corner));
@@ -1313,11 +1403,13 @@ void BrowserWindow::InvalidateTabStrip() {
 }
 
 void BrowserWindow::SyncUrlBarFromActiveTab() {
-    if (!m_tabs || !m_urlEdit || GetFocus() == m_urlEdit) return;
+    if (!m_tabs) return;
+    SyncStartSearchEditVisibility();
+    if (!m_urlEdit || GetFocus() == m_urlEdit) return;
     if (const auto* tab = m_tabs->ActiveTab()) {
         m_suppressAutoChange = true;
         SetWindowTextW(m_urlEdit, tab->url == kNewTabUrlW ? L"" : tab->url.c_str());
-    SyncUrlEditVisibility();
+        SyncUrlEditVisibility();
         m_suppressAutoChange = false;
     }
 }
@@ -1383,6 +1475,27 @@ void BrowserWindow::LayoutControls() {
         } else if (IsWindowVisible(m_vertFilterEdit)) {
             ShowWindow(m_vertFilterEdit, SW_HIDE);
         }
+    }
+    if (m_startSearchEdit) {
+        if (rs.show_native_start) {
+            const float area_h = std::max<float>(240.0f, static_cast<float>(h - lay.top_total_h - lay.bottom_h));
+            const float vp_w = std::max<float>(320.0f, static_cast<float>(w - left_w));
+            const int ql_n = std::min<int>(kMaxStartQuickLinks, static_cast<int>(m_config.quick_links.size()));
+            const auto sg = ComputeStartPageGridLayout(vp_w, area_h, ql_n, ql_n < kMaxStartQuickLinks, s, m_config.start_grid_cols);
+            const auto sr = ComputeStartSearchEditRect(static_cast<float>(left_w), static_cast<float>(lay.top_total_h), sg, s, edit_h);
+            const int sx = static_cast<int>(std::lround(sr.left));
+            const int sy = static_cast<int>(std::lround(sr.top));
+            const int sw = std::max<int>(60, static_cast<int>(std::lround(sr.Width())));
+            const int sh = std::max<int>(14, static_cast<int>(std::lround(sr.Height())));
+            if (!ShouldSkipRectUpdate(m_lastStartSearchRect.left, m_lastStartSearchRect.top,
+                                      m_lastStartSearchRect.right, m_lastStartSearchRect.bottom,
+                                      sx, sy, sx + sw, sy + sh, m_hasLastStartSearchRect)) {
+                MoveWindow(m_startSearchEdit, sx, sy, sw, sh, TRUE);
+                m_lastStartSearchRect = {sx, sy, sx + sw, sy + sh};
+                m_hasLastStartSearchRect = true;
+            }
+        }
+        SyncStartSearchEditVisibility();
     }
     if (m_tabs) {
         RECT vp{
@@ -1521,6 +1634,62 @@ LRESULT CALLBACK BrowserWindow::VertFilterEditProc(HWND hwnd, UINT msg, WPARAM w
         }
     }
     return CallWindowProcW(self->m_origVertFilterProc, hwnd, msg, wp, lp);
+}
+
+LRESULT CALLBACK BrowserWindow::StartSearchEditProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    auto* self = reinterpret_cast<BrowserWindow*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+    if (!self) return DefWindowProcW(hwnd, msg, wp, lp);
+    if (msg == WM_CHAR) {
+        if (wp == VK_RETURN || wp == VK_ESCAPE || wp == VK_TAB || wp == 1 /*Ctrl+A*/) {
+            return 0;
+        }
+    }
+    if (msg == WM_KEYDOWN) {
+        const bool ctrl_down = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
+        if (wp == VK_BACK || wp == VK_DELETE || wp == VK_LEFT || wp == VK_RIGHT ||
+            (ctrl_down && (wp == 'V' || wp == 'X' || wp == 'Z'))) {
+            self->m_urlSuppressInline = true;
+        }
+        if (self->m_autoPopup.IsVisible() && self->m_autoPopup.Count() > 0) {
+            if (wp == VK_DOWN) {
+                self->m_autoPopup.MoveSelection(+1);
+                return 0;
+            }
+            if (wp == VK_UP) {
+                self->m_autoPopup.MoveSelection(-1);
+                return 0;
+            }
+        }
+        if (wp == VK_RETURN && self->m_tabs) {
+            if (self->AcceptAutocompleteSelection()) return 0;
+            self->HideAutocomplete();
+            wchar_t buf[2048]{};
+            GetWindowTextW(hwnd, buf, 2048);
+            if (buf[0] != L'\0') {
+                self->m_suppressAutoChange = true;
+                SetWindowTextW(hwnd, L"");
+                self->m_suppressAutoChange = false;
+                self->m_tabs->NavigateActive(buf);
+                SetFocus(self->m_hwnd);
+            }
+            return 0;
+        }
+        if (wp == VK_ESCAPE) {
+            self->HideAutocomplete();
+            self->m_suppressAutoChange = true;
+            SetWindowTextW(hwnd, L"");
+            self->m_suppressAutoChange = false;
+            SetFocus(self->m_hwnd);
+            self->SyncStartSearchEditVisibility();
+            self->InvalidateAllChrome();
+            return 0;
+        }
+        if (wp == 'A' && ctrl_down) {
+            SendMessageW(hwnd, EM_SETSEL, 0, -1);
+            return 0;
+        }
+    }
+    return CallWindowProcW(self->m_origStartSearchProc, hwnd, msg, wp, lp);
 }
 
 LRESULT CALLBACK BrowserWindow::StaticWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {

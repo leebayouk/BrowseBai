@@ -397,9 +397,11 @@ void ChromeRenderer::DrawStartPage(const ChromeRenderState& state, int left_w, i
         const bool hovered = (!state.is_dragging_ql && hreg.kind == state.hover.kind && hreg.index == state.hover.index);
 
         if (hreg.kind == HitKind::StartSearch) {
+            const bool active_search = state.start_search_focused || state.start_search_has_text;
+            const bool glow = state.start_search_focused || hovered;
             const float srad = (local.bottom - local.top) * 0.5f;
-            if (m_brDynamic && hovered) {
-                m_brDynamic->SetColor(D2D1::ColorF(m_accentRgb, 0.14f));
+            if (m_brDynamic && glow) {
+                m_brDynamic->SetColor(D2D1::ColorF(m_accentRgb, state.start_search_focused ? 0.18f : 0.14f));
                 m_rt->DrawRoundedRectangle(
                     D2D1::RoundedRect(D2D1::RectF(local.left - 3.0f * s, local.top - 3.0f * s, local.right + 3.0f * s, local.bottom + 3.0f * s),
                                       srad + 3.0f * s, srad + 3.0f * s),
@@ -407,17 +409,23 @@ void ChromeRenderer::DrawStartPage(const ChromeRenderState& state, int left_w, i
             }
             const D2D1_ROUNDED_RECT sr = D2D1::RoundedRect(local, srad, srad);
             if (m_brDynamic) {
-                m_brDynamic->SetColor(D2D1::ColorF(hovered ? 0x202A3Du : 0x192231u, 0.92f));
+                if (active_search) {
+                    // Opaque fill matches m_startSearchBgBrush (RGB(28, 38, 56)) for seamless EDIT blend
+                    m_brDynamic->SetColor(D2D1::ColorF(0x1C2638u, 1.0f));
+                } else {
+                    m_brDynamic->SetColor(D2D1::ColorF(hovered ? 0x202A3Du : 0x192231u, 0.92f));
+                }
                 m_rt->FillRoundedRectangle(sr, m_brDynamic.Get());
             } else {
                 m_rt->FillRoundedRectangle(sr, m_brPill.Get());
             }
-            m_rt->DrawRoundedRectangle(sr, hovered ? m_brAccent.Get() : m_brPillBorder.Get(), hovered ? 1.4f : 1.1f);
+            m_rt->DrawRoundedRectangle(sr, glow ? m_brAccent.Get() : m_brPillBorder.Get(), glow ? 1.45f : 1.1f);
             const float gx = local.left + 21.0f * s;
             const float gy = (local.top + local.bottom) * 0.5f - 1.0f * s;
-            m_rt->DrawEllipse(D2D1::Ellipse({gx, gy}, 5.2f * s, 5.2f * s), m_brMuted.Get(), 1.5f * s);
-            m_rt->DrawLine({gx + 3.8f * s, gy + 3.8f * s}, {gx + 7.4f * s, gy + 7.4f * s}, m_brMuted.Get(), 1.6f * s, st);
-            if (m_textFormat) {
+            ID2D1Brush* gbr = state.start_search_focused ? m_brAccent.Get() : m_brMuted.Get();
+            m_rt->DrawEllipse(D2D1::Ellipse({gx, gy}, 5.2f * s, 5.2f * s), gbr, 1.5f * s);
+            m_rt->DrawLine({gx + 3.8f * s, gy + 3.8f * s}, {gx + 7.4f * s, gy + 7.4f * s}, gbr, 1.6f * s, st);
+            if (m_textFormat && !active_search) {
                 m_rt->DrawTextW(L"Search...", 9, m_textFormat.Get(),
                                 D2D1::RectF(local.left + 38.0f * s, local.top, local.right - 20.0f * s, local.bottom),
                                 m_brMuted.Get());

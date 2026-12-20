@@ -57,6 +57,7 @@ constexpr UINT_PTR kMruCtrlTimerId = 7;
 constexpr UINT_PTR kHoverWakeTimerId = 8;
 constexpr int kUrlEditId = 2001;
 constexpr int kVertFilterEditId = 2004;
+constexpr int kStartSearchEditId = 2005;
 constexpr int kQlTitleEditId = 2006;
 constexpr int kQlUrlEditId = 2007;
 constexpr int kQlSaveBtnId = 2008;
@@ -205,7 +206,15 @@ private:
 
     void FocusUrlEdit();
 
+    void FocusStartSearchEdit();
+
+    void FocusNewTabSearch();
+
+    HWND ActiveSearchEdit() const;
+
     void SyncUrlEditVisibility();
+
+    void SyncStartSearchEditVisibility();
 
     bool ShowZoomPill() const;
 
@@ -326,12 +335,15 @@ private:
 
     static LRESULT CALLBACK VertFilterEditProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
 
+    static LRESULT CALLBACK StartSearchEditProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
+
     static LRESULT CALLBACK StaticWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
 
     HINSTANCE m_hInst = nullptr;
     HWND m_hwnd = nullptr;
     HWND m_urlEdit = nullptr;
     HWND m_vertFilterEdit = nullptr;
+    HWND m_startSearchEdit = nullptr;
     HWND m_tooltip = nullptr;
     HWND m_hoverPreview = nullptr;
     HWND m_qlAddWnd = nullptr;
@@ -341,8 +353,10 @@ private:
     WNDPROC m_origEditProc = nullptr;
     WNDPROC m_origFindProc = nullptr;
     WNDPROC m_origVertFilterProc = nullptr;
+    WNDPROC m_origStartSearchProc = nullptr;
     ScopedBrush m_editBgBrush;
     ScopedBrush m_filterBgBrush;
+    ScopedBrush m_startSearchBgBrush;
     ScopedBrush m_hoverBgBrush;
     ScopedFont m_editFont;
     UINT m_dpi = 96;
@@ -479,6 +493,8 @@ private:
     bool m_hasLastUrlEditRect = false;
     RECT m_lastVertFilterRect{};
     bool m_hasLastVertFilterRect = false;
+    RECT m_lastStartSearchRect{};
+    bool m_hasLastStartSearchRect = false;
     int m_hoverWakeTabId = -1;
 };
 

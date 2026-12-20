@@ -68,5 +68,7 @@ struct AppMenuQuickTileMetrics {
 };
 
 AppMenuQuickTileMetrics ComputeAppMenuQuickTileMetrics(float scale);
+UiRectF ComputeStartSearchEditRect(float start_vp_left, float start_vp_top,
+                                   const StartPageGridLayout& sg, float scale, int edit_text_h);
 
 } // namespace browsebai

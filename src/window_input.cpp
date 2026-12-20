@@ -26,6 +26,7 @@ bool BrowserWindow::HandleAccelerator(UINT vk, bool ctrl, bool shift) {
 
     if (vk == 'N' && shift) {
         m_tabs->CreateTab(m_config.home_url, true, true);
+        FocusNewTabSearch();
         return true;
     }
     if (vk == 'N' && !shift) { LaunchNewWindow(); return true; }
@@ -48,7 +49,7 @@ bool BrowserWindow::HandleAccelerator(UINT vk, bool ctrl, bool shift) {
     if (vk == 'T' && shift) return m_tabs->ReopenClosedTab();
     if (vk == 'T' && !shift) {
         m_tabs->CreateTab(m_config.home_url, true, false);
-        FocusUrlEdit();
+        FocusNewTabSearch();
         return true;
     }
     if (vk == 'W' && !shift) { m_tabs->CloseTab(m_tabs->ActiveIndex()); return true; }
@@ -136,6 +137,7 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
             UpdateMonitorRefreshHz();
             m_hasLastUrlEditRect = false;
             m_hasLastVertFilterRect = false;
+            m_hasLastStartSearchRect = false;
             RecreateEditFonts();
             m_appMenu.Hide();
             m_autoPopup.Hide();
@@ -164,6 +166,10 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
             if (LOWORD(lp) == HTCLIENT && !m_isFullscreen) {
                 if (m_isDraggingSplit || m_hover.kind == HitKind::SplitDivider) {
                     SetCursor(LoadCursorW(nullptr, IDC_SIZEWE));
+                    return TRUE;
+                }
+                if (m_hover.kind == HitKind::StartSearch || m_hover.kind == HitKind::UrlBar) {
+                    SetCursor(LoadCursorW(nullptr, IDC_IBEAM));
                     return TRUE;
                 }
                 if (IsClickableHit(m_hover.kind)) {
@@ -251,6 +257,7 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                     m_quickSwitcher.Hide();
                     m_quickSwitcher.TrimResources();
                     m_toast.Hide();
+                    SyncStartSearchEditVisibility();
                     if (m_tabs) m_tabs->CloseExtensionPopup();
                     UpdateHoverPreview(L"");
                     m_autoPoolCache.clear();
@@ -350,6 +357,9 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                     m_suppressToggleIndex = hit.index;
                     m_tabs->CloseExtensionPopup();
                 }
+            }
+            if (hit.kind == HitKind::None && ActiveSearchEdit() != nullptr) {
+                SetFocus(m_hwnd);
             }
             if (hit.kind != HitKind::None) InvalidateAllChrome();
             if (hit.kind == HitKind::SplitDivider && m_tabs && m_tabs->HasSplitView()) {
@@ -766,7 +776,10 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
             if (hit.kind == HitKind::Minimize) ShowWindow(m_hwnd, SW_MINIMIZE);
             else if (hit.kind == HitKind::Maximize) ShowWindow(m_hwnd, IsZoomed(m_hwnd) ? SW_RESTORE : SW_MAXIMIZE);
             else if (hit.kind == HitKind::Close) PostMessageW(m_hwnd, WM_CLOSE, 0, 0);
-            else if (hit.kind == HitKind::NewTab && m_tabs) m_tabs->CreateTab(m_config.home_url, true, false);
+            else if (hit.kind == HitKind::NewTab && m_tabs) {
+                m_tabs->CreateTab(m_config.home_url, true, false);
+                FocusNewTabSearch();
+            }
             else if (hit.kind == HitKind::SidebarCollapse) ToggleSidebarCollapsed();
             else if ((hit.kind == HitKind::TabScrollLeft || hit.kind == HitKind::TabScrollRight) && m_tabs) {
                 RECT wrc{}; GetClientRect(m_hwnd, &wrc);
@@ -802,7 +815,9 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
             } else if (hit.kind == HitKind::AppMenu) {
                 m_sounds.Play(UiSoundKind::Click);
                 ShowAppMenuAt(hit.rect);
-            } else if ((hit.kind == HitKind::StartSearch || hit.kind == HitKind::UrlBar) && m_urlEdit) {
+            } else if (hit.kind == HitKind::StartSearch) {
+                FocusStartSearchEdit();
+            } else if (hit.kind == HitKind::UrlBar && m_urlEdit) {
                 FocusUrlEdit();
 
             } else if (hit.kind == HitKind::StartQuickLink && m_tabs && hit.index >= 0 &&
@@ -860,6 +875,10 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                 if (code == EN_CHANGE) UpdateAutocomplete();
                 else if (code == EN_SETFOCUS) { SyncUrlEditVisibility(); InvalidateAllChrome(); }
                 else if (code == EN_KILLFOCUS) { HideAutocomplete(); SyncUrlEditVisibility(); InvalidateAllChrome(); }
+            } else if (cid == kStartSearchEditId) {
+                if (code == EN_CHANGE) UpdateAutocomplete();
+                else if (code == EN_SETFOCUS) { SyncStartSearchEditVisibility(); InvalidateAllChrome(); }
+                else if (code == EN_KILLFOCUS) { HideAutocomplete(); SyncStartSearchEditVisibility(); InvalidateAllChrome(); }
             } else if (cid == kVertFilterEditId) {
                 if (code == EN_CHANGE && m_vertFilterEdit) {
                     wchar_t buf[256]{};
@@ -884,6 +903,10 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
             if (ctrl == m_vertFilterEdit && m_filterBgBrush) {
                 SetBkColor(hdc, RGB(30, 41, 59));
                 return reinterpret_cast<LRESULT>(m_filterBgBrush.Get());
+            }
+            if (ctrl == m_startSearchEdit && m_startSearchBgBrush) {
+                SetBkColor(hdc, RGB(28, 38, 56));
+                return reinterpret_cast<LRESULT>(m_startSearchBgBrush.Get());
             }
             SetBkColor(hdc, RGB(15, 22, 35));
             return reinterpret_cast<LRESULT>(m_editBgBrush.Get());
@@ -928,7 +951,7 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                 KillTimer(m_hwnd, kSuggestTimerId);
                 const uint64_t gen = m_suggestGen;
                 const std::string q = m_pendingSuggestQuery;
-                if (q.size() >= 2 && m_urlEdit && GetFocus() == m_urlEdit) {
+                if (q.size() >= 2 && ActiveSearchEdit() != nullptr) {
                     GlobalBgWorker().Enqueue([alive = m_alive, hwnd = m_hwnd, gen, q]() {
                         if (!alive->load(std::memory_order_acquire)) return;
                         PostOwnedMessage(hwnd, WM_APP_SUGGEST_READY, std::make_unique<WebSuggestPayload>(WebSuggestPayload{gen, q, FetchWebSearchSuggestions(q, 5)}), alive);
@@ -1117,6 +1140,7 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
             FlushConfigSave(AllOtherWindowsClosed(this));
             m_editBgBrush.Reset();
             m_filterBgBrush.Reset();
+            m_startSearchBgBrush.Reset();
             m_hoverBgBrush.Reset();
             m_editFont.Reset();
             m_qlBgBrush.Reset();

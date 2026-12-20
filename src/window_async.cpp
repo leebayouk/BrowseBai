@@ -385,7 +385,7 @@ bool BrowserWindow::HandleAsyncAppMessage(UINT msg, WPARAM wp, LPARAM lp, LRESUL
 
         case WM_APP_SUGGEST_READY: {
             std::unique_ptr<WebSuggestPayload> payload(reinterpret_cast<WebSuggestPayload*>(lp));
-            if (payload && payload->gen == m_suggestGen && m_urlEdit && GetFocus() == m_urlEdit && !payload->suggestions.empty()) {
+            if (payload && payload->gen == m_suggestGen && ActiveSearchEdit() != nullptr && !payload->suggestions.empty()) {
                 const std::string search_tpl = ResolveSearchTemplate(m_config.search_engine, m_config.custom_search_url);
                 std::unordered_set<std::string> seen;
                 for (const auto& it : m_autoItems) {

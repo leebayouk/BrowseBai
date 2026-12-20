@@ -384,4 +384,9 @@ std::string_view DefaultWebView2BrowserArgs() noexcept {
            "--disable-features=msEdgeSidebarV2,msEdgeCollections,msEdgeShoppingAssistant,msEdgeReadAloud,msEdgeDiscover,Translate,OptimizationHints,AutofillServerCommunication,InterestFeedContentSuggestions,MediaEngagementBypassAutoplayPolicies";
 }
 
+
+bool ShouldFocusStartSearchOnNewTab(bool is_native_start, bool has_split_view, bool is_fullscreen) noexcept {
+    return is_native_start && !has_split_view && !is_fullscreen;
+}
+
 } // namespace browsebai

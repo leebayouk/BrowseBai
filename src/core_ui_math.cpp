@@ -943,4 +943,18 @@ AppMenuQuickTileMetrics ComputeAppMenuQuickTileMetrics(float scale) {
     return m;
 }
 
+
+UiRectF ComputeStartSearchEditRect(float start_vp_left, float start_vp_top,
+                                   const StartPageGridLayout& sg, float scale, int edit_text_h) {
+    const float s = std::clamp(scale, 1.0f, 3.0f);
+    const float sb_x = start_vp_left + sg.sb_x;
+    const float sb_y = start_vp_top + sg.sb_y;
+    const float left = sb_x + 38.0f * s;
+    const float right = std::max<float>(left + 40.0f * s, sb_x + sg.sb_w - 20.0f * s);
+    const float max_h = std::max<float>(14.0f, sg.sb_h - 10.0f * s);
+    const float eh = std::clamp(static_cast<float>(edit_text_h), 14.0f, max_h);
+    const float top = sb_y + (sg.sb_h - eh) * 0.5f;
+    return {left, top, right, top + eh};
+}
+
 } // namespace browsebai
