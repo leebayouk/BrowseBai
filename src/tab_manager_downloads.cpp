@@ -224,10 +224,17 @@ bool TabManager::IsActiveTabBookmarked() const {
     if (m_config.bookmarks.empty()) return false;
     const auto* tab = ActiveTab();
     if (!tab || tab->is_internal_page || tab->is_native_start || tab->url.empty()) return false;
-    for (const auto& bm : m_config.bookmarks) {
-        if (bm.url == tab->url) return true;
+    if (m_bmCacheGen == m_config.bookmarks_gen && m_bmCacheUrl == tab->url) {
+        return m_bmCacheResult;
     }
-    return false;
+    bool found = false;
+    for (const auto& bm : m_config.bookmarks) {
+        if (bm.url == tab->url) { found = true; break; }
+    }
+    m_bmCacheUrl = tab->url;
+    m_bmCacheGen = m_config.bookmarks_gen;
+    m_bmCacheResult = found;
+    return found;
 }
 
 bool TabManager::ToggleActiveTabBookmark() {

@@ -170,6 +170,8 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
     auto alive = m_alive;
 
     tab->controller = controller;
+    tab->has_last_bounds = false;
+    tab->last_visible = -1;
     controller->get_CoreWebView2(&tab->webview);
     if (!tab->webview) return;
     if (m_browserPid == 0) {
@@ -274,6 +276,10 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
                 settings->put_IsStatusBarEnabled(FALSE);
                 settings->put_AreDevToolsEnabled(TRUE);
                 settings->put_IsWebMessageEnabled(TRUE);
+                ComPtr<ICoreWebView2Settings6> settings6;
+                if (SUCCEEDED(settings.As(&settings6)) && settings6) {
+                    settings6->put_IsSwipeNavigationEnabled(FALSE);
+                }
             }
 
             WireResourceShieldEvents(*tab, tab_id);

@@ -363,4 +363,16 @@ bool ShouldPushSnapshotToTab(bool is_internal_page, bool is_active_or_split) noe
     return is_internal_page && is_active_or_split;
 }
 
+bool ShouldHoverWakeTab(bool is_suspended, bool is_discarded, bool is_active, bool is_native_start) noexcept {
+    return is_suspended && !is_discarded && !is_active && !is_native_start;
+}
+
+bool ShouldSkipRectUpdate(int l1, int t1, int r1, int b1, int l2, int t2, int r2, int b2, bool has_prev) noexcept {
+    return has_prev && l1 == l2 && t1 == t2 && r1 == r2 && b1 == b2;
+}
+
+bool ShouldSkipVisibilityUpdate(int prev_visible, bool want_visible) noexcept {
+    return (prev_visible == 1 && want_visible) || (prev_visible == 0 && !want_visible);
+}
+
 } // namespace browsebai

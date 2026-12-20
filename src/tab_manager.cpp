@@ -1054,7 +1054,13 @@ void TabManager::LayoutVisibleControllers() {
     for (auto& tab : m_tabs) {
         if (!tab || !tab->controller) continue;
         if (tab->id == active_id) {
-            tab->controller->put_Bounds(has_split ? left_rc : m_viewport);
+            const RECT target_rc = has_split ? left_rc : m_viewport;
+            if (!ShouldSkipRectUpdate(tab->last_bounds.left, tab->last_bounds.top, tab->last_bounds.right, tab->last_bounds.bottom,
+                                      target_rc.left, target_rc.top, target_rc.right, target_rc.bottom, tab->has_last_bounds)) {
+                tab->controller->put_Bounds(target_rc);
+                tab->last_bounds = target_rc;
+                tab->has_last_bounds = true;
+            }
             if (!tab->is_internal_page) {
                 const double tz = ResolveZoomForHost(TabHostUtf8(*tab), m_config.default_zoom, m_config.zoom_by_host);
                 if (std::abs(tab->zoom_factor - tz) > 0.005) {
@@ -1065,12 +1071,26 @@ void TabManager::LayoutVisibleControllers() {
                     m_applyingZoom = false;
                 }
             }
-            tab->controller->put_IsVisible(TRUE);
+            if (!ShouldSkipVisibilityUpdate(tab->last_visible, true)) {
+                tab->controller->put_IsVisible(TRUE);
+                tab->last_visible = 1;
+            }
         } else if (has_split && tab->id == m_splitTabId) {
-            tab->controller->put_Bounds(right_rc);
-            tab->controller->put_IsVisible(TRUE);
+            if (!ShouldSkipRectUpdate(tab->last_bounds.left, tab->last_bounds.top, tab->last_bounds.right, tab->last_bounds.bottom,
+                                      right_rc.left, right_rc.top, right_rc.right, right_rc.bottom, tab->has_last_bounds)) {
+                tab->controller->put_Bounds(right_rc);
+                tab->last_bounds = right_rc;
+                tab->has_last_bounds = true;
+            }
+            if (!ShouldSkipVisibilityUpdate(tab->last_visible, true)) {
+                tab->controller->put_IsVisible(TRUE);
+                tab->last_visible = 1;
+            }
         } else {
-            tab->controller->put_IsVisible(FALSE);
+            if (!ShouldSkipVisibilityUpdate(tab->last_visible, false)) {
+                tab->controller->put_IsVisible(FALSE);
+                tab->last_visible = 0;
+            }
         }
     }
 }

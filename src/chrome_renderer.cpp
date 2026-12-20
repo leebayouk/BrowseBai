@@ -217,6 +217,102 @@ void ChromeRenderer::BuildCachedGeometries() {
             sink->Close();
         }
     }
+
+    // Cached 4-point sparkle icon for New Tab centered at (0,0)
+    m_sparkleGeom.Reset();
+    if (SUCCEEDED(m_d2dFactory->CreatePathGeometry(&m_sparkleGeom)) && m_sparkleGeom) {
+        ComPtr<ID2D1GeometrySink> sink;
+        if (SUCCEEDED(m_sparkleGeom->Open(&sink)) && sink) {
+            constexpr float sr = 5.2f;
+            constexpr float sm = 1.6f;
+            sink->BeginFigure({0.0f, -sr}, D2D1_FIGURE_BEGIN_HOLLOW);
+            sink->AddLine({sm, -sm});
+            sink->AddLine({sr, 0.0f});
+            sink->AddLine({sm, sm});
+            sink->AddLine({0.0f, sr});
+            sink->AddLine({-sm, sm});
+            sink->AddLine({-sr, 0.0f});
+            sink->AddLine({-sm, -sm});
+            sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+            sink->Close();
+        }
+    }
+}
+
+bool ChromeRenderer::EnsureActiveTabGeometry(float w, float h, float rad, float flare) {
+    if (!m_d2dFactory || w <= 2.0f || h <= 2.0f) return false;
+    const int kw = static_cast<int>(std::lround(w * 4.0f));
+    const int kh = static_cast<int>(std::lround(h * 4.0f));
+    const int krad = static_cast<int>(std::lround(rad * 4.0f));
+    const int kfl = static_cast<int>(std::lround(flare * 4.0f));
+    if (m_activeTabFillGeo && m_activeTabRimGeo &&
+        kw == m_activeTabKeyW && kh == m_activeTabKeyH &&
+        krad == m_activeTabKeyRad && kfl == m_activeTabKeyFlare) {
+        return true;
+    }
+
+    m_activeTabFillGeo.Reset();
+    m_activeTabRimGeo.Reset();
+    m_activeTabKeyW = kw;
+    m_activeTabKeyH = kh;
+    m_activeTabKeyRad = krad;
+    m_activeTabKeyFlare = kfl;
+
+    const float qw = static_cast<float>(kw) * 0.25f;
+    const float qh = static_cast<float>(kh) * 0.25f;
+    const float qrad = static_cast<float>(krad) * 0.25f;
+    const float qfl = static_cast<float>(kfl) * 0.25f;
+
+    if (SUCCEEDED(m_d2dFactory->CreatePathGeometry(&m_activeTabFillGeo)) && m_activeTabFillGeo) {
+        ComPtr<ID2D1GeometrySink> sink;
+        if (SUCCEEDED(m_activeTabFillGeo->Open(&sink)) && sink) {
+            sink->BeginFigure({-qfl, qh}, D2D1_FIGURE_BEGIN_FILLED);
+            if (qfl > 0.5f) {
+                sink->AddArc(D2D1::ArcSegment({0.0f, qh - qfl}, {qfl, qfl}, 0.0f,
+                                              D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE, D2D1_ARC_SIZE_SMALL));
+            }
+            sink->AddLine({0.0f, qrad});
+            sink->AddArc(D2D1::ArcSegment({qrad, 0.0f}, {qrad, qrad}, 0.0f,
+                                          D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL));
+            sink->AddLine({qw - qrad, 0.0f});
+            sink->AddArc(D2D1::ArcSegment({qw, qrad}, {qrad, qrad}, 0.0f,
+                                          D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL));
+            sink->AddLine({qw, qh - qfl});
+            if (qfl > 0.5f) {
+                sink->AddArc(D2D1::ArcSegment({qw + qfl, qh}, {qfl, qfl}, 0.0f,
+                                              D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE, D2D1_ARC_SIZE_SMALL));
+            }
+            sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+            sink->Close();
+        }
+    }
+
+    // Open rim stroke along the top edge, rounded shoulders, and concave base flares (zero bottom seam)
+    if (SUCCEEDED(m_d2dFactory->CreatePathGeometry(&m_activeTabRimGeo)) && m_activeTabRimGeo) {
+        ComPtr<ID2D1GeometrySink> sink;
+        if (SUCCEEDED(m_activeTabRimGeo->Open(&sink)) && sink) {
+            const float rim_b = std::max<float>(qrad + 1.0f, qh - 0.5f);
+            sink->BeginFigure({-qfl, rim_b}, D2D1_FIGURE_BEGIN_HOLLOW);
+            if (qfl > 0.5f) {
+                sink->AddArc(D2D1::ArcSegment({0.5f, rim_b - qfl}, {qfl, qfl}, 0.0f,
+                                              D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE, D2D1_ARC_SIZE_SMALL));
+            }
+            sink->AddLine({0.5f, qrad + 0.5f});
+            sink->AddArc(D2D1::ArcSegment({qrad + 0.5f, 0.5f}, {qrad, qrad}, 0.0f,
+                                          D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL));
+            sink->AddLine({qw - qrad - 0.5f, 0.5f});
+            sink->AddArc(D2D1::ArcSegment({qw - 0.5f, qrad + 0.5f}, {qrad, qrad}, 0.0f,
+                                          D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL));
+            sink->AddLine({qw - 0.5f, rim_b - qfl});
+            if (qfl > 0.5f) {
+                sink->AddArc(D2D1::ArcSegment({qw + qfl, rim_b}, {qfl, qfl}, 0.0f,
+                                              D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE, D2D1_ARC_SIZE_SMALL));
+            }
+            sink->EndFigure(D2D1_FIGURE_END_OPEN);
+            sink->Close();
+        }
+    }
+    return m_activeTabFillGeo != nullptr;
 }
 
 void ChromeRenderer::PruneTab(int tab_id) {
@@ -257,6 +353,9 @@ void ChromeRenderer::ReleaseResources() {
     m_qlIconCache.clear();
     m_qlAnimPos.clear();
     m_brandLogoBitmap.Reset();
+    m_activeTabFillGeo.Reset();
+    m_activeTabRimGeo.Reset();
+    m_activeTabKeyFlare = -1;
     m_startWallpaperBitmap.Reset();
     m_wallpaperAttempted = false;
     m_brandLogoAttempted = false;
@@ -507,7 +606,7 @@ ChromeLayoutResult ChromeRenderer::ComputeLayout(const ChromeRenderState& state,
     return ComputeChromeLayout(in);
 }
 
-IDWriteTextLayout* ChromeRenderer::GetOrCreateTextLayout(const std::wstring& text, IDWriteTextFormat* fmt, float max_w, float max_h) {
+IDWriteTextLayout* ChromeRenderer::GetOrCreateTextLayout(std::wstring_view text, IDWriteTextFormat* fmt, float max_w, float max_h) {
     if (!m_dwrite || !fmt || text.empty() || max_w <= 4.0f || max_h <= 4.0f) return nullptr;
     const int wb = static_cast<int>(std::lround(max_w / 4.0f));
     const int hb = static_cast<int>(std::lround(max_h / 2.0f));
@@ -528,18 +627,18 @@ IDWriteTextLayout* ChromeRenderer::GetOrCreateTextLayout(const std::wstring& tex
         m_textLayoutLru.pop_back();
     }
     ComPtr<IDWriteTextLayout> layout;
-    if (FAILED(m_dwrite->CreateTextLayout(text.c_str(), static_cast<UINT32>(text.size()), fmt, max_w, max_h, layout.GetAddressOf())) || !layout) {
+    if (FAILED(m_dwrite->CreateTextLayout(text.data(), static_cast<UINT32>(text.size()), fmt, max_w, max_h, layout.GetAddressOf())) || !layout) {
         return nullptr;
     }
     IDWriteTextLayout* raw = layout.Get();
-    TextLayoutKey key{text, wb, hb, fmt_id};
+    TextLayoutKey key{std::wstring(text), wb, hb, fmt_id};
     m_textLayoutLru.push_front(key);
     m_textLayoutCache.emplace(std::move(key), CachedTextLayout{std::move(layout), m_textLayoutLru.begin()});
     return raw;
 }
 
 
-float ChromeRenderer::MeasureTextWidth(const std::wstring& text, IDWriteTextFormat* fmt, float max_w, float max_h) {
+float ChromeRenderer::MeasureTextWidth(std::wstring_view text, IDWriteTextFormat* fmt, float max_w, float max_h) {
     if (IDWriteTextLayout* tl = GetOrCreateTextLayout(text, fmt, max_w, max_h)) {
         DWRITE_TEXT_METRICS tm{};
         if (SUCCEEDED(tl->GetMetrics(&tm))) {

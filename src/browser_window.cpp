@@ -377,7 +377,7 @@ ChromeRenderState BrowserWindow::BuildRenderState() const {
     st.nav_progress = m_navAnim.progress;
     st.nav_progress_alpha = m_navAnim.alpha;
     st.nav_progress_shimmer = m_navAnim.shimmer;
-    st.active_ext_popup_id = m_tabs ? m_tabs->ActiveExtensionPopupId() : L"";
+    st.active_ext_popup_id = m_tabs ? m_tabs->ActiveExtensionPopupId() : std::wstring_view{};
     st.app_menu_open = m_appMenu.IsVisible();
     if (const auto* tab = m_tabs ? m_tabs->ActiveTab() : nullptr) {
         if (m_cachedSecUrlW != tab->url) {
@@ -422,7 +422,7 @@ ChromeRenderState BrowserWindow::BuildRenderState() const {
     st.hover = m_hover;
     st.pressed_kind = m_pressedKind;
     st.pressed_index = m_pressedIndex;
-    st.active_url_text = (m_tabs && m_tabs->ActiveTab() && !m_tabs->ActiveTab()->is_native_start) ? m_tabs->ActiveTab()->url : L"";
+    st.active_url_text = (m_tabs && m_tabs->ActiveTab() && !m_tabs->ActiveTab()->is_native_start) ? std::wstring_view(m_tabs->ActiveTab()->url) : std::wstring_view{};
     st.tabs = m_tabs.get();
     st.detected_extensions = &m_detectedExtensions;
     return st;
@@ -1287,8 +1287,7 @@ void BrowserWindow::InvalidateLoadingProgressBar() {
     if (!m_hwnd || m_isFullscreen) return;
     RECT rc{};
     GetClientRect(m_hwnd, &rc);
-    const auto lay = m_renderer.ComputeLayout(BuildRenderState(), MeasureEditTextHeight());
-    const auto dr = ComputeLoadingBarDirtyRect(rc.right - rc.left, lay.nav_bar_y, lay.nav_bar_h, m_renderer.Metrics().scale);
+    const auto dr = ComputeLoadingBarDirtyRect(rc.right - rc.left, m_cachedNavBarY, m_cachedNavBarH, m_renderer.Metrics().scale);
     if (!dr.Empty()) {
         RECT r{dr.left, dr.top, dr.right, dr.bottom};
         InvalidateRect(m_hwnd, &r, FALSE);
@@ -1348,14 +1347,21 @@ void BrowserWindow::LayoutControls() {
 
     const float s = m_renderer.Metrics().scale;
     const int edit_h = MeasureEditTextHeight();
-    const ChromeLayoutResult lay = m_renderer.ComputeLayout(BuildRenderState(), edit_h);
+    const ChromeRenderState rs = BuildRenderState();
+    const ChromeLayoutResult lay = m_renderer.ComputeLayout(rs, edit_h);
+    m_cachedNavBarY = lay.nav_bar_y;
+    m_cachedNavBarH = lay.nav_bar_h;
     if (m_urlEdit) {
-        MoveWindow(m_urlEdit,
-                   static_cast<int>(std::lround(lay.url_edit.left)),
-                   static_cast<int>(std::lround(lay.url_edit.top)),
-                   std::max<int>(60, static_cast<int>(std::lround(lay.url_edit.Width()))),
-                   std::max<int>(14, static_cast<int>(std::lround(lay.url_edit.Height()))),
-                   TRUE);
+        const int ux = static_cast<int>(std::lround(lay.url_edit.left));
+        const int uy = static_cast<int>(std::lround(lay.url_edit.top));
+        const int uw = std::max<int>(60, static_cast<int>(std::lround(lay.url_edit.Width())));
+        const int uh = std::max<int>(14, static_cast<int>(std::lround(lay.url_edit.Height())));
+        if (!ShouldSkipRectUpdate(m_lastUrlEditRect.left, m_lastUrlEditRect.top, m_lastUrlEditRect.right, m_lastUrlEditRect.bottom,
+                                  ux, uy, ux + uw, uy + uh, m_hasLastUrlEditRect)) {
+            MoveWindow(m_urlEdit, ux, uy, uw, uh, TRUE);
+            m_lastUrlEditRect = {ux, uy, ux + uw, uy + uh};
+            m_hasLastUrlEditRect = true;
+        }
         SyncUrlEditVisibility();
     }
     const int left_w = lay.left_rail_w;
@@ -1363,12 +1369,16 @@ void BrowserWindow::LayoutControls() {
         const bool show_vf = m_config.vertical_tabs_enabled && !m_config.sidebar_collapsed &&
                              left_w >= static_cast<int>(std::lround(140.0f * s));
         if (show_vf) {
-            MoveWindow(m_vertFilterEdit,
-                       static_cast<int>(std::lround(lay.vert_filter_edit.left)),
-                       static_cast<int>(std::lround(lay.vert_filter_edit.top)),
-                       std::max<int>(40, static_cast<int>(std::lround(lay.vert_filter_edit.Width()))),
-                       std::max<int>(14, static_cast<int>(std::lround(lay.vert_filter_edit.Height()))),
-                       TRUE);
+            const int vx = static_cast<int>(std::lround(lay.vert_filter_edit.left));
+            const int vy = static_cast<int>(std::lround(lay.vert_filter_edit.top));
+            const int vw = std::max<int>(40, static_cast<int>(std::lround(lay.vert_filter_edit.Width())));
+            const int vh = std::max<int>(14, static_cast<int>(std::lround(lay.vert_filter_edit.Height())));
+            if (!ShouldSkipRectUpdate(m_lastVertFilterRect.left, m_lastVertFilterRect.top, m_lastVertFilterRect.right, m_lastVertFilterRect.bottom,
+                                      vx, vy, vx + vw, vy + vh, m_hasLastVertFilterRect)) {
+                MoveWindow(m_vertFilterEdit, vx, vy, vw, vh, TRUE);
+                m_lastVertFilterRect = {vx, vy, vx + vw, vy + vh};
+                m_hasLastVertFilterRect = true;
+            }
             if (!IsWindowVisible(m_vertFilterEdit)) ShowWindow(m_vertFilterEdit, SW_SHOW);
         } else if (IsWindowVisible(m_vertFilterEdit)) {
             ShowWindow(m_vertFilterEdit, SW_HIDE);
@@ -1383,7 +1393,7 @@ void BrowserWindow::LayoutControls() {
         };
         m_tabs->ResizeViewport(vp);
     }
-    m_renderer.RebuildHitRegions(BuildRenderState());
+    m_renderer.RebuildHitRegions(rs);
 }
 
 LRESULT CALLBACK BrowserWindow::HoverPreviewWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {

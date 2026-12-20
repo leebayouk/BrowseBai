@@ -134,6 +134,8 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
             m_dpi = HIWORD(wp);
             m_renderer.SetDpi(m_dpi);
             UpdateMonitorRefreshHz();
+            m_hasLastUrlEditRect = false;
+            m_hasLastVertFilterRect = false;
             RecreateEditFonts();
             m_appMenu.Hide();
             m_autoPopup.Hide();
@@ -234,6 +236,8 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                         m_tabAnimIntervalMs = 0;
                     }
                     KillTimer(m_hwnd, kMruCtrlTimerId);
+                    KillTimer(m_hwnd, kHoverWakeTimerId);
+                    m_hoverWakeTabId = -1;
                     m_mruStrip.Hide();
                     m_mruStrip.TrimResources();
                     m_appMenu.Hide();
@@ -312,6 +316,8 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
             m_tabHoverCard.Hide();
             m_ctxMenu.Hide();
             KillTimer(m_hwnd, kMruCtrlTimerId);
+            KillTimer(m_hwnd, kHoverWakeTimerId);
+            m_hoverWakeTabId = -1;
             m_mruStrip.Hide();
             m_quickSwitcher.Hide();
             if (m_isFullscreen) return 0;
@@ -411,6 +417,7 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                         m_config.bookmarks.erase(m_config.bookmarks.begin() + m_dragBookmarkIndex);
                         const int dest = ClampReorderIndex(m_config.bookmarks.size() + 1, over.index);
                         m_config.bookmarks.insert(m_config.bookmarks.begin() + dest, std::move(item));
+                        ++m_config.bookmarks_gen;
                         m_dragBookmarkIndex = dest;
                         RebuildBookmarkIcons();
                         ScheduleConfigSave();
@@ -578,7 +585,18 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                         : POINT{static_cast<LONG>(hit.rect.left), static_cast<LONG>(hit.rect.bottom + 4.0f)};
                     ClientToScreen(m_hwnd, &pt);
                     m_tabHoverCard.Show(m_hInst, m_hwnd, pt.x, pt.y, m_renderer.Metrics().scale, acc_rgb, card);
+                    if (ShouldHoverWakeTab(t->is_suspended, t->is_discarded, hit.index == m_tabs->ActiveIndex(), t->is_native_start)) {
+                        m_hoverWakeTabId = t->id;
+                        SetTimer(m_hwnd, kHoverWakeTimerId, 150, nullptr);
+                    } else if (m_hoverWakeTabId != -1) {
+                        KillTimer(m_hwnd, kHoverWakeTimerId);
+                        m_hoverWakeTabId = -1;
+                    }
                 } else {
+                    if (m_hoverWakeTabId != -1) {
+                        KillTimer(m_hwnd, kHoverWakeTimerId);
+                        m_hoverWakeTabId = -1;
+                    }
                     m_tabHoverCard.Hide();
                     if (hit.kind == HitKind::BookmarkBarItem && hit.index >= 0 && hit.index < static_cast<int>(m_config.bookmarks.size())) {
                     const auto& bm = m_config.bookmarks[static_cast<size_t>(hit.index)];
@@ -630,6 +648,10 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
         case WM_MOUSELEAVE:
             m_trackingMouse = false;
             UpdateTooltipText(L"");
+            if (m_hoverWakeTabId != -1) {
+                KillTimer(m_hwnd, kHoverWakeTimerId);
+                m_hoverWakeTabId = -1;
+            }
             m_tabHoverCard.Hide();
             if (m_hover.kind != HitKind::None) {
                 const HitRegion prev_hover = m_hover;
@@ -988,6 +1010,13 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                     m_tabs->TickAutoRefresh();
                 } else {
                     UpdateAutoRefreshTimer();
+                }
+            } else if (wp == kHoverWakeTimerId) {
+                KillTimer(m_hwnd, kHoverWakeTimerId);
+                const int wake_id = m_hoverWakeTabId;
+                m_hoverWakeTabId = -1;
+                if (wake_id != -1 && m_tabs && m_hover.kind == HitKind::Tab && !m_isDraggingTab) {
+                    m_tabs->PreResumeTabById(wake_id);
                 }
             } else if (wp == kMruCtrlTimerId) {
                 if (!m_mruStrip.IsVisible()) {

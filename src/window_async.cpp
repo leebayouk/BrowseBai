@@ -32,6 +32,7 @@ void BrowserWindow::HandleRightClickContextMenu(int px, int py) {
                         ShowToast(L"Copied bookmark link.");
                     } else if (cmd == 4) {
                         m_config.bookmarks.erase(m_config.bookmarks.begin() + bm_idx);
+                        ++m_config.bookmarks_gen;
                         ScheduleConfigSave();
                         m_renderer.MarkHitsDirty();
                         InvalidateAllChrome();

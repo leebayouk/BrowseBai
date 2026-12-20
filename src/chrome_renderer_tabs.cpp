@@ -230,8 +230,8 @@ void ChromeRenderer::DrawTopChrome(const ChromeRenderState& state, const ChromeL
     // Unfocused URL domain highlighting (cached split & drawing effects)
     if (!state.url_focused && !state.show_native_start && !state.active_url_text.empty() && m_textFormat && m_dwrite) {
         if (m_cachedUrlText != state.active_url_text) {
-            m_cachedUrlText = state.active_url_text;
-            const auto parts = SplitUrlForDomainHighlight(WideToUtf8(state.active_url_text));
+            m_cachedUrlText.assign(state.active_url_text);
+            const auto parts = SplitUrlForDomainHighlight(WideToUtf8(m_cachedUrlText));
             m_cachedUrlPrefLen = static_cast<UINT32>(Utf8ToWide(parts.prefix).size());
             m_cachedUrlDomLen = static_cast<UINT32>(Utf8ToWide(parts.domain).size());
             m_cachedUrlLayoutPtr = nullptr;
@@ -311,16 +311,20 @@ void ChromeRenderer::DrawTopChrome(const ChromeRenderState& state, const ChromeL
 
             // Subtle accent dot + clean status text on the left
             m_rt->FillEllipse(D2D1::Ellipse({bar_l + 18.0f * s, ucy}, 3.0f * s, 3.0f * s), m_brAccent.Get());
-            const std::wstring umsg = state.update_stage_text.empty()
-                ? (L"Updating BrowseBai " + state.update_tag + L"...")
-                : state.update_stage_text;
+            std::wstring_view umsg = state.update_stage_text;
+            if (umsg.empty()) {
+                m_scratchLabel.assign(L"Updating BrowseBai ");
+                m_scratchLabel.append(state.update_tag);
+                m_scratchLabel.append(L"...");
+                umsg = m_scratchLabel;
+            }
             if (m_textFormat) {
                 const float msg_l = bar_l + 28.0f * s;
                 const float msg_w = std::max<float>(20.0f, tr_l - msg_l - 12.0f * s);
                 if (IDWriteTextLayout* utl = GetOrCreateTextLayout(umsg, m_textFormat.Get(), msg_w, uy2 - uy1)) {
                     m_rt->DrawTextLayout({msg_l, uy1}, utl, m_brText.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
                 } else {
-                    m_rt->DrawTextW(umsg.c_str(), static_cast<UINT32>(umsg.size()), m_textFormat.Get(),
+                    m_rt->DrawTextW(umsg.data(), static_cast<UINT32>(umsg.size()), m_textFormat.Get(),
                                     D2D1::RectF(msg_l, uy1, tr_l - 12.0f * s, uy2), m_brText.Get());
                 }
             }
@@ -345,11 +349,17 @@ void ChromeRenderer::DrawTopChrome(const ChromeRenderState& state, const ChromeL
                                 D2D1::RectF(pct_l, uy1, pct_r, uy2), m_brMuted.Get());
             }
         } else {
-            std::wstring umsg = !state.update_error_text.empty()
-                ? (L"Update failed: " + state.update_error_text)
-                : (L"New BrowseBai update available: " + state.update_tag + L"  (SHA-256 verified)");
+            m_scratchLabel.clear();
+            if (!state.update_error_text.empty()) {
+                m_scratchLabel.assign(L"Update failed: ");
+                m_scratchLabel.append(state.update_error_text);
+            } else {
+                m_scratchLabel.assign(L"New BrowseBai update available: ");
+                m_scratchLabel.append(state.update_tag);
+                m_scratchLabel.append(L"  (SHA-256 verified)");
+            }
             if (m_textFormat) {
-                m_rt->DrawTextW(umsg.c_str(), static_cast<UINT32>(umsg.size()), m_textFormat.Get(),
+                m_rt->DrawTextW(m_scratchLabel.c_str(), static_cast<UINT32>(m_scratchLabel.size()), m_textFormat.Get(),
                                       D2D1::RectF(bar_l + 14.0f * s, uy1, wf - 284.0f * s, uy2), m_brText.Get());
             }
         }
@@ -362,7 +372,7 @@ void ChromeRenderer::DrawTopChrome(const ChromeRenderState& state, const ChromeL
         m_rt->FillRectangle(D2D1::RectF(bar_l, ry1, wf, ry2), m_brTabActive.Get());
         m_rt->DrawLine({bar_l, SnapHalfPx(ry2 - 1.0f)}, {wf, SnapHalfPx(ry2 - 1.0f)}, m_brWarn.Get(), 1.0f);
         if (m_textFormat) {
-            m_rt->DrawTextW(state.perm_prompt_text.c_str(), static_cast<UINT32>(state.perm_prompt_text.size()),
+            m_rt->DrawTextW(state.perm_prompt_text.data(), static_cast<UINT32>(state.perm_prompt_text.size()),
                                   m_textFormat.Get(), D2D1::RectF(bar_l + 14.0f * s, ry1, wf - 246.0f * s, ry2), m_brText.Get());
         }
     }
@@ -401,39 +411,23 @@ void ChromeRenderer::DrawTopChrome(const ChromeRenderState& state, const ChromeL
                 const float r = hreg.rect.right;
                 const float t = hreg.rect.top;
                 const float b = tab_h + 1.0f;
-                const float rad = std::min<float>(8.5f * s, (r - l) * 0.25f);
-                const float flare = is_dragged ? 0.0f : std::min<float>(7.0f * s, (b - t) * 0.30f);
+                const float tw_geo = std::max<float>(4.0f, r - l);
+                const float th_geo = std::max<float>(4.0f, b - t);
+                const float rad = std::min<float>(8.5f * s, tw_geo * 0.25f);
+                const float flare = is_dragged ? 0.0f : std::min<float>(7.0f * s, th_geo * 0.30f);
 
-                Microsoft::WRL::ComPtr<ID2D1PathGeometry> tab_geo;
-                if (m_d2dFactory && SUCCEEDED(m_d2dFactory->CreatePathGeometry(&tab_geo)) && tab_geo) {
-                    Microsoft::WRL::ComPtr<ID2D1GeometrySink> sink;
-                    if (SUCCEEDED(tab_geo->Open(&sink)) && sink) {
-                        sink->BeginFigure({l - flare, b}, D2D1_FIGURE_BEGIN_FILLED);
-                        if (flare > 0.5f) {
-                            sink->AddArc(D2D1::ArcSegment({l, b - flare}, {flare, flare}, 0.0f,
-                                                          D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE, D2D1_ARC_SIZE_SMALL));
-                        }
-                        sink->AddLine({l, t + rad});
-                        sink->AddArc(D2D1::ArcSegment({l + rad, t}, {rad, rad}, 0.0f,
-                                                      D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL));
-                        sink->AddLine({r - rad, t});
-                        sink->AddArc(D2D1::ArcSegment({r, t + rad}, {rad, rad}, 0.0f,
-                                                      D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL));
-                        sink->AddLine({r, b - flare});
-                        if (flare > 0.5f) {
-                            sink->AddArc(D2D1::ArcSegment({r + flare, b}, {flare, flare}, 0.0f,
-                                                          D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE, D2D1_ARC_SIZE_SMALL));
-                        }
-                        sink->EndFigure(D2D1_FIGURE_END_CLOSED);
-                        sink->Close();
-                    }
-                }
-                if (tab_geo && m_brDynamic) {
+                if (EnsureActiveTabGeometry(tw_geo, th_geo, rad, flare) && m_brDynamic) {
+                    D2D1_MATRIX_3X2_F prev_xf{};
+                    m_rt->GetTransform(&prev_xf);
+                    m_rt->SetTransform(D2D1::Matrix3x2F::Translation(l, t) * prev_xf);
                     m_brDynamic->SetColor(D2D1::ColorF(0x161F2Eu));
-                    m_rt->FillGeometry(tab_geo.Get(), m_brDynamic.Get());
-                    const uint32_t rim_rgb = is_dragged ? m_accentRgb : (tab->is_private ? 0xA855F7u : 0x2B394Eu);
-                    m_brDynamic->SetColor(D2D1::ColorF(rim_rgb, is_dragged ? 0.90f : 0.75f));
-                    m_rt->DrawLine({l + rad, t + 0.5f}, {r - rad, t + 0.5f}, m_brDynamic.Get(), 1.0f);
+                    m_rt->FillGeometry(m_activeTabFillGeo.Get(), m_brDynamic.Get());
+                    if (m_activeTabRimGeo) {
+                        const uint32_t rim_rgb = is_dragged ? m_accentRgb : (tab->is_private ? 0xA855F7u : 0x2B394Eu);
+                        m_brDynamic->SetColor(D2D1::ColorF(rim_rgb, is_dragged ? 0.92f : 0.72f));
+                        m_rt->DrawGeometry(m_activeTabRimGeo.Get(), m_brDynamic.Get(), 1.0f);
+                    }
+                    m_rt->SetTransform(prev_xf);
                 } else {
                     const D2D1_ROUNDED_RECT trr = D2D1::RoundedRect(D2D1::RectF(l, t, r, b), rad, rad);
                     m_rt->FillRoundedRectangle(trr, m_brNav.Get());
@@ -484,18 +478,14 @@ void ChromeRenderer::DrawTopChrome(const ChromeRenderState& state, const ChromeL
             } else if (tab->is_native_start) {
                 const float scx = hreg.rect.left + 15.5f * s;
                 const float scy = (hreg.rect.top + hreg.rect.bottom) * 0.5f;
-                const float sr = 5.2f * s;
-                const float sm = 1.6f * s;
                 ID2D1Brush* sbr = tab->is_private ? m_brPrivate.Get() : m_brAccent.Get();
-                ID2D1StrokeStyle* sst = m_roundStroke.Get();
-                m_rt->DrawLine({scx, scy - sr}, {scx + sm, scy - sm}, sbr, 1.3f * s, sst);
-                m_rt->DrawLine({scx + sm, scy - sm}, {scx + sr, scy}, sbr, 1.3f * s, sst);
-                m_rt->DrawLine({scx + sr, scy}, {scx + sm, scy + sm}, sbr, 1.3f * s, sst);
-                m_rt->DrawLine({scx + sm, scy + sm}, {scx, scy + sr}, sbr, 1.3f * s, sst);
-                m_rt->DrawLine({scx, scy + sr}, {scx - sm, scy + sm}, sbr, 1.3f * s, sst);
-                m_rt->DrawLine({scx - sm, scy + sm}, {scx - sr, scy}, sbr, 1.3f * s, sst);
-                m_rt->DrawLine({scx - sr, scy}, {scx - sm, scy - sm}, sbr, 1.3f * s, sst);
-                m_rt->DrawLine({scx - sm, scy - sm}, {scx, scy - sr}, sbr, 1.3f * s, sst);
+                if (m_sparkleGeom) {
+                    D2D1_MATRIX_3X2_F prev_xf{};
+                    m_rt->GetTransform(&prev_xf);
+                    m_rt->SetTransform((D2D1::Matrix3x2F::Scale(s, s) * D2D1::Matrix3x2F::Translation(scx, scy)) * prev_xf);
+                    m_rt->DrawGeometry(m_sparkleGeom.Get(), sbr, 1.3f, m_roundStroke.Get());
+                    m_rt->SetTransform(prev_xf);
+                }
                 text_left = hreg.rect.left + 27.0f * s;
             }
 

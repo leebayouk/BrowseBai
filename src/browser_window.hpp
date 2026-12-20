@@ -54,6 +54,7 @@ constexpr UINT_PTR kConfigSaveTimerId = 4;
 constexpr UINT_PTR kSuggestTimerId = 5;
 constexpr UINT_PTR kAutoRefreshTimerId = 6;
 constexpr UINT_PTR kMruCtrlTimerId = 7;
+constexpr UINT_PTR kHoverWakeTimerId = 8;
 constexpr int kUrlEditId = 2001;
 constexpr int kVertFilterEditId = 2004;
 constexpr int kQlTitleEditId = 2006;
@@ -472,6 +473,13 @@ private:
     uint64_t m_bmIconGen = 1;
     uint64_t m_suggestGen = 0;
     std::string m_pendingSuggestQuery;
+    int m_cachedNavBarY = 34;
+    int m_cachedNavBarH = 38;
+    RECT m_lastUrlEditRect{};
+    bool m_hasLastUrlEditRect = false;
+    RECT m_lastVertFilterRect{};
+    bool m_hasLastVertFilterRect = false;
+    int m_hoverWakeTabId = -1;
 };
 
 int RunAppMessageLoop();

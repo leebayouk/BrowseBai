@@ -755,6 +755,7 @@ void BrowserWindow::HandleInternalUiAction(const std::string& action, const std:
         const int idx = ResolveBookmarkDeleteIndex(value, bm_urls);
         if (idx >= 0 && static_cast<size_t>(idx) < m_config.bookmarks.size()) {
             m_config.bookmarks.erase(m_config.bookmarks.begin() + idx);
+            ++m_config.bookmarks_gen;
             RebuildBookmarkIcons();
             ScheduleConfigSave();
             InvalidateAllChrome();
@@ -912,6 +913,7 @@ void BrowserWindow::HandleInternalUiAction(const std::string& action, const std:
                                                  [&](const BookmarkItem& b) { return b.url == wurl; });
                     if (!dup) {
                         m_config.bookmarks.push_back({Utf8ToWide(item.title), wurl});
+                ++m_config.bookmarks_gen;
                         ++added;
                     }
                 }

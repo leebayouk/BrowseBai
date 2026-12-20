@@ -442,6 +442,7 @@ void BrowserWindow::SaveQuickLinkFromPopup() {
     const std::wstring title = tbuf[0] ? std::wstring(tbuf) : Utf8ToWide(url);
     if (m_editingBookmarkIndex >= 0 && m_editingBookmarkIndex < static_cast<int>(m_config.bookmarks.size())) {
         m_config.bookmarks[static_cast<size_t>(m_editingBookmarkIndex)] = {title, Utf8ToWide(url)};
+        ++m_config.bookmarks_gen;
         RebuildBookmarkIcons();
         m_editingBookmarkIndex = -1;
     m_editingQuickLinkIndex = -1;

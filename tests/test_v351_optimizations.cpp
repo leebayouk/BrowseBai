@@ -165,4 +165,57 @@ void RunV351OptimizationSuites() {
         assert(r.nav_group_pill.right < r.url_pill.left);
         assert(r.url_edit.left >= r.url_pill.left && r.url_edit.right <= r.shield_pill.left);
     }
+
+    // 232. v3.5.4: ShouldHoverWakeTab only wakes soft-suspended, non-discarded, inactive web tabs
+    {
+        assert(ShouldHoverWakeTab(true, false, false, false));
+        assert(!ShouldHoverWakeTab(false, false, false, false));
+        assert(!ShouldHoverWakeTab(true, true, false, false));
+        assert(!ShouldHoverWakeTab(true, false, true, false));
+        assert(!ShouldHoverWakeTab(true, false, false, true));
+    }
+
+    // 233. v3.5.4: ShouldSkipRectUpdate eliminates redundant put_Bounds and MoveWindow calls
+    {
+        assert(!ShouldSkipRectUpdate(0, 0, 100, 100, 0, 0, 100, 100, false));
+        assert(ShouldSkipRectUpdate(10, 20, 800, 600, 10, 20, 800, 600, true));
+        assert(!ShouldSkipRectUpdate(10, 20, 800, 600, 10, 20, 801, 600, true));
+        assert(!ShouldSkipRectUpdate(10, 20, 800, 600, 11, 20, 800, 600, true));
+    }
+
+    // 234. v3.5.4: ShouldSkipVisibilityUpdate skips unchanged COM put_IsVisible transitions
+    {
+        assert(!ShouldSkipVisibilityUpdate(-1, true));
+        assert(!ShouldSkipVisibilityUpdate(-1, false));
+        assert(ShouldSkipVisibilityUpdate(1, true));
+        assert(ShouldSkipVisibilityUpdate(0, false));
+        assert(!ShouldSkipVisibilityUpdate(1, false));
+        assert(!ShouldSkipVisibilityUpdate(0, true));
+    }
+
+    // 235. v3.5.4: ChromeLayoutResult nav_bar_y/h feed ComputeLoadingBarDirtyRect cleanly without full relayout
+    {
+        ChromeLayoutInput li;
+        li.width = 1920; li.height = 1080; li.scale = 1.25f;
+        const auto lay = ComputeChromeLayout(li);
+        const auto dr = ComputeLoadingBarDirtyRect(li.width, lay.nav_bar_y, lay.nav_bar_h, li.scale);
+        assert(!dr.Empty() && dr.left == 0 && dr.right == 1920);
+        assert(dr.bottom == lay.nav_bar_y + lay.nav_bar_h + 1);
+    }
+
+    // 236. v3.5.4: ComputeChromeLayout produces stable non-overlapping URL/Nav rects across normal, compact, and vertical modes
+    {
+        for (bool vert : {false, true}) {
+            for (bool comp : {false, true}) {
+                ChromeLayoutInput li;
+                li.width = 1280; li.height = 800; li.scale = 1.0f;
+                li.vertical_tabs_enabled = vert;
+                li.compact_mode = comp;
+                const auto r = ComputeChromeLayout(li);
+                assert(r.nav_group_pill.Width() > 100.0f);
+                assert(r.nav_group_pill.right < r.url_pill.left);
+                assert(r.url_pill.Width() > 200.0f);
+            }
+        }
+    }
 }

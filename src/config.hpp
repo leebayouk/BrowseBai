@@ -1,5 +1,5 @@
 #pragma once
-// bb-internal-rev: 353-leebayouk
+// bb-internal-rev: 354-leebayouk
 
 #include <cstdint>
 #include <filesystem>
@@ -77,6 +77,7 @@ struct AppConfig {
     std::vector<std::wstring> saved_extension_folders;
     std::vector<QuickLinkItem> quick_links;
     std::vector<BookmarkItem> bookmarks;
+    uint64_t bookmarks_gen = 1;
     std::vector<HistoryItem> history;
     std::vector<SavedDownloadItem> saved_downloads;
     std::vector<std::wstring> session_tabs;

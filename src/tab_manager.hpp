@@ -10,6 +10,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -112,6 +113,9 @@ struct BrowserTab {
     bool dark_css_injected = false;
     bool cosmetic_css_injected = false;
     bool snapshot_dirty = false;
+    RECT last_bounds{};
+    bool has_last_bounds = false;
+    int last_visible = -1;
     bool is_pinned = false;
     bool is_private = false;
     bool contains_fullscreen = false;
@@ -254,7 +258,8 @@ public:
     void DestroyPooledFlyout();
     bool IsExtensionPopupOpenFor(const std::wstring& ext_id) const;
     bool WasPopupClosedRecentlyFor(const std::wstring& popup_id, uint64_t within_ms = 260) const;
-    std::wstring ActiveExtensionPopupId() const { return (m_extPopupHwnd && IsWindowVisible(m_extPopupHwnd)) ? m_extPopupId : L""; }
+    std::wstring_view ActiveExtensionPopupId() const { return (m_extPopupHwnd && IsWindowVisible(m_extPopupHwnd)) ? std::wstring_view(m_extPopupId) : std::wstring_view{}; }
+    bool PreResumeTabById(int tab_id);
 
     // Zoom
     void AdjustZoom(double delta);
@@ -396,6 +401,9 @@ private:
     std::vector<std::function<void()>> m_onExtensionsReady;
     bool m_historyDirty = false;
     bool m_applyingZoom = false;
+    mutable std::wstring m_bmCacheUrl;
+    mutable uint64_t m_bmCacheGen = 0;
+    mutable bool m_bmCacheResult = false;
     std::shared_ptr<std::atomic<bool>> m_alive;
     std::function<void(bool)> m_onStateChanged;
     std::function<void(bool)> m_onFullscreenChanged;

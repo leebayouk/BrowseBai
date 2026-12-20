@@ -163,7 +163,7 @@ bool ChromeRenderer::NeedsStartWallpaperDecode(const std::wstring& path) const {
     return true;
 }
 
-ID2D1Bitmap* ChromeRenderer::GetOrLoadStartWallpaper(const std::wstring& path) {
+ID2D1Bitmap* ChromeRenderer::GetOrLoadStartWallpaper(std::wstring_view path) {
     if (path.empty()) {
         m_startWallpaperBitmap.Reset();
         m_loadedWallpaperPath.clear();
@@ -174,7 +174,7 @@ ID2D1Bitmap* ChromeRenderer::GetOrLoadStartWallpaper(const std::wstring& path) {
     }
     if (path != m_loadedWallpaperPath) {
         m_startWallpaperBitmap.Reset();
-        m_loadedWallpaperPath = path;
+        m_loadedWallpaperPath.assign(path);
         m_wallpaperAttempted = false;
     }
     if (m_startWallpaperBitmap) return m_startWallpaperBitmap.Get();

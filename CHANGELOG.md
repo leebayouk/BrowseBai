@@ -2,6 +2,20 @@
 
 All notable changes to BrowseBai are documented here.
 
+## v3.5.4
+- GPU & Direct2D geometry optimizations:
+  - Cached the Option 3 connected active tab fill and open shoulder/flare rim `ID2D1PathGeometry` (`EnsureActiveTabGeometry()`) keyed by quarter-pixel dimensions, eliminating per-frame `CreatePathGeometry` and tessellation while adding a crisp 1px edge highlight along the rounded shoulders and concave flares with zero bottom seam.
+  - Pre-built the New Tab 4-point sparkle icon (`m_sparkleGeom`) in `BuildCachedGeometries()`, replacing 8 `DrawLine` calls per paint with a single `DrawGeometry`.
+- Zero-allocation frame state & layout pass:
+  - Converted all 12 read-only text fields in `ChromeRenderState` (and `TabManager::ActiveExtensionPopupId()`, `GetOrCreateTextLayout()`, `MeasureTextWidth()`, `GetOrLoadStartWallpaper()`) to `std::wstring_view` / `std::string_view`, removing per-frame heap copies during paints, animations, and drags.
+  - Reused a single `BuildRenderState()` inside `LayoutControls()`, cached `m_cachedNavBarY` / `m_cachedNavBarH` so 60-144Hz `InvalidateLoadingProgressBar()` ticks run with zero layout recomputation, and added O(1) active-tab bookmark caching backed by `AppConfig::bookmarks_gen`.
+- WebView2 COM/IPC & Win32 churn reduction:
+  - Cached `last_bounds` and `last_visible` on `BrowserTab` (`ShouldSkipRectUpdate`, `ShouldSkipVisibilityUpdate`) so `LayoutVisibleControllers()` skips unchanged cross-process `put_Bounds()` and `put_IsVisible()` calls, and cached `m_lastUrlEditRect` / `m_lastVertFilterRect` to skip redundant `MoveWindow()` repaints.
+  - Disabled unused desktop swipe navigation overhead via `ICoreWebView2Settings6::put_IsSwipeNavigationEnabled(FALSE)`.
+- UX polish:
+  - Added 150ms hover-to-wake (`kHoverWakeTimerId` + `TabManager::PreResumeTabById()`) for soft-suspended `[zZ]` tabs so clicking into sleeping background tabs feels instant.
+- Expanded pure-logic C++20 unit tests to 232 suites.
+
 ## v3.5.3
 - Implemented **Option 3 (Connected Tab + Grouped Nav Capsule)** top chrome redesign:
   - Connected rounded-shoulder active tab (`ID2D1PathGeometry` with smooth concave base flares) merging seamlessly into the unified `0x161F2E` slate navigation bar, with flat borderless inactive tabs on the `0x0C111C` tab strip and a crisp accent sparkle icon on New Tab.

@@ -42,6 +42,8 @@ void TabManager::CheckIdleSuspension() {
             tab->controller->Close();
             tab->controller.Reset();
             tab->webview.Reset();
+            tab->has_last_bounds = false;
+            tab->last_visible = -1;
             tab->is_suspended = true;
             tab->is_discarded = true;
             tab->dark_css_injected = false;
@@ -145,6 +147,8 @@ size_t TabManager::DiscardAllBackgroundTabs() {
         tab->controller->Close();
         tab->controller.Reset();
         tab->webview.Reset();
+        tab->has_last_bounds = false;
+        tab->last_visible = -1;
         tab->is_suspended = true;
         tab->is_discarded = true;
         tab->dark_css_injected = false;
@@ -595,6 +599,8 @@ std::unique_ptr<BrowserTab> TabManager::DetachTab(int index) {
     UnregisterTabTokens(*tab);
     if (tab->controller) {
         tab->controller->put_IsVisible(FALSE);
+        tab->has_last_bounds = false;
+        tab->last_visible = -1;
     }
     std::erase(m_mruTabIds, old_id);
     m_tabsById.erase(old_id);
@@ -612,6 +618,7 @@ int TabManager::AdoptTab(std::unique_ptr<BrowserTab> tab, int insert_index) {
     if (!tab) return -1;
     if (auto* prev = ActiveTab(); prev && prev->controller && prev->id != m_splitTabId) {
         prev->controller->put_IsVisible(FALSE);
+        prev->last_visible = 0;
     }
     tab->id = m_nextTabId++;
     tab->parent_tab_id = -1;
@@ -632,6 +639,7 @@ int TabManager::AdoptTab(std::unique_ptr<BrowserTab> tab, int insert_index) {
         live_ctrl->put_ParentWindow(m_hwnd);
         ConfigureAttachedController(new_id, live_ctrl.Get(), true);
         live_ctrl->put_IsVisible(TRUE);
+        m_tabs[static_cast<size_t>(idx)]->last_visible = 1;
         LayoutVisibleControllers();
     } else if (!m_tabs[static_cast<size_t>(idx)]->is_native_start) {
         if (m_envReady) AttachWebViewToTab(new_id);
@@ -777,6 +785,24 @@ std::vector<MruTabEntry> TabManager::BuildMruTabList() const {
     }
     for (int i = 0; i < static_cast<int>(m_tabs.size()); ++i) push_idx(i);
     return out;
+}
+
+
+bool TabManager::PreResumeTabById(int tab_id) {
+    BrowserTab* t = FindTabById(tab_id);
+    if (!t || !t->webview) return false;
+    const bool is_active = (ActiveTab() == t) || (m_splitTabId != -1 && t->id == m_splitTabId);
+    if (!ShouldHoverWakeTab(t->is_suspended, t->is_discarded, is_active, t->is_native_start)) {
+        return false;
+    }
+    ComPtr<ICoreWebView2_3> wv3;
+    if (SUCCEEDED(t->webview.As(&wv3)) && wv3 && SUCCEEDED(wv3->Resume())) {
+        t->is_suspended = false;
+        t->last_active_ms = GetTickCount64();
+        NotifyChanged(false);
+        return true;
+    }
+    return false;
 }
 
 } // namespace browsebai

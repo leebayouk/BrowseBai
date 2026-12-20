@@ -13,6 +13,7 @@
 #include <list>
 #include <string>
 #include <string_view>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -141,7 +142,7 @@ struct ChromeRenderState {
     float nav_progress = 0.0f;
     float nav_progress_alpha = 0.0f;
     float nav_progress_shimmer = 0.0f;
-    std::wstring active_ext_popup_id;
+    std::wstring_view active_ext_popup_id;
     bool app_menu_open = false;
     UrlSecurityKind url_security = UrlSecurityKind::Internal;
     bool shield_enabled = true;
@@ -164,25 +165,25 @@ struct ChromeRenderState {
     bool sidebar_collapsed = false;
     bool compact_mode = false;
     int sidebar_width_override = -1;
-    std::wstring vert_tab_filter;
+    std::wstring_view vert_tab_filter;
     bool vert_filter_focused = false;
-    std::wstring start_wallpaper_path;
+    std::wstring_view start_wallpaper_path;
     int start_grid_cols = 4;
-    std::string start_wallpaper_dim = "medium";
-    std::string start_bg_preset = "slate";
-    std::wstring search_engine_name;
+    std::string_view start_wallpaper_dim = "medium";
+    std::string_view start_bg_preset = "slate";
+    std::wstring_view search_engine_name;
     const std::vector<QuickLinkItem>* quick_links = nullptr;
     const std::vector<QuickLinkIconBadge>* quick_link_icons = nullptr;
     const std::vector<QuickLinkIconBadge>* bookmark_icons = nullptr;
-    std::wstring update_tag;
-    std::wstring update_stage_text;
-    std::wstring update_error_text;
-    std::wstring perm_prompt_text;
-    std::wstring hover_url;
+    std::wstring_view update_tag;
+    std::wstring_view update_stage_text;
+    std::wstring_view update_error_text;
+    std::wstring_view perm_prompt_text;
+    std::wstring_view hover_url;
     HitRegion hover{};
     HitKind pressed_kind = HitKind::None;
     int pressed_index = -1;
-    std::wstring active_url_text;
+    std::wstring_view active_url_text;
     const TabManager* tabs = nullptr;
     const std::vector<DetectedExtension>* detected_extensions = nullptr;
     const std::vector<PinnedExtBadge>* pinned_extensions = nullptr;
@@ -249,15 +250,16 @@ private:
     void DrawTopChrome(const ChromeRenderState& state, const ChromeLayoutResult& lay, int w, int top_h);
     void DrawLeftSidebar(const ChromeRenderState& state, int left_w, int rail_top_y, int rail_h);
     void DrawStartPage(const ChromeRenderState& state, int left_w, int top_h, int start_w, int start_h);
-    IDWriteTextLayout* GetOrCreateTextLayout(const std::wstring& text, IDWriteTextFormat* fmt, float max_w, float max_h);
-    float MeasureTextWidth(const std::wstring& text, IDWriteTextFormat* fmt, float max_w, float max_h);
+    IDWriteTextLayout* GetOrCreateTextLayout(std::wstring_view text, IDWriteTextFormat* fmt, float max_w, float max_h);
+    float MeasureTextWidth(std::wstring_view text, IDWriteTextFormat* fmt, float max_w, float max_h);
     void DrawSecurityIcon(UrlSecurityKind sec, const D2D1_RECT_F& r);
     void DrawShieldBadge(const D2D1_RECT_F& r, bool enabled, bool hovered);
     ID2D1Bitmap* GetOrUploadFavicon(int tab_id, const TabFavicon& fav);
     ID2D1Bitmap* GetOrUploadExtIcon(const PinnedExtBadge& badge);
     ID2D1Bitmap* GetOrUploadQuickLinkIcon(const QuickLinkIconBadge& badge);
     ID2D1Bitmap* GetOrLoadBrandLogo();
-    ID2D1Bitmap* GetOrLoadStartWallpaper(const std::wstring& path);
+    ID2D1Bitmap* GetOrLoadStartWallpaper(std::wstring_view path);
+    bool EnsureActiveTabGeometry(float w, float h, float rad, float flare);
 
     ChromeLayoutMetrics m_metrics{};
     OffscreenStrip m_topStrip;
@@ -293,6 +295,13 @@ private:
     Microsoft::WRL::ComPtr<ID2D1PathGeometry> m_speakerArc2;
     Microsoft::WRL::ComPtr<ID2D1PathGeometry> m_reloadArc;
     Microsoft::WRL::ComPtr<ID2D1PathGeometry> m_bookmarkGeom;
+    Microsoft::WRL::ComPtr<ID2D1PathGeometry> m_sparkleGeom;
+    Microsoft::WRL::ComPtr<ID2D1PathGeometry> m_activeTabFillGeo;
+    Microsoft::WRL::ComPtr<ID2D1PathGeometry> m_activeTabRimGeo;
+    int m_activeTabKeyW = 0;
+    int m_activeTabKeyH = 0;
+    int m_activeTabKeyRad = 0;
+    int m_activeTabKeyFlare = -1;
     Microsoft::WRL::ComPtr<ID2D1StrokeStyle> m_roundStroke;
 
     // Cached brushes
