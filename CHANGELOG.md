@@ -2,6 +2,13 @@
 
 All notable changes to BrowseBai are documented here.
 
+## v3.5.3
+- Implemented **Option 3 (Connected Tab + Grouped Nav Capsule)** top chrome redesign:
+  - Connected rounded-shoulder active tab (`ID2D1PathGeometry` with smooth concave base flares) merging seamlessly into the unified `0x161F2E` slate navigation bar, with flat borderless inactive tabs on the `0x0C111C` tab strip and a crisp accent sparkle icon on New Tab.
+  - Grouped the four navigation buttons (`Back`, `Forward`, `Reload`, `Home`) inside a recessed rounded pill capsule (`nav_group_pill`) with uniform thin-stroke (`1.35px`) minimalist icons and soft pill hover highlights.
+  - Updated the address bar to a deep recessed full-pill (`0x0F1623`) with a subtle accent-tinted border and matched the native `EDIT` control background (`RGB(15, 22, 35)`) for seamless focus transitions.
+- Expanded pure-logic C++20 unit tests to 227 suites.
+
 ## v3.5.2
 - Fixed the App Menu **Bookmarks** quick-action tile text wrapping onto two lines (`Bookmark` / `s`) and colliding with the star icon: widened `AppMenuPopup` to `284px`, increased tile height to `46px` via `ComputeAppMenuQuickTileMetrics()`, set `m_tileFmt` to `10.5px` with `DWRITE_WORD_WRAPPING_NO_WRAP` and clipping, and enforced `NO_WRAP` on every remaining DirectWrite format in `app_menu.cpp` and `chrome_renderer.cpp`.
 - Deep resource & memory optimizations (RAM, GPU VRAM, GDI handles, and background CPU):

@@ -81,6 +81,7 @@ struct ChromeLayoutResult {
     bool has_overflow_ext = false;
     float toolbar_divider_x = 0.0f;
 
+    LayoutRect nav_group_pill{};
     LayoutRect url_pill{};
     LayoutRect url_edit{};
     LayoutRect bookmark_btn{};

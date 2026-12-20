@@ -433,7 +433,7 @@ void ChromeRenderer::RebuildHitRegions(const ChromeRenderState& state) {
                     m_tabAnimX[tab->id] = x;
                 }
             }
-            D2D1_RECT_F tr = D2D1::RectF(draw_x, 4.0f * s, draw_x + tw - 4.0f * s, tab_h - 3.0f * s);
+            D2D1_RECT_F tr = D2D1::RectF(draw_x, 4.0f * s, draw_x + tw - 4.0f * s, tab_h);
             const float tab_cy = (tr.top + tr.bottom) * 0.5f;
             if (tr.right > strip_left && tr.left < strip_right_limit) {
                 D2D1_RECT_F clipped_tr = tr;
@@ -476,11 +476,13 @@ void ChromeRenderer::RebuildHitRegions(const ChromeRenderState& state) {
     const float ny2 = ny1 + btn_h;
     const float bw30 = 30.0f * s;
     const float bgap = 4.0f * s;
-    float lx = 8.0f * s;
-    m_hits.push_back({HitKind::Back, -1, D2D1::RectF(lx, ny1, lx + bw30, ny2)}); lx += bw30 + bgap;
-    m_hits.push_back({HitKind::Forward, -1, D2D1::RectF(lx, ny1, lx + bw30, ny2)}); lx += bw30 + bgap;
-    m_hits.push_back({HitKind::Reload, -1, D2D1::RectF(lx, ny1, lx + bw30, ny2)}); lx += bw30 + bgap;
-    m_hits.push_back({HitKind::Home, -1, D2D1::RectF(lx, ny1, lx + bw30, ny2)});
+    const float ng_top = lay.nav_group_pill.top + 1.0f * s;
+    const float ng_bot = lay.nav_group_pill.bottom - 1.0f * s;
+    float lx = lay.nav_group_pill.left + 3.0f * s;
+    m_hits.push_back({HitKind::Back, -1, D2D1::RectF(lx, ng_top, lx + bw30, ng_bot)}); lx += bw30 + bgap;
+    m_hits.push_back({HitKind::Forward, -1, D2D1::RectF(lx, ng_top, lx + bw30, ng_bot)}); lx += bw30 + bgap;
+    m_hits.push_back({HitKind::Reload, -1, D2D1::RectF(lx, ng_top, lx + bw30, ng_bot)}); lx += bw30 + bgap;
+    m_hits.push_back({HitKind::Home, -1, D2D1::RectF(lx, ng_top, lx + bw30, ng_bot)});
 
     m_hits.push_back({HitKind::ShieldToggle, -1, D2D1::RectF(lay.shield_pill.left, lay.shield_pill.top, lay.shield_pill.right, lay.shield_pill.bottom)});
     m_hits.push_back({HitKind::UrlBar, -1, D2D1::RectF(lay.url_pill.left + 2.0f * s, lay.url_pill.top, std::max<float>(lay.url_pill.left + 24.0f * s, lay.shield_pill.left - 2.0f * s), lay.url_pill.bottom)});

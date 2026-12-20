@@ -114,7 +114,9 @@ ChromeLayoutResult ComputeChromeLayout(const ChromeLayoutInput& in) {
     const float gap = 4.0f * s;
     const float btn_w = 30.0f * s;
     const float win_btn_w = static_cast<float>(ScaleLayoutPx(42, s));
-    const float nav_left = pad + (btn_w + gap) * 4.0f + 4.0f * s;
+    const float nav_group_l = pad;
+    const float nav_group_r = nav_group_l + btn_w * 4.0f + gap * 3.0f + 6.0f * s;
+    const float nav_left = nav_group_r + 8.0f * s;
 
     // Right toolbar: [Window controls if vertical_tabs] + [Menu, Extensions, Downloads] + [Pinned/Overflow] + [Divider] + [Bookmark, Media?, Zoom?]
     float right_cursor = static_cast<float>(w) - pad;
@@ -153,6 +155,7 @@ ChromeLayoutResult ComputeChromeLayout(const ChromeLayoutInput& in) {
     const float pill_pad = (in.compact_mode ? 4.0f : 5.0f) * s;
     const float pill_top = static_cast<float>(r.nav_bar_y) + pill_pad;
     const float pill_bot = static_cast<float>(r.nav_bar_y + r.nav_bar_h) - pill_pad;
+    r.nav_group_pill = {nav_group_l, pill_top, nav_group_r, pill_bot};
     r.url_pill = {nav_left, pill_top, pill_right, pill_bot};
 
     const float inner_pad_y = 2.0f * s;

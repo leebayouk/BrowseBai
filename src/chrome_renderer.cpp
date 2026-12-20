@@ -464,9 +464,9 @@ bool ChromeRenderer::EnsureRenderTarget(int w, int h) {
                 coll.Get(), out_br.GetAddressOf());
         }
     };
-    make_fade_brush(0x263348u, m_brFadeActive);
-    make_fade_brush(0x233046u, m_brFadeHover);
-    make_fade_brush(0x182131u, m_brFadeIdle);
+    make_fade_brush(0x161F2Eu, m_brFadeActive);
+    make_fade_brush(0x182233u, m_brFadeHover);
+    make_fade_brush(0x0C111Cu, m_brFadeIdle);
     return true;
 }
 

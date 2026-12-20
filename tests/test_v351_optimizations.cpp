@@ -1,4 +1,5 @@
 #include "test_suites.hpp"
+#include "chrome_layout.hpp"
 #include "core_extensions.hpp"
 #include "core_logic.hpp"
 #include "core_ui_math.hpp"
@@ -139,5 +140,29 @@ void RunV351OptimizationSuites() {
         const size_t n = ExtractAsciiHostFromWide(L"HTTPS://TRACKER.ADSERVICE.GOOGLE.COM.:443/collect?v=2", buf, sizeof(buf));
         assert(std::string_view(buf, n) == "tracker.adservice.google.com");
         assert(IsBlockedAdOrTrackerHost(std::string_view(buf, n), "example.org"));
+    }
+
+    // 230. v3.5.3: Option 3 nav_group_pill wraps 4 nav buttons cleanly without overlapping url_pill across DPI scales
+    {
+        for (float sc : {1.0f, 1.25f, 1.5f}) {
+            ChromeLayoutInput li;
+            li.width = 1440; li.height = 900; li.scale = sc;
+            const auto r = ComputeChromeLayout(li);
+            assert(r.nav_group_pill.Width() >= 130.0f * sc);
+            assert(r.nav_group_pill.top == r.url_pill.top && r.nav_group_pill.bottom == r.url_pill.bottom);
+            assert(r.nav_group_pill.right < r.url_pill.left);
+            assert((r.url_pill.left - r.nav_group_pill.right) >= 7.5f * sc);
+        }
+    }
+
+    // 231. v3.5.3: Option 3 nav_group_pill and url_pill stay non-overlapping in compact + narrow vertical tabs mode
+    {
+        ChromeLayoutInput li;
+        li.width = 640; li.height = 600; li.scale = 1.0f;
+        li.vertical_tabs_enabled = true;
+        li.compact_mode = true;
+        const auto r = ComputeChromeLayout(li);
+        assert(r.nav_group_pill.right < r.url_pill.left);
+        assert(r.url_edit.left >= r.url_pill.left && r.url_edit.right <= r.shield_pill.left);
     }
 }
