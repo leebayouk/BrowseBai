@@ -319,7 +319,7 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
       << "<div class='row set-row'><div><div class='row-title'>Restore Open Tabs on Startup</div><div class='row-desc'>Reopen your previous tabs automatically</div></div><label class='switch'><input id='chk-restore' type='checkbox' onchange=\"send('toggle_restore',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
       << "</section>"
       << "<section class='card'><h2>Browser Defaults</h2>"
-      << "<div class='row set-row'><div><div class='row-title'>Default Windows Browser</div><div class='row-desc'>Register BrowseBai for HTTP/HTTPS links</div></div><button class='btn primary' onclick=\"send('set_default_browser')\">Set as Default</button></div>"
+      << "<div class='row set-row'><div><div class='row-title'>Default Windows Browser <span id='def-br-badge' class='badge muted'>Not Set</span></div><div class='row-desc' id='def-br-desc'>Register BrowseBai for HTTP/HTTPS links and .html/.pdf files (per-user, no admin required)</div></div><div class='actions'><button id='btn-unreg-default' class='btn danger' style='display:none' onclick=\"send('unregister_default_browser')\">Unregister</button><button id='btn-set-default' class='btn primary' onclick=\"send('set_default_browser')\">Set as Default</button></div></div>"
       << "<div class='row set-row'><div><div class='row-title'>Auto-Detect Extensions on Startup</div><div class='row-desc'>Scan local Chrome, Edge, and Brave extension folders</div></div><label class='switch'><input id='chk-autodetect' type='checkbox' onchange=\"send('toggle_autodetect',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
       << "<div class='row set-row'><div><div class='row-title'>Backup &amp; Restore Settings</div><div class='row-desc'>Export or import bookmarks, Quick Links, blocklists, zooms, and preferences</div></div><div class='actions'><button class='btn' onclick=\"send('export_backup')\">Export Backup</button><button class='btn primary' onclick=\"send('import_backup')\">Import Backup</button></div></div>"
       << "</section></div>"
@@ -522,6 +522,16 @@ function render(){
   const ieEl=document.getElementById('inp-idm-exts'); if(ieEl && document.activeElement!==ieEl) ieEl.value=STATE.idm_extensions||'';
   const dzEl=document.getElementById('def-zoom-pills'); if(dzEl) dzEl.innerHTML=ZOOM_OPTS.map(p=>`<button class="pill ${(STATE.default_zoom_pct||100)===p?'active':''}" onclick="send('set_default_zoom','${p}')">${p}%</button>`).join('');
   const szEl=document.getElementById('site-zoom-list'); if(szEl){const sz=STATE.site_zooms||[]; szEl.innerHTML=sz.length?sz.map(z=>`<div class='row' style='padding:5px 0'><div><div class='row-title'>${esc(z.host)}</div><div class='row-desc'>Saved at ${z.pct}%</div></div><button class='btn' onclick="send('clear_site_zoom','${escJsAttr(z.host)}')">Reset</button></div>`).join(''):`<div class='row-desc'>No custom per-site zoom overrides saved yet.</div>`;}
+  const dbBadge=document.getElementById('def-br-badge');
+  const dbDesc=document.getElementById('def-br-desc');
+  const dbBtn=document.getElementById('btn-set-default');
+  const dbUnreg=document.getElementById('btn-unreg-default');
+  if(dbBadge){
+    if(STATE.is_default_browser){dbBadge.textContent='Default';dbBadge.className='badge ok';if(dbDesc)dbDesc.textContent='BrowseBai is your active Windows default browser for HTTP/HTTPS links.';if(dbBtn)dbBtn.textContent='Open Default Apps';}
+    else if(STATE.default_browser_registered){dbBadge.textContent='Registered';dbBadge.className='badge';if(dbDesc)dbDesc.textContent='Registered with Windows for HTTP/HTTPS and .html/.pdf. Pick BrowseBai in Windows Default Apps.';if(dbBtn)dbBtn.textContent='Open Default Apps';}
+    else{dbBadge.textContent='Not Set';dbBadge.className='badge muted';if(dbDesc)dbDesc.textContent='Register BrowseBai for HTTP/HTTPS links and .html/.pdf files (per-user, no admin required)';if(dbBtn)dbBtn.textContent='Set as Default';}
+  }
+  if(dbUnreg) dbUnreg.style.display=STATE.default_browser_registered?'inline-block':'none';
   document.getElementById('chk-autodetect').checked=!!STATE.auto_detect_extensions;
   document.getElementById('chk-autoupd').checked=!!STATE.auto_install_updates;
   document.getElementById('chk-clear-exit').checked=!!STATE.clear_on_exit;
@@ -898,7 +908,10 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
     j.append(",\"active_host\":"); append_str(snap.active_host);
     j.append(",\"active_site_shield_enabled\":"); append_bool(snap.active_site_shield_enabled);
     j.append(",\"active_site_dark_mode\":"); append_bool(snap.active_site_dark_mode);
+    j.append(",\"active_site_copy_unlock\":"); append_bool(snap.active_site_copy_unlock);
     j.append(",\"active_site_protected\":"); append_bool(snap.active_site_protected);
+    j.append(",\"default_browser_registered\":"); append_bool(snap.default_browser_registered);
+    j.append(",\"is_default_browser\":"); append_bool(snap.is_default_browser);
     j.append(",\"default_zoom_pct\":"); append_i64(static_cast<int64_t>(std::lround(ClampDefaultZoom(snap.default_zoom) * 100.0)));
     j.append(",\"site_zooms\":[");
     for (size_t i = 0; i < snap.site_zooms.size(); ++i) {
@@ -1152,7 +1165,7 @@ function render(){
       +`<div class='hero'><div class='hero-info'><div class='hero-t'>${esc(host)}</div><div class='hero-u'>${siteOn?'Blocking ads &amp; trackers':'Paused for this site'}</div></div>`
       +`<button class='btn ${siteOn?'dg':'pri'}' onclick="send('toggle_site_shield')">${siteOn?'Pause':'Resume'}</button></div>`
       +`<div class='list'><div class='row'><div class='row-main'><div class='row-t'>Cosmetic Hiding</div></div><button class='btn ${cosOn?'pri':''}' onclick="send('toggle_cosmetic','${cosOn?'0':'1'}')">${cosOn?'On':'Off'}</button></div>`
-      +`<div class='row'><div class='row-main'><div class='row-t'>Native Dark Mode</div></div><button class='btn ${STATE.active_site_dark_mode?'pri':''}' onclick="send('toggle_site_dark')">${STATE.active_site_dark_mode?'On':'Off'}</button></div>`+`<div class='row'><div class='row-main'><div class='row-t'>Keep Awake (RAM Guard)</div><div class='row-sub'>Never sleep or trim this site</div></div><button class='btn ${STATE.active_site_protected?'pri':''}' onclick="send('toggle_site_never_sleep')">${STATE.active_site_protected?'Protected':'Auto'}</button></div>`
+      +`<div class='row'><div class='row-main'><div class='row-t'>Native Dark Mode</div></div><button class='btn ${STATE.active_site_dark_mode?'pri':''}' onclick="send('toggle_site_dark')">${STATE.active_site_dark_mode?'On':'Off'}</button></div>`+`<div class='row'><div class='row-main'><div class='row-t'>Copy &amp; Paste Unlock</div><div class='row-sub'>Bypass right-click, select &amp; paste blocks</div></div><button class='btn ${STATE.active_site_copy_unlock?'pri':''}' onclick="send('toggle_site_copy_unlock')">${STATE.active_site_copy_unlock?'Unlocked':'Off'}</button></div>`+`<div class='row'><div class='row-main'><div class='row-t'>Keep Awake (RAM Guard)</div><div class='row-sub'>Never sleep or trim this site</div></div><button class='btn ${STATE.active_site_protected?'pri':''}' onclick="send('toggle_site_never_sleep')">${STATE.active_site_protected?'Protected':'Auto'}</button></div>`
       +(STATE.active_blocked_domains||[]).slice(0,6).map(d=>`<div class='row'><div class='row-main'><div class='row-t'>${esc(d)}</div></div><button class='btn' onclick="send('add_custom_block','${escJsAttr(d)}')">Block</button></div>`).join('')
       +`</div><div class='ft'><button class='ft-link' onclick="send('clear_site_data')">Clear Site Data &amp; Reload</button>`
       +`<button class='ft-link' onclick="send('open_internal','browsebai://settings')">Settings &rarr;</button></div>`;

@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <fstream>
 
 using Microsoft::WRL::Callback;
@@ -221,12 +222,20 @@ std::string TabHostUtf8(const BrowserTab& tab) {
 TabManager::TabManager(HWND parent_hwnd, AppConfig& config)
     : m_hwnd(parent_hwnd),
       m_config(config),
-      m_alive(std::make_shared<std::atomic<bool>>(true)) {}
+      m_alive(std::make_shared<std::atomic<bool>>(true)) {
+    const uint64_t seed = GetTickCount64() ^
+        (static_cast<uint64_t>(GetCurrentProcessId()) << 17) ^
+        reinterpret_cast<uintptr_t>(this);
+    char nbuf[24]{};
+    std::snprintf(nbuf, sizeof(nbuf), "%016llx", static_cast<unsigned long long>(seed));
+    m_previewNonce = nbuf;
+}
 
 TabManager::~TabManager() {
     if (m_alive) {
         m_alive->store(false, std::memory_order_release);
     }
+    CloseLinkPreviewModal();
     DestroyPooledFlyout();
     EvictStalePooledController(true);
     for (auto& dl : m_downloads) {
@@ -557,6 +566,7 @@ void TabManager::CloseTab(int index) {
     }
     RecycleOrCloseController(*m_tabs[index]);
     std::erase(m_mruTabIds, closed_id);
+    m_tabsById.erase(closed_id);
     m_tabs.erase(m_tabs.begin() + index);
     if (m_onTabClosed) m_onTabClosed(closed_id);
     if (was_fs && m_onFullscreenChanged) {

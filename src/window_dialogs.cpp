@@ -1,6 +1,9 @@
 #include "window_dialogs.hpp"
+#include "core_logic.hpp"
+#include "config.hpp"
 #include <shellapi.h>
 #include <shobjidl.h>
+#include <shlobj.h>
 #include <wrl/client.h>
 #include <cstring>
 #include <string>
@@ -9,37 +12,114 @@ using Microsoft::WRL::ComPtr;
 
 namespace browsebai {
 
-void RegisterDefaultBrowserUser() {
+DefaultBrowserStatus QueryDefaultBrowserStatus() {
+    DefaultBrowserStatus st{};
+    auto read_hkcu_str = [](const wchar_t* subkey, const wchar_t* val_name) -> std::wstring {
+        wchar_t buf[512]{};
+        DWORD cb = sizeof(buf);
+        DWORD type = 0;
+        if (RegGetValueW(HKEY_CURRENT_USER, subkey, val_name, RRF_RT_REG_SZ, &type, buf, &cb) == ERROR_SUCCESS) {
+            return std::wstring(buf);
+        }
+        return {};
+    };
+
+    const std::wstring reg_app = read_hkcu_str(L"Software\\RegisteredApplications", L"BrowseBai");
+    st.registered = !reg_app.empty();
+
+    const std::wstring https_prog = read_hkcu_str(
+        L"Software\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\https\\UserChoice", L"ProgId");
+    const std::wstring http_prog = read_hkcu_str(
+        L"Software\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\http\\UserChoice", L"ProgId");
+    st.is_default_https = IsBrowseBaiDefaultProgId(WideToUtf8(https_prog));
+    st.is_default_http = IsBrowseBaiDefaultProgId(WideToUtf8(http_prog));
+    return st;
+}
+
+bool RegisterDefaultBrowserUser(bool open_settings) {
     wchar_t exe_buf[MAX_PATH]{};
-    if (GetModuleFileNameW(nullptr, exe_buf, MAX_PATH) == 0) return;
+    const DWORD len = GetModuleFileNameW(nullptr, exe_buf, MAX_PATH);
+    if (len == 0 || len >= MAX_PATH) return false;
     const std::wstring exe(exe_buf);
     const std::wstring open_cmd = L"\"" + exe + L"\" \"%1\"";
+    const std::wstring launch_cmd = L"\"" + exe + L"\"";
     const std::wstring icon_val = exe + L",0";
 
-    auto set_reg_str = [](const wchar_t* subkey, const wchar_t* val_name, const std::wstring& val) {
+    bool all_ok = true;
+    auto set_reg_str = [&all_ok](const wchar_t* subkey, const wchar_t* val_name, const std::wstring& val) {
         HKEY hk = nullptr;
         if (RegCreateKeyExW(HKEY_CURRENT_USER, subkey, 0, nullptr, 0, KEY_WRITE, nullptr, &hk, nullptr) == ERROR_SUCCESS) {
-            RegSetValueExW(hk, val_name, 0, REG_SZ,
-                           reinterpret_cast<const BYTE*>(val.c_str()),
-                           static_cast<DWORD>((val.size() + 1) * sizeof(wchar_t)));
+            const LONG rc = RegSetValueExW(hk, val_name, 0, REG_SZ,
+                                           reinterpret_cast<const BYTE*>(val.c_str()),
+                                           static_cast<DWORD>((val.size() + 1) * sizeof(wchar_t)));
+            if (rc != ERROR_SUCCESS) all_ok = false;
             RegCloseKey(hk);
+        } else {
+            all_ok = false;
         }
     };
 
-    set_reg_str(L"Software\\Classes\\BrowseBaiURL", nullptr, L"BrowseBai HTML Document");
+    // URL ProgID (http / https)
+    set_reg_str(L"Software\\Classes\\BrowseBaiURL", nullptr, L"BrowseBai URL");
+    set_reg_str(L"Software\\Classes\\BrowseBaiURL", L"URL Protocol", L"");
     set_reg_str(L"Software\\Classes\\BrowseBaiURL\\DefaultIcon", nullptr, icon_val);
     set_reg_str(L"Software\\Classes\\BrowseBaiURL\\shell\\open\\command", nullptr, open_cmd);
 
+    // HTML / Web Document ProgID
+    set_reg_str(L"Software\\Classes\\BrowseBaiHTML", nullptr, L"BrowseBai HTML Document");
+    set_reg_str(L"Software\\Classes\\BrowseBaiHTML\\DefaultIcon", nullptr, icon_val);
+    set_reg_str(L"Software\\Classes\\BrowseBaiHTML\\shell\\open\\command", nullptr, open_cmd);
+
+    // PDF Document ProgID
+    set_reg_str(L"Software\\Classes\\BrowseBaiPDF", nullptr, L"BrowseBai PDF Document");
+    set_reg_str(L"Software\\Classes\\BrowseBaiPDF\\DefaultIcon", nullptr, icon_val);
+    set_reg_str(L"Software\\Classes\\BrowseBaiPDF\\shell\\open\\command", nullptr, open_cmd);
+
+    // StartMenuInternet & Capabilities
     set_reg_str(L"Software\\Clients\\StartMenuInternet\\BrowseBai", nullptr, L"BrowseBai");
+    set_reg_str(L"Software\\Clients\\StartMenuInternet\\BrowseBai\\DefaultIcon", nullptr, icon_val);
+    set_reg_str(L"Software\\Clients\\StartMenuInternet\\BrowseBai\\shell\\open\\command", nullptr, launch_cmd);
     set_reg_str(L"Software\\Clients\\StartMenuInternet\\BrowseBai\\Capabilities", L"ApplicationName", L"BrowseBai");
-    set_reg_str(L"Software\\Clients\\StartMenuInternet\\BrowseBai\\Capabilities", L"ApplicationDescription", L"Ultra-Light Windows Browser");
+    set_reg_str(L"Software\\Clients\\StartMenuInternet\\BrowseBai\\Capabilities", L"ApplicationDescription",
+                L"Ultra-light native C++20 Windows browser built with Direct3D 11 and WebView2.");
+    set_reg_str(L"Software\\Clients\\StartMenuInternet\\BrowseBai\\Capabilities", L"ApplicationIcon", icon_val);
     set_reg_str(L"Software\\Clients\\StartMenuInternet\\BrowseBai\\Capabilities\\URLAssociations", L"http", L"BrowseBaiURL");
     set_reg_str(L"Software\\Clients\\StartMenuInternet\\BrowseBai\\Capabilities\\URLAssociations", L"https", L"BrowseBaiURL");
-    set_reg_str(L"Software\\Clients\\StartMenuInternet\\BrowseBai\\DefaultIcon", nullptr, icon_val);
-    set_reg_str(L"Software\\Clients\\StartMenuInternet\\BrowseBai\\shell\\open\\command", nullptr, open_cmd);
+    set_reg_str(L"Software\\Clients\\StartMenuInternet\\BrowseBai\\Capabilities\\FileAssociations", L".htm", L"BrowseBaiHTML");
+    set_reg_str(L"Software\\Clients\\StartMenuInternet\\BrowseBai\\Capabilities\\FileAssociations", L".html", L"BrowseBaiHTML");
+    set_reg_str(L"Software\\Clients\\StartMenuInternet\\BrowseBai\\Capabilities\\FileAssociations", L".shtml", L"BrowseBaiHTML");
+    set_reg_str(L"Software\\Clients\\StartMenuInternet\\BrowseBai\\Capabilities\\FileAssociations", L".xhtml", L"BrowseBaiHTML");
+    set_reg_str(L"Software\\Clients\\StartMenuInternet\\BrowseBai\\Capabilities\\FileAssociations", L".svg", L"BrowseBaiHTML");
+    set_reg_str(L"Software\\Clients\\StartMenuInternet\\BrowseBai\\Capabilities\\FileAssociations", L".webp", L"BrowseBaiHTML");
+    set_reg_str(L"Software\\Clients\\StartMenuInternet\\BrowseBai\\Capabilities\\FileAssociations", L".pdf", L"BrowseBaiPDF");
 
-    set_reg_str(L"Software\\RegisteredApplications", L"BrowseBai", L"Software\\Clients\\StartMenuInternet\\BrowseBai\\Capabilities");
-    ShellExecuteW(nullptr, L"open", L"ms-settings:defaultapps", nullptr, nullptr, SW_SHOWNORMAL);
+    set_reg_str(L"Software\\RegisteredApplications", L"BrowseBai",
+                L"Software\\Clients\\StartMenuInternet\\BrowseBai\\Capabilities");
+
+    SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
+
+    if (open_settings) {
+        const HINSTANCE h = ShellExecuteW(
+            nullptr, L"open", L"ms-settings:defaultapps?registeredAppUser=BrowseBai", nullptr, nullptr, SW_SHOWNORMAL);
+        if (reinterpret_cast<INT_PTR>(h) <= 32) {
+            ShellExecuteW(nullptr, L"open", L"ms-settings:defaultapps", nullptr, nullptr, SW_SHOWNORMAL);
+        }
+    }
+    return all_ok;
+}
+
+bool UnregisterDefaultBrowserUser() {
+    RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\Classes\\BrowseBaiURL");
+    RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\Classes\\BrowseBaiHTML");
+    RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\Classes\\BrowseBaiPDF");
+    RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\Clients\\StartMenuInternet\\BrowseBai");
+    HKEY hk = nullptr;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\RegisteredApplications", 0, KEY_SET_VALUE, &hk) == ERROR_SUCCESS) {
+        RegDeleteValueW(hk, L"BrowseBai");
+        RegCloseKey(hk);
+    }
+    SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
+    return true;
 }
 
 std::filesystem::path BrowseForPath(HWND owner, bool pick_folder) {

@@ -46,6 +46,11 @@ UiPageSnapshot BrowserWindow::BuildSnapshot() const {
     }
     s.total_ram_mb = m_cachedRamMb;
     s.open_windows = GetOpenWindowCount();
+    {
+        const auto dbs = QueryDefaultBrowserStatus();
+        s.default_browser_registered = dbs.registered;
+        s.is_default_browser = dbs.is_default_https || dbs.is_default_http;
+    }
     if (m_tabs) {
         const auto& tabs = m_tabs->Tabs();
         const int ai = m_tabs->ActiveIndex();
@@ -128,6 +133,7 @@ UiPageSnapshot BrowserWindow::BuildSnapshot() const {
         s.active_host = ExtractHost(s.active_url);
         s.active_site_shield_enabled = m_tabs->IsActiveSiteShieldEnabled();
         s.active_site_dark_mode = m_tabs->IsActiveSiteDarkModeEnabled();
+        s.active_site_copy_unlock = m_tabs->IsActiveSiteCopyUnlockEnabled();
         s.active_site_protected = m_tabs->IsActiveSiteProtected();
         s.active_blocked_domains = m_tabs->ActiveTabBlockedDomains();
         s.active_blocked_count = m_tabs->ActiveTabBlockedCount();
@@ -515,6 +521,14 @@ void BrowserWindow::HandleInternalUiAction(const std::string& action, const std:
         m_tabs->PushSnapshotToInternalTabs();
         return;
     }
+    if (action == "toggle_site_copy_unlock") {
+        const bool on = m_tabs->ToggleActiveSiteCopyUnlock();
+        m_sounds.Play(UiSoundKind::Click);
+        ScheduleConfigSave();
+        ShowToast(on ? L"Copy & paste unlocked for this site." : L"Copy & paste unlock disabled for this site.");
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
     if (action == "toggle_site_shield") {
         m_tabs->ToggleActiveSiteShield();
         LayoutControls();
@@ -550,8 +564,20 @@ void BrowserWindow::HandleInternalUiAction(const std::string& action, const std:
         return;
     }
     if (action == "set_default_browser") {
-        RegisterDefaultBrowserUser();
-        m_bannerNotice = L"Registered BrowseBai. Choose BrowseBai in Windows Default Apps.";
+        const bool ok = RegisterDefaultBrowserUser(true);
+        m_sounds.Play(UiSoundKind::Click);
+        m_bannerNotice = ok
+            ? L"Registered BrowseBai for HTTP/HTTPS and .html/.pdf. Select BrowseBai in Windows Default Apps."
+            : L"Could not write per-user browser registration keys.";
+        ShowToast(m_bannerNotice);
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "unregister_default_browser") {
+        UnregisterDefaultBrowserUser();
+        m_sounds.Play(UiSoundKind::Click);
+        m_bannerNotice = L"Removed BrowseBai per-user default browser registration.";
+        ShowToast(m_bannerNotice);
         m_tabs->PushSnapshotToInternalTabs();
         return;
     }

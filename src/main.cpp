@@ -208,7 +208,8 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmd_line, int) {
                 } else if (arg.starts_with(L"--updated-from-pid=")) {
                     updated_from_pid = browsebai::ParseUpdatedFromPidArg(browsebai::WideToUtf8(arg));
                 } else if (startup_url.empty() && !arg.starts_with(L"--")) {
-                    startup_url = arg;
+                    const std::string norm = browsebai::NormalizeShellLaunchTarget(browsebai::WideToUtf8(arg));
+                    startup_url = norm.empty() ? arg : browsebai::Utf8ToWide(norm);
                 }
             }
             LocalFree(argv);

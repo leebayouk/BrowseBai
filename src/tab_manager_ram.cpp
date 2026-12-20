@@ -47,6 +47,7 @@ void TabManager::CheckIdleSuspension() {
             tab->is_suspended = true;
             tab->is_discarded = true;
             tab->dark_css_injected = false;
+            tab->copy_unlock_injected = false;
             tab->cosmetic_css_injected = false;
             tab->blocked_domains.clear();
             tab->blocked_domains.shrink_to_fit();
@@ -116,6 +117,7 @@ void TabManager::ApplyBackgroundEcoQoS(bool enable_eco) {
 void TabManager::SetWindowMinimized(bool minimized) {
     ApplyBackgroundEcoQoS(minimized);
     if (minimized) {
+        CloseLinkPreviewModal();
         DestroyPooledFlyout();
         EvictStalePooledController(true);
     }
@@ -152,6 +154,7 @@ size_t TabManager::DiscardAllBackgroundTabs() {
         tab->is_suspended = true;
         tab->is_discarded = true;
         tab->dark_css_injected = false;
+        tab->copy_unlock_injected = false;
         tab->cosmetic_css_injected = false;
         tab->blocked_domains.clear();
         tab->blocked_domains.shrink_to_fit();
@@ -217,6 +220,79 @@ void TabManager::ToggleActiveSiteDarkMode() {
     }
     if (m_onConfigDirty) m_onConfigDirty();
     ApplySiteDarkMode(*tab);
+}
+
+void TabManager::ApplySiteCopyUnlock(BrowserTab& tab) {
+    if (!tab.webview || tab.is_internal_page || tab.is_native_start) return;
+    bool want_unlock = false;
+    if (!m_config.copy_unlock_sites.empty()) {
+        const std::string host = TabHostUtf8(tab);
+        want_unlock = !host.empty() && m_config.copy_unlock_sites.contains(host);
+    }
+    if (want_unlock) {
+        static constexpr const wchar_t* kCopyUnlockJs =
+            L"(() => {"
+            L"  window.__bbCopyUnlockOn = true;"
+            L"  if (!document.getElementById('bb-copy-unlock')) {"
+            L"    const s = document.createElement('style');"
+            L"    s.id = 'bb-copy-unlock';"
+            L"    s.textContent = '*{user-select:text!important;-webkit-user-select:text!important;-moz-user-select:text!important}';"
+            L"    (document.head || document.documentElement).appendChild(s);"
+            L"  }"
+            L"  const clearInline = (el) => {"
+            L"    if (!el) return;"
+            L"    try { el.oncontextmenu = null; el.oncopy = null; el.oncut = null; el.onpaste = null; el.onselectstart = null; el.ondragstart = null; } catch {}"
+            L"  };"
+            L"  clearInline(document); clearInline(document.documentElement); clearInline(document.body);"
+            L"  if (!window.__bbCopyUnlockBound) {"
+            L"    window.__bbCopyUnlockBound = true;"
+            L"    const evts = ['contextmenu','copy','cut','paste','selectstart','dragstart'];"
+            L"    const stop = (e) => { if (window.__bbCopyUnlockOn) e.stopImmediatePropagation(); };"
+            L"    for (const ev of evts) {"
+            L"      window.addEventListener(ev, stop, true);"
+            L"      document.addEventListener(ev, stop, true);"
+            L"    }"
+            L"    window.addEventListener('keydown', (e) => {"
+            L"      if (!window.__bbCopyUnlockOn) return;"
+            L"      if ((e.ctrlKey || e.metaKey) && !e.altKey) {"
+            L"        const k = (e.key || '').toLowerCase();"
+            L"        if (k === 'c' || k === 'v' || k === 'x' || k === 'a' || k === 'insert') e.stopImmediatePropagation();"
+            L"      }"
+            L"    }, true);"
+            L"  }"
+            L"})();";
+        tab.copy_unlock_injected = true;
+        tab.webview->ExecuteScript(kCopyUnlockJs, nullptr);
+    } else if (tab.copy_unlock_injected) {
+        tab.copy_unlock_injected = false;
+        static constexpr const wchar_t* kRemoveUnlockJs =
+            L"(() => { window.__bbCopyUnlockOn = false; const el = document.getElementById('bb-copy-unlock'); if (el) el.remove(); })();";
+        tab.webview->ExecuteScript(kRemoveUnlockJs, nullptr);
+    }
+}
+
+bool TabManager::IsActiveSiteCopyUnlockEnabled() const {
+    const auto* tab = ActiveTab();
+    if (!tab || tab->is_internal_page || tab->is_native_start) return false;
+    const std::string host = TabHostUtf8(*tab);
+    return !host.empty() && m_config.copy_unlock_sites.contains(host);
+}
+
+bool TabManager::ToggleActiveSiteCopyUnlock() {
+    auto* tab = ActiveTab();
+    if (!tab || tab->is_internal_page || tab->is_native_start) return false;
+    const std::string host = TabHostUtf8(*tab);
+    if (host.empty()) return false;
+    bool now_enabled = false;
+    if (m_config.copy_unlock_sites.contains(host)) {
+        m_config.copy_unlock_sites.erase(host);
+    } else {
+        m_config.copy_unlock_sites.insert(host);
+        now_enabled = true;
+    }
+    if (m_onConfigDirty) m_onConfigDirty();
+    ApplySiteCopyUnlock(*tab);
+    return now_enabled;
 }
 
 bool TabManager::IsActiveSiteShieldEnabled() const {
@@ -388,6 +464,23 @@ void TabManager::ToggleSplitViewWithTab(int index) {
         m_splitTabId = target_id;
     }
     ActivateTab(m_activeIndex);
+}
+
+void TabManager::OpenLinkInSplitView(const std::wstring& url, bool is_private) {
+    if (url.empty()) return;
+    BrowserTab* cur = ActiveTab();
+    if (!cur || cur->is_native_start) {
+        CreateTab(url, true, is_private);
+        return;
+    }
+    const int left_idx = m_activeIndex;
+    const int left_id = cur->id;
+    const int new_idx = CreateTab(url, false, is_private);
+    if (new_idx >= 0 && new_idx < static_cast<int>(m_tabs.size()) && m_tabs[static_cast<size_t>(new_idx)]) {
+        m_tabs[static_cast<size_t>(new_idx)]->parent_tab_id = left_id;
+        m_splitTabId = m_tabs[static_cast<size_t>(new_idx)]->id;
+        ActivateTab(left_idx);
+    }
 }
 
 void TabManager::CloseSplitView() {

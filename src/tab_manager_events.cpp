@@ -413,6 +413,8 @@ void TabManager::WireContextMenuEvents(BrowserTab& tab) {
                                     constexpr int kCmdOpenInPrivate = -102;
                                     constexpr int kCmdCopyClean = -103;
                                     constexpr int kCmdSearchBg = -104;
+                                    constexpr int kCmdOpenSplitView = -105;
+                                    constexpr int kCmdPreviewLink = -106;
 
                                     if (!link_url.empty()) {
                                         DarkContextMenuItem bg;
@@ -420,6 +422,20 @@ void TabManager::WireContextMenuEvents(BrowserTab& tab) {
                                         bg.label = L"Open link in new tab";
                                         bg.shortcut = L"Bg";
                                         menu_items.push_back(std::move(bg));
+
+                                        DarkContextMenuItem split;
+                                        split.id = kCmdOpenSplitView;
+                                        split.label = L"Open link in Split View";
+                                        split.shortcut = L"Split";
+                                        menu_items.push_back(std::move(split));
+
+                                        if (IsPreviewableLinkUrl(WideToUtf8(link_url))) {
+                                            DarkContextMenuItem prev;
+                                            prev.id = kCmdPreviewLink;
+                                            prev.label = L"Preview link";
+                                            prev.shortcut = L"Shift+Click";
+                                            menu_items.push_back(std::move(prev));
+                                        }
 
                                         DarkContextMenuItem priv;
                                         priv.id = kCmdOpenInPrivate;
@@ -535,6 +551,10 @@ void TabManager::WireContextMenuEvents(BrowserTab& tab) {
                                             if (alive->load(std::memory_order_acquire)) {
                                                 if (cmd == kCmdOpenBgTab) {
                                                     CreateTab(link_url, false, false);
+                                                } else if (cmd == kCmdOpenSplitView) {
+                                                    OpenLinkInSplitView(link_url, false);
+                                                } else if (cmd == kCmdPreviewLink) {
+                                                    OpenLinkPreviewModal(link_url, false);
                                                 } else if (cmd == kCmdOpenInPrivate) {
                                                     CreateTab(link_url, true, true);
                                                 } else if (cmd == kCmdCopyClean) {
@@ -629,15 +649,29 @@ void TabManager::WireTabLifecycleEvents(BrowserTab& tab, int tab_id) {
             tab.webview->add_WebMessageReceived(
                 Callback<ICoreWebView2WebMessageReceivedEventHandler>(
                     [this, alive, tab_id](ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs* args) -> HRESULT {
-                        if (!alive->load(std::memory_order_acquire) || !m_onInternalAction) return S_OK;
+                        if (!alive->load(std::memory_order_acquire)) return S_OK;
                         BrowserTab* t = FindTabById(tab_id);
-                        if (!t || (!t->is_internal_page && !IsInternalPageUrlWide(t->url))) return S_OK;
+                        if (!t) return S_OK;
 
                         LPWSTR msg_raw = nullptr;
                         if (FAILED(args->TryGetWebMessageAsString(&msg_raw)) || !msg_raw) return S_OK;
                         std::string msg = WideToUtf8(msg_raw);
                         CoTaskMemFree(msg_raw);
 
+                        // Authenticated Shift+Click Link Preview modal trigger from top-frame helper script
+                        const std::string preview_pfx = "__bb_preview:" + m_previewNonce + "|";
+                        if (!t->is_internal_page && msg.starts_with(preview_pfx)) {
+                            const bool shift_down = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+                            const bool ctrl_down = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
+                            const bool alt_down = (GetKeyState(VK_MENU) & 0x8000) != 0;
+                            const std::string_view target_u8 = std::string_view(msg).substr(preview_pfx.size());
+                            if (shift_down && !ctrl_down && !alt_down && IsPreviewableLinkUrl(target_u8)) {
+                                OpenLinkPreviewModal(Utf8ToWide(std::string(target_u8)), t->is_private);
+                            }
+                            return S_OK;
+                        }
+
+                        if (!m_onInternalAction || (!t->is_internal_page && !IsInternalPageUrlWide(t->url))) return S_OK;
                         const size_t sep = msg.find('|');
                         const std::string action = (sep == std::string::npos) ? msg : msg.substr(0, sep);
                         const std::string value = (sep == std::string::npos) ? "" : msg.substr(sep + 1);
@@ -927,12 +961,13 @@ void TabManager::WireNavigationEvents(BrowserTab& tab, int tab_id) {
                     tab.cosmetic_css_injected = true;
                     tab.webview->AddScriptToExecuteOnDocumentCreated(kCosmeticHideScript, nullptr);
                 }
-                static constexpr const wchar_t* kPreconnectScript =
+                const std::wstring helper_script =
                     L"(() => {"
                     L"  if (window !== window.top) return;"
                     L"  if (location.protocol !== 'http:' && location.protocol !== 'https:') return;"
                     L"  if (window.__bbPreconnectInstalled) return;"
                     L"  window.__bbPreconnectInstalled = true;"
+                    L"  const NONCE = '" + Utf8ToWide(m_previewNonce) + L"';"
                     L"  const seen = new Set(); let timer = 0;"
                     L"  document.addEventListener('pointerover', e => {"
                     L"    const a = e.target && e.target.closest ? e.target.closest('a[href]') : null;"
@@ -949,8 +984,21 @@ void TabManager::WireNavigationEvents(BrowserTab& tab, int tab_id) {
                     L"      } catch {}"
                     L"    }, 80);"
                     L"  }, {passive: true});"
+                    L"  document.addEventListener('click', e => {"
+                    L"    if (!e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || e.button !== 0) return;"
+                    L"    const a = e.target && e.target.closest ? e.target.closest('a[href]') : null;"
+                    L"    if (!a || !a.href) return;"
+                    L"    try {"
+                    L"      const u = new URL(a.href, location.href);"
+                    L"      if (u.protocol !== 'http:' && u.protocol !== 'https:') return;"
+                    L"      if (window.chrome && window.chrome.webview) {"
+                    L"        e.preventDefault(); e.stopPropagation();"
+                    L"        window.chrome.webview.postMessage('__bb_preview:' + NONCE + '|' + u.href);"
+                    L"      }"
+                    L"    } catch {}"
+                    L"  }, true);"
                     L"})();";
-                tab.webview->AddScriptToExecuteOnDocumentCreated(kPreconnectScript, nullptr);
+                tab.webview->AddScriptToExecuteOnDocumentCreated(helper_script.c_str(), nullptr);
             }
 
             tab.webview->add_NavigationStarting(
@@ -1085,6 +1133,7 @@ void TabManager::WireNavigationEvents(BrowserTab& tab, int tab_id) {
                         }
                         if (!t->is_internal_page) {
                             ApplySiteDarkMode(*t);
+                            ApplySiteCopyUnlock(*t);
                         }
 
                         if (!t->is_internal_page && t->controller) {
@@ -1119,6 +1168,13 @@ void TabManager::WireNavigationEvents(BrowserTab& tab, int tab_id) {
                             CoTaskMemFree(src_raw);
                             if (!next_url.empty() && next_url != L"about:blank" && next_url != t->url) {
                                 t->url = std::move(next_url);
+                                const std::string next_host = ExtractHost(WideToUtf8(t->url));
+                                const bool host_changed = (next_host != t->cached_page_host);
+                                t->cached_page_host = next_host;
+                                if (host_changed) {
+                                    ApplySiteDarkMode(*t);
+                                    ApplySiteCopyUnlock(*t);
+                                }
                                 BOOL cb = FALSE, cf = FALSE;
                                 sender->get_CanGoBack(&cb);
                                 sender->get_CanGoForward(&cf);
@@ -1210,6 +1266,17 @@ void TabManager::OpenTabForNewWindowRequest(ICoreWebView2NewWindowRequestedEvent
             args->put_Handled(TRUE);
             CreateTab(target_url, true, is_private);
         }
+        return;
+    }
+
+    // Shift+Click fallback for target=_blank or subframe links -> open in Link Preview Modal
+    if (!target_url.empty() &&
+        (GetKeyState(VK_SHIFT) & 0x8000) != 0 &&
+        (GetKeyState(VK_CONTROL) & 0x8000) == 0 &&
+        (GetKeyState(VK_MENU) & 0x8000) == 0 &&
+        IsPreviewableLinkUrl(WideToUtf8(target_url))) {
+        args->put_Handled(TRUE);
+        OpenLinkPreviewModal(target_url, is_private);
         return;
     }
 

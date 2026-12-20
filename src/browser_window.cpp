@@ -116,14 +116,17 @@ bool BrowserWindow::Create(HINSTANCE hInst, const std::wstring& startup_url, boo
             const size_t tab_n = m_tabs->Tabs().size();
             const bool blk_pos = (m_tabs->ActiveTabBlockedCount() > 0);
             const bool zoom_now = ShowZoomPill();
+            const bool split_now = m_tabs->HasSplitView();
             if (perm_now != m_lastPermBannerVisible ||
                 aud_now != m_lastAudibleVisible || tab_n != m_lastTabCount ||
-                blk_pos != m_lastBlockedBadge || zoom_now != m_lastShowZoomPill) {
+                blk_pos != m_lastBlockedBadge || zoom_now != m_lastShowZoomPill ||
+                split_now != m_lastSplitViewVisible) {
                 m_lastPermBannerVisible = perm_now;
                 m_lastAudibleVisible = aud_now;
                 m_lastTabCount = tab_n;
                 m_lastBlockedBadge = blk_pos;
                 m_lastShowZoomPill = zoom_now;
+                m_lastSplitViewVisible = split_now;
                 LayoutControls();
                 StartTabAnimTimer();
             } else {
@@ -596,7 +599,9 @@ void BrowserWindow::ShowAppMenuAt(const D2D1_RECT_F& btn_rect) {
     st.compact_mode = m_config.compact_mode;
     st.update_available = m_lastUpdate.update_available;
     st.split_view_active = (m_tabs && m_tabs->HasSplitView());
-    st.combined_ram_bytes = QueryCombinedJobRamBytes();
+    st.copy_unlock_active = (m_tabs && m_tabs->IsActiveSiteCopyUnlockEnabled());
+    if (m_cachedRamMb == 0) RefreshCachedRamMb();
+    st.combined_ram_bytes = static_cast<int64_t>(m_cachedRamMb) * 1024LL * 1024LL;
     st.zoom_percent = static_cast<int>(std::lround((m_tabs ? m_tabs->ActiveZoomFactor() : 1.0) * 100.0));
     st.default_zoom_percent = static_cast<int>(std::lround(ActiveTabBaselineZoom() * 100.0));
     st.dpi_scale = m_renderer.Metrics().scale;
@@ -697,6 +702,14 @@ void BrowserWindow::HandleAppMenuCommand(AppMenuCommand cmd) {
             LayoutControls();
             InvalidateAllChrome();
             break;
+        case AppMenuCommand::ToggleCopyUnlock: {
+            const bool on = m_tabs->ToggleActiveSiteCopyUnlock();
+            m_sounds.Play(UiSoundKind::Click);
+            ScheduleConfigSave();
+            ShowToast(on ? L"Copy & paste unlocked for this site." : L"Copy & paste unlock disabled for this site.");
+            m_tabs->PushSnapshotToInternalTabs();
+            break;
+        }
         case AppMenuCommand::CheckDependencies:
             m_settingsCatTarget = "system";
             ++m_settingsCatSeq;

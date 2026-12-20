@@ -6,6 +6,7 @@ bool BrowserWindow::HandleAccelerator(UINT vk, bool ctrl, bool shift) {
     if (vk == VK_F11) { SetFullscreenMode(!m_isFullscreen); return true; }
     if (vk == VK_F5 && m_tabs) { m_tabs->ReloadOrStop(); return true; }
     if (vk == VK_F6 && !m_isFullscreen && m_urlEdit) { FocusUrlEdit(); return true; }
+    if (vk == VK_ESCAPE && m_tabs && m_tabs->IsLinkPreviewOpen()) { m_tabs->CloseLinkPreviewModal(); return true; }
     if (vk == VK_ESCAPE && m_mruStrip.IsVisible()) { KillTimer(m_hwnd, kMruCtrlTimerId); m_mruStrip.Hide(); return true; }
     if (vk == VK_ESCAPE && shift && !ctrl && !m_isFullscreen && m_tabs) { m_tabs->OpenOrFocusInternalTab(kTasksUrlW); return true; }
     if (!ctrl && (GetKeyState(VK_MENU) & 0x8000) && m_tabs) {
@@ -32,6 +33,14 @@ bool BrowserWindow::HandleAccelerator(UINT vk, bool ctrl, bool shift) {
     if (vk == 'N' && !shift) { LaunchNewWindow(); return true; }
     if (vk == 'P' && !shift) { m_tabs->ShowPrintDialog(); return true; }
     if (vk == 'U' && !shift) { m_tabs->ViewPageSource(); return true; }
+    if (vk == 'U' && shift) {
+        const bool on = m_tabs->ToggleActiveSiteCopyUnlock();
+        m_sounds.Play(UiSoundKind::Click);
+        ScheduleConfigSave();
+        ShowToast(on ? L"Copy & paste unlocked for this site." : L"Copy & paste unlock disabled for this site.");
+        m_tabs->PushSnapshotToInternalTabs();
+        return true;
+    }
     if (vk == 'V' && shift && !m_isFullscreen) {
         m_tabs->ToggleSplitViewWithTab(m_tabs->ActiveIndex());
         LayoutControls(); InvalidateAllChrome(); return true;
@@ -121,7 +130,8 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                 if (IsIconic(m_hwnd)) ShowWindow(m_hwnd, SW_RESTORE);
                 SetForegroundWindow(m_hwnd);
                 if (!url.empty() && m_tabs) {
-                    m_tabs->CreateTab(url, true, false);
+                    const std::string norm = NormalizeShellLaunchTarget(WideToUtf8(url));
+                    m_tabs->CreateTab(norm.empty() ? url : Utf8ToWide(norm), true, false);
                 }
                 return TRUE;
             }
@@ -255,10 +265,11 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                     m_ctxMenu.Hide();
                     m_ctxMenu.TrimResources();
                     m_quickSwitcher.Hide();
+            if (m_tabs && m_tabs->IsLinkPreviewOpen()) m_tabs->CloseLinkPreviewModal();
                     m_quickSwitcher.TrimResources();
                     m_toast.Hide();
                     SyncStartSearchEditVisibility();
-                    if (m_tabs) m_tabs->CloseExtensionPopup();
+                    if (m_tabs) { m_tabs->CloseExtensionPopup(); m_tabs->CloseLinkPreviewModal(); }
                     UpdateHoverPreview(L"");
                     m_autoPoolCache.clear();
                     m_autoPoolCache.shrink_to_fit();

@@ -1,5 +1,5 @@
 #pragma once
-// bb-internal-rev: 357-leebayouk
+// bb-internal-rev: 359-leebayouk
 
 #include <cstdint>
 #include <filesystem>
@@ -70,6 +70,7 @@ struct AppConfig {
     std::unordered_set<std::string> never_sleep_sites;
     std::unordered_set<std::string> custom_ad_domains;
     std::unordered_set<std::string> dark_mode_sites;
+    std::unordered_set<std::string> copy_unlock_sites;
     std::unordered_map<std::string, bool> site_permissions;
     double default_zoom = 1.0;
     std::unordered_map<std::string, double> zoom_by_host;

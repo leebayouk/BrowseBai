@@ -137,6 +137,8 @@ void AppMenuPopup::BuildRows() {
         m_subHits.push_back({AppMenuCommand::ToggleFullscreen, D2D1::RectF(wf - 36.0f * s, y + 3.0f * s, wf - 8.0f * s, y + h - 3.0f * s), true});
         y += h;
     }
+    add_action(AppMenuCommand::ToggleCopyUnlock, IconKind::UnlockKey,
+               m_state.copy_unlock_active ? L"Copy & paste: Unlocked" : L"Unlock copy & paste", L"Ctrl+Shift+U");
     add_action(AppMenuCommand::Print, IconKind::PrintDoc, L"Print / Save PDF", L"Ctrl+P");
     add_action(AppMenuCommand::CheckDependencies, IconKind::ShieldCheck, L"Check PC requirements", L"");
 
@@ -493,6 +495,13 @@ void AppMenuPopup::DrawOriginalIcon(IconKind icon, const D2D1_RECT_F& r, ID2D1Br
             m_dcTarget->DrawLine({cx - 5.2f * s, cy - 3.6f * s}, {cx, cy - 6.0f * s}, brush, lw, st);
             m_dcTarget->DrawLine({cx - 2.2f * s, cy + 0.2f * s}, {cx - 0.4f * s, cy + 2.0f * s}, m_brAccent.Get(), lw, st);
             m_dcTarget->DrawLine({cx - 0.4f * s, cy + 2.0f * s}, {cx + 2.8f * s, cy - 1.8f * s}, m_brAccent.Get(), lw, st);
+            break;
+
+        case IconKind::UnlockKey:
+            m_dcTarget->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(cx - 4.8f * s, cy - 0.6f * s, cx + 4.8f * s, cy + 5.6f * s), 1.8f * s, 1.8f * s), brush, lw, st);
+            m_dcTarget->DrawLine({cx - 2.8f * s, cy - 0.6f * s}, {cx - 2.8f * s, cy - 3.6f * s}, m_brAccent.Get(), lw, st);
+            m_dcTarget->DrawLine({cx - 2.8f * s, cy - 3.6f * s}, {cx + 1.8f * s, cy - 5.2f * s}, m_brAccent.Get(), lw, st);
+            m_dcTarget->FillEllipse(D2D1::Ellipse({cx, cy + 2.5f * s}, 1.25f * s, 1.25f * s), m_brAccent.Get());
             break;
 
         case IconKind::ExitDoor:

@@ -93,6 +93,7 @@ void TabManager::CloseTabEntryUnnotified(int idx) {
     }
     RecycleOrCloseController(*tab);
     std::erase(m_mruTabIds, cid);
+    m_tabsById.erase(cid);
     m_tabs.erase(m_tabs.begin() + idx);
     if (m_onTabClosed) m_onTabClosed(cid);
 }

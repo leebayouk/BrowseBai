@@ -158,6 +158,9 @@ AppConfig LoadConfig() {
         } else if (line.starts_with("dark_site=")) {
             const std::string dom = NormalizeBlockDomain(line.substr(10));
             if (!dom.empty()) cfg.dark_mode_sites.insert(dom);
+        } else if (line.starts_with("copy_unlock=")) {
+            const std::string dom = NormalizeBlockDomain(line.substr(12));
+            if (!dom.empty()) cfg.copy_unlock_sites.insert(dom);
         } else if (line.starts_with("shield_allow=")) {
             std::string h = line.substr(13);
             while (!h.empty() && std::isspace(static_cast<unsigned char>(h.front()))) h.erase(h.begin());
@@ -308,6 +311,9 @@ void SaveConfig(const AppConfig& cfg) {
         }
         for (const auto& dom : cfg.dark_mode_sites) {
             out << "dark_site=" << dom << "\n";
+        }
+        for (const auto& dom : cfg.copy_unlock_sites) {
+            out << "copy_unlock=" << dom << "\n";
         }
         out << "search_engine=" << cfg.search_engine << "\n";
         out << "custom_search_url=" << NormalizeCustomSearchUrl(cfg.custom_search_url) << "\n";

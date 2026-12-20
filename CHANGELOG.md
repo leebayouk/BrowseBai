@@ -2,6 +2,31 @@
 
 All notable changes to BrowseBai are documented here.
 
+## v3.5.9
+- Added **Quick Split-View Link Open**:
+  - Right-click any link -> **Open link in Split View** (or click **Split View** inside the Link Preview Modal) to open the link directly beside your active tab via `TabManager::OpenLinkInSplitView()`.
+- Added **Force-Paste & Copy-Unlock Toggle (`Ctrl+Shift+U`)**:
+  - Persists per-site unlock rules (`copy_unlock=<host>` in `config.ini` and Backup export/import).
+  - Unlocks right-click, text selection (`user-select: text !important`), copy, cut, paste, drag, and `Ctrl+C/V/X/A` on restrictive sites, and cleanly reverts without reload when toggled off.
+  - Accessible from the **Shield flyout**, **App Menu -> Page & Tools**, and `Ctrl+Shift+U`.
+- Added **Link Preview Modal (`Shift+Click`)**:
+  - Hold `Shift` and click any `http`/`https` link (or right-click -> **Preview link**) to peek at it in a centered, rounded dark modal (`BrowseBaiLinkPreview`) with a native Option 3 header bar (**Split View**, **Open Tab**, **Close** / `Esc` / click-outside).
+  - Authenticated with a per-session nonce + native `VK_SHIFT` check + `IsPreviewableLinkUrl()` validation, and releases 100% of its WebView2 controller RAM on close.
+- Bug fixes & optimizations:
+  - Fixed dangling pointers in `m_tabsById` on tab close (`CloseTab()` and `CloseTabEntryUnnotified()`).
+  - Tracked `m_lastSplitViewVisible` in `BrowserWindow` so Split View layout and divider sync immediately when toggled from context menus or the preview modal.
+  - Refreshed `cached_page_host` on SPA `SourceChanged` navigations and re-applied per-site Dark Mode / Copy-Unlock rules when the host changes.
+  - Reused cached RAM metrics in `ShowAppMenuAt()` to avoid synchronous process enumeration when opening the App Menu.
+- Expanded pure-logic C++20 unit tests to 249 suites.
+
+## v3.5.8
+- Upgraded **Windows Default Browser Setup** (`Settings -> General -> Browser Defaults`):
+  - Full per-user (`HKCU`, no admin required) registration for `http`/`https` (`BrowseBaiURL` with `URL Protocol`), `.htm`/`.html`/`.shtml`/`.xhtml`/`.svg`/`.webp` (`BrowseBaiHTML`), and `.pdf` (`BrowseBaiPDF`) under `StartMenuInternet\BrowseBai\Capabilities` + `RegisteredApplications`, followed by `SHChangeNotify(SHCNE_ASSOCCHANGED)` so Windows recognizes BrowseBai immediately.
+  - Opens Windows 11 directly to BrowseBai's Default Apps page (`ms-settings:defaultapps?registeredAppUser=BrowseBai`) with automatic fallback to `ms-settings:defaultapps` on Windows 10.
+  - Added live status detection (`Default`, `Registered`, or `Not Set`) via `QueryDefaultBrowserStatus()` and a one-click **Unregister** button (`UnregisterDefaultBrowserUser()`) to cleanly remove all per-user registry entries.
+  - Added `NormalizeShellLaunchTarget()` in `main.cpp` and `WM_COPYDATA` so links from apps like Discord and double-clicked local `.html`/`.pdf` files open cleanly in BrowseBai.
+- Expanded pure-logic C++20 unit tests to 244 suites.
+
 ## v3.5.7
 - Stability & lifetime safety:
   - Added `m_alive` lifetime guards to all remaining async extension callbacks (`EnableDetectedAt`, `enable_all_detected`, `install_ext_folder`, `toggle_ext`, `remove_ext`) and `IsWindow(hwnd)` + `m_alive` guard to the clear-on-exit `WM_CLOSE` callback.

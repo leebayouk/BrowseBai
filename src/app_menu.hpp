@@ -32,6 +32,7 @@ enum class AppMenuCommand {
     ToggleFullscreen,
     Print,
     SplitView,
+    ToggleCopyUnlock,
     ToggleVerticalTabs,
     ToggleCompactMode,
     Settings,
@@ -44,6 +45,7 @@ struct AppMenuState {
     bool bookmarks_bar_visible = false;
     bool update_available = false;
     bool split_view_active = false;
+    bool copy_unlock_active = false;
     bool vertical_tabs_enabled = false;
     bool compact_mode = false;
     int64_t combined_ram_bytes = 0;
@@ -96,6 +98,7 @@ private:
         ExitDoor,
         VerticalRail,
         ShieldCheck,
+        UnlockKey,
     };
 
     struct QuickTile {

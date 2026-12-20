@@ -451,6 +451,7 @@ private:
     mutable bool m_cachedSiteHasPerms = false;
     bool m_urlSuppressInline = false;
     bool m_lastShowZoomPill = false;
+    bool m_lastSplitViewVisible = false;
     UiSoundEngine m_sounds;
     AppConfig& m_config;
     std::shared_ptr<std::atomic<bool>> m_alive = std::make_shared<std::atomic<bool>>(true);

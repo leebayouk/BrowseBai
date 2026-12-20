@@ -111,6 +111,7 @@ struct BrowserTab {
     bool is_native_start = false;
     bool ad_filter_attached = false;
     bool dark_css_injected = false;
+    bool copy_unlock_injected = false;
     bool cosmetic_css_injected = false;
     bool snapshot_dirty = false;
     RECT last_bounds{};
@@ -215,6 +216,8 @@ public:
     bool IsActiveSiteShieldEnabled() const;
     bool IsActiveSiteDarkModeEnabled() const;
     void ToggleActiveSiteDarkMode();
+    bool IsActiveSiteCopyUnlockEnabled() const;
+    bool ToggleActiveSiteCopyUnlock();
     int ActiveTabBlockedCount() const;
     std::vector<std::string> ActiveTabBlockedDomains() const;
     void ClearActiveSiteData(std::function<void(bool ok)> on_done = nullptr);
@@ -234,6 +237,7 @@ public:
     float SplitRatio() const { return m_splitRatio; }
     int SplitDividerX() const;
     void ToggleSplitViewWithTab(int index);
+    void OpenLinkInSplitView(const std::wstring& url, bool is_private = false);
     void CloseSplitView();
     void SetSplitRatio(float ratio);
 
@@ -256,6 +260,9 @@ public:
     void NotifyActiveStorePageInstalled(const std::string& ext_id, const std::wstring& ext_name);
     void CloseExtensionPopup();
     void DestroyPooledFlyout();
+    void OpenLinkPreviewModal(const std::wstring& url, bool is_private = false);
+    void CloseLinkPreviewModal();
+    bool IsLinkPreviewOpen() const;
     bool IsExtensionPopupOpenFor(const std::wstring& ext_id) const;
     bool WasPopupClosedRecentlyFor(const std::wstring& popup_id, uint64_t within_ms = 260) const;
     std::wstring_view ActiveExtensionPopupId() const { return (m_extPopupHwnd && IsWindowVisible(m_extPopupHwnd)) ? std::wstring_view(m_extPopupId) : std::wstring_view{}; }
@@ -330,6 +337,8 @@ private:
     void SyncAdShieldForTab(BrowserTab& tab);
     void HandleBrowserProcessCrash();
     void ApplySiteDarkMode(BrowserTab& tab);
+    void ApplySiteCopyUnlock(BrowserTab& tab);
+    static LRESULT CALLBACK LinkPreviewWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
     void RecycleOrCloseController(BrowserTab& tab);
     void EvictStalePooledController(bool force);
     BrowserTab* FindTabById(int tab_id);
@@ -384,6 +393,27 @@ private:
     EventRegistrationToken m_popupAccelTok{};
     EventRegistrationToken m_popupNewWinTok{};
     EventRegistrationToken m_popupNavTok{};
+    std::string m_previewNonce;
+    HWND m_previewHwnd = nullptr;
+    HFONT m_previewFont = nullptr;
+    HFONT m_previewSubFont = nullptr;
+    std::wstring m_previewUrl;
+    std::wstring m_previewTitle;
+    bool m_previewPrivate = false;
+    float m_previewScale = 1.0f;
+    int m_previewHeaderH = 38;
+    int m_previewHoverBtn = 0; // 0=none, 1=split, 2=open, 3=close
+    bool m_previewTrackingMouse = false;
+    uint64_t m_previewOpenedMs = 0;
+    RECT m_previewBtnSplit{};
+    RECT m_previewBtnOpen{};
+    RECT m_previewBtnClose{};
+    Microsoft::WRL::ComPtr<ICoreWebView2Controller> m_previewCtrl;
+    Microsoft::WRL::ComPtr<ICoreWebView2> m_previewWebView;
+    EventRegistrationToken m_previewAccelTok{};
+    EventRegistrationToken m_previewTitleTok{};
+    EventRegistrationToken m_previewSrcTok{};
+    EventRegistrationToken m_previewNewWinTok{};
     int m_activeIndex = -1;
     int m_nextTabId = 1;
     int m_nextDownloadId = 1;

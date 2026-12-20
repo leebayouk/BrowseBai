@@ -320,6 +320,100 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.5.7\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.5.9\"") != std::string::npos);
+    }
+
+    // 245. v3.5.8: NormalizeShellLaunchTarget preserves web/internal URLs and converts local Windows paths to file:/// URIs
+    {
+        assert(NormalizeShellLaunchTarget("https://discord.com/channels/@me") == "https://discord.com/channels/@me");
+        assert(NormalizeShellLaunchTarget("  \"https://example.com/a?b=1\"  ") == "https://example.com/a?b=1");
+        assert(NormalizeShellLaunchTarget("browsebai://settings") == "browsebai://settings");
+        const std::string pdf_uri = NormalizeShellLaunchTarget("C:\\Users\\Lee\\Desktop\\notes 1.pdf");
+        assert(pdf_uri.starts_with("file:///C:/Users/Lee/Desktop/notes"));
+        assert(pdf_uri.find(".pdf") != std::string::npos);
+        assert(NormalizeShellLaunchTarget("").empty());
+    }
+
+    // 246. v3.5.8: IsBrowseBaiDefaultProgId matches BrowseBaiURL/HTML/PDF case-insensitively and rejects other browsers
+    {
+        assert(IsBrowseBaiDefaultProgId("BrowseBaiURL"));
+        assert(IsBrowseBaiDefaultProgId("browsebaiurl"));
+        assert(IsBrowseBaiDefaultProgId("BrowseBaiHTML"));
+        assert(IsBrowseBaiDefaultProgId("BrowseBaiPDF"));
+        assert(!IsBrowseBaiDefaultProgId("MSEdgeHTM"));
+        assert(!IsBrowseBaiDefaultProgId("ChromeHTML"));
+        assert(!IsBrowseBaiDefaultProgId(""));
+    }
+
+    // 247. v3.5.8: SerializeSnapshotJson includes default_browser_registered and is_default_browser flags
+    {
+        UiPageSnapshot s;
+        s.default_browser_registered = true;
+        s.is_default_browser = true;
+        const std::string j = SerializeSnapshotJson(s);
+        assert(j.find("\"default_browser_registered\":true") != std::string::npos);
+        assert(j.find("\"is_default_browser\":true") != std::string::npos);
+    }
+
+    // 248. v3.5.8: BuildInternalPageHtml Settings page renders Default Browser status badge and Unregister action
+    {
+        UiPageSnapshot s;
+        const std::string html = BuildInternalPageHtml("browsebai://settings", s);
+        assert(html.find("def-br-badge") != std::string::npos);
+        assert(html.find("set_default_browser") != std::string::npos);
+        assert(html.find("unregister_default_browser") != std::string::npos);
+    }
+
+    // 249. v3.5.9: IsPreviewableLinkUrl allows valid http/https links and blocks javascript/data/file/internal/control URLs
+    {
+        assert(IsPreviewableLinkUrl("https://github.com/leebayouk/BrowseBai"));
+        assert(IsPreviewableLinkUrl("HTTP://localhost:3000/docs"));
+        assert(!IsPreviewableLinkUrl("javascript:alert(1)"));
+        assert(!IsPreviewableLinkUrl("data:text/html,<h1>x</h1>"));
+        assert(!IsPreviewableLinkUrl("file:///C:/Windows/win.ini"));
+        assert(!IsPreviewableLinkUrl("browsebai://settings"));
+        assert(!IsPreviewableLinkUrl("https://example.com/has space"));
+        assert(!IsPreviewableLinkUrl("https://"));
+        assert(!IsPreviewableLinkUrl(""));
+    }
+
+    // 250. v3.5.9: ComputeLinkPreviewModalRect centers cleanly over owner and clamps inside work area across DPI scales
+    {
+        for (float sc : {1.0f, 1.25f, 1.5f}) {
+            const auto r = ComputeLinkPreviewModalRect(0, 0, 1920, 1040, 0, 0, 1920, 1040, sc);
+            assert(r.width >= static_cast<int>(600.0f * sc));
+            assert(r.height >= static_cast<int>(440.0f * sc));
+            assert(r.left >= 8 && r.top >= 8);
+            assert(r.left + r.width <= 1920 - 8);
+            assert(r.top + r.height <= 1040 - 8);
+        }
+        // Small monitor clamping
+        const auto small_r = ComputeLinkPreviewModalRect(-200, -100, 700, 500, 0, 0, 800, 600, 1.0f);
+        assert(small_r.left >= 16 && small_r.top >= 16);
+        assert(small_r.left + small_r.width <= 800 - 16);
+        assert(small_r.top + small_r.height <= 600 - 16);
+    }
+
+    // 251. v3.5.9: NormalizeBlockDomain normalizes hosts cleanly for copy_unlock_sites persistence
+    {
+        assert(NormalizeBlockDomain("  HTTPS://Docs.Example.COM/page ") == "docs.example.com");
+        assert(NormalizeBlockDomain("*.bank.example.org") == "bank.example.org");
+        assert(NormalizeBlockDomain("").empty());
+    }
+
+    // 252. v3.5.9: SerializeSnapshotJson includes active_site_copy_unlock boolean state
+    {
+        UiPageSnapshot s;
+        s.active_site_copy_unlock = true;
+        const std::string j = SerializeSnapshotJson(s);
+        assert(j.find("\"active_site_copy_unlock\":true") != std::string::npos);
+    }
+
+    // 253. v3.5.9: BuildToolbarFlyoutHtml Shield flyout renders Copy & Paste Unlock toggle
+    {
+        UiPageSnapshot s;
+        const std::string html = BuildToolbarFlyoutHtml("shield", s);
+        assert(html.find("toggle_site_copy_unlock") != std::string::npos);
+        assert(html.find("Copy &amp; Paste Unlock") != std::string::npos);
     }
 }

@@ -405,4 +405,64 @@ bool IsPrintableStartSearchChar(uint32_t ch) noexcept {
     return ch >= 0x20u && ch != 0x7Fu;
 }
 
+
+std::string NormalizeShellLaunchTarget(std::string_view raw_arg) {
+    std::string s = Trim(raw_arg);
+    if (s.size() >= 2 && s.front() == '"' && s.back() == '"') {
+        s = Trim(std::string_view(s).substr(1, s.size() - 2));
+    }
+    if (s.empty()) return {};
+    const std::string low = ToLowerAscii(s);
+    if (low.starts_with("http://") || low.starts_with("https://") ||
+        low.starts_with("file://") || low.starts_with("browsebai://") ||
+        low.starts_with("about:")) {
+        return s;
+    }
+    const bool is_drive_path = (s.size() >= 3 &&
+        ((s[0] >= 'A' && s[0] <= 'Z') || (s[0] >= 'a' && s[0] <= 'z')) &&
+        s[1] == ':' && (s[2] == '\\' || s[2] == '/'));
+    const bool is_unc_path = (s.size() >= 3 && s[0] == '\\' && s[1] == '\\');
+    if (is_drive_path || is_unc_path) {
+        return BuildFileUrlFromPath(s);
+    }
+    return s;
+}
+
+bool IsBrowseBaiDefaultProgId(std::string_view prog_id) noexcept {
+    if (prog_id.empty()) return false;
+    auto eq_ci = [](std::string_view a, std::string_view b) noexcept {
+        if (a.size() != b.size()) return false;
+        auto low_ch = [](char c) noexcept {
+            return (c >= 'A' && c <= 'Z') ? static_cast<char>(c + ('a' - 'A')) : c;
+        };
+        for (size_t i = 0; i < a.size(); ++i) {
+            if (low_ch(a[i]) != low_ch(b[i])) return false;
+        }
+        return true;
+    };
+    return eq_ci(prog_id, "BrowseBaiURL") ||
+           eq_ci(prog_id, "BrowseBaiHTML") ||
+           eq_ci(prog_id, "BrowseBaiPDF");
+}
+
+
+bool IsPreviewableLinkUrl(std::string_view url) noexcept {
+    if (url.size() < 10 || url.size() > 4096) return false;
+    auto low_ch = [](char c) noexcept {
+        return (c >= 'A' && c <= 'Z') ? static_cast<char>(c + ('a' - 'A')) : c;
+    };
+    auto starts_ci = [&](std::string_view pfx) noexcept {
+        if (url.size() <= pfx.size()) return false;
+        for (size_t i = 0; i < pfx.size(); ++i) {
+            if (low_ch(url[i]) != pfx[i]) return false;
+        }
+        return true;
+    };
+    if (!starts_ci("http://") && !starts_ci("https://")) return false;
+    for (unsigned char c : url) {
+        if (c <= 0x20u || c == 0x7Fu) return false;
+    }
+    return true;
+}
+
 } // namespace browsebai

@@ -8,7 +8,15 @@
 
 namespace browsebai {
 
-void RegisterDefaultBrowserUser();
+struct DefaultBrowserStatus {
+    bool registered = false;
+    bool is_default_https = false;
+    bool is_default_http = false;
+};
+
+DefaultBrowserStatus QueryDefaultBrowserStatus();
+bool RegisterDefaultBrowserUser(bool open_settings = true);
+bool UnregisterDefaultBrowserUser();
 std::filesystem::path BrowseForPath(HWND owner, bool pick_folder);
 std::filesystem::path BrowseSaveHtml(HWND owner, const wchar_t* title, const wchar_t* default_name);
 std::filesystem::path BrowseSaveBackup(HWND owner);

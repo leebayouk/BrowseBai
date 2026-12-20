@@ -71,4 +71,15 @@ AppMenuQuickTileMetrics ComputeAppMenuQuickTileMetrics(float scale);
 UiRectF ComputeStartSearchEditRect(float start_vp_left, float start_vp_top,
                                    const StartPageGridLayout& sg, float scale, int edit_text_h);
 
+struct ModalRectPx {
+    int left = 0;
+    int top = 0;
+    int width = 760;
+    int height = 560;
+};
+
+ModalRectPx ComputeLinkPreviewModalRect(int owner_l, int owner_t, int owner_r, int owner_b,
+                                        int work_l, int work_t, int work_r, int work_b,
+                                        float scale);
+
 } // namespace browsebai

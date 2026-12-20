@@ -957,4 +957,36 @@ UiRectF ComputeStartSearchEditRect(float start_vp_left, float start_vp_top,
     return {left, top, right, top + eh};
 }
 
+
+ModalRectPx ComputeLinkPreviewModalRect(int owner_l, int owner_t, int owner_r, int owner_b,
+                                        int work_l, int work_t, int work_r, int work_b,
+                                        float scale) {
+    const float s = std::clamp(scale, 1.0f, 3.0f);
+    const int margin = std::max<int>(8, static_cast<int>(std::lround(16.0f * s)));
+    const int work_w = std::max<int>(360, work_r - work_l - margin * 2);
+    const int work_h = std::max<int>(280, work_b - work_t - margin * 2);
+    const int own_w = std::max<int>(360, owner_r - owner_l);
+    const int own_h = std::max<int>(280, owner_b - owner_t);
+
+    const int min_w = std::min<int>(work_w, static_cast<int>(std::lround(620.0f * s)));
+    const int max_w = std::min<int>(work_w, static_cast<int>(std::lround(1060.0f * s)));
+    const int min_h = std::min<int>(work_h, static_cast<int>(std::lround(460.0f * s)));
+    const int max_h = std::min<int>(work_h, static_cast<int>(std::lround(780.0f * s)));
+
+    const int target_w = std::clamp(static_cast<int>(std::lround(static_cast<float>(own_w) * 0.74f)),
+                                    std::min<int>(min_w, max_w), max_w);
+    const int target_h = std::clamp(static_cast<int>(std::lround(static_cast<float>(own_h) * 0.80f)),
+                                    std::min<int>(min_h, max_h), max_h);
+
+    const int cx = owner_l + own_w / 2;
+    const int cy = owner_t + own_h / 2;
+    int left = cx - target_w / 2;
+    int top = cy - target_h / 2;
+    const int max_left = std::max<int>(work_l + margin, work_r - margin - target_w);
+    const int max_top = std::max<int>(work_t + margin, work_b - margin - target_h);
+    left = std::clamp(left, work_l + margin, max_left);
+    top = std::clamp(top, work_t + margin, max_top);
+    return {left, top, target_w, target_h};
+}
+
 } // namespace browsebai
