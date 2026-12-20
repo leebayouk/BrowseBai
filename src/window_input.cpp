@@ -1252,7 +1252,7 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                                 return 0;
                             }
                         }
-                        DestroyWindow(m_hwnd);
+                        CloseAllWindowsForUpdate();
                         return 0;
                     }
                     m_updateErrorText = info->stage_text;
@@ -1528,6 +1528,7 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
 
         case WM_DESTROY:
             if (m_alive) m_alive->store(false, std::memory_order_release);
+            if (m_dropTarget) { RevokeDragDrop(m_hwnd); m_dropTarget.Reset(); }
             KillTimer(m_hwnd, kSuspendTimerId);
             KillTimer(m_hwnd, kSuggestTimerId);
             if (m_loadTimerActive) KillTimer(m_hwnd, kLoadAnimTimerId);

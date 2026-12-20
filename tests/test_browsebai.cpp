@@ -1247,9 +1247,9 @@ int main() {
     // 104. v2.5.0: Version string bumped to 2.5.0 in UiPageSnapshot & Settings page
     {
         UiPageSnapshot s250;
-        assert(s250.app_version == "3.3.0");
+        assert(s250.app_version == "3.3.2");
         const std::string j250 = SerializeSnapshotJson(s250);
-        assert(j250.find("\"app_version\":\"3.3.0\"") != std::string::npos);
+        assert(j250.find("\"app_version\":\"3.3.2\"") != std::string::npos);
     }
 
     // 106. v2.5.0: All 6 toolbar flyouts still emit clean escJsAttr & render()
@@ -2180,6 +2180,60 @@ int main() {
         assert(MatchesTabFilterW(L"Exact", L"", L"EXACT"));
     }
 
-    std::cout << "All BrowseBai v3.3.0 pure-logic tests passed (188 suites).\n";
+    
+    // 193. v3.3.1: CleanContextMenuLabel strips Win32 & mnemonics while preserving &&
+    {
+        assert(CleanContextMenuLabel("Save &link as") == "Save link as");
+        assert(CleanContextMenuLabel("Copy && Paste") == "Copy & Paste");
+        assert(CleanContextMenuLabel("  &Inspect  ") == "Inspect");
+    }
+
+    // 194. v3.3.1: ShouldHideBuiltinContextMenuName filters redundant openLinkInNewWindow / openLinkInNewTab
+    {
+        assert(ShouldHideBuiltinContextMenuName("openLinkInNewWindow"));
+        assert(ShouldHideBuiltinContextMenuName("OpenLinkInNewTab"));
+        assert(!ShouldHideBuiltinContextMenuName("saveLinkAs"));
+        assert(!ShouldHideBuiltinContextMenuName("inspectElement"));
+    }
+
+    // 195. v3.3.1: ExtractDroppedWebUrl extracts http/https links from single and multi-line OLE payloads
+    {
+        assert(ExtractDroppedWebUrl("https://www.youtube.com/watch?v=dQw4w9WgXcQ") == "https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+        assert(ExtractDroppedWebUrl("https://github.com/leebayouk/BrowseBai\r\nBrowseBai Repo") == "https://github.com/leebayouk/BrowseBai");
+        assert(ExtractDroppedWebUrl("javascript:alert(1)").empty());
+        assert(ExtractDroppedWebUrl("not a url at all").empty());
+    }
+
+    // 196. v3.3.1: DeriveShortcutTitleFromUrl builds concise display titles for dropped Start Page shortcuts
+    {
+        assert(DeriveShortcutTitleFromUrl("https://www.youtube.com/watch?v=123") == "Youtube");
+        assert(DeriveShortcutTitleFromUrl("https://github.com/leebayouk/BrowseBai") == "Github");
+        assert(DeriveShortcutTitleFromUrl("") == "Shortcut");
+    }
+
+    // 197. v3.3.1: ExtractDroppedWebUrl rejects control chars and embedded spaces
+    {
+        assert(ExtractDroppedWebUrl("https://example.com/has space").empty());
+        assert(ExtractDroppedWebUrl("http://site.org/video.mp4?id=9") == "http://site.org/video.mp4?id=9");
+    }
+
+    
+    // 198. v3.3.2: DoesExeVersionSatisfyTag verifies installed PE version matches or exceeds release tag
+    {
+        assert(DoesExeVersionSatisfyTag("3.3.2", "v3.3.2"));
+        assert(DoesExeVersionSatisfyTag("3.4.0", "v3.3.2"));
+        assert(!DoesExeVersionSatisfyTag("3.3.1", "v3.3.2"));
+        assert(!DoesExeVersionSatisfyTag("3.2.3", "v3.3.1"));
+        assert(!DoesExeVersionSatisfyTag("", "v3.3.2"));
+    }
+
+    // 199. v3.3.2: ShouldAutoInstallUpdate blocks repeat bootloops on same tag while allowing newer tags
+    {
+        assert(!ShouldAutoInstallUpdate("3.3.1", "v3.3.2", "v3.3.2", true));
+        assert(ShouldAutoInstallUpdate("3.3.1", "v3.3.2", "v3.3.1", true));
+        assert(!ShouldAutoInstallUpdate("3.3.2", "v3.3.2", "", true));
+    }
+
+    std::cout << "All BrowseBai v3.3.2 pure-logic tests passed (195 suites).\n";
     return 0;
 }

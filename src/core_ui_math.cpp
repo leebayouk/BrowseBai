@@ -795,4 +795,64 @@ bool IsPointInWindowTabDropZone(int pt_x, int pt_y, int win_left, int win_top,
 }
 
 
+
+std::string CleanContextMenuLabel(std::string_view raw) {
+    std::string out;
+    out.reserve(raw.size());
+    for (size_t i = 0; i < raw.size(); ++i) {
+        if (raw[i] == '&') {
+            if (i + 1 < raw.size() && raw[i + 1] == '&') {
+                out.push_back('&');
+                ++i;
+            }
+            continue;
+        }
+        out.push_back(raw[i]);
+    }
+    return Trim(out);
+}
+
+bool ShouldHideBuiltinContextMenuName(std::string_view name) {
+    const std::string low = ToLowerAscii(Trim(name));
+    return low == "openlinkinnewwindow" || low == "openlinkinnewtab";
+}
+
+std::string ExtractDroppedWebUrl(std::string_view raw_text) {
+    // Support multi-line drag payloads (e.g. URL on first line, title on second line)
+    size_t pos = 0;
+    while (pos < raw_text.size()) {
+        size_t eol = raw_text.find_first_of("\r\n", pos);
+        std::string_view line = (eol == std::string_view::npos) ? raw_text.substr(pos) : raw_text.substr(pos, eol - pos);
+        std::string trimmed = Trim(line);
+        if (trimmed.size() >= 10 && trimmed.size() <= 4096) {
+            const std::string low_scheme = ToLowerAscii(trimmed.substr(0, 8));
+            if (low_scheme.starts_with("https://") || low_scheme.starts_with("http://")) {
+                bool valid = true;
+                for (unsigned char c : trimmed) {
+                    if (c < 0x20 || c == 0x7F || c == ' ') { valid = false; break; }
+                }
+                if (valid) return trimmed;
+            }
+        }
+        if (eol == std::string_view::npos) break;
+        pos = eol + 1;
+    }
+    return {};
+}
+
+std::string DeriveShortcutTitleFromUrl(std::string_view url) {
+    const std::string host = ExtractHost(url);
+    if (host.empty()) return "Shortcut";
+    std::string label = host;
+    const size_t dot = label.find('.');
+    if (dot != std::string::npos && dot >= 2) {
+        label = label.substr(0, dot);
+    }
+    if (!label.empty() && label[0] >= 'a' && label[0] <= 'z') {
+        label[0] = static_cast<char>(label[0] - ('a' - 'A'));
+    }
+    if (label.size() > 20) label.resize(20);
+    return label;
+}
+
 } // namespace browsebai

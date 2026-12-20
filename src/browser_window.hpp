@@ -26,6 +26,7 @@
 #include "bg_worker.hpp"
 #include "d2d_shared.hpp"
 #include "gdi_raii.hpp"
+#include "drop_target.hpp"
 #include "window_dialogs.hpp"
 #include "mru_strip_popup.hpp"
 #include "app_menu.hpp"
@@ -120,6 +121,7 @@ BrowserWindow* OpenInProcessWindow(HINSTANCE hInst, const std::wstring& startup_
                                    bool initial_private = false, std::unique_ptr<BrowserTab> adopted_tab = nullptr,
                                    const POINT* spawn_screen_pt = nullptr);
 void RetireBrowserWindow(BrowserWindow* win);
+void CloseAllWindowsForUpdate();
 size_t GetOpenWindowCount();
 bool AllOtherWindowsClosed(const BrowserWindow* self);
 BrowserWindow* FindTabDropTargetWindow(const BrowserWindow* source, POINT screen_pt);
@@ -282,6 +284,10 @@ private:
     void SyncUrlBarFromActiveTab();
 
     void LayoutControls();
+    void HandleOleDragOver(POINT screen_pt, bool can_accept);
+    void HandleOleDragLeave();
+    void HandleDroppedUrl(const std::wstring& url, POINT screen_pt);
+    void HandleDroppedFiles(const std::vector<std::wstring>& paths, POINT screen_pt);
 
     LRESULT HandleMessage(UINT msg, WPARAM wp, LPARAM lp);
 
@@ -409,6 +415,7 @@ private:
     UiSoundEngine m_sounds;
     AppConfig& m_config;
     std::shared_ptr<std::atomic<bool>> m_alive = std::make_shared<std::atomic<bool>>(true);
+    Microsoft::WRL::ComPtr<BrowserDropTarget> m_dropTarget;
     ScopedBrush m_qlBgBrush;
     ScopedBrush m_qlFieldBrush;
     ScopedPen m_qlBorderPen;

@@ -83,6 +83,13 @@ bool BrowserWindow::Create(HINSTANCE hInst, const std::wstring& startup_url, boo
     SetWindowPos(m_hwnd, nullptr, 0, 0, 0, 0,
                  SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
     DragAcceptFiles(m_hwnd, TRUE);
+    BrowserDropTarget::Callbacks drop_cb;
+    drop_cb.on_drag_over = [this](POINT spt, bool ok) { HandleOleDragOver(spt, ok); };
+    drop_cb.on_drag_leave = [this]() { HandleOleDragLeave(); };
+    drop_cb.on_drop_url = [this](const std::wstring& u, POINT spt) { HandleDroppedUrl(u, spt); };
+    drop_cb.on_drop_files = [this](const std::vector<std::wstring>& files, POINT spt) { HandleDroppedFiles(files, spt); };
+    m_dropTarget.Attach(new BrowserDropTarget(std::move(drop_cb)));
+    RegisterDragDrop(m_hwnd, m_dropTarget.Get());
 
     m_renderer.Initialize(m_hwnd, m_dpi);
     UpdateMonitorRefreshHz();
@@ -94,6 +101,14 @@ bool BrowserWindow::Create(HINSTANCE hInst, const std::wstring& startup_url, boo
     CreateHoverPreviewWindow();
 
     m_tabs = std::make_unique<TabManager>(m_hwnd, m_config);
+    m_tabs->SetWebContextMenuHandler(
+        [this](std::vector<DarkContextMenuItem> items, std::function<void(int)> on_sel, std::function<void()> on_dis) {
+            POINT pt{};
+            GetCursorPos(&pt);
+            const float sc = m_renderer.Metrics().scale;
+            const uint32_t acc = GetAccentPalette(m_config.accent_color).rgb;
+            m_ctxMenu.Show(m_hInst, m_hwnd, pt.x, pt.y, false, sc, acc, std::move(items), std::move(on_sel), std::move(on_dis));
+        });
     m_tabs->Initialize(
         [this](bool sync_url) {
             const bool perm_now = (m_tabs->ActivePermissionPrompt() != nullptr);
@@ -2080,6 +2095,98 @@ LRESULT CALLBACK BrowserWindow::StaticWndProc(HWND hwnd, UINT msg, WPARAM wp, LP
         self = reinterpret_cast<BrowserWindow*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
     }
     return self ? self->HandleMessage(msg, wp, lp) : DefWindowProcW(hwnd, msg, wp, lp);
+}
+
+
+void BrowserWindow::HandleOleDragOver(POINT screen_pt, bool can_accept) {
+    if (!m_hwnd || m_isFullscreen) return;
+    if (!can_accept) {
+        HandleOleDragLeave();
+        return;
+    }
+    POINT cpt = screen_pt;
+    ScreenToClient(m_hwnd, &cpt);
+    const auto hit = m_renderer.HitTestPoint(static_cast<float>(cpt.x), static_cast<float>(cpt.y));
+    const HitRegion highlight = (hit.kind == HitKind::NewTab || hit.kind == HitKind::StartAddQuickLink) ? hit : HitRegion{};
+    if (highlight.kind != m_hover.kind || highlight.index != m_hover.index) {
+        const HitRegion prev = m_hover;
+        m_hover = highlight;
+        StartTabAnimTimer();
+        InvalidateHoverTransition(prev, m_hover);
+    }
+}
+
+void BrowserWindow::HandleOleDragLeave() {
+    if (m_hover.kind != HitKind::None) {
+        const HitRegion prev = m_hover;
+        m_hover = {};
+        InvalidateChromeRect(prev.rect, 12);
+    }
+}
+
+void BrowserWindow::HandleDroppedUrl(const std::wstring& url, POINT screen_pt) {
+    if (url.empty() || !m_tabs || !m_hwnd) return;
+    POINT cpt = screen_pt;
+    ScreenToClient(m_hwnd, &cpt);
+    const auto hit = m_renderer.HitTestPoint(static_cast<float>(cpt.x), static_cast<float>(cpt.y));
+    const bool on_start_add = (hit.kind == HitKind::StartAddQuickLink) ||
+        (m_tabs->IsActiveTabNativeStart() && hit.kind == HitKind::StartQuickLink);
+    if (on_start_add) {
+        if (static_cast<int>(m_config.quick_links.size()) >= kMaxStartQuickLinks) {
+            ShowToast(L"Start Page shortcut limit (16) reached.");
+            return;
+        }
+        const std::string u8 = WideToUtf8(url);
+        const std::wstring title = Utf8ToWide(DeriveShortcutTitleFromUrl(u8));
+        m_config.quick_links.push_back({title, url});
+        m_config.quick_links_customized = true;
+        ScheduleConfigSave();
+        RebuildQuickLinkIcons();
+        m_renderer.MarkHitsDirty();
+        StartTabAnimTimer();
+        InvalidateAllChrome();
+        m_tabs->PushSnapshotToInternalTabs();
+        ShowToast(L"Added shortcut: " + title);
+        return;
+    }
+    m_tabs->CreateTab(url, true, false);
+    ShowToast(L"Opened dropped link in a new tab.");
+}
+
+void BrowserWindow::HandleDroppedFiles(const std::vector<std::wstring>& paths, POINT screen_pt) {
+    if (paths.empty() || !m_tabs) return;
+    int opened = 0;
+    for (const auto& path : paths) {
+        if (opened >= 8) break;
+        const std::string path_u8 = WideToUtf8(path);
+        if (!IsSupportedDroppedFileExt(path_u8)) continue;
+        std::string target_url;
+        if (ToLowerAscii(path_u8).ends_with(".url")) {
+            std::error_code fsec;
+            const auto fsz = std::filesystem::file_size(std::filesystem::path(path), fsec);
+            const size_t to_read = fsec ? 16384u : ClampDroppedUrlFileBytes(static_cast<size_t>(fsz));
+            std::ifstream in(std::filesystem::path(path), std::ios::binary);
+            if (in && to_read > 0) {
+                std::string content(to_read, '\0');
+                in.read(content.data(), static_cast<std::streamsize>(to_read));
+                content.resize(static_cast<size_t>(in.gcount()));
+                target_url = ParseInternetShortcutUrl(content);
+            }
+        } else {
+            target_url = BuildFileUrlFromPath(path_u8);
+        }
+        if (!target_url.empty()) {
+            if (opened == 0 && paths.size() == 1 && ToLowerAscii(path_u8).ends_with(".url")) {
+                HandleDroppedUrl(Utf8ToWide(target_url), screen_pt);
+                return;
+            }
+            m_tabs->CreateTab(Utf8ToWide(target_url), opened == 0, false);
+            ++opened;
+        }
+    }
+    if (opened > 0) {
+        ShowToast(opened == 1 ? L"Opened dropped file in a new tab." : L"Opened dropped files in new tabs.");
+    }
 }
 
 } // namespace browsebai

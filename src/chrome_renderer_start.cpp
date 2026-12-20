@@ -397,7 +397,7 @@ void ChromeRenderer::DrawStartPage(const ChromeRenderState& state, int left_w, i
         // Design 3: Bottom centered frosted status capsule with live RAM readout
         if (m_subFormat) {
             m_scratchSub.clear();
-            m_scratchSub.append(L"BrowseBai v3.3.0  \u2022  ");
+            m_scratchSub.append(L"BrowseBai v3.3.2  \u2022  ");
             if (state.total_ram_mb > 0) {
                 wchar_t ram_buf[24];
                 const int ram_len = std::swprintf(ram_buf, 24, L"%llu", static_cast<unsigned long long>(state.total_ram_mb));

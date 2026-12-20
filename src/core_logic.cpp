@@ -1003,6 +1003,12 @@ bool ShouldAutoInstallUpdate(std::string_view current_ver,
     return true;
 }
 
+bool DoesExeVersionSatisfyTag(std::string_view exe_file_ver, std::string_view target_tag) {
+    const auto exe_v = ParseSemVer(exe_file_ver);
+    const auto tgt_v = ParseSemVer(target_tag);
+    if (!exe_v || !tgt_v) return false;
+    return !(*tgt_v > *exe_v);
+}
 
  // namespace
 

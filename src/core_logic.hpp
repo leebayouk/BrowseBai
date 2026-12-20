@@ -193,6 +193,7 @@ bool ShouldAutoInstallUpdate(std::string_view current_ver,
                              std::string_view latest_tag,
                              std::string_view last_attempted_tag,
                              bool auto_install_enabled);
+bool DoesExeVersionSatisfyTag(std::string_view exe_file_ver, std::string_view target_tag);
 
 
 bool IsBlockedAdOrTrackerUrl(std::string_view request_url, std::string_view page_host);
@@ -398,5 +399,9 @@ SessionTabRecord ParseSessionTabRecord(std::string_view line);
 std::vector<int> FindDuplicateTabIndices(const std::vector<std::string>& urls, int active_index = -1);
 bool IsPointInWindowTabDropZone(int pt_x, int pt_y, int win_left, int win_top,
                                 int win_right, int win_bottom, bool vertical_tabs, int strip_px);
+std::string CleanContextMenuLabel(std::string_view raw);
+bool ShouldHideBuiltinContextMenuName(std::string_view name);
+std::string ExtractDroppedWebUrl(std::string_view raw_text);
+std::string DeriveShortcutTitleFromUrl(std::string_view url);
 
 } // namespace browsebai

@@ -262,6 +262,22 @@ bool ValidateExeFile(const std::filesystem::path& exe_path) {
     return in.gcount() == static_cast<std::streamsize>(sizeof(hdr)) && IsValidPeHeader(hdr, sizeof(hdr));
 }
 
+std::string ReadExeFileVersionUtf8(const std::filesystem::path& exe_path) {
+    DWORD handle = 0;
+    const DWORD sz = GetFileVersionInfoSizeW(exe_path.c_str(), &handle);
+    if (sz == 0 || sz > 262144u) return {};
+    std::vector<uint8_t> buf(sz);
+    if (!GetFileVersionInfoW(exe_path.c_str(), 0, sz, buf.data())) return {};
+    VS_FIXEDFILEINFO* ffi = nullptr;
+    UINT len = 0;
+    if (!VerQueryValueW(buf.data(), L"\\", reinterpret_cast<void**>(&ffi), &len) || !ffi || len < sizeof(VS_FIXEDFILEINFO)) {
+        return {};
+    }
+    return std::to_string(HIWORD(ffi->dwFileVersionMS)) + "." +
+           std::to_string(LOWORD(ffi->dwFileVersionMS)) + "." +
+           std::to_string(HIWORD(ffi->dwFileVersionLS));
+}
+
 bool RunHiddenProcessAndWait(std::wstring cmd, DWORD timeout_ms, DWORD& exit_code_out) {
     exit_code_out = 1;
     STARTUPINFOW si{};
@@ -565,9 +581,7 @@ bool DownloadAndApplyUpdate(const UpdateCheckResult& info,
     }
 
     const auto exe_dir = GetExeDir();
-    wchar_t cur_exe_buf[MAX_PATH]{};
-    GetModuleFileNameW(nullptr, cur_exe_buf, MAX_PATH);
-    const std::filesystem::path exe_path = cur_exe_buf[0] ? std::filesystem::path(cur_exe_buf) : (exe_dir / L"BrowseBai.exe");
+    const std::filesystem::path target_exe_path = exe_dir / L"BrowseBai.exe";
     const auto extract_dir = stage_dir / L"extracted";
     const auto log_path = stage_dir / L"update.log";
     std::filesystem::remove(log_path, ec);
@@ -591,11 +605,24 @@ bool DownloadAndApplyUpdate(const UpdateCheckResult& info,
         return false;
     }
 
+    const std::string payload_ver = ReadExeFileVersionUtf8(payload_dir / L"BrowseBai.exe");
+    if (!payload_ver.empty() && !DoesExeVersionSatisfyTag(payload_ver, info.latest_tag)) {
+        std::filesystem::remove_all(extract_dir, ec);
+        std::filesystem::remove(zip_path, ec);
+        status_out = L"Release archive contains BrowseBai v" + Utf8ToWide(payload_ver) +
+                     L" instead of " + tag_w + L". Update aborted to prevent loop.";
+        report(0, 0, 0, status_out, true, false, false);
+        return false;
+    }
+
     report(98, static_cast<int64_t>(zip_bytes.size()), static_cast<int64_t>(zip_bytes.size()),
            L"Installing BrowseBai " + tag_w + L"...");
 
-    // Primary path: Pure C++ in-process atomic rename-and-replace (zero PowerShell, zero exit race!)
-    if (IsDirectoryWritable(exe_dir)) {
+    const bool dir_writable = IsDirectoryWritable(exe_dir);
+    bool need_deferred_script = !dir_writable;
+
+    // Primary path: Pure C++ in-process atomic rename-and-replace (skips unchanged DLLs!)
+    if (dir_writable) {
         const std::wstring pid_suffix = L"." + std::to_wstring(GetCurrentProcessId()) + L".old";
         std::vector<std::pair<std::filesystem::path, std::filesystem::path>> moved_backups;
         bool swap_ok = true;
@@ -605,10 +632,23 @@ bool DownloadAndApplyUpdate(const UpdateCheckResult& info,
             if (!entry.is_regular_file()) continue;
             const auto src_file = entry.path();
             const auto dst_file = exe_dir / src_file.filename();
-            std::filesystem::path backup_file;
+
+            // Skip unchanged files (e.g. WebView2Loader.dll) so locked identical DLLs never fail updates
+            if (std::filesystem::exists(dst_file, ec) && !ec) {
+                const auto src_sz = std::filesystem::file_size(src_file, ec);
+                const auto dst_sz = std::filesystem::file_size(dst_file, ec);
+                if (!ec && src_sz == dst_sz) {
+                    std::string src_hash, dst_hash;
+                    if (ComputeFileSha256Hex(src_file, src_hash) &&
+                        ComputeFileSha256Hex(dst_file, dst_hash) &&
+                        src_hash == dst_hash) {
+                        continue;
+                    }
+                }
+            }
 
             if (std::filesystem::exists(dst_file, ec)) {
-                backup_file = dst_file.wstring() + pid_suffix;
+                const auto backup_file = std::filesystem::path(dst_file.wstring() + pid_suffix);
                 std::filesystem::remove(backup_file, ec);
                 if (!MoveFileExW(dst_file.c_str(), backup_file.c_str(),
                                  MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
@@ -634,38 +674,49 @@ bool DownloadAndApplyUpdate(const UpdateCheckResult& info,
             }
         }
 
-        if (swap_ok && !ValidateExeFile(exe_path)) {
-            last_err = ERROR_INVALID_DATA;
-            swap_ok = false;
+        if (swap_ok) {
+            const std::string installed_ver = ReadExeFileVersionUtf8(target_exe_path);
+            if (!ValidateExeFile(target_exe_path) ||
+                (!installed_ver.empty() && !DoesExeVersionSatisfyTag(installed_ver, info.latest_tag))) {
+                last_err = ERROR_INVALID_DATA;
+                swap_ok = false;
+            }
         }
 
-        if (!swap_ok) {
-            // Roll back any renamed files so the installation stays 100% intact
-            for (auto it = moved_backups.rbegin(); it != moved_backups.rend(); ++it) {
-                MoveFileExW(it->first.c_str(), it->second.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
-            }
+        if (swap_ok) {
+            std::filesystem::remove_all(extract_dir, ec);
+            std::filesystem::remove(zip_path, ec);
+
+            status_out = L"Installed " + tag_w + L". Restarting BrowseBai...";
+            report(100, static_cast<int64_t>(zip_bytes.size()), static_cast<int64_t>(zip_bytes.size()),
+                   status_out, true, true, true);
+            return true;
+        }
+
+        // Roll back any partially renamed files before falling back or reporting error
+        for (auto it = moved_backups.rbegin(); it != moved_backups.rend(); ++it) {
+            MoveFileExW(it->first.c_str(), it->second.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+        }
+
+        if (last_err == ERROR_ACCESS_DENIED || last_err == ERROR_SHARING_VIOLATION || last_err == ERROR_LOCK_VIOLATION) {
+            need_deferred_script = true;
+        } else {
             std::filesystem::remove_all(extract_dir, ec);
             std::filesystem::remove(zip_path, ec);
             status_out = L"Could not replace BrowseBai files (Win32 error " + std::to_wstring(last_err) + L").";
             report(0, 0, 0, status_out, true, false, false);
             return false;
         }
-
-        std::filesystem::remove_all(extract_dir, ec);
-        std::filesystem::remove(zip_path, ec);
-
-        status_out = L"Installed " + tag_w + L". Restarting BrowseBai...";
-        report(100, static_cast<int64_t>(zip_bytes.size()), static_cast<int64_t>(zip_bytes.size()),
-               status_out, true, true, true);
-        return true;
     }
 
-    // Fallback path: UAC-protected folder (e.g. C:\Program Files) — run elevated PowerShell copy from already-extracted payload
-    const auto ps_path = stage_dir / L"apply_update_uac.ps1";
+    if (!need_deferred_script) return false;
+
+    // Deferred fallback: wait for BrowseBai.exe to exit, then replace files (only elevates when folder is not writable)
+    const auto ps_path = stage_dir / L"apply_update_deferred.ps1";
     {
         std::ofstream ps(ps_path, std::ios::binary | std::ios::trunc);
         if (!ps.is_open()) {
-            status_out = L"Failed to create elevated updater script.";
+            status_out = L"Failed to create deferred updater script.";
             report(0, 0, 0, status_out, true, false, false);
             return false;
         }
@@ -676,13 +727,13 @@ bool DownloadAndApplyUpdate(const UpdateCheckResult& info,
            << "$ext = '" << EscapePsSingleQuote(WideToUtf8(extract_dir.wstring())) << "'\n"
            << "$zip = '" << EscapePsSingleQuote(WideToUtf8(zip_path.wstring())) << "'\n"
            << "$dst = '" << EscapePsSingleQuote(WideToUtf8(exe_dir.wstring())) << "'\n"
-           << "$exe = '" << EscapePsSingleQuote(WideToUtf8(exe_path.wstring())) << "'\n"
+           << "$exe = '" << EscapePsSingleQuote(WideToUtf8(target_exe_path.wstring())) << "'\n"
            << "$log = '" << EscapePsSingleQuote(WideToUtf8(log_path.wstring())) << "'\n"
            << "$applied = $false\n"
            << "$lastErr = ''\n"
            << "try {\n"
-           << "  try { Wait-Process -Id $pidToWait -Timeout 15 -ErrorAction SilentlyContinue } catch {}\n"
-           << "  Start-Sleep -Milliseconds 400\n"
+           << "  try { Wait-Process -Id $pidToWait -Timeout 20 -ErrorAction SilentlyContinue } catch {}\n"
+           << "  Start-Sleep -Milliseconds 500\n"
            << "  foreach ($it in (Get-ChildItem -LiteralPath $src -File)) {\n"
            << "    $target = Join-Path $dst $it.Name\n"
            << "    if (Test-Path -LiteralPath $target) {\n"
@@ -703,18 +754,20 @@ bool DownloadAndApplyUpdate(const UpdateCheckResult& info,
     SHELLEXECUTEINFOW sei{};
     sei.cbSize = sizeof(sei);
     sei.fMask = SEE_MASK_NOCLOSEPROCESS;
-    sei.lpVerb = L"runas";
+    sei.lpVerb = dir_writable ? L"open" : L"runas";
     sei.lpFile = L"powershell.exe";
     sei.lpParameters = ps_args.c_str();
     sei.nShow = SW_HIDE;
     if (!ShellExecuteExW(&sei)) {
-        status_out = L"Administrator permission is required to update BrowseBai in this folder.";
+        status_out = dir_writable
+            ? L"Could not launch deferred updater script."
+            : L"Administrator permission is required to update BrowseBai in this folder.";
         report(0, 0, 0, status_out, true, false, false);
         return false;
     }
     if (sei.hProcess) CloseHandle(sei.hProcess);
 
-    status_out = L"Elevated installer started. Restarting BrowseBai...";
+    status_out = L"Updater started. Restarting BrowseBai...";
     report(100, static_cast<int64_t>(zip_bytes.size()), static_cast<int64_t>(zip_bytes.size()),
            status_out, true, true, false);
     return true;
@@ -722,9 +775,7 @@ bool DownloadAndApplyUpdate(const UpdateCheckResult& info,
 
 bool LaunchUpdatedBrowseBai(uint32_t old_pid) {
     const auto exe_dir = GetExeDir();
-    wchar_t cur_exe_buf[MAX_PATH]{};
-    GetModuleFileNameW(nullptr, cur_exe_buf, MAX_PATH);
-    const std::filesystem::path exe_path = cur_exe_buf[0] ? std::filesystem::path(cur_exe_buf) : (exe_dir / L"BrowseBai.exe");
+    const std::filesystem::path exe_path = exe_dir / L"BrowseBai.exe";
 
     std::wstring cmd = L"\"" + exe_path.wstring() + L"\" --updated-from-pid=" + std::to_wstring(old_pid);
     STARTUPINFOW si{};

@@ -154,6 +154,8 @@ struct DarkContextMenuItem {
     bool is_checked = false;
     bool is_danger = false;
     bool is_header = false;
+    bool is_disabled = false;
+    std::vector<DarkContextMenuItem> children;
 };
 
 class DarkContextMenuPopup {
@@ -164,7 +166,8 @@ public:
     void Show(HINSTANCE hInst, HWND owner, int screen_x, int screen_y,
               bool align_right, float dpi_scale, uint32_t accent_rgb,
               std::vector<DarkContextMenuItem> items,
-              std::function<void(int cmd_id)> on_select);
+              std::function<void(int cmd_id)> on_select,
+              std::function<void()> on_dismiss = nullptr);
     void Hide();
     bool IsVisible() const;
 
@@ -172,6 +175,8 @@ private:
     bool EnsureD2D();
     void ReleaseD2D();
     void Paint(HDC paint_dc);
+    void RebuildLayoutAndPosition(bool animate_fade);
+    void ActivateRow(int row_idx);
     int HitRow(float y) const;
     void StepSelection(int delta);
     static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
@@ -191,9 +196,14 @@ private:
     int m_height = 100;
     int m_hoverRow = -1;
     bool m_tracking = false;
+    int m_anchorX = 0;
+    int m_anchorY = 0;
+    bool m_alignRight = false;
     std::vector<DarkContextMenuItem> m_items;
+    std::vector<std::vector<DarkContextMenuItem>> m_menuStack;
     std::vector<RowLayout> m_rows;
     std::function<void(int)> m_onSelect;
+    std::function<void()> m_onDismiss;
 
     Microsoft::WRL::ComPtr<ID2D1Factory> m_d2dFactory;
     Microsoft::WRL::ComPtr<IDWriteFactory> m_dwFactory;

@@ -1225,9 +1225,6 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
                     Callback<ICoreWebView2ContextMenuRequestedEventHandler>(
                         [this, alive](ICoreWebView2*, ICoreWebView2ContextMenuRequestedEventArgs* args) -> HRESULT {
                             if (!alive->load(std::memory_order_acquire) || !args || !m_env) return S_OK;
-                            ComPtr<ICoreWebView2Environment9> env9;
-                            if (FAILED(m_env.As(&env9)) || !env9) return S_OK;
-
                             ComPtr<ICoreWebView2ContextMenuTarget> target;
                             ComPtr<ICoreWebView2ContextMenuItemCollection> items;
                             if (FAILED(args->get_ContextMenuTarget(&target)) || !target ||
@@ -1235,78 +1232,177 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
                                 return S_OK;
                             }
 
+                            std::wstring link_url;
                             BOOL has_link = FALSE;
                             target->get_HasLinkUri(&has_link);
                             if (has_link) {
                                 LPWSTR link_raw = nullptr;
-                                if (SUCCEEDED(target->get_LinkUri(&link_raw)) && link_raw && link_raw[0]) {
-                                    std::wstring link_url(link_raw);
-                                    CoTaskMemFree(link_raw);
-
-                                    ComPtr<ICoreWebView2ContextMenuItem> priv_item;
-                                    if (SUCCEEDED(env9->CreateContextMenuItem(
-                                            L"Open link in InPrivate tab", nullptr,
-                                            COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_COMMAND, &priv_item)) && priv_item) {
-                                        priv_item->add_CustomItemSelected(
-                                            Callback<ICoreWebView2CustomItemSelectedEventHandler>(
-                                                [this, alive, link_url](ICoreWebView2ContextMenuItem*, IUnknown*) -> HRESULT {
-                                                    if (alive->load(std::memory_order_acquire)) {
-                                                        CreateTab(link_url, true, true);
-                                                    }
-                                                    return S_OK;
-                                                }).Get(), nullptr);
-                                        items->InsertValueAtIndex(0, priv_item.Get());
-                                    }
-
-                                    ComPtr<ICoreWebView2ContextMenuItem> clean_item;
-                                    if (SUCCEEDED(env9->CreateContextMenuItem(
-                                            L"Copy clean link (strip trackers)", nullptr,
-                                            COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_COMMAND, &clean_item)) && clean_item) {
-                                        clean_item->add_CustomItemSelected(
-                                            Callback<ICoreWebView2CustomItemSelectedEventHandler>(
-                                                [this, alive, link_url](ICoreWebView2ContextMenuItem*, IUnknown*) -> HRESULT {
-                                                    if (alive->load(std::memory_order_acquire)) {
-                                                        const std::string cleaned = StripTrackingParams(WideToUtf8(link_url));
-                                                        CopyTextToClipboard(m_hwnd, Utf8ToWide(cleaned));
-                                                    }
-                                                    return S_OK;
-                                                }).Get(), nullptr);
-                                        items->InsertValueAtIndex(1, clean_item.Get());
-                                    }
-                                } else if (link_raw) {
+                                if (SUCCEEDED(target->get_LinkUri(&link_raw)) && link_raw) {
+                                    link_url = link_raw;
                                     CoTaskMemFree(link_raw);
                                 }
                             }
 
+                            std::wstring sel_text;
                             BOOL has_sel = FALSE;
                             target->get_HasSelection(&has_sel);
                             if (has_sel) {
                                 LPWSTR sel_raw = nullptr;
-                                if (SUCCEEDED(target->get_SelectionText(&sel_raw)) && sel_raw && sel_raw[0]) {
-                                    std::wstring sel_text(sel_raw);
+                                if (SUCCEEDED(target->get_SelectionText(&sel_raw)) && sel_raw) {
+                                    sel_text = sel_raw;
                                     CoTaskMemFree(sel_raw);
-                                    std::wstring label = L"Search \"" +
-                                        (sel_text.size() > 26 ? sel_text.substr(0, 26) + L"..." : sel_text) +
-                                        L"\" in new tab";
-                                    ComPtr<ICoreWebView2ContextMenuItem> search_item;
-                                    if (SUCCEEDED(env9->CreateContextMenuItem(
-                                            label.c_str(), nullptr,
-                                            COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_COMMAND, &search_item)) && search_item) {
-                                        search_item->add_CustomItemSelected(
-                                            Callback<ICoreWebView2CustomItemSelectedEventHandler>(
-                                                [this, alive, sel_text](ICoreWebView2ContextMenuItem*, IUnknown*) -> HRESULT {
-                                                    if (alive->load(std::memory_order_acquire)) {
-                                                        const std::string qurl = NormalizeAddressInput(
-                                                            WideToUtf8(sel_text),
-                                                            GetSearchEngineTemplate(m_config.search_engine));
-                                                        CreateTab(Utf8ToWide(qurl), true, false);
-                                                    }
-                                                    return S_OK;
-                                                }).Get(), nullptr);
-                                        items->InsertValueAtIndex(0, search_item.Get());
+                                }
+                            }
+
+                            if (m_onWebContextMenu) {
+                                ComPtr<ICoreWebView2Deferral> deferral;
+                                if (SUCCEEDED(args->GetDeferral(&deferral)) && deferral) {
+                                    args->put_Handled(TRUE);
+
+                                    std::vector<DarkContextMenuItem> menu_items;
+                                    constexpr int kCmdOpenBgTab = -101;
+                                    constexpr int kCmdOpenInPrivate = -102;
+                                    constexpr int kCmdCopyClean = -103;
+                                    constexpr int kCmdSearchBg = -104;
+
+                                    if (!link_url.empty()) {
+                                        DarkContextMenuItem bg;
+                                        bg.id = kCmdOpenBgTab;
+                                        bg.label = L"Open link in new tab";
+                                        bg.shortcut = L"Bg";
+                                        menu_items.push_back(std::move(bg));
+
+                                        DarkContextMenuItem priv;
+                                        priv.id = kCmdOpenInPrivate;
+                                        priv.label = L"Open link in InPrivate tab";
+                                        menu_items.push_back(std::move(priv));
+
+                                        DarkContextMenuItem clean;
+                                        clean.id = kCmdCopyClean;
+                                        clean.label = L"Copy clean link (strip trackers)";
+                                        menu_items.push_back(std::move(clean));
                                     }
-                                } else if (sel_raw) {
-                                    CoTaskMemFree(sel_raw);
+
+                                    if (!sel_text.empty()) {
+                                        DarkContextMenuItem srch;
+                                        srch.id = kCmdSearchBg;
+                                        srch.label = L"Search \"" +
+                                            (sel_text.size() > 24 ? sel_text.substr(0, 24) + L"..." : sel_text) +
+                                            L"\" in new tab";
+                                        menu_items.push_back(std::move(srch));
+                                    }
+
+                                    auto collect_items = [&](auto&& self_collect,
+                                                             ICoreWebView2ContextMenuItemCollection* col,
+                                                             std::vector<DarkContextMenuItem>& out,
+                                                             int depth) -> void {
+                                        if (!col || depth > 3) return;
+                                        UINT32 cnt = 0;
+                                        if (FAILED(col->get_Count(&cnt))) return;
+                                        for (UINT32 i = 0; i < cnt; ++i) {
+                                            ComPtr<ICoreWebView2ContextMenuItem> it;
+                                            if (FAILED(col->GetValueAtIndex(i, &it)) || !it) continue;
+                                            COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND kind{};
+                                            it->get_Kind(&kind);
+                                            if (kind == COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_SEPARATOR) {
+                                                if (!out.empty() && !out.back().is_separator) {
+                                                    DarkContextMenuItem sep;
+                                                    sep.is_separator = true;
+                                                    out.push_back(std::move(sep));
+                                                }
+                                                continue;
+                                            }
+                                            LPWSTR name_raw = nullptr;
+                                            std::string name_u8;
+                                            if (SUCCEEDED(it->get_Name(&name_raw)) && name_raw) {
+                                                name_u8 = WideToUtf8(name_raw);
+                                                CoTaskMemFree(name_raw);
+                                            }
+                                            if (!link_url.empty() && ShouldHideBuiltinContextMenuName(name_u8)) {
+                                                continue;
+                                            }
+                                            LPWSTR lbl_raw = nullptr;
+                                            std::wstring lbl_w;
+                                            if (SUCCEEDED(it->get_Label(&lbl_raw)) && lbl_raw) {
+                                                lbl_w = Utf8ToWide(CleanContextMenuLabel(WideToUtf8(lbl_raw)));
+                                                CoTaskMemFree(lbl_raw);
+                                            }
+                                            if (lbl_w.empty()) continue;
+
+                                            DarkContextMenuItem row;
+                                            INT32 cmd_id = 0;
+                                            it->get_CommandId(&cmd_id);
+                                            row.id = static_cast<int>(cmd_id);
+                                            row.label = std::move(lbl_w);
+
+                                            BOOL enabled = TRUE;
+                                            it->get_IsEnabled(&enabled);
+                                            row.is_disabled = !enabled;
+
+                                            if (kind == COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_CHECK_BOX ||
+                                                kind == COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_RADIO) {
+                                                BOOL chk = FALSE;
+                                                it->get_IsChecked(&chk);
+                                                row.is_checked = (chk != FALSE);
+                                            }
+                                            if (kind == COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_SUBMENU) {
+                                                ComPtr<ICoreWebView2ContextMenuItemCollection> ch;
+                                                if (SUCCEEDED(it->get_Children(&ch)) && ch) {
+                                                    self_collect(self_collect, ch.Get(), row.children, depth + 1);
+                                                }
+                                                if (row.children.empty()) continue;
+                                                row.id = -500;
+                                            }
+                                            out.push_back(std::move(row));
+                                        }
+                                        while (!out.empty() && out.back().is_separator) {
+                                            out.pop_back();
+                                        }
+                                    };
+
+                                    std::vector<DarkContextMenuItem> builtin_items;
+                                    collect_items(collect_items, items.Get(), builtin_items, 0);
+                                    if (!menu_items.empty() && !builtin_items.empty()) {
+                                        DarkContextMenuItem sep;
+                                        sep.is_separator = true;
+                                        menu_items.push_back(std::move(sep));
+                                    }
+                                    for (auto& bi : builtin_items) {
+                                        menu_items.push_back(std::move(bi));
+                                    }
+
+                                    ComPtr<ICoreWebView2ContextMenuRequestedEventArgs> args_ref = args;
+                                    auto completed = std::make_shared<bool>(false);
+                                    auto finish_deferral = [deferral, completed]() {
+                                        if (!*completed) {
+                                            *completed = true;
+                                            deferral->Complete();
+                                        }
+                                    };
+
+                                    m_onWebContextMenu(
+                                        std::move(menu_items),
+                                        [this, alive, args_ref, finish_deferral, link_url, sel_text](int cmd) {
+                                            if (alive->load(std::memory_order_acquire)) {
+                                                if (cmd == kCmdOpenBgTab) {
+                                                    CreateTab(link_url, false, false);
+                                                } else if (cmd == kCmdOpenInPrivate) {
+                                                    CreateTab(link_url, true, true);
+                                                } else if (cmd == kCmdCopyClean) {
+                                                    const std::string cleaned = StripTrackingParams(WideToUtf8(link_url));
+                                                    CopyTextToClipboard(m_hwnd, Utf8ToWide(cleaned));
+                                                } else if (cmd == kCmdSearchBg) {
+                                                    const std::string qurl = NormalizeAddressInputWithCustom(
+                                                        WideToUtf8(sel_text), m_config.search_engine, m_config.custom_search_url);
+                                                    CreateTab(Utf8ToWide(qurl), false, false);
+                                                } else if (cmd > 0) {
+                                                    args_ref->put_SelectedCommandId(static_cast<INT32>(cmd));
+                                                }
+                                            }
+                                            finish_deferral();
+                                        },
+                                        finish_deferral);
+                                    return S_OK;
                                 }
                             }
                             return S_OK;

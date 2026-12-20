@@ -2,6 +2,17 @@
 
 All notable changes to BrowseBai are documented here.
 
+## v3.3.2
+- Fixed self-updater looping by closing all open BrowseBai windows (`CloseAllWindowsForUpdate`) before relaunching, always targeting `BrowseBai.exe` in the install folder, and extending `--updated-from-pid` wait to 15s.
+- Hardened `DownloadAndApplyUpdate()` to skip unchanged files (`WebView2Loader.dll`) via SHA-256 comparison, verify the extracted and installed `BrowseBai.exe` PE file version (`DoesExeVersionSatisfyTag`) before restarting, and fall back cleanly to the deferred updater script if a file is locked.
+- Expanded pure-logic C++20 unit tests to 195 suites.
+
+## v3.3.1
+- Routed webpage right-click menus through BrowseBai's compact, rounded `DarkContextMenuPopup` (24px rows, true Win10/Win11 rounded corners, 75ms fade-in, and in-place submenu navigation for extensions) with zero idle resource impact.
+- Placed **Open link in new tab** in the first menu slot and made it open links in a background tab in the same window without switching away from the active page.
+- Added OLE `IDropTarget` (`src/drop_target.hpp`) so websites, video links, and local files can be dragged directly onto both the **`+` New Tab** button (opens in a new tab) and the Start Page **`+ Add shortcut`** tile (saves a new shortcut) with live accent hover feedback.
+- Expanded pure-logic C++20 unit tests to 193 suites.
+
 ## v3.3.0
 - Added cross-window live tab merging: drag any tab into another open BrowseBai window's horizontal or vertical tab strip without reloading.
 - Persisted pinned tab states, tab group names, group colors, and collapsed group states across session restarts (backward-compatible with legacy plain-URL sessions).

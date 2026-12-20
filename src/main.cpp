@@ -1,4 +1,5 @@
 #include "browser_window.hpp"
+#include <ole2.h>
 
 using Microsoft::WRL::ComPtr;
 
@@ -108,6 +109,17 @@ BrowserWindow* OpenInProcessWindow(HINSTANCE hInst, const std::wstring& startup_
     return raw;
 }
 
+void CloseAllWindowsForUpdate() {
+    std::vector<HWND> hwnds;
+    hwnds.reserve(g_windows.size());
+    for (const auto& w : g_windows) {
+        if (w && w->Hwnd()) hwnds.push_back(w->Hwnd());
+    }
+    for (HWND hw : hwnds) {
+        if (IsWindow(hw)) DestroyWindow(hw);
+    }
+}
+
 void RetireBrowserWindow(BrowserWindow* win) {
     for (auto it = g_windows.begin(); it != g_windows.end(); ++it) {
         if (it->get() == win) {
@@ -207,7 +219,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmd_line, int) {
     if (updated_from_pid != 0 && updated_from_pid != GetCurrentProcessId()) {
         HANDLE hOld = OpenProcess(SYNCHRONIZE, FALSE, updated_from_pid);
         if (hOld) {
-            WaitForSingleObject(hOld, 5000);
+            WaitForSingleObject(hOld, 15000);
             CloseHandle(hOld);
         }
     }
@@ -256,7 +268,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmd_line, int) {
         }
     }
 
-    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    OleInitialize(nullptr);
     {
         const auto startup_scan = browsebai::ScanPcRuntimeDependencies();
         if (startup_scan.missing_critical_count > 0) {
@@ -271,7 +283,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmd_line, int) {
     browsebai::ShutdownGlobalWorkers();
     browsebai::TabManager::ReleaseSharedEnvironment();
     browsebai::ReleaseSharedD2DFactories();
-    CoUninitialize();
+    OleUninitialize();
     browsebai::ReleaseSingleInstanceMutex();
     browsebai::g_appJob = nullptr;
     if (hJob) CloseHandle(hJob);
