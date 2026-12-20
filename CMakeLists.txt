@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(BrowseBai VERSION 3.5.1 LANGUAGES CXX)
+project(BrowseBai VERSION 3.5.2 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -88,7 +88,7 @@ if(WIN32)
         <windows.h>
         <d2d1_1.h>
         <d3d11.h>
-        <dxgi1_2.h>
+        <dxgi1_3.h>
         <dcomp.h>
         <dwrite.h>
         <wrl/client.h>

@@ -62,7 +62,8 @@ void AppMenuPopup::BuildRows() {
 
     // 1. Compact 4-tile Quick Action Strip
     {
-        const float tile_h = 38.0f * s;
+        const auto qtm = ComputeAppMenuQuickTileMetrics(s);
+        const float tile_h = qtm.tile_h;
         const float gap = 5.0f * s;
         const float tile_w = (wf - pad_x * 2.0f - gap * 3.0f) * 0.25f;
         const struct {
@@ -163,7 +164,7 @@ void AppMenuPopup::Show(HINSTANCE hInst, HWND owner, int anchor_right_screen_x, 
     m_owner = owner;
     m_state = state;
     m_onCommand = std::move(on_command);
-    m_width = static_cast<int>(std::lround(260.0f * m_state.dpi_scale));
+    m_width = static_cast<int>(std::lround(ComputeAppMenuQuickTileMetrics(m_state.dpi_scale).menu_w));
     BuildRows();
 
     if (!m_hwnd) {
@@ -244,6 +245,7 @@ void AppMenuPopup::EnsureD2D() {
         if (m_shortcutFmt) {
             m_shortcutFmt->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
             m_shortcutFmt->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING);
+            m_shortcutFmt->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
         }
         m_dwrite->CreateTextFormat(L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_SEMI_BOLD,
                                    DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
@@ -251,19 +253,22 @@ void AppMenuPopup::EnsureD2D() {
         if (m_centerFmt) {
             m_centerFmt->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
             m_centerFmt->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+            m_centerFmt->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
         }
         m_dwrite->CreateTextFormat(L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_SEMI_BOLD,
                                    DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
                                    9.8f * s, L"en-us", m_sectionFmt.GetAddressOf());
         if (m_sectionFmt) {
             m_sectionFmt->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+            m_sectionFmt->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
         }
         m_dwrite->CreateTextFormat(L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_MEDIUM,
                                    DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
-                                   10.8f * s, L"en-us", m_tileFmt.GetAddressOf());
+                                   10.5f * s, L"en-us", m_tileFmt.GetAddressOf());
         if (m_tileFmt) {
             m_tileFmt->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
             m_tileFmt->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+            m_tileFmt->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
         }
     }
 
@@ -527,12 +532,14 @@ void AppMenuPopup::Paint(HDC dc) {
                                              hov ? m_brHover.Get() : m_brPill.Get());
             m_dcTarget->DrawRoundedRectangle(D2D1::RoundedRect(qt.rect, 8.0f * s, 8.0f * s),
                                              hov ? m_brAccent.Get() : m_brSep.Get(), 1.0f);
-            D2D1_RECT_F icon_rc{qt.rect.left, qt.rect.top + 4.0f * s, qt.rect.right, qt.rect.top + 24.0f * s};
+            const auto qtm = ComputeAppMenuQuickTileMetrics(s);
+            D2D1_RECT_F icon_rc{qt.rect.left, qt.rect.top + qtm.icon_top_off, qt.rect.right, qt.rect.top + qtm.icon_bot_off};
             DrawOriginalIcon(qt.icon, icon_rc, hov ? m_brText.Get() : m_brMuted.Get());
             if (m_tileFmt) {
-                D2D1_RECT_F lbl_rc{qt.rect.left + 2.0f * s, qt.rect.top + 24.0f * s, qt.rect.right - 2.0f * s, qt.rect.bottom - 2.0f * s};
+                D2D1_RECT_F lbl_rc{qt.rect.left + 2.0f * s, qt.rect.top + qtm.label_top_off, qt.rect.right - 2.0f * s, qt.rect.top + qtm.label_bot_off};
                 m_dcTarget->DrawTextW(qt.label.c_str(), static_cast<UINT32>(qt.label.size()),
-                                      m_tileFmt.Get(), lbl_rc, hov ? m_brText.Get() : m_brMuted.Get());
+                                      m_tileFmt.Get(), lbl_rc, hov ? m_brText.Get() : m_brMuted.Get(),
+                                      D2D1_DRAW_TEXT_OPTIONS_CLIP);
             }
         }
 

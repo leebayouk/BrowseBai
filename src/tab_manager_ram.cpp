@@ -35,14 +35,22 @@ void TabManager::CheckIdleSuspension() {
         st.is_suspended = tab->is_suspended;
         st.last_active_ms = tab->last_active_ms;
 
-        // Stage 2: Hard Discard long-sleeping background tabs to reclaim 100% renderer RAM
+        // Stage 2: Hard Discard long-sleeping background tabs to reclaim 100% renderer & host tab RAM
         if (tab->controller && ShouldHardDiscardTab(st, now, discard_ms)) {
             ApplyAdShieldFilters(*tab, false);
             UnregisterTabTokens(*tab);
             tab->controller->Close();
             tab->controller.Reset();
             tab->webview.Reset();
+            tab->is_suspended = true;
             tab->is_discarded = true;
+            tab->dark_css_injected = false;
+            tab->cosmetic_css_injected = false;
+            tab->blocked_domains.clear();
+            tab->blocked_domains.shrink_to_fit();
+            tab->last_stripped_url.clear();
+            tab->last_stripped_url.shrink_to_fit();
+            if (m_onTabClosed) m_onTabClosed(tab->id);
             NotifyChanged(false);
             PushSnapshotToInternalTabs();
             continue;
@@ -109,14 +117,19 @@ void TabManager::SetWindowMinimized(bool minimized) {
         DestroyPooledFlyout();
         EvictStalePooledController(true);
     }
-    auto* tab = ActiveTab();
-    if (!tab || !tab->webview || tab->is_suspended) return;
-    ComPtr<ICoreWebView2_19> wv19;
-    if (SUCCEEDED(tab->webview.As(&wv19)) && wv19) {
-        const bool keep_normal = !minimized || IsTabProtectedFromSleep(tab);
-        wv19->put_MemoryUsageTargetLevel(
-            keep_normal ? COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL
-                        : COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW);
+    auto apply_mem_level = [this, minimized](BrowserTab* tab) {
+        if (!tab || !tab->webview || tab->is_suspended) return;
+        ComPtr<ICoreWebView2_19> wv19;
+        if (SUCCEEDED(tab->webview.As(&wv19)) && wv19) {
+            const bool keep_normal = !minimized || tab->is_playing_audio || IsTabProtectedFromSleep(tab);
+            wv19->put_MemoryUsageTargetLevel(
+                keep_normal ? COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL
+                            : COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW);
+        }
+    };
+    apply_mem_level(ActiveTab());
+    if (m_splitTabId != -1) {
+        apply_mem_level(FindTabById(m_splitTabId));
     }
 }
 
@@ -134,6 +147,12 @@ size_t TabManager::DiscardAllBackgroundTabs() {
         tab->webview.Reset();
         tab->is_suspended = true;
         tab->is_discarded = true;
+        tab->dark_css_injected = false;
+        tab->cosmetic_css_injected = false;
+        tab->blocked_domains.clear();
+        tab->blocked_domains.shrink_to_fit();
+        tab->last_stripped_url.clear();
+        tab->last_stripped_url.shrink_to_fit();
         if (m_onTabClosed) m_onTabClosed(tab->id);
         ++count;
     }
@@ -150,9 +169,11 @@ size_t TabManager::DiscardAllBackgroundTabs() {
 
 void TabManager::ApplySiteDarkMode(BrowserTab& tab) {
     if (!tab.webview || tab.is_internal_page || tab.is_native_start) return;
-    const bool want_dark = !m_config.dark_mode_sites.empty() &&
-                           !TabHostUtf8(tab).empty() &&
-                           m_config.dark_mode_sites.contains(TabHostUtf8(tab));
+    bool want_dark = false;
+    if (!m_config.dark_mode_sites.empty()) {
+        const std::string host = TabHostUtf8(tab);
+        want_dark = !host.empty() && m_config.dark_mode_sites.contains(host);
+    }
     if (want_dark) {
         static constexpr const wchar_t* kDarkCssJs =
             L"(() => {"

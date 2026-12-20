@@ -57,4 +57,16 @@ struct LoadingBarDirtyRect {
 
 LoadingBarDirtyRect ComputeLoadingBarDirtyRect(int client_w, int nav_bar_y, int nav_bar_h, float scale);
 
+struct AppMenuQuickTileMetrics {
+    float menu_w = 284.0f;
+    float tile_w = 63.25f;
+    float tile_h = 46.0f;
+    float icon_top_off = 5.0f;
+    float icon_bot_off = 23.0f;
+    float label_top_off = 24.0f;
+    float label_bot_off = 42.0f;
+};
+
+AppMenuQuickTileMetrics ComputeAppMenuQuickTileMetrics(float scale);
+
 } // namespace browsebai

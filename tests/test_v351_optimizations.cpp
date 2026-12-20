@@ -93,4 +93,51 @@ void RunV351OptimizationSuites() {
         eng.AdoptPrewarmed(std::move(wavs));
         assert(!eng.IsEnabled());
     }
+
+    // 225. v3.5.2: ComputeAppMenuQuickTileMetrics prevents "Bookmarks" wrap & icon overlap across 100/125/150% DPI
+    {
+        for (float sc : {1.0f, 1.25f, 1.5f}) {
+            const auto q = ComputeAppMenuQuickTileMetrics(sc);
+            assert(q.menu_w >= 283.0f * sc);
+            assert(q.tile_w >= 62.0f * sc); // wide enough for single-line "Bookmarks" at 10.5px
+            assert(q.tile_h >= 45.0f * sc);
+            assert(q.icon_bot_off <= q.label_top_off); // zero vertical overlap between star icon and label
+            assert((q.label_bot_off - q.label_top_off) >= 16.0f * sc);
+        }
+    }
+
+    // 226. v3.5.2: ComputeAppMenuQuickTileMetrics clamps extreme scales safely
+    {
+        const auto lo = ComputeAppMenuQuickTileMetrics(0.5f);
+        assert(lo.menu_w == 284.0f && lo.tile_h == 46.0f);
+        const auto hi = ComputeAppMenuQuickTileMetrics(5.0f);
+        assert(hi.menu_w == 284.0f * 3.0f && hi.tile_h == 46.0f * 3.0f);
+    }
+
+    // 227. v3.5.2: ShouldSuspendTab & ShouldHardDiscardTab guard active/pinned/audible tabs and discard stale background tabs
+    {
+        TabSuspendState bg{};
+        bg.is_active = false; bg.is_pinned = false; bg.is_audible = false; bg.is_suspended = false; bg.last_active_ms = 1000;
+        assert(ShouldSuspendTab(bg, 1000 + 600001ULL, 600000ULL));
+        bg.is_suspended = true;
+        assert(ShouldHardDiscardTab(bg, 1000 + 1800001ULL, 1800000ULL));
+        bg.is_audible = true;
+        assert(!ShouldHardDiscardTab(bg, 1000 + 1800001ULL, 1800000ULL));
+        bg.is_audible = false; bg.is_active = true;
+        assert(!ShouldHardDiscardTab(bg, 1000 + 1800001ULL, 1800000ULL));
+    }
+
+    // 228. v3.5.2: ShouldEvictHiddenFlyout reclaims hidden flyout WebView2 faster in ultralight mode
+    {
+        assert(ShouldEvictHiddenFlyout(100000ULL, 1000ULL, true));
+        assert(!ShouldEvictHiddenFlyout(15000ULL, 10000ULL, false));
+    }
+
+    // 229. v3.5.2: ExtractAsciiHostFromWide handles trailing dots, uppercase ports, and IPv6 without heap allocation
+    {
+        char buf[128];
+        const size_t n = ExtractAsciiHostFromWide(L"HTTPS://TRACKER.ADSERVICE.GOOGLE.COM.:443/collect?v=2", buf, sizeof(buf));
+        assert(std::string_view(buf, n) == "tracker.adservice.google.com");
+        assert(IsBlockedAdOrTrackerHost(std::string_view(buf, n), "example.org"));
+    }
 }

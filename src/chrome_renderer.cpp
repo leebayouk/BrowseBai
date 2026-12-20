@@ -69,6 +69,7 @@ void ChromeRenderer::EnsureBrandFormat() {
     if (m_brandFormat) {
         m_brandFormat->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
         m_brandFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+        m_brandFormat->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
     }
 }
 

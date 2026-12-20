@@ -132,6 +132,10 @@ bool BrowserWindow::Create(HINSTANCE hInst, const std::wstring& startup_url, boo
             UpdateLoadingTimer();
             UpdateAutoRefreshTimer();
             if (sync_url) SyncUrlBarFromActiveTab();
+            if (m_tabs->IsActiveTabNativeStart() && !m_config.start_wallpaper_path.empty() &&
+                m_renderer.NeedsStartWallpaperDecode(m_config.start_wallpaper_path)) {
+                StartWallpaperDecodeAsync();
+            }
             InvalidateAllChrome();
         },
         [this](bool is_fs) {

@@ -162,12 +162,14 @@ void AutocompletePopup::Show(HINSTANCE hInst, HWND owner, int left_screen_x, int
 
 void AutocompletePopup::Hide() {
     m_rows.clear();
+    m_rows.shrink_to_fit();
     m_selectedIndex = -1;
     m_hoverIndex = -1;
     m_trackingMouse = false;
     if (m_hwnd && IsWindowVisible(m_hwnd)) {
         ShowWindow(m_hwnd, SW_HIDE);
     }
+    m_buffer.Release();
 }
 
 void AutocompletePopup::MoveSelection(int delta) {
@@ -461,6 +463,7 @@ void TabHoverCardPopup::Hide() {
     if (m_hwnd && IsWindowVisible(m_hwnd)) {
         ShowWindow(m_hwnd, SW_HIDE);
     }
+    m_buffer.Release();
 }
 
 void TabHoverCardPopup::Paint(HDC paint_dc) {
@@ -580,6 +583,7 @@ void ToastPopup::Hide() {
         KillTimer(m_hwnd, kToastHideTimerId);
         ShowWindow(m_hwnd, SW_HIDE);
     }
+    ReleaseD2D();
 }
 
 bool ToastPopup::EnsureD2D() {

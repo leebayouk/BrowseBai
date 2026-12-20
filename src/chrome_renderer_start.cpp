@@ -146,6 +146,23 @@ void ChromeRenderer::SetDecodedStartWallpaper(const std::wstring& path, uint32_t
     m_pendingWallpaperPbgra = pbgra;
 }
 
+void ChromeRenderer::ReleaseStartWallpaper() {
+    m_startWallpaperBitmap.Reset();
+    m_pendingWallpaperPbgra.clear();
+    m_pendingWallpaperPbgra.shrink_to_fit();
+    m_pendingWallpaperPath.clear();
+    m_pendingWallpaperW = 0;
+    m_pendingWallpaperH = 0;
+    m_wallpaperAttempted = false;
+}
+
+bool ChromeRenderer::NeedsStartWallpaperDecode(const std::wstring& path) const {
+    if (path.empty()) return false;
+    if (m_startWallpaperBitmap && m_loadedWallpaperPath == path) return false;
+    if (m_pendingWallpaperPath == path && !m_pendingWallpaperPbgra.empty()) return false;
+    return true;
+}
+
 ID2D1Bitmap* ChromeRenderer::GetOrLoadStartWallpaper(const std::wstring& path) {
     if (path.empty()) {
         m_startWallpaperBitmap.Reset();

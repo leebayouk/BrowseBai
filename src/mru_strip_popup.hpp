@@ -31,6 +31,7 @@ public:
     void Step(bool reverse);
     int CommitAndHide();
     void Hide();
+    void TrimResources() { ReleaseD2D(); }
     bool IsVisible() const;
 
 private:

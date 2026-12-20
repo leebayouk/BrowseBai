@@ -5,7 +5,7 @@
 #include <d3d11.h>
 #include <dcomp.h>
 #include <dwrite.h>
-#include <dxgi1_2.h>
+#include <dxgi1_3.h>
 #include <wincodec.h>
 #include <wrl/client.h>
 
@@ -115,6 +115,15 @@ inline ID2D1Device* GetSharedD2DDevice() {
 
 inline IDCompositionDevice* GetSharedDCompDevice() {
     return EnsureSharedGpuDevices() ? SharedD2DStorage().dcompDevice.Get() : nullptr;
+}
+
+inline void TrimSharedGpuMemory() {
+    auto& st = SharedD2DStorage();
+    if (!st.dxgiDevice) return;
+    Microsoft::WRL::ComPtr<IDXGIDevice3> dxgi3;
+    if (SUCCEEDED(st.dxgiDevice.As(&dxgi3)) && dxgi3) {
+        dxgi3->Trim();
+    }
 }
 
 inline void ResetSharedGpuDevices() {

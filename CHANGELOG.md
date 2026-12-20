@@ -2,6 +2,15 @@
 
 All notable changes to BrowseBai are documented here.
 
+## v3.5.2
+- Fixed the App Menu **Bookmarks** quick-action tile text wrapping onto two lines (`Bookmark` / `s`) and colliding with the star icon: widened `AppMenuPopup` to `284px`, increased tile height to `46px` via `ComputeAppMenuQuickTileMetrics()`, set `m_tileFmt` to `10.5px` with `DWRITE_WORD_WRAPPING_NO_WRAP` and clipping, and enforced `NO_WRAP` on every remaining DirectWrite format in `app_menu.cpp` and `chrome_renderer.cpp`.
+- Deep resource & memory optimizations (RAM, GPU VRAM, GDI handles, and background CPU):
+  - Added `TrimSharedGpuMemory()` (`IDXGIDevice3::Trim()`) on window minimize to let the GPU driver reclaim D3D11/DXGI scratch VRAM immediately.
+  - Released offscreen DIB back-buffers and Direct2D targets/brushes in `AutocompletePopup::Hide()`, `TabHoverCardPopup::Hide()`, and `ToastPopup::Hide()`, added `TrimResources()` across all 7 popup classes, and hid/trimmed every popup plus `m_autoPoolCache` on `WM_SIZE (SIZE_MINIMIZED)`.
+  - Released the Start Page wallpaper D2D bitmap (~15 MB VRAM at 2560px) on minimize and added automatic async reload recovery (`NeedsStartWallpaperDecode()`) on restore or GPU device reset (`D2DERR_RECREATE_TARGET`).
+  - Dropped both the active tab and split-view partner tab to `COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW` when minimized (preserving protected and audible tabs), capped WebView2 `--media-cache-size` to 32 MB, freed per-tab CPU buffers (`blocked_domains`, `last_stripped_url`) and pruned renderer favicons on Stage 2 hard-discard, skipped 30-second RAM counter polling while minimized, and removed a duplicate `TabHostUtf8()` call in `ApplySiteDarkMode()`.
+- Expanded pure-logic C++20 unit tests to 225 suites.
+
 ## v3.5.1
 - Cold startup & first-paint speedups:
   - Replaced the duplicate synchronous startup runtime scan in `wWinMain` with a fast `HasLocalWebView2LoaderDll()` check so the single async runtime scan runs after launch.

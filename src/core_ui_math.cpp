@@ -927,4 +927,20 @@ LoadingBarDirtyRect ComputeLoadingBarDirtyRect(int client_w, int nav_bar_y, int 
     return r;
 }
 
+
+AppMenuQuickTileMetrics ComputeAppMenuQuickTileMetrics(float scale) {
+    const float s = std::clamp(scale, 1.0f, 3.0f);
+    AppMenuQuickTileMetrics m;
+    m.menu_w = std::round(284.0f * s);
+    const float pad_x = 8.0f * s;
+    const float gap = 5.0f * s;
+    m.tile_w = (m.menu_w - pad_x * 2.0f - gap * 3.0f) * 0.25f;
+    m.tile_h = 46.0f * s;
+    m.icon_top_off = 5.0f * s;
+    m.icon_bot_off = 23.0f * s;
+    m.label_top_off = 24.0f * s;
+    m.label_bot_off = m.tile_h - 4.0f * s;
+    return m;
+}
+
 } // namespace browsebai

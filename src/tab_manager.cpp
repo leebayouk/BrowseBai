@@ -184,7 +184,7 @@ void StartSharedWebViewEnvAttempt() {
     options->put_AdditionalBrowserArguments(
         L"--disable-background-networking --disable-sync --disable-breakpad "
         L"--disable-component-update --disable-domain-reliability --metrics-recording-only "
-        L"--no-first-run --disable-speech-api --disk-cache-size=104857600 --enable-smooth-scrolling --enable-features=BackForwardCache "
+        L"--no-first-run --disable-speech-api --disk-cache-size=104857600 --media-cache-size=33554432 --enable-smooth-scrolling --enable-features=BackForwardCache "
         L"--disable-features=msEdgeSidebarV2,msEdgeCollections,msEdgeShoppingAssistant,msEdgeReadAloud,msEdgeDiscover,Translate,OptimizationHints,AutofillServerCommunication,InterestFeedContentSuggestions,MediaEngagementBypassAutoplayPolicies");
 
     ComPtr<ICoreWebView2EnvironmentOptions2> options2;

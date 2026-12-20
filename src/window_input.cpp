@@ -235,11 +235,27 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                     }
                     KillTimer(m_hwnd, kMruCtrlTimerId);
                     m_mruStrip.Hide();
+                    m_mruStrip.TrimResources();
                     m_appMenu.Hide();
+                    m_appMenu.TrimResources();
+                    m_autoPopup.Hide();
+                    m_autoPopup.TrimResources();
+                    m_tabHoverCard.Hide();
+                    m_tabHoverCard.TrimResources();
+                    m_ctxMenu.Hide();
+                    m_ctxMenu.TrimResources();
+                    m_quickSwitcher.Hide();
+                    m_quickSwitcher.TrimResources();
+                    m_toast.Hide();
                     if (m_tabs) m_tabs->CloseExtensionPopup();
                     UpdateHoverPreview(L"");
+                    m_autoPoolCache.clear();
+                    m_autoPoolCache.shrink_to_fit();
+                    m_autoPoolDirty = true;
                     m_renderer.ReleaseOffscreenStrips();
+                    m_renderer.ReleaseStartWallpaper();
                     m_renderer.TrimCaches();
+                    TrimSharedGpuMemory();
                     if (m_tabs) m_tabs->SetWindowMinimized(true);
                     SetHostEcoQoS(true);
                     TrimHostWorkingSet();
@@ -250,6 +266,10 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                 m_isMinimized = false;
                 SetHostEcoQoS(false);
                 if (m_tabs) m_tabs->SetWindowMinimized(false);
+                if (!m_config.start_wallpaper_path.empty() && m_renderer.NeedsStartWallpaperDecode(m_config.start_wallpaper_path)) {
+                    StartWallpaperDecodeAsync();
+                }
+                RefreshCachedRamMb();
                 UpdateLoadingTimer();
             }
             LayoutControls();
@@ -866,7 +886,9 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
         case WM_TIMER:
             if (wp == kSuspendTimerId && m_tabs) {
                 m_tabs->CheckIdleSuspension();
-                m_cachedRamMb = static_cast<uint64_t>(std::max<int64_t>(0, QueryCombinedJobRamBytes() / (1024LL * 1024LL)));
+                if (!m_isMinimized) {
+                    m_cachedRamMb = static_cast<uint64_t>(std::max<int64_t>(0, QueryCombinedJobRamBytes() / (1024LL * 1024LL)));
+                }
             } else if (wp == kLoadAnimTimerId) {
                 const double now_s = QueryNowSec();
                 const float dt = static_cast<float>(std::clamp(now_s - m_lastLoadAnimSec, 0.001, 0.05));

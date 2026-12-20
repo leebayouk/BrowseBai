@@ -61,6 +61,7 @@ public:
     void Show(HINSTANCE hInst, HWND owner, int anchor_right_screen_x, int anchor_top_screen_y,
               const AppMenuState& state, std::function<void(AppMenuCommand)> on_command);
     void Hide();
+    void TrimResources() { ReleaseD2D(); }
     bool IsVisible() const;
     bool WasHiddenRecently(uint64_t within_ms = 260) const;
 
@@ -142,7 +143,7 @@ private:
     std::vector<MenuRow> m_rows;
     std::vector<SubHit> m_subHits;
     AppMenuCommand m_hoverCmd = AppMenuCommand::None;
-    int m_width = 278;
+    int m_width = 284;
     int m_height = 468;
     bool m_tracking = false;
     float m_textFmtScale = 0.0f;

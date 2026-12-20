@@ -206,6 +206,8 @@ public:
     void ReleaseOffscreenStrips();
     void TrimCaches();
     void SetDecodedStartWallpaper(const std::wstring& path, uint32_t w, uint32_t h, const std::vector<uint8_t>& pbgra);
+    void ReleaseStartWallpaper();
+    bool NeedsStartWallpaperDecode(const std::wstring& path) const;
 
     const ChromeLayoutMetrics& Metrics() const { return m_metrics; }
     int TopChromeTotalHeight(bool is_fullscreen, bool show_bm, bool has_update,

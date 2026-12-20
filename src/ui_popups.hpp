@@ -33,6 +33,7 @@ public:
               std::vector<AutocompletePopupRow> rows,
               std::function<void(int index)> on_select);
     void Hide();
+    void TrimResources() { ReleaseD2D(); }
     bool IsVisible() const;
     int Count() const { return static_cast<int>(m_rows.size()); }
     int SelectedIndex() const { return m_selectedIndex; }
@@ -87,6 +88,7 @@ public:
     void Show(HINSTANCE hInst, HWND owner, int anchor_left_x, int anchor_top_y,
               float dpi_scale, uint32_t accent_rgb, const TabHoverCardData& data);
     void Hide();
+    void TrimResources() { ReleaseD2D(); }
     bool IsVisible() const;
 
 private:
@@ -122,6 +124,7 @@ public:
     void Show(HINSTANCE hInst, HWND owner, float dpi_scale, uint32_t accent_rgb,
               const std::wstring& message, int bottom_offset_px = 18);
     void Hide();
+    void TrimResources() { ReleaseD2D(); }
     bool IsVisible() const;
 
 private:
@@ -169,6 +172,7 @@ public:
               std::function<void(int cmd_id)> on_select,
               std::function<void()> on_dismiss = nullptr);
     void Hide();
+    void TrimResources() { ReleaseD2D(); }
     bool IsVisible() const;
 
 private:
@@ -232,6 +236,7 @@ public:
               std::function<std::vector<QuickSwitcherRow>(const std::wstring& query)> on_query,
               std::function<void(const QuickSwitcherRow& row)> on_select);
     void Hide();
+    void TrimResources() { ReleaseD2D(); }
     bool IsVisible() const;
 
 private:
