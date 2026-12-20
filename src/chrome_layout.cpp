@@ -121,12 +121,13 @@ ChromeLayoutResult ComputeChromeLayout(const ChromeLayoutInput& in) {
     if (in.vertical_tabs_enabled) {
         right_cursor = static_cast<float>(w) - win_btn_w * 3.0f - pad;
     }
-    // Core right tools: AppMenu, Extensions, Downloads (3 buttons)
-    const float tools_fixed_w = (btn_w + gap) * 3.0f;
-    // Unified Omnibox (v2.7.0): Bookmark star + optional Zoom badge live INSIDE the right edge of url_pill
+    // Core right tools: AppMenu, Extensions, Downloads + optional SplitView when width permits
+    r.show_split_btn = ((right_cursor - nav_left) >= 260.0f * s);
+    const float tools_fixed_w = (btn_w + gap) * (r.show_split_btn ? 4.0f : 3.0f);
+    // Unified Omnibox (v3.4.0): Bookmark star + optional Zoom badge + right-side Shield pill inside url_pill
     const float inline_bm_w = 26.0f * s;
     const float inline_zoom_w = in.show_zoom_pill ? (44.0f * s + 3.0f * s) : 0.0f;
-    const float right_inline_w = inline_bm_w + inline_zoom_w + 6.0f * s;
+    const float right_inline_w = inline_bm_w + inline_zoom_w + 32.0f * s;
     const float divider_gap = 8.0f * s;
 
     const float min_url_w = 220.0f * s + right_inline_w;
@@ -149,7 +150,7 @@ ChromeLayoutResult ComputeChromeLayout(const ChromeLayoutInput& in) {
     r.toolbar_divider_x = SnapHalfPx(divider_x);
 
     const float avail_pill_right = divider_x - 6.0f * s;
-    const float pill_right = std::max<float>(nav_left + 40.0f * s, std::min<float>(avail_pill_right, divider_x - 4.0f * s));
+    const float pill_right = std::min<float>(divider_x - 4.0f * s, std::max<float>(nav_left + 16.0f * s, avail_pill_right));
     const float pill_pad = (in.compact_mode ? 4.0f : 5.0f) * s;
     const float pill_top = static_cast<float>(r.nav_bar_y) + pill_pad;
     const float pill_bot = static_cast<float>(r.nav_bar_y + r.nav_bar_h) - pill_pad;
@@ -165,9 +166,26 @@ ChromeLayoutResult ComputeChromeLayout(const ChromeLayoutInput& in) {
         in_rx = r.zoom_pill.left - 4.0f * s;
     }
 
+    // Adaptive right-side Shield pill inside URL bar (full status text on wide windows, compact badge on narrow)
+    const float avail_inside = in_rx - (nav_left + 30.0f * s);
+    float shield_w = 24.0f * s;
+    if (avail_inside >= 310.0f * s) {
+        r.shield_pill_compact = false;
+        shield_w = (in.shield_enabled && in.blocked_count > 0) ? (158.0f * s) : (104.0f * s);
+    } else if (avail_inside >= 170.0f * s) {
+        r.shield_pill_compact = true;
+        shield_w = (in.shield_enabled && in.blocked_count > 0) ? (46.0f * s) : (26.0f * s);
+    } else {
+        r.shield_pill_compact = true;
+        shield_w = 24.0f * s;
+    }
+    const float shield_l = std::max<float>(nav_left + 26.0f * s, in_rx - shield_w);
+    r.shield_pill = {shield_l, pill_top + inner_pad_y, in_rx, pill_bot - inner_pad_y};
+    in_rx = r.shield_pill.left - 4.0f * s;
+
     const float edit_h = static_cast<float>(std::clamp(in.edit_text_height_px, 14, std::max<int>(16, r.nav_bar_h - 10)));
     const float edit_y = static_cast<float>(r.nav_bar_y) + (static_cast<float>(r.nav_bar_h) - edit_h) * 0.5f;
-    const float left_inset = (in.blocked_count > 0 ? 74.0f : 56.0f) * s;
+    const float left_inset = 30.0f * s;
     const float edit_right = std::max<float>(nav_left + 12.0f * s, std::min<float>(in_rx, pill_right - 10.0f * s));
     const float edit_left = std::min<float>(nav_left + left_inset, std::max<float>(nav_left + 8.0f * s, edit_right - 16.0f * s));
     r.url_edit = {

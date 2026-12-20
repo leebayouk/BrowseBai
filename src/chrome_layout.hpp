@@ -54,6 +54,7 @@ struct ChromeLayoutInput {
     bool has_prompt_bar = false;
     bool has_download_bar = false;
     bool show_zoom_pill = false;
+    bool shield_enabled = true;
     int blocked_count = 0;
     size_t pinned_ext_count = 0;
     int edit_text_height_px = 20;
@@ -84,6 +85,9 @@ struct ChromeLayoutResult {
     LayoutRect url_edit{};
     LayoutRect bookmark_btn{};
     LayoutRect zoom_pill{};
+    LayoutRect shield_pill{};
+    bool shield_pill_compact = false;
+    bool show_split_btn = true;
     LayoutRect vert_filter_pill{};
     LayoutRect vert_filter_edit{};
     LayoutRect viewport{};

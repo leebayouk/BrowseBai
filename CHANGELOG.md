@@ -2,6 +2,13 @@
 
 All notable changes to BrowseBai are documented here.
 
+## v3.4.0
+- Redesigned top chrome and native Start Page around a compact, rounded minimal dark slate layout:
+  - Sleek horizontal rounded tabs with a dual-layer glowing bottom accent bar on the active tab and minimal flat hover nav buttons.
+  - Moved the Ad & Tracker Shield status pill inside the right side of the rounded address bar (`Shield: Active (N blocked)` on wide windows, adapting smoothly to a compact badge on narrow windows) and added a one-click **Split View** toggle button to the toolbar.
+  - Rebuilt the native Start Page with an inline BrowseBai logo and title header, full-pill search bar (`Search...`), compact 42px horizontal pill shortcuts with `+ Add`, a bottom-centered **Recent Tabs** / **Downloads** quick-access dock, and a bottom-left Shield status pill.
+- Expanded pure-logic C++20 unit tests to 200 suites.
+
 ## v3.3.2
 - Fixed self-updater looping by closing all open BrowseBai windows (`CloseAllWindowsForUpdate`) before relaunching, always targeting `BrowseBai.exe` in the install folder, and extending `--updated-from-pid` wait to 15s.
 - Hardened `DownloadAndApplyUpdate()` to skip unchanged files (`WebView2Loader.dll`) via SHA-256 comparison, verify the extracted and installed `BrowseBai.exe` PE file version (`DoesExeVersionSatisfyTag`) before restarting, and fall back cleanly to the deferred updater script if a file is locked.

@@ -855,4 +855,51 @@ std::string DeriveShortcutTitleFromUrl(std::string_view url) {
     return label;
 }
 
+
+std::string FormatShieldPillLabel(bool enabled, int blocked_count, bool compact) {
+    if (!enabled) return "Shield: Paused";
+    if (blocked_count > 0) {
+        const std::string cnt = (blocked_count > 999) ? "999+" : std::to_string(blocked_count);
+        return compact ? ("Shield: " + cnt + " Blocked")
+                       : ("Shield: Active (" + cnt + " blocked)");
+    }
+    return "Shield: Active";
+}
+
+StartBottomDockLayout ComputeStartBottomDockLayout(float start_w, float start_h,
+                                                   float grid_bottom_y, float scale) {
+    StartBottomDockLayout out;
+    const float s = std::clamp(scale, 1.0f, 3.0f);
+    const float dock_h = 54.0f * s;
+    const float dock_bottom = start_h - 18.0f * s;
+    const float dock_top = dock_bottom - dock_h;
+
+    const float sp_h = 28.0f * s;
+    const float sp_w = std::min<float>(168.0f * s, std::max<float>(110.0f * s, start_w * 0.22f));
+    const float sp_x = 18.0f * s;
+    const float sp_y = start_h - 16.0f * s - sp_h;
+    if (start_w >= 460.0f * s && sp_y >= grid_bottom_y + 8.0f * s) {
+        out.show_shield = true;
+        out.shield_pill = {sp_x, sp_y, sp_x + sp_w, sp_y + sp_h};
+    }
+
+    const float max_dock_w = std::min<float>(520.0f * s, start_w - 48.0f * s);
+    if (max_dock_w >= 260.0f * s && dock_top >= grid_bottom_y + 16.0f * s) {
+        const float cx = start_w * 0.5f;
+        float dock_l = cx - max_dock_w * 0.5f;
+        float dock_r = cx + max_dock_w * 0.5f;
+        if (out.show_shield && dock_l < out.shield_pill.right + 12.0f * s) {
+            out.show_shield = false;
+        }
+        out.show_dock = true;
+        out.dock_outer = {dock_l, dock_top, dock_r, dock_bottom};
+        const float pad = 8.0f * s;
+        const float gap = 10.0f * s;
+        const float btn_w = (max_dock_w - pad * 2.0f - gap) * 0.5f;
+        out.recent_btn = {dock_l + pad, dock_top + pad, dock_l + pad + btn_w, dock_bottom - pad};
+        out.downloads_btn = {dock_l + pad + btn_w + gap, dock_top + pad, dock_r - pad, dock_bottom - pad};
+    }
+    return out;
+}
+
 } // namespace browsebai

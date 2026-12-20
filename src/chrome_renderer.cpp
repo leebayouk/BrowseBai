@@ -62,12 +62,12 @@ void ChromeRenderer::SetDpi(UINT dpi) {
 
 void ChromeRenderer::EnsureBrandFormat() {
     if (m_brandFormat || !m_dwrite) return;
-    m_dwrite->CreateTextFormat(m_uiFontFamily.c_str(), nullptr, DWRITE_FONT_WEIGHT_BOLD,
+    m_dwrite->CreateTextFormat(m_uiFontFamily.c_str(), nullptr, DWRITE_FONT_WEIGHT_SEMI_BOLD,
                                DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
-                               34.0f * m_metrics.scale, L"en-us", m_brandFormat.GetAddressOf());
+                               32.0f * m_metrics.scale, L"en-us", m_brandFormat.GetAddressOf());
     if (m_brandFormat) {
         m_brandFormat->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-        m_brandFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+        m_brandFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
     }
 }
 
@@ -478,6 +478,7 @@ ChromeLayoutResult ChromeRenderer::ComputeLayout(const ChromeRenderState& state,
     in.has_prompt_bar = state.has_prompt_bar;
     in.has_download_bar = false;
     in.show_zoom_pill = state.show_zoom_pill;
+    in.shield_enabled = state.shield_enabled;
     in.blocked_count = state.blocked_count;
     in.pinned_ext_count = state.pinned_extensions ? state.pinned_extensions->size() : 0;
     in.edit_text_height_px = edit_h_px;

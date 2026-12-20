@@ -404,4 +404,26 @@ bool ShouldHideBuiltinContextMenuName(std::string_view name);
 std::string ExtractDroppedWebUrl(std::string_view raw_text);
 std::string DeriveShortcutTitleFromUrl(std::string_view url);
 
+struct UiRectF {
+    float left = 0.0f;
+    float top = 0.0f;
+    float right = 0.0f;
+    float bottom = 0.0f;
+    float Width() const { return right > left ? (right - left) : 0.0f; }
+    float Height() const { return bottom > top ? (bottom - top) : 0.0f; }
+};
+
+struct StartBottomDockLayout {
+    UiRectF dock_outer{};
+    UiRectF recent_btn{};
+    UiRectF downloads_btn{};
+    UiRectF shield_pill{};
+    bool show_dock = false;
+    bool show_shield = false;
+};
+
+std::string FormatShieldPillLabel(bool enabled, int blocked_count, bool compact = false);
+StartBottomDockLayout ComputeStartBottomDockLayout(float start_w, float start_h,
+                                                   float grid_bottom_y, float scale);
+
 } // namespace browsebai

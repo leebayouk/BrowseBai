@@ -49,6 +49,7 @@ enum class HitKind {
     ShieldToggle,
     ZoomReset,
     Bookmark,
+    SplitViewToggle,
     Downloads,
     Extensions,
     AppMenu,
@@ -66,6 +67,9 @@ enum class HitKind {
     StartSearch,
     StartQuickLink,
     StartAddQuickLink,
+    StartRecentTabs,
+    StartDownloads,
+    StartShieldPill,
     PromptEnable,
     PromptDisable,
     PromptReview,
@@ -243,7 +247,7 @@ private:
     void DrawStartPage(const ChromeRenderState& state, int left_w, int top_h, int start_w, int start_h);
     IDWriteTextLayout* GetOrCreateTextLayout(const std::wstring& text, IDWriteTextFormat* fmt, float max_w, float max_h);
     void DrawSecurityIcon(UrlSecurityKind sec, const D2D1_RECT_F& r);
-    void DrawShieldBadge(const D2D1_RECT_F& r, bool enabled, int blocked_count, bool hovered);
+    void DrawShieldBadge(const D2D1_RECT_F& r, bool enabled, int blocked_count, bool hovered, bool compact = true);
     ID2D1Bitmap* GetOrUploadFavicon(int tab_id, const TabFavicon& fav);
     ID2D1Bitmap* GetOrUploadExtIcon(const PinnedExtBadge& badge);
     ID2D1Bitmap* GetOrUploadQuickLinkIcon(const QuickLinkIconBadge& badge);

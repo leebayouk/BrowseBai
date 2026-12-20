@@ -984,8 +984,22 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
             } else if (hit.kind == HitKind::StartAddQuickLink) {
                 m_editingBookmarkIndex = -1;
                 ShowAddQuickLinkPopup();
+            } else if (hit.kind == HitKind::StartRecentTabs && m_tabs) {
+                m_sounds.Play(UiSoundKind::Click);
+                m_tabs->OpenOrFocusInternalTab(kHistoryUrlW);
+            } else if (hit.kind == HitKind::StartDownloads && m_tabs) {
+                m_sounds.Play(UiSoundKind::Click);
+                m_tabs->OpenOrFocusInternalTab(kDownloadsUrlW);
+            } else if (hit.kind == HitKind::StartShieldPill && m_tabs) {
+                m_sounds.Play(UiSoundKind::Click);
+                m_tabs->OpenOrFocusInternalTab(kSettingsUrlW);
+            } else if (hit.kind == HitKind::SplitViewToggle && m_tabs) {
+                m_sounds.Play(UiSoundKind::Click);
+                m_tabs->ToggleSplitViewWithTab(m_tabs->ActiveIndex());
+                LayoutControls();
+                InvalidateAllChrome();
             } else if (hit.kind == HitKind::ShieldToggle && m_tabs) {
-                POINT anc{static_cast<LONG>(hit.rect.left + 304.0f * m_renderer.Metrics().scale), static_cast<LONG>(hit.rect.bottom + 4.0f)};
+                POINT anc{static_cast<LONG>(hit.rect.right), static_cast<LONG>(hit.rect.bottom + 4.0f)};
                 ClientToScreen(m_hwnd, &anc);
                 m_tabs->OpenToolbarFlyout(m_hInst, anc.x, anc.y, "shield", m_renderer.Metrics().scale);
             } else if (hit.kind == HitKind::TabGroupPill && m_tabs && !hit.group_name.empty()) {
@@ -1167,7 +1181,8 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                 if (sidebar_moving || update_moving || m_isDraggingQuickLink || (scroll_moving && m_config.vertical_tabs_enabled)) {
                     InvalidateAllChrome();
                 } else if (tabs_moving && on_start_page) {
-                    if (m_hover.kind == HitKind::StartQuickLink || m_hover.kind == HitKind::StartSearch || m_hover.kind == HitKind::StartAddQuickLink) {
+                    if (m_hover.kind == HitKind::StartQuickLink || m_hover.kind == HitKind::StartSearch || m_hover.kind == HitKind::StartAddQuickLink ||
+                        m_hover.kind == HitKind::StartRecentTabs || m_hover.kind == HitKind::StartDownloads || m_hover.kind == HitKind::StartShieldPill) {
                         InvalidateChromeRect(m_hover.rect, 14);
                     } else {
                         InvalidateAllChrome();

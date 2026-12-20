@@ -1247,9 +1247,9 @@ int main() {
     // 104. v2.5.0: Version string bumped to 2.5.0 in UiPageSnapshot & Settings page
     {
         UiPageSnapshot s250;
-        assert(s250.app_version == "3.3.2");
+        assert(s250.app_version == "3.4.0");
         const std::string j250 = SerializeSnapshotJson(s250);
-        assert(j250.find("\"app_version\":\"3.3.2\"") != std::string::npos);
+        assert(j250.find("\"app_version\":\"3.4.0\"") != std::string::npos);
     }
 
     // 106. v2.5.0: All 6 toolbar flyouts still emit clean escJsAttr & render()
@@ -2234,6 +2234,56 @@ int main() {
         assert(!ShouldAutoInstallUpdate("3.3.2", "v3.3.2", "", true));
     }
 
-    std::cout << "All BrowseBai v3.3.2 pure-logic tests passed (195 suites).\n";
+    
+    // 200. v3.4.0: FormatShieldPillLabel formats full and compact shield pills cleanly
+    {
+        assert(FormatShieldPillLabel(true, 14, false) == "Shield: Active (14 blocked)");
+        assert(FormatShieldPillLabel(true, 0, false) == "Shield: Active");
+        assert(FormatShieldPillLabel(false, 14, false) == "Shield: Paused");
+        assert(FormatShieldPillLabel(true, 14, true) == "Shield: 14 Blocked");
+        assert(FormatShieldPillLabel(true, 1500, true) == "Shield: 999+ Blocked");
+    }
+
+    // 201. v3.4.0: ComputeChromeLayout places right-side inline shield_pill inside url_pill without overlapping edit or zoom
+    {
+        ChromeLayoutInput wide;
+        wide.width = 1440; wide.height = 900; wide.scale = 1.0f;
+        wide.shield_enabled = true; wide.blocked_count = 14; wide.show_zoom_pill = true;
+        const auto wr = ComputeChromeLayout(wide);
+        assert(!wr.shield_pill_compact);
+        assert(wr.shield_pill.left > wr.url_pill.left && wr.shield_pill.right <= wr.zoom_pill.left);
+        assert(wr.url_edit.right <= wr.shield_pill.left);
+
+        ChromeLayoutInput narrow = wide;
+        narrow.width = 640; narrow.pinned_ext_count = 4;
+        const auto nr = ComputeChromeLayout(narrow);
+        assert(nr.shield_pill_compact);
+        assert(nr.shield_pill.left >= nr.url_pill.left && nr.shield_pill.right <= nr.zoom_pill.left);
+        assert(nr.url_edit.right <= nr.shield_pill.left);
+    }
+
+    // 202. v3.4.0: ComputeStartBottomDockLayout centers Recent Tabs & Downloads dock and shows bottom-left shield pill on desktop
+    {
+        const auto d = ComputeStartBottomDockLayout(1280.0f, 760.0f, 440.0f, 1.0f);
+        assert(d.show_dock && d.show_shield);
+        assert(d.recent_btn.right < d.downloads_btn.left);
+        assert(d.shield_pill.right < d.dock_outer.left);
+        assert(d.dock_outer.top >= 440.0f);
+    }
+
+    // 203. v3.4.0: ComputeStartBottomDockLayout hides shield pill cleanly when medium width would overlap dock
+    {
+        const auto d = ComputeStartBottomDockLayout(680.0f, 700.0f, 420.0f, 1.0f);
+        assert(d.show_dock);
+        assert(!d.show_shield);
+    }
+
+    // 204. v3.4.0: ComputeStartBottomDockLayout hides dock safely when viewport is too short for the shortcut grid
+    {
+        const auto d = ComputeStartBottomDockLayout(1280.0f, 360.0f, 330.0f, 1.0f);
+        assert(!d.show_dock);
+    }
+
+    std::cout << "All BrowseBai v3.4.0 pure-logic tests passed (200 suites).\n";
     return 0;
 }
