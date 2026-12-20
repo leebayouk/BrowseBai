@@ -1085,85 +1085,85 @@ void TabManager::WireNavigationEvents(BrowserTab& tab, int tab_id) {
                     L"    window.addEventListener('popstate', syncBtn);"
                     L"    setInterval(syncBtn, 700);"
                     L"  }"
-                    L"  if (/(^|\.)(instagram\.com|facebook\.com|messenger\.com|fb\.com)$/.test(host)) {"
-                    L"    window.__bbSeenCfg = window.__bbSeenCfg || {stories:" + std::wstring(m_config.seen_block_stories ? L"true" : L"false") +
+                    LR"JS(  if (/(^|\.)(instagram\.com|facebook\.com|messenger\.com|fb\.com)$/.test(host)) {
+    window.__bbSeenCfg = window.__bbSeenCfg || {stories:)JS" + std::wstring(m_config.seen_block_stories ? L"true" : L"false") +
                     L",messages:" + std::wstring(m_config.seen_block_messages ? L"true" : L"false") +
-                    L",typing:" + std::wstring(m_config.seen_block_typing ? L"true" : L"false") + L"};"
-                    L"    const toTxt = (d) => {"
-                    L"      if (!d) return '';"
-                    L"      if (typeof d === 'string') return d;"
-                    L"      if (d instanceof URLSearchParams) return d.toString();"
-                    L"      if (typeof FormData !== 'undefined' && d instanceof FormData) {"
-                    L"        let s = ''; d.forEach((v, k) => { if (typeof v === 'string') s += k + '=' + v + '&'; }); return s;"
-                    L"      }"
-                    L"      if (d instanceof ArrayBuffer) return new TextDecoder('latin1').decode(new Uint8Array(d));"
-                    L"      if (ArrayBuffer.isView(d)) return new TextDecoder('latin1').decode(new Uint8Array(d.buffer, d.byteOffset, d.byteLength));"
-                    L"      try { return JSON.stringify(d); } catch { return ''; }"
-                    L"    };"
-                    L"    const shouldDrop = (urlStr, payloadStr, isWs) => {"
-                    L"      const c = window.__bbSeenCfg;"
-                    L"      if (!c || (!c.stories && !c.messages && !c.typing)) return false;"
-                    L"      const hay = (String(urlStr || '') + ' ' + String(payloadStr || '')).toLowerCase();"
-                    L"      if (c.stories && /polarisstoriesv3seenmutation|storiesupdateseenstatemutation|directstoryseenmutation|stories\/reel\/seen|mark_story_seen|reel_seen/.test(hay)) return true;"
-                    L"      if (c.messages && /markthreadasread|useigdmarkthreadasread|igdirectitemseenmutation|xig_direct_item_seen|send_thread_seen_marker|mark_thread_seen|mark_thread_read|change_read_status|mark_seen\.php|delivery_receipts|read_receipt|"label"\s*:\s*"21"|\\"label\\"\s*:\s*\\"21\\"/.test(hay)) return true;"
-                    L"      if (c.typing && /typing_activity|typing_on|send_typing_indicator|update_typing_state|is_typing|messaging\/typ\.php|"label"\s*:\s*"3"|\\"label\\"\s*:\s*\\"3\\"/.test(hay)) return true;"
-                    L"      if (isWs && (c.messages || c.typing) && /co_presence/.test(hay)) return true;"
-                    L"      return false;"
-                    L"    };"
-                    L"    const origFetch = window.fetch;"
-                    L"    if (typeof origFetch === 'function') {"
-                    L"      window.fetch = function(input, init) {"
-                    L"        try {"
-                    L"          const u = typeof input === 'string' ? input : (input && input.url ? input.url : '');"
-                    L"          const b = init && init.body ? toTxt(init.body) : '';"
-                    L"          if (shouldDrop(u, b, false)) {"
-                    L"            return Promise.resolve(new Response('{"status":"ok","data":{}}', {status: 200, headers: {'Content-Type': 'application/json'}}));"
-                    L"          }"
-                    L"        } catch {}"
-                    L"        return origFetch.apply(this, arguments);"
-                    L"      };"
-                    L"    }"
-                    L"    const xOpen = XMLHttpRequest.prototype.open;"
-                    L"    const xSend = XMLHttpRequest.prototype.send;"
-                    L"    XMLHttpRequest.prototype.open = function(_m, u) { this.__bbUrl = u || ''; return xOpen.apply(this, arguments); };"
-                    L"    XMLHttpRequest.prototype.send = function(body) {"
-                    L"      try {"
-                    L"        if (shouldDrop(this.__bbUrl, toTxt(body), false)) {"
-                    L"          Object.defineProperty(this, 'readyState', {configurable: true, value: 4});"
-                    L"          Object.defineProperty(this, 'status', {configurable: true, value: 200});"
-                    L"          Object.defineProperty(this, 'responseText', {configurable: true, value: '{"status":"ok","data":{}}'});"
-                    L"          Object.defineProperty(this, 'response', {configurable: true, value: '{"status":"ok","data":{}}'});"
-                    L"          setTimeout(() => {"
-                    L"            try { this.dispatchEvent(new Event('readystatechange')); this.dispatchEvent(new Event('load')); this.dispatchEvent(new Event('loadend')); } catch {}"
-                    L"          }, 0);"
-                    L"          return;"
-                    L"        }"
-                    L"      } catch {}"
-                    L"      return xSend.apply(this, arguments);"
-                    L"    };"
-                    L"    if (navigator && typeof navigator.sendBeacon === 'function') {"
-                    L"      const origBeacon = navigator.sendBeacon.bind(navigator);"
-                    L"      navigator.sendBeacon = function(u, d) {"
-                    L"        try { if (shouldDrop(u, toTxt(d), false)) return true; } catch {}"
-                    L"        return origBeacon(u, d);"
-                    L"      };"
-                    L"    }"
-                    L"    if (typeof WebSocket !== 'undefined' && WebSocket.prototype && WebSocket.prototype.send) {"
-                    L"      const wsSend = WebSocket.prototype.send;"
-                    L"      WebSocket.prototype.send = function(data) {"
-                    L"        try { if (shouldDrop(this.url || '', toTxt(data), true)) return; } catch {}"
-                    L"        return wsSend.apply(this, arguments);"
-                    L"      };"
-                    L"    }"
-                    L"    if (typeof MessagePort !== 'undefined' && MessagePort.prototype && MessagePort.prototype.postMessage) {"
-                    L"      const mpPost = MessagePort.prototype.postMessage;"
-                    L"      MessagePort.prototype.postMessage = function(msg) {"
-                    L"        try { if (shouldDrop('', toTxt(msg), false)) return; } catch {}"
-                    L"        return mpPost.apply(this, arguments);"
-                    L"      };"
-                    L"    }"
-                    L"  }"
-                    L"})();";
+                    L",typing:" + std::wstring(m_config.seen_block_typing ? L"true" : L"false") + LR"JS(};
+    const toTxt = (d) => {
+      if (!d) return '';
+      if (typeof d === 'string') return d;
+      if (d instanceof URLSearchParams) return d.toString();
+      if (typeof FormData !== 'undefined' && d instanceof FormData) {
+        let s = ''; d.forEach((v, k) => { if (typeof v === 'string') s += k + '=' + v + '&'; }); return s;
+      }
+      if (d instanceof ArrayBuffer) return new TextDecoder('latin1').decode(new Uint8Array(d));
+      if (ArrayBuffer.isView(d)) return new TextDecoder('latin1').decode(new Uint8Array(d.buffer, d.byteOffset, d.byteLength));
+      try { return JSON.stringify(d); } catch { return ''; }
+    };
+    const shouldDrop = (urlStr, payloadStr, isWs) => {
+      const c = window.__bbSeenCfg;
+      if (!c || (!c.stories && !c.messages && !c.typing)) return false;
+      const hay = (String(urlStr || '') + ' ' + String(payloadStr || '')).toLowerCase();
+      if (c.stories && /polarisstoriesv3seenmutation|storiesupdateseenstatemutation|directstoryseenmutation|stories\/reel\/seen|mark_story_seen|reel_seen/.test(hay)) return true;
+      if (c.messages && /markthreadasread|useigdmarkthreadasread|igdirectitemseenmutation|xig_direct_item_seen|send_thread_seen_marker|mark_thread_seen|mark_thread_read|change_read_status|mark_seen\.php|delivery_receipts|read_receipt|"label"\s*:\s*"21"|\\"label\\"\s*:\s*\\"21\\"/.test(hay)) return true;
+      if (c.typing && /typing_activity|typing_on|send_typing_indicator|update_typing_state|is_typing|messaging\/typ\.php|"label"\s*:\s*"3"|\\"label\\"\s*:\s*\\"3\\"/.test(hay)) return true;
+      if (isWs && (c.messages || c.typing) && /co_presence/.test(hay)) return true;
+      return false;
+    };
+    const origFetch = window.fetch;
+    if (typeof origFetch === 'function') {
+      window.fetch = function(input, init) {
+        try {
+          const u = typeof input === 'string' ? input : (input && input.url ? input.url : '');
+          const b = init && init.body ? toTxt(init.body) : '';
+          if (shouldDrop(u, b, false)) {
+            return Promise.resolve(new Response('{"status":"ok","data":{}}', {status: 200, headers: {'Content-Type': 'application/json'}}));
+          }
+        } catch {}
+        return origFetch.apply(this, arguments);
+      };
+    }
+    const xOpen = XMLHttpRequest.prototype.open;
+    const xSend = XMLHttpRequest.prototype.send;
+    XMLHttpRequest.prototype.open = function(_m, u) { this.__bbUrl = u || ''; return xOpen.apply(this, arguments); };
+    XMLHttpRequest.prototype.send = function(body) {
+      try {
+        if (shouldDrop(this.__bbUrl, toTxt(body), false)) {
+          Object.defineProperty(this, 'readyState', {configurable: true, value: 4});
+          Object.defineProperty(this, 'status', {configurable: true, value: 200});
+          Object.defineProperty(this, 'responseText', {configurable: true, value: '{"status":"ok","data":{}}'});
+          Object.defineProperty(this, 'response', {configurable: true, value: '{"status":"ok","data":{}}'});
+          setTimeout(() => {
+            try { this.dispatchEvent(new Event('readystatechange')); this.dispatchEvent(new Event('load')); this.dispatchEvent(new Event('loadend')); } catch {}
+          }, 0);
+          return;
+        }
+      } catch {}
+      return xSend.apply(this, arguments);
+    };
+    if (navigator && typeof navigator.sendBeacon === 'function') {
+      const origBeacon = navigator.sendBeacon.bind(navigator);
+      navigator.sendBeacon = function(u, d) {
+        try { if (shouldDrop(u, toTxt(d), false)) return true; } catch {}
+        return origBeacon(u, d);
+      };
+    }
+    if (typeof WebSocket !== 'undefined' && WebSocket.prototype && WebSocket.prototype.send) {
+      const wsSend = WebSocket.prototype.send;
+      WebSocket.prototype.send = function(data) {
+        try { if (shouldDrop(this.url || '', toTxt(data), true)) return; } catch {}
+        return wsSend.apply(this, arguments);
+      };
+    }
+    if (typeof MessagePort !== 'undefined' && MessagePort.prototype && MessagePort.prototype.postMessage) {
+      const mpPost = MessagePort.prototype.postMessage;
+      MessagePort.prototype.postMessage = function(msg) {
+        try { if (shouldDrop('', toTxt(msg), false)) return; } catch {}
+        return mpPost.apply(this, arguments);
+      };
+    }
+  }
+})();)JS";
                 tab.webview->AddScriptToExecuteOnDocumentCreated(helper_script.c_str(), nullptr);
             }
 
