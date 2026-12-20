@@ -2,6 +2,21 @@
 
 All notable changes to BrowseBai are documented here.
 
+## v3.5.7
+- Stability & lifetime safety:
+  - Added `m_alive` lifetime guards to all remaining async extension callbacks (`EnableDetectedAt`, `enable_all_detected`, `install_ext_folder`, `toggle_ext`, `remove_ext`) and `IsWindow(hwnd)` + `m_alive` guard to the clear-on-exit `WM_CLOSE` callback.
+  - Added `D2D1_DRAW_TEXT_OPTIONS_CLIP` across variable-length text draws in `AutocompletePopup`, `TabHoverCardPopup`, `ToastPopup`, `DarkContextMenuPopup`, `QuickSwitcherPopup`, and `MruStripPopup` so long strings never bleed outside popup frames.
+  - Removed duplicate `#include <string_view>` in `src/chrome_renderer.hpp`.
+- Unified Option 3 UI design & UX polish:
+  - Matched Bookmarks Bar (`0x141C2B`), Vertical Tabs sidebar (`0x0C111C` rail, `0x0F1623` filter input, `0x161F2E` active tab), native popups (`0x131B29` / `0x28364B`), and internal pages + flyouts (`#0c111c` / `#131b29` / `#161f2e` / `#253247`) to one cohesive dark slate design system.
+  - Added the cached 4-point sparkle icon (`m_sparkleGeom`) and `[Split]` / `[zZ]` indicators to Vertical Tabs, dimmed inactive tab close `X` buttons for calmer multi-tab strips, and gave the horizontal `+` button a rounded hover pill.
+  - Added type-to-search anywhere on the native Start Page (`WM_CHAR` -> `FocusStartSearchEdit()`) and auto-focused search on Home / `Alt+Home`.
+- Deeper runtime optimizations:
+  - Replaced all 12 `std::to_string()` heap allocations in `SerializeSnapshotJson()` with zero-allocation `std::to_chars`.
+  - Added zero-allocation `IsInternalPageUrlWide()` for `DocumentTitleChanged`, `WebMessageReceived`, and `OpenTabForNewWindowRequest`.
+  - Cached the detected extension prompt banner string in `ChromeRenderer` and reused `t->cached_page_host` in tab hover cards.
+- Expanded pure-logic C++20 unit tests to 240 suites.
+
 ## v3.5.6
 - Made the native Start Page search bar directly typeable (`m_startSearchEdit` / `StartSearchEditProc`) with matching pill styling, accent focus ring, I-beam hover cursor, and full live autocomplete + web search suggestions anchored directly underneath the centered pill.
 - Auto-focuses search immediately with zero clicks whenever you open a New Tab (`+` button, `Ctrl+T`, App Menu New Tab / InPrivate, or launching directly onto the Start Page) via `FocusNewTabSearch()`.

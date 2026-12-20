@@ -163,7 +163,7 @@ void MruStripPopup::Paint(HDC paint_dc) {
     const float hf = static_cast<float>(m_height);
 
     m_dcTarget->BeginDraw();
-    m_dcTarget->Clear(D2D1::ColorF(0x141C2Bu));
+    m_dcTarget->Clear(D2D1::ColorF(0x131B29u));
 
     if (m_hdrFmt) {
         m_brDynamic->SetColor(D2D1::ColorF(0x94A3B8u));
@@ -200,7 +200,7 @@ void MruStripPopup::Paint(HDC paint_dc) {
         }
     }
 
-    m_brDynamic->SetColor(D2D1::ColorF(0x334155u));
+    m_brDynamic->SetColor(D2D1::ColorF(0x28364Bu));
     m_dcTarget->DrawRectangle(D2D1::RectF(0.5f, 0.5f, wf - 0.5f, hf - 0.5f), m_brDynamic.Get(), 1.0f);
 
     const HRESULT hr = m_dcTarget->EndDraw();

@@ -11,7 +11,7 @@ bool BrowserWindow::HandleAccelerator(UINT vk, bool ctrl, bool shift) {
     if (!ctrl && (GetKeyState(VK_MENU) & 0x8000) && m_tabs) {
         if (vk == VK_LEFT) { m_tabs->GoBack(); return true; }
         if (vk == VK_RIGHT) { m_tabs->GoForward(); return true; }
-        if (vk == VK_HOME) { m_tabs->NavigateActive(m_config.home_url); return true; }
+        if (vk == VK_HOME) { m_tabs->NavigateActive(m_config.home_url); FocusNewTabSearch(); return true; }
         if (vk == 'M') {
             const int ai = m_tabs->ActiveIndex();
             if (ai >= 0) {
@@ -584,7 +584,8 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                         t->is_pinned, t->is_private, t->is_playing_audio, t->is_muted, acc_rgb);
                     TabHoverCardData card;
                     card.title = t->title.empty() ? L"New Tab" : t->title;
-                    const std::string host = ExtractHost(WideToUtf8(t->url));
+                    const std::string& host_ref = t->cached_page_host;
+                    const std::string host = !host_ref.empty() ? host_ref : ExtractHost(WideToUtf8(t->url));
                     card.host = host.empty() ? t->url : Utf8ToWide(host);
                     card.status_label = Utf8ToWide(st_info.label);
                     card.status_rgb = st_info.color_rgb;
@@ -795,7 +796,7 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
             else if (hit.kind == HitKind::Back && m_tabs) m_tabs->GoBack();
             else if (hit.kind == HitKind::Forward && m_tabs) m_tabs->GoForward();
             else if (hit.kind == HitKind::Reload && m_tabs) m_tabs->ReloadOrStop();
-            else if (hit.kind == HitKind::Home && m_tabs) m_tabs->NavigateActive(kNewTabUrlW);
+            else if (hit.kind == HitKind::Home && m_tabs) { m_tabs->NavigateActive(kNewTabUrlW); FocusNewTabSearch(); }
             else if (hit.kind == HitKind::ZoomReset && m_tabs) { m_tabs->ResetZoom(); LayoutControls(); }
             else if (hit.kind == HitKind::Bookmark && m_tabs) {
                 POINT anc{static_cast<LONG>(hit.rect.right), static_cast<LONG>(hit.rect.bottom + 4.0f)};
@@ -868,6 +869,19 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
 
+        case WM_CHAR: {
+            const uint32_t ch = static_cast<uint32_t>(wp);
+            if (IsPrintableStartSearchChar(ch) && m_tabs &&
+                ShouldFocusStartSearchOnNewTab(m_tabs->IsActiveTabNativeStart(), m_tabs->HasSplitView(), m_isFullscreen) &&
+                m_startSearchEdit && ActiveSearchEdit() == nullptr &&
+                (!m_vertFilterEdit || GetFocus() != m_vertFilterEdit)) {
+                FocusStartSearchEdit();
+                PostMessageW(m_startSearchEdit, WM_CHAR, wp, lp);
+                return 0;
+            }
+            break;
+        }
+
         case WM_COMMAND: {
             const int cid = LOWORD(wp);
             const int code = HIWORD(wp);
@@ -901,7 +915,7 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
             HWND ctrl = reinterpret_cast<HWND>(lp);
             SetTextColor(hdc, RGB(226, 232, 240));
             if (ctrl == m_vertFilterEdit && m_filterBgBrush) {
-                SetBkColor(hdc, RGB(30, 41, 59));
+                SetBkColor(hdc, RGB(15, 22, 35));
                 return reinterpret_cast<LRESULT>(m_filterBgBrush.Get());
             }
             if (ctrl == m_startSearchEdit && m_startSearchBgBrush) {
@@ -1107,8 +1121,10 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                 FlushConfigSave(true);
                 if (m_config.clear_on_exit && !m_clearingBeforeExit && AllOtherWindowsClosed(this)) {
                     m_clearingBeforeExit = true;
-                    m_tabs->ClearBrowsingDataNow([hwnd = m_hwnd](bool) {
-                        DestroyWindow(hwnd);
+                    m_tabs->ClearBrowsingDataNow([alive = m_alive, hwnd = m_hwnd](bool) {
+                        if (alive->load(std::memory_order_acquire) && IsWindow(hwnd)) {
+                            DestroyWindow(hwnd);
+                        }
                     });
                     return 0;
                 }

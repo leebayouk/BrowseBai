@@ -287,7 +287,7 @@ void DarkContextMenuPopup::Paint(HDC paint_dc) {
     const float rad = 10.0f * s;
 
     m_dcTarget->BeginDraw();
-    m_dcTarget->Clear(D2D1::ColorF(0x141C2Bu));
+    m_dcTarget->Clear(D2D1::ColorF(0x131B29u));
 
     for (int i = 0; i < static_cast<int>(m_rows.size()); ++i) {
         const auto& r = m_rows[static_cast<size_t>(i)];
@@ -340,7 +340,7 @@ void DarkContextMenuPopup::Paint(HDC paint_dc) {
         }
     }
 
-    m_brDynamic->SetColor(D2D1::ColorF(0x334155u));
+    m_brDynamic->SetColor(D2D1::ColorF(0x28364Bu));
     m_dcTarget->DrawRoundedRectangle(
         D2D1::RoundedRect(D2D1::RectF(0.5f, 0.5f, wf - 0.5f, hf - 0.5f), rad, rad),
         m_brDynamic.Get(), 1.0f);
@@ -649,9 +649,9 @@ void QuickSwitcherPopup::Paint(HDC paint_dc) {
     const float hf = static_cast<float>(m_height);
 
     m_dcTarget->BeginDraw();
-    m_dcTarget->Clear(D2D1::ColorF(0x141C2Bu));
+    m_dcTarget->Clear(D2D1::ColorF(0x131B29u));
 
-    m_brDynamic->SetColor(D2D1::ColorF(0x0F172Au));
+    m_brDynamic->SetColor(D2D1::ColorF(0x0F1623u));
     m_dcTarget->FillRoundedRectangle(
         D2D1::RoundedRect(D2D1::RectF(10.0f * s, 8.0f * s, wf - 10.0f * s, 44.0f * s), 9.0f * s, 9.0f * s),
         m_brDynamic.Get());
@@ -711,7 +711,7 @@ void QuickSwitcherPopup::Paint(HDC paint_dc) {
         }
     }
 
-    m_brDynamic->SetColor(D2D1::ColorF(0x334155u));
+    m_brDynamic->SetColor(D2D1::ColorF(0x28364Bu));
     m_dcTarget->DrawRectangle(D2D1::RectF(0.5f, 0.5f, wf - 0.5f, hf - 0.5f), m_brDynamic.Get(), 1.0f);
 
     const HRESULT hr = m_dcTarget->EndDraw();

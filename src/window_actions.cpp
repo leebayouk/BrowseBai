@@ -788,7 +788,8 @@ void BrowserWindow::HandleInternalUiAction(const std::string& action, const std:
         InvalidateAllChrome();
         for (const auto& ext : all) {
             const auto folder = ext.folder_path;
-            m_tabs->InstallExtensionFromFolder(folder, [this, folder](bool ok, const std::wstring& msg) {
+            m_tabs->InstallExtensionFromFolder(folder, [this, alive = m_alive, folder](bool ok, const std::wstring& msg) {
+                if (!alive->load(std::memory_order_acquire)) return;
                 m_bannerNotice = msg;
                 if (ok) RememberSavedExtensionFolder(folder);
                 RefreshExtensionsAndMaybeDetect(false);
@@ -835,7 +836,8 @@ void BrowserWindow::HandleInternalUiAction(const std::string& action, const std:
     if (action == "install_ext_folder") {
         const auto folder_path = BrowseForPath(m_hwnd, true);
         if (!folder_path.empty()) {
-            m_tabs->InstallExtensionFromFolder(folder_path, [this, folder_path](bool ok, const std::wstring& msg) {
+            m_tabs->InstallExtensionFromFolder(folder_path, [this, alive = m_alive, folder_path](bool ok, const std::wstring& msg) {
+                if (!alive->load(std::memory_order_acquire)) return;
                 m_bannerNotice = msg;
                 if (ok) RememberSavedExtensionFolder(folder_path);
                 RefreshExtensionsAndMaybeDetect(false);
@@ -848,7 +850,8 @@ void BrowserWindow::HandleInternalUiAction(const std::string& action, const std:
         if (sep != std::string::npos) {
             const std::wstring id = Utf8ToWide(value.substr(0, sep));
             const bool enable = (value.substr(sep + 2) == "1");
-            m_tabs->SetExtensionEnabledById(id, enable, [this](bool, const std::wstring& msg) {
+            m_tabs->SetExtensionEnabledById(id, enable, [this, alive = m_alive](bool, const std::wstring& msg) {
+                if (!alive->load(std::memory_order_acquire)) return;
                 m_bannerNotice = msg;
                 RefreshExtensionsAndMaybeDetect(false);
             });
@@ -880,7 +883,8 @@ void BrowserWindow::HandleInternalUiAction(const std::string& action, const std:
         for (const auto& e : m_cachedExtensions) {
             if (e.id == target_id_w) { removed_name = WideToUtf8(e.name); break; }
         }
-        m_tabs->RemoveExtensionById(target_id_w, [this, value, target_id_w, removed_name](bool ok, const std::wstring& msg) {
+        m_tabs->RemoveExtensionById(target_id_w, [this, alive = m_alive, value, target_id_w, removed_name](bool ok, const std::wstring& msg) {
+            if (!alive->load(std::memory_order_acquire)) return;
             if (ok) {
                 m_config.dismissed_extensions.insert("id:" + ToLowerAscii(value));
                 if (!removed_name.empty()) {

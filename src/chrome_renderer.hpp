@@ -13,7 +13,6 @@
 #include <list>
 #include <string>
 #include <string_view>
-#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -349,6 +348,9 @@ private:
     int m_lastQlGridCols = 4;
     int m_cachedStartDateKey = -1;
     std::wstring m_cachedStartDateW;
+    std::string m_cachedExtBannerKey;
+    size_t m_cachedExtBannerCount = 0;
+    std::wstring m_cachedExtBannerW;
     struct TextLayoutKey {
         std::wstring text;
         int wb = 0;

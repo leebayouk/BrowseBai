@@ -389,4 +389,20 @@ bool ShouldFocusStartSearchOnNewTab(bool is_native_start, bool has_split_view, b
     return is_native_start && !has_split_view && !is_fullscreen;
 }
 
+
+bool IsInternalPageUrlWide(std::wstring_view url) noexcept {
+    static constexpr std::wstring_view kPrefix = L"browsebai://";
+    if (url.size() < kPrefix.size()) return false;
+    for (size_t i = 0; i < kPrefix.size(); ++i) {
+        wchar_t c = url[i];
+        if (c >= L'A' && c <= L'Z') c = static_cast<wchar_t>(c + (L'a' - L'A'));
+        if (c != kPrefix[i]) return false;
+    }
+    return true;
+}
+
+bool IsPrintableStartSearchChar(uint32_t ch) noexcept {
+    return ch >= 0x20u && ch != 0x7Fu;
+}
+
 } // namespace browsebai

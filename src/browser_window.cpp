@@ -749,7 +749,7 @@ void BrowserWindow::UpdateAutoRefreshTimer() {
 
 void BrowserWindow::CreateChildControls() {
     m_editBgBrush.Reset(CreateSolidBrush(RGB(15, 22, 35)));
-    m_filterBgBrush.Reset(CreateSolidBrush(RGB(30, 41, 59)));
+    m_filterBgBrush.Reset(CreateSolidBrush(RGB(15, 22, 35)));
     m_startSearchBgBrush.Reset(CreateSolidBrush(RGB(28, 38, 56)));
     m_hoverBgBrush.Reset(CreateSolidBrush(RGB(20, 26, 36)));
     RecreateEditFonts();
@@ -1154,7 +1154,8 @@ void BrowserWindow::EnableDetectedAt(size_t idx) {
     InvalidateAllChrome();
 
     const auto target_folder = target.folder_path;
-    m_tabs->InstallExtensionFromFolder(target_folder, [this, target_folder](bool ok, const std::wstring& msg) {
+    m_tabs->InstallExtensionFromFolder(target_folder, [this, alive = m_alive, target_folder](bool ok, const std::wstring& msg) {
+        if (!alive->load(std::memory_order_acquire)) return;
         m_bannerNotice = msg;
         if (ok) {
             RememberSavedExtensionFolder(target_folder);

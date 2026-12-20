@@ -265,17 +265,17 @@ void AutocompletePopup::Paint(HDC paint_dc) {
                     ? D2D1::RectF(text_x, y1 + 4.0f * s, text_r, y1 + 22.0f * s)
                     : D2D1::RectF(text_x, y1 + 2.0f * s, text_r, y2 - 2.0f * s);
                 m_dcTarget->DrawTextW(row.title.c_str(), static_cast<UINT32>(row.title.size()),
-                                      m_titleFmt.Get(), tr, m_brDynamic.Get());
+                                      m_titleFmt.Get(), tr, m_brDynamic.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
             }
             if (show_sub && m_subFmt) {
                 m_brDynamic->SetColor(D2D1::ColorF(0x94A3B8u));
                 const D2D1_RECT_F ur = D2D1::RectF(text_x, y1 + 21.0f * s, text_r, y2 - 4.0f * s);
                 m_dcTarget->DrawTextW(row.url.c_str(), static_cast<UINT32>(row.url.size()),
-                                      m_subFmt.Get(), ur, m_brDynamic.Get());
+                                      m_subFmt.Get(), ur, m_brDynamic.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
             }
         }
 
-        m_brDynamic->SetColor(D2D1::ColorF(0x364761u));
+        m_brDynamic->SetColor(D2D1::ColorF(0x28364Bu));
         m_dcTarget->DrawRectangle(D2D1::RectF(0.5f, 0.5f, wf - 0.5f, hf - 0.5f), m_brDynamic.Get(), 1.0f);
         m_brDynamic->SetColor(D2D1::ColorF(0xFFFFFFu, 0.10f));
         m_dcTarget->DrawLine({1.0f, 1.5f}, {wf - 1.0f, 1.5f}, m_brDynamic.Get(), 1.0f);
@@ -478,7 +478,7 @@ void TabHoverCardPopup::Paint(HDC paint_dc) {
 
         m_dcTarget->BeginDraw();
 
-        m_brDynamic->SetColor(D2D1::ColorF(0x182233u));
+        m_brDynamic->SetColor(D2D1::ColorF(0x131B29u));
         m_dcTarget->FillRectangle(D2D1::RectF(0, 0, wf, hf), m_brDynamic.Get());
 
         m_brDynamic->SetColor(D2D1::ColorF(m_data.is_private ? 0xA855F7u : m_accentRgb, 0.85f));
@@ -489,13 +489,13 @@ void TabHoverCardPopup::Paint(HDC paint_dc) {
             m_brDynamic->SetColor(D2D1::ColorF(0xF1F5F9u));
             const std::wstring& ttl = m_data.title.empty() ? L"New Tab" : m_data.title;
             m_dcTarget->DrawTextW(ttl.c_str(), static_cast<UINT32>(ttl.size()), m_titleFmt.Get(),
-                                  D2D1::RectF(pad_x, 9.0f * s, wf - pad_x, 29.0f * s), m_brDynamic.Get());
+                                  D2D1::RectF(pad_x, 9.0f * s, wf - pad_x, 29.0f * s), m_brDynamic.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
         }
         if (m_hostFmt) {
             m_brDynamic->SetColor(D2D1::ColorF(0x94A3B8u));
             const std::wstring& hst = m_data.host.empty() ? L"browsebai://newtab" : m_data.host;
             m_dcTarget->DrawTextW(hst.c_str(), static_cast<UINT32>(hst.size()), m_hostFmt.Get(),
-                                  D2D1::RectF(pad_x, 29.0f * s, wf - pad_x, 47.0f * s), m_brDynamic.Get());
+                                  D2D1::RectF(pad_x, 29.0f * s, wf - pad_x, 47.0f * s), m_brDynamic.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
         }
 
         if (m_data.is_protected && m_pillFmt) {
@@ -521,10 +521,10 @@ void TabHoverCardPopup::Paint(HDC paint_dc) {
             m_dcTarget->DrawRoundedRectangle(pr, m_brDynamic.Get(), 1.0f);
             m_brDynamic->SetColor(D2D1::ColorF(m_data.status_rgb));
             m_dcTarget->DrawTextW(m_data.status_label.c_str(), static_cast<UINT32>(m_data.status_label.size()),
-                                  m_pillFmt.Get(), pr.rect, m_brDynamic.Get());
+                                  m_pillFmt.Get(), pr.rect, m_brDynamic.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
         }
 
-        m_brDynamic->SetColor(D2D1::ColorF(0x364761u));
+        m_brDynamic->SetColor(D2D1::ColorF(0x28364Bu));
         m_dcTarget->DrawRectangle(D2D1::RectF(0.5f, 0.5f, wf - 0.5f, hf - 0.5f), m_brDynamic.Get(), 1.0f);
 
         const HRESULT hr = m_dcTarget->EndDraw();
@@ -646,7 +646,7 @@ void ToastPopup::Paint(HDC paint_dc) {
     if (m_textFmt && !m_message.empty()) {
         m_brDynamic->SetColor(D2D1::ColorF(0xF1F5F9u));
         m_dcTarget->DrawTextW(m_message.c_str(), static_cast<UINT32>(m_message.size()),
-                              m_textFmt.Get(), D2D1::RectF(28.0f * s, 0.0f, wf - 14.0f * s, hf), m_brDynamic.Get());
+                              m_textFmt.Get(), D2D1::RectF(28.0f * s, 0.0f, wf - 14.0f * s, hf), m_brDynamic.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
     }
 
     m_brDynamic->SetColor(D2D1::ColorF(0x334766u));

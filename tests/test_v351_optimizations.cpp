@@ -1,5 +1,6 @@
 #include "test_suites.hpp"
 #include "chrome_layout.hpp"
+#include "internal_pages.hpp"
 #include "core_extensions.hpp"
 #include "core_logic.hpp"
 #include "core_ui_math.hpp"
@@ -262,5 +263,63 @@ void RunV351OptimizationSuites() {
         assert(!ShouldFocusStartSearchOnNewTab(false, false, false));
         assert(!ShouldFocusStartSearchOnNewTab(true, true, false));
         assert(!ShouldFocusStartSearchOnNewTab(true, false, true));
+    }
+
+    // 241. v3.5.7: IsInternalPageUrlWide matches browsebai:// case-insensitively with zero allocations
+    {
+        assert(IsInternalPageUrlWide(L"browsebai://newtab"));
+        assert(IsInternalPageUrlWide(L"BROWSEBAI://SETTINGS"));
+        assert(IsInternalPageUrlWide(L"BrowseBai://downloads"));
+        assert(!IsInternalPageUrlWide(L"https://browsebai.com"));
+        assert(!IsInternalPageUrlWide(L"browsebai:"));
+        assert(!IsInternalPageUrlWide(L""));
+    }
+
+    // 242. v3.5.7: IsPrintableStartSearchChar allows printable text and ignores control / DEL keys
+    {
+        assert(IsPrintableStartSearchChar(static_cast<uint32_t>('a')));
+        assert(IsPrintableStartSearchChar(static_cast<uint32_t>(' ')));
+        assert(IsPrintableStartSearchChar(0x00E9u));
+        assert(!IsPrintableStartSearchChar(0x08u));
+        assert(!IsPrintableStartSearchChar(0x0Du));
+        assert(!IsPrintableStartSearchChar(0x1Bu));
+        assert(!IsPrintableStartSearchChar(0x7Fu));
+    }
+
+    // 243. v3.5.7: SerializeSnapshotJson zero-alloc to_chars preserves signed, zero, and 64-bit values accurately
+    {
+        UiPageSnapshot s;
+        s.start_grid_cols = 5;
+        s.tracking_prevention_level = 3;
+        s.idm_min_size_mb = 12;
+        s.open_windows = 2;
+        s.update_percent = 87;
+        UiTaskTabEntry te;
+        te.tab_index = 0; te.tab_id = 42; te.title = "Test"; te.host = "example.com";
+        s.task_tabs.push_back(te);
+        UiProcessEntry pe;
+        pe.pid = 9999; pe.kind = "Renderer"; pe.ram_mb = 256; pe.can_kill = true;
+        s.processes.push_back(pe);
+        s.default_zoom = 1.10;
+        s.active_blocked_count = 17;
+        UiDownloadEntry de;
+        de.id = 7; de.filename = "rom.7z"; de.bytes_received = 5368709120LL; de.total_bytes = 6442450944LL;
+        s.downloads.push_back(de);
+        const std::string j = SerializeSnapshotJson(s);
+        assert(j.find("\"start_grid_cols\":5") != std::string::npos);
+        assert(j.find("\"tab_id\":42") != std::string::npos);
+        assert(j.find("\"pid\":9999") != std::string::npos);
+        assert(j.find("\"ram_mb\":256") != std::string::npos);
+        assert(j.find("\"bytes_received\":5368709120") != std::string::npos);
+        assert(j.find("\"total_bytes\":6442450944") != std::string::npos);
+        assert(j.find("\"default_zoom_pct\":110") != std::string::npos);
+        assert(j.find("\"active_blocked_count\":17") != std::string::npos);
+    }
+
+    // 244. v3.5.7: SerializeSnapshotJson includes updated app_version 3.5.7
+    {
+        UiPageSnapshot s;
+        const std::string j = SerializeSnapshotJson(s);
+        assert(j.find("\"app_version\":\"3.5.7\"") != std::string::npos);
     }
 }

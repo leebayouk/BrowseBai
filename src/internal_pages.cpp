@@ -11,10 +11,10 @@ namespace {
 
 constexpr const char* kSharedCss = R"CSS(
 *{box-sizing:border-box;margin:0;padding:0;font-family:'Segoe UI',system-ui,-apple-system,sans-serif}
-:root{--bg:#0f172a;--panel:#141c2b;--card:#182234;--card2:#223047;--border:#293548;--accent:#38bdf8;--accent-hover:#7dd3fc;--ok:#10b981;--warn:#f59e0b;--danger:#e11d48;--text:#e2e8f0;--muted:#94a3b8}
+:root{--bg:#0c111c;--panel:#131b29;--card:#161f2e;--card2:#1e293b;--border:#253247;--accent:#38bdf8;--accent-hover:#7dd3fc;--ok:#10b981;--warn:#f59e0b;--danger:#e11d48;--text:#e2e8f0;--muted:#94a3b8}
 body{background:var(--bg);color:var(--text);min-height:100vh;line-height:1.4;font-size:13px}
 a{color:var(--accent);text-decoration:none}
-.topbar{position:sticky;top:0;z-index:20;background:rgba(15,23,42,.92);backdrop-filter:blur(10px);border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;padding:8px 20px;gap:12px}
+.topbar{position:sticky;top:0;z-index:20;background:rgba(12,17,28,.92);backdrop-filter:blur(10px);border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;padding:8px 20px;gap:12px}
 .brand{font-size:15px;font-weight:700;letter-spacing:.2px;display:flex;align-items:center;gap:6px;cursor:pointer}
 .brand span{color:var(--accent)}
 .nav{display:flex;gap:4px;flex-wrap:wrap}
@@ -731,6 +731,11 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
         const auto [ptr, ec] = std::to_chars(num, num + sizeof(num), v);
         if (ec == std::errc{}) j.append(num, static_cast<size_t>(ptr - num));
     };
+    auto append_i64 = [&](int64_t v) {
+        char num[24];
+        const auto [ptr, ec] = std::to_chars(num, num + sizeof(num), v);
+        if (ec == std::errc{}) j.append(num, static_cast<size_t>(ptr - num));
+    };
 
     j.append("{\"app_version\":"); append_str(snap.app_version);
     j.append(",\"search_engine\":"); append_str(snap.search_engine);
@@ -739,7 +744,7 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
     j.append(",\"memory_mode\":"); append_str(snap.memory_mode);
     j.append(",\"start_bg_preset\":"); append_str(snap.start_bg_preset);
     j.append(",\"start_wallpaper_path\":"); append_str(snap.start_wallpaper_path);
-    j.append(",\"start_grid_cols\":"); j.append(std::to_string(NormalizeStartGridCols(snap.start_grid_cols)));
+    j.append(",\"start_grid_cols\":"); append_i64(NormalizeStartGridCols(snap.start_grid_cols));
     j.append(",\"start_wallpaper_dim\":"); append_str(NormalizeWallpaperDim(snap.start_wallpaper_dim));
     j.append(",\"custom_download_dir\":"); append_str(snap.custom_download_dir);
     j.append(",\"runtime_deps\":[");
@@ -759,8 +764,8 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
     for (size_t i = 0; i < snap.task_tabs.size(); ++i) {
         if (i) j.push_back(',');
         const auto& t = snap.task_tabs[i];
-        j.append("{\"tab_index\":"); j.append(std::to_string(t.tab_index));
-        j.append(",\"tab_id\":"); j.append(std::to_string(t.tab_id));
+        j.append("{\"tab_index\":"); append_i64(t.tab_index);
+        j.append(",\"tab_id\":"); append_i64(t.tab_id);
         j.append(",\"title\":"); append_str(t.title);
         j.append(",\"host\":"); append_str(t.host);
         j.append(",\"active\":"); append_bool(t.active);
@@ -776,9 +781,9 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
     for (size_t i = 0; i < snap.processes.size(); ++i) {
         if (i) j.push_back(',');
         const auto& p = snap.processes[i];
-        j.append("{\"pid\":"); j.append(std::to_string(p.pid));
+        j.append("{\"pid\":"); append_u64(p.pid);
         j.append(",\"kind\":"); append_str(p.kind);
-        j.append(",\"ram_mb\":"); j.append(std::to_string(p.ram_mb));
+        j.append(",\"ram_mb\":"); append_u64(p.ram_mb);
         j.append(",\"can_kill\":"); append_bool(p.can_kill);
         j.push_back('}');
     }
@@ -791,12 +796,12 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
     j.push_back(']');
     j.append(",\"idle_suspend_minutes\":"); append_u64(snap.idle_suspend_minutes);
     j.append(",\"hard_discard_minutes\":"); append_u64(snap.hard_discard_minutes);
-    j.append(",\"tracking_prevention_level\":"); j.append(std::to_string(snap.tracking_prevention_level));
+    j.append(",\"tracking_prevention_level\":"); append_i64(snap.tracking_prevention_level);
     j.append(",\"prefer_dark_web\":"); append_bool(snap.prefer_dark_web);
     j.append(",\"restore_session\":"); append_bool(snap.restore_session);
     j.append(",\"clear_on_exit\":"); append_bool(snap.clear_on_exit);
     j.append(",\"external_downloader_handoff\":"); append_bool(snap.external_downloader_handoff);
-    j.append(",\"idm_min_size_mb\":"); j.append(std::to_string(snap.idm_min_size_mb));
+    j.append(",\"idm_min_size_mb\":"); append_i64(snap.idm_min_size_mb);
     j.append(",\"idm_extensions\":"); append_str(snap.idm_extensions);
     j.append(",\"auto_detect_extensions\":"); append_bool(snap.auto_detect_extensions);
     j.append(",\"show_bookmarks_bar\":"); append_bool(snap.show_bookmarks_bar);
@@ -811,11 +816,11 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
     j.append(",\"suspended_tabs\":"); append_u64(snap.suspended_tabs);
     j.append(",\"discarded_tabs\":"); append_u64(snap.discarded_tabs);
     j.append(",\"total_ram_mb\":"); append_u64(snap.total_ram_mb);
-    j.append(",\"open_windows\":"); j.append(std::to_string(snap.open_windows));
+    j.append(",\"open_windows\":"); append_u64(snap.open_windows);
     j.append(",\"update_status\":"); append_str(snap.update_status);
     j.append(",\"update_available\":"); append_bool(snap.update_available);
     j.append(",\"update_in_progress\":"); append_bool(snap.update_in_progress);
-    j.append(",\"update_percent\":"); j.append(std::to_string(snap.update_percent));
+    j.append(",\"update_percent\":"); append_i64(snap.update_percent);
     j.append(",\"latest_tag\":"); append_str(snap.latest_tag);
     j.append(",\"banner_notice\":"); append_str(snap.banner_notice);
     j.append(",\"settings_cat_target\":"); append_str(snap.settings_cat_target);
@@ -866,11 +871,11 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
     for (size_t i = 0; i < snap.downloads.size(); ++i) {
         if (i) j.push_back(',');
         const auto& d = snap.downloads[i];
-        j.append("{\"id\":"); j.append(std::to_string(d.id));
+        j.append("{\"id\":"); append_i64(d.id);
         j.append(",\"filename\":"); append_str(d.filename);
         j.append(",\"url\":"); append_str(d.url);
-        j.append(",\"bytes_received\":"); j.append(std::to_string(d.bytes_received));
-        j.append(",\"total_bytes\":"); j.append(std::to_string(d.total_bytes));
+        j.append(",\"bytes_received\":"); append_i64(d.bytes_received);
+        j.append(",\"total_bytes\":"); append_i64(d.total_bytes);
         j.append(",\"status\":"); append_str(d.status);
         j.append(",\"speed_text\":"); append_str(FormatDownloadSpeed(d.speed_bps));
         j.append(",\"eta_text\":"); append_str(FormatEtaSeconds(d.eta_seconds));
@@ -894,12 +899,12 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
     j.append(",\"active_site_shield_enabled\":"); append_bool(snap.active_site_shield_enabled);
     j.append(",\"active_site_dark_mode\":"); append_bool(snap.active_site_dark_mode);
     j.append(",\"active_site_protected\":"); append_bool(snap.active_site_protected);
-    j.append(",\"default_zoom_pct\":"); j.append(std::to_string(static_cast<int>(std::lround(ClampDefaultZoom(snap.default_zoom) * 100.0))));
+    j.append(",\"default_zoom_pct\":"); append_i64(static_cast<int64_t>(std::lround(ClampDefaultZoom(snap.default_zoom) * 100.0)));
     j.append(",\"site_zooms\":[");
     for (size_t i = 0; i < snap.site_zooms.size(); ++i) {
         if (i) j.push_back(',');
         j.append("{\"host\":"); append_str(snap.site_zooms[i].first);
-        j.append(",\"pct\":"); j.append(std::to_string(static_cast<int>(std::lround(ClampZoomFactor(snap.site_zooms[i].second) * 100.0))));
+        j.append(",\"pct\":"); append_i64(static_cast<int64_t>(std::lround(ClampZoomFactor(snap.site_zooms[i].second) * 100.0)));
         j.push_back('}');
     }
     j.push_back(']');
@@ -909,12 +914,12 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
         append_str(snap.active_blocked_domains[i]);
     }
     j.push_back(']');
-    j.append(",\"active_blocked_count\":"); j.append(std::to_string(snap.active_blocked_count));
+    j.append(",\"active_blocked_count\":"); append_i64(snap.active_blocked_count);
     j.append(",\"media_tabs\":[");
     for (size_t i = 0; i < snap.media_tabs.size(); ++i) {
         if (i) j.push_back(',');
         const auto& m = snap.media_tabs[i];
-        j.append("{\"tab_index\":"); j.append(std::to_string(m.tab_index));
+        j.append("{\"tab_index\":"); append_i64(m.tab_index);
         j.append(",\"title\":"); append_str(m.title);
         j.append(",\"url\":"); append_str(m.url);
         j.append(",\"audible\":"); append_bool(m.audible);
@@ -1012,7 +1017,7 @@ std::string BuildToolbarFlyoutHtml(std::string_view kind, const UiPageSnapshot& 
 
     std::ostringstream h;
     h << "<!doctype html><html lang='en'><head><meta charset='utf-8'><style>"
-      << ":root{--bg:#141c2b;--card:#182234;--card2:#223047;--bd:#293548;--tx:#e2e8f0;--mu:#94a3b8;--ac:" << acc << ";--ok:#34d399;--dg:#f43f5e}"
+      << ":root{--bg:#131b29;--card:#161f2e;--card2:#1e293b;--bd:#253247;--tx:#e2e8f0;--mu:#94a3b8;--ac:" << acc << ";--ok:#34d399;--dg:#f43f5e}"
       << R"CSS(*{box-sizing:border-box;margin:0;padding:0;font-family:'Segoe UI',system-ui,sans-serif}
 body{background:var(--bg);color:var(--tx);width:100%;overflow-x:hidden;user-select:none}
 .wrap{display:flex;flex-direction:column;max-height:386px}
@@ -1024,7 +1029,7 @@ body{background:var(--bg);color:var(--tx);width:100%;overflow-x:hidden;user-sele
 .hd-act:hover{background:var(--card2);color:var(--tx)}
 .hd-act.on{border-color:var(--ac);color:var(--ac)}
 .qwrap{padding:6px 8px 0}
-.qbox{width:100%;background:#0f172a;color:var(--tx);border:1px solid var(--bd);border-radius:6px;padding:4px 8px;font-size:11.5px;outline:none}
+.qbox{width:100%;background:#0f1623;color:var(--tx);border:1px solid var(--bd);border-radius:6px;padding:4px 8px;font-size:11.5px;outline:none}
 .qbox:focus{border-color:var(--ac)}
 .list{flex:1;overflow-y:auto;padding:6px 8px;display:flex;flex-direction:column;gap:4px;max-height:282px}
 .list::-webkit-scrollbar{width:4px}.list::-webkit-scrollbar-thumb{background:#2c3a52;border-radius:99px}

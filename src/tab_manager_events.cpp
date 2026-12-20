@@ -631,7 +631,7 @@ void TabManager::WireTabLifecycleEvents(BrowserTab& tab, int tab_id) {
                     [this, alive, tab_id](ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs* args) -> HRESULT {
                         if (!alive->load(std::memory_order_acquire) || !m_onInternalAction) return S_OK;
                         BrowserTab* t = FindTabById(tab_id);
-                        if (!t || (!t->is_internal_page && !IsInternalPageUrl(WideToUtf8(t->url)))) return S_OK;
+                        if (!t || (!t->is_internal_page && !IsInternalPageUrlWide(t->url))) return S_OK;
 
                         LPWSTR msg_raw = nullptr;
                         if (FAILED(args->TryGetWebMessageAsString(&msg_raw)) || !msg_raw) return S_OK;
@@ -1158,7 +1158,7 @@ void TabManager::WireNavigationEvents(BrowserTab& tab, int tab_id) {
                         if (!t) return S_OK;
                         LPWSTR title_raw = nullptr;
                         if (SUCCEEDED(sender->get_DocumentTitle(&title_raw)) && title_raw) {
-                            if (!t->is_internal_page && !IsInternalPageUrl(WideToUtf8(t->url))) {
+                            if (!t->is_internal_page && !IsInternalPageUrlWide(t->url)) {
                                 t->title = title_raw[0] ? title_raw : L"New Tab";
                             }
                             CoTaskMemFree(title_raw);
@@ -1214,7 +1214,7 @@ void TabManager::OpenTabForNewWindowRequest(ICoreWebView2NewWindowRequestedEvent
     }
 
     // Internal browsebai:// links don't need a WindowProxy deferral
-    if (!target_url.empty() && IsInternalPageUrl(WideToUtf8(target_url))) {
+    if (!target_url.empty() && IsInternalPageUrlWide(target_url)) {
         args->put_Handled(TRUE);
         CreateTab(target_url, true, is_private);
         return;
