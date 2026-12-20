@@ -364,8 +364,18 @@ bool LaunchInstallerElevated(const std::filesystem::path& exe_path, const wchar_
 } // namespace
 
 bool HasLocalWebView2LoaderDll() {
-    std::error_code ec;
-    return std::filesystem::exists(GetExeDir() / L"WebView2Loader.dll", ec) && !ec;
+    wchar_t exe_buf[MAX_PATH]{};
+    const DWORD len = GetModuleFileNameW(nullptr, exe_buf, MAX_PATH);
+    if (len > 0 && len < MAX_PATH) {
+        const auto beside = std::filesystem::path(exe_buf).parent_path() / L"WebView2Loader.dll";
+        std::error_code ec;
+        if (std::filesystem::exists(beside, ec) && !ec &&
+            std::filesystem::file_size(beside, ec) > 16384u && !ec) {
+            return true;
+        }
+    }
+    wchar_t path_buf[MAX_PATH]{};
+    return SearchPathW(nullptr, L"WebView2Loader.dll", nullptr, MAX_PATH, path_buf, nullptr) != 0;
 }
 
 RuntimeScanReport ScanPcRuntimeDependencies() {

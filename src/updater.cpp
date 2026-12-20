@@ -114,7 +114,7 @@ bool HttpGetUrl(const std::wstring& full_url,
         WinHttpAddRequestHeaders(
             hRequest.get(),
             L"Accept: application/vnd.github+json\r\nX-GitHub-Api-Version: 2022-11-28\r\n",
-            -1L, WINHTTP_ADDREQ_FLAG_ADD);
+            static_cast<DWORD>(-1), WINHTTP_ADDREQ_FLAG_ADD);
     }
 
     if (!WinHttpSendRequest(hRequest.get(), WINHTTP_NO_ADDITIONAL_HEADERS, 0,
