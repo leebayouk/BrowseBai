@@ -576,7 +576,7 @@ void ChromeRenderer::RebuildHitRegions(const ChromeRenderState& state) {
         const float sb_y = static_cast<float>(top_y) + sg.sb_y;
         m_hits.push_back({HitKind::StartSearch, -1, D2D1::RectF(sb_x, sb_y, sb_x + sg.sb_w, sb_y + sg.sb_h)});
 
-        if (!state.is_dragging_ql && (m_lastQlLayoutW != w || m_lastQlLayoutH != h || m_qlAnimPos.size() > 32)) {
+        if (!state.is_dragging_ql && (m_lastQlLayoutW != w || m_lastQlLayoutH != h || m_lastQlGridCols != cols || m_qlAnimPos.size() > 32)) {
             m_qlAnimPos.clear();
             m_lastQlLayoutW = w;
             m_lastQlLayoutH = h;

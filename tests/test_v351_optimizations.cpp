@@ -320,7 +320,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.6.1\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.6.2\"") != std::string::npos);
     }
 
     // 245. v3.5.8: NormalizeShellLaunchTarget preserves web/internal URLs and converts local Windows paths to file:/// URIs
@@ -464,7 +464,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.6.1\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.6.2\"") != std::string::npos);
     }
 
     // 259. v3.6.0: NormalizeMemoryMode routes ultralight preset consistently for renderer cap
@@ -552,7 +552,7 @@ void RunV351OptimizationSuites() {
         s.seen_block_messages = true;
         s.seen_block_typing = false;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.6.1\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.6.2\"") != std::string::npos);
         assert(j.find("\"seen_block_stories\":true") != std::string::npos);
         assert(j.find("\"seen_block_messages\":true") != std::string::npos);
         assert(j.find("\"seen_block_typing\":false") != std::string::npos);
@@ -570,5 +570,58 @@ void RunV351OptimizationSuites() {
         assert(flyout_html.find("Hide Story Seen") != std::string::npos);
         assert(flyout_html.find("Hide Read Receipts") != std::string::npos);
         assert(flyout_html.find("Hide Typing Indicator") != std::string::npos);
+    }
+
+    // 269. v3.6.2: ShouldBlockMetaSeenUrlWide matches story-seen endpoints zero-alloc in UTF-16
+    {
+        assert(ShouldBlockMetaSeenUrlWide(L"https://www.instagram.com/api/v1/stories/reel/seen", "www.instagram.com", true, false, false));
+        assert(ShouldBlockMetaSeenUrlWide(L"https://www.instagram.com/graphql/query/?doc=PolarisStoriesV3SeenMutation", "www.instagram.com", true, false, false));
+        assert(!ShouldBlockMetaSeenUrlWide(L"https://www.instagram.com/api/v1/stories/reel/seen", "www.instagram.com", false, true, true));
+        assert(!ShouldBlockMetaSeenUrlWide(L"https://www.instagram.com/api/v1/feed/timeline/", "www.instagram.com", true, true, true));
+    }
+
+    // 270. v3.6.2: ShouldBlockMetaSeenUrlWide matches DM read receipts & typing zero-alloc in UTF-16
+    {
+        assert(ShouldBlockMetaSeenUrlWide(L"https://www.facebook.com/ajax/mercury/change_read_status.php", "www.facebook.com", false, true, false));
+        assert(ShouldBlockMetaSeenUrlWide(L"https://www.messenger.com/ajax/mercury/mark_seen.php", "www.messenger.com", false, true, false));
+        assert(ShouldBlockMetaSeenUrlWide(L"https://www.messenger.com/ajax/messaging/typ.php", "www.messenger.com", false, false, true));
+        assert(!ShouldBlockMetaSeenUrlWide(L"https://www.messenger.com/ajax/messaging/typ.php", "www.messenger.com", true, true, false));
+    }
+
+    // 271. v3.6.2: ShouldBlockMetaSeenUrlWide never blocks non-Meta sites even if URL contains matching tokens
+    {
+        assert(!ShouldBlockMetaSeenUrlWide(L"https://example.com/ajax/mercury/change_read_status.php", "example.com", true, true, true));
+        assert(!ShouldBlockMetaSeenUrlWide(L"https://cdn.fakefacebook.com/stories/reel/seen", "cdn.fakefacebook.com", true, true, true));
+        assert(!ShouldBlockMetaSeenUrlWide(L"", "www.instagram.com", true, true, true));
+    }
+
+    // 272. v3.6.2: ShouldBlockMetaSeenUrlWide matches parity with UTF-8 ShouldBlockMetaSeenUrl across edge cases
+    {
+        const struct { const char* u8; const wchar_t* u16; const char* host; bool s; bool m; bool t; } cases[] = {
+            {"https://www.instagram.com/api/v1/direct_v2/threads/mark_thread_seen", L"https://www.instagram.com/api/v1/direct_v2/threads/mark_thread_seen", "www.instagram.com", false, true, false},
+            {"https://m.fb.com/ajax/mercury/delivery_receipts", L"https://m.fb.com/ajax/mercury/delivery_receipts", "m.fb.com", false, true, false},
+            {"https://www.facebook.com/api/graphql/?q=StoriesUpdateSeenStateMutation", L"https://www.facebook.com/api/graphql/?q=StoriesUpdateSeenStateMutation", "www.facebook.com", true, false, false},
+            {"https://www.instagram.com/api/v1/web/send_typing_indicator/", L"https://www.instagram.com/api/v1/web/send_typing_indicator/", "www.instagram.com", false, false, true},
+            {"https://github.com/leebayouk/BrowseBai", L"https://github.com/leebayouk/BrowseBai", "github.com", true, true, true},
+        };
+        for (const auto& c : cases) {
+            assert(ShouldBlockMetaSeenUrl(c.u8, c.host, c.s, c.m, c.t) ==
+                   ShouldBlockMetaSeenUrlWide(c.u16, c.host, c.s, c.m, c.t));
+        }
+    }
+
+    // 273. v3.6.2: ComputeStartPageGridLayout switches cleanly between 4-column and 5-column densities
+    {
+        const auto g4 = ComputeStartPageGridLayout(1280.0f, 760.0f, 10, true, 1.0f, 4);
+        const auto g5 = ComputeStartPageGridLayout(1280.0f, 760.0f, 10, true, 1.0f, 5);
+        assert(g4.cols == 4 && g5.cols == 5);
+        assert(g5.max_cw > g4.max_cw && g5.card_w >= 140.0f && g4.card_w >= 140.0f);
+    }
+
+    // 274. v3.6.2: SerializeSnapshotJson reflects v3.6.2 version cleanly
+    {
+        UiPageSnapshot s;
+        const std::string j = SerializeSnapshotJson(s);
+        assert(j.find("\"app_version\":\"3.6.2\"") != std::string::npos);
     }
 }

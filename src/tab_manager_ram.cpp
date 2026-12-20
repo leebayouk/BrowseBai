@@ -402,6 +402,8 @@ void TabManager::ToggleActiveSiteShield() {
     auto* tab = ActiveTab();
     if (!tab || tab->is_internal_page) {
         m_config.ad_shield_enabled = !m_config.ad_shield_enabled;
+        SyncAdShieldFilters();
+        SyncCosmeticHidingToTabs();
         if (m_onConfigDirty) m_onConfigDirty();
         NotifyChanged(false);
         PushSnapshotToInternalTabs();
@@ -691,6 +693,8 @@ void TabManager::HandleBrowserProcessCrash() {
         tab->tokens = {};
         tab->ad_filter_attached = false;
         tab->find_events_wired = false;
+        tab->cosmetic_script_id.clear();
+        tab->helper_script_id.clear();
         tab->controller.Reset();
         tab->webview.Reset();
         if (!tab->is_native_start) {
@@ -1013,13 +1017,42 @@ void TabManager::FindPrevInActiveTab() {
     }
 }
 
-void TabManager::StopFindInActiveTab() {
-    BrowserTab* tab = ActiveTab();
+void TabManager::StopFindInTabById(int tab_id) {
+    BrowserTab* tab = (tab_id > 0) ? FindTabById(tab_id) : ActiveTab();
     if (!tab || !tab->webview) return;
     ComPtr<ICoreWebView2_28> wv28;
     ComPtr<ICoreWebView2Find> finder;
     if (SUCCEEDED(tab->webview.As(&wv28)) && wv28 && SUCCEEDED(wv28->get_Find(&finder)) && finder) {
         finder->Stop();
+    }
+}
+
+void TabManager::StopFindInActiveTab() {
+    StopFindInTabById(-1);
+}
+
+void TabManager::SyncCosmeticHidingToTabs() {
+    static constexpr const wchar_t* kInjectCosmetic =
+        L"(() => {"
+        L"  if (location.protocol !== 'http:' && location.protocol !== 'https:') return;"
+        L"  if (!document.getElementById('bb-cosmetic-hide')) {"
+        L"    const s = document.createElement('style'); s.id = 'bb-cosmetic-hide';"
+        L"    s.textContent = 'ins.adsbygoogle,[id^=\"google_ads_iframe\"],[data-ad-slot],iframe[src*=\"doubleclick.net\"],iframe[src*=\"googlesyndication.com\"],.adsbygoogle{display:none!important;visibility:hidden!important;height:0!important;min-height:0!important}';"
+        L"    (document.head || document.documentElement).appendChild(s);"
+        L"  }"
+        L"})();";
+    static constexpr const wchar_t* kRemoveCosmetic =
+        L"(() => { const el = document.getElementById('bb-cosmetic-hide'); if (el) el.remove(); })();";
+    for (auto& tab : m_tabs) {
+        if (!tab || !tab->webview || tab->is_internal_page || tab->is_native_start || tab->is_suspended || tab->is_discarded) continue;
+        const bool want = m_config.ad_shield_enabled && m_config.cosmetic_hiding_enabled && !tab->shield_bypassed;
+        if (want) {
+            tab->cosmetic_css_injected = true;
+            tab->webview->ExecuteScript(kInjectCosmetic, nullptr);
+        } else if (tab->cosmetic_css_injected) {
+            tab->cosmetic_css_injected = false;
+            tab->webview->ExecuteScript(kRemoveCosmetic, nullptr);
+        }
     }
 }
 

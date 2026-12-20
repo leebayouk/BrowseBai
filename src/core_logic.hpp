@@ -68,7 +68,6 @@ struct ParsedStoreRequest {
 };
 
 std::string_view GetSearchEngineTemplate(std::string_view engine_id);
-std::string_view GetSearchEngineHomeUrl(std::string_view engine_id);
 std::string_view GetSearchEngineName(std::string_view engine_id);
 
 bool IsInternalPageUrl(std::string_view url);
@@ -427,5 +426,7 @@ StoreInstallRequest ParseStoreInstallMessage(std::string_view msg, std::string_v
 bool IsMetaSocialHost(std::string_view host) noexcept;
 bool ShouldBlockMetaSeenUrl(std::string_view url, std::string_view page_host,
                             bool block_stories, bool block_messages, bool block_typing) noexcept;
+bool ShouldBlockMetaSeenUrlWide(std::wstring_view url, std::string_view page_host,
+                                bool block_stories, bool block_messages, bool block_typing) noexcept;
 
 } // namespace browsebai

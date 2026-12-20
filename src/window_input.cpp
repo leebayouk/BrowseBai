@@ -1154,6 +1154,8 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
             if (m_dropTarget) { RevokeDragDrop(m_hwnd); m_dropTarget.Reset(); }
             KillTimer(m_hwnd, kSuspendTimerId);
             KillTimer(m_hwnd, kSuggestTimerId);
+            KillTimer(m_hwnd, kHoverWakeTimerId);
+            KillTimer(m_hwnd, kConfigSaveTimerId);
             if (m_loadTimerActive) KillTimer(m_hwnd, kLoadAnimTimerId);
             SetDragTimerPrecision(false);
             if (m_tabAnimActive) KillTimer(m_hwnd, kTabAnimTimerId);

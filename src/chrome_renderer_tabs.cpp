@@ -284,7 +284,7 @@ void ChromeRenderer::DrawTopChrome(const ChromeRenderState& state, const ChromeL
         }
         if ((!state.bookmarks || state.bookmarks->empty()) && m_textFormat) {
             m_rt->DrawTextW(L"Bookmarks Bar (Ctrl+D to bookmark any page, Ctrl+Shift+B to hide)", 64,
-                                  m_textFormat.Get(), D2D1::RectF(bar_l + 12.0f * s, by1, wf - 12.0f * s, by2), m_brMuted.Get());
+                            m_textFormat.Get(), D2D1::RectF(bar_l + 12.0f * s, by1, wf - 12.0f * s, by2), m_brMuted.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
         }
     }
 
@@ -380,7 +380,7 @@ void ChromeRenderer::DrawTopChrome(const ChromeRenderState& state, const ChromeL
         m_rt->DrawLine({bar_l, SnapHalfPx(ry2 - 1.0f)}, {wf, SnapHalfPx(ry2 - 1.0f)}, m_brWarn.Get(), 1.0f);
         if (m_textFormat) {
             m_rt->DrawTextW(state.perm_prompt_text.data(), static_cast<UINT32>(state.perm_prompt_text.size()),
-                                  m_textFormat.Get(), D2D1::RectF(bar_l + 14.0f * s, ry1, wf - 246.0f * s, ry2), m_brText.Get());
+                            m_textFormat.Get(), D2D1::RectF(bar_l + 14.0f * s, ry1, wf - 246.0f * s, ry2), m_brText.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
         }
     }
 
@@ -860,7 +860,7 @@ void ChromeRenderer::DrawLeftSidebar(const ChromeRenderState& state, int left_w,
         }
         if (state.vert_tab_filter.empty() && !state.vert_filter_focused && m_textFormat) {
             m_rt->DrawTextW(L"Filter tabs...", 14, m_textFormat.Get(),
-                            D2D1::RectF(14.0f * s, 42.0f * s, lwf - 14.0f * s, 68.0f * s), m_brMuted.Get());
+                            D2D1::RectF(14.0f * s, 42.0f * s, lwf - 14.0f * s, 68.0f * s), m_brMuted.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
         }
     }
 

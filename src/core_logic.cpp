@@ -165,14 +165,6 @@ std::string_view GetSearchEngineTemplate(std::string_view engine_id) {
     return "https://www.google.com/search?q=";
 }
 
-std::string_view GetSearchEngineHomeUrl(std::string_view engine_id) {
-    if (engine_id == "duckduckgo") return "https://duckduckgo.com/";
-    if (engine_id == "brave") return "https://search.brave.com/";
-    if (engine_id == "bing") return "https://www.bing.com/";
-    if (engine_id == "startpage") return "https://www.startpage.com/";
-    return "https://www.google.com/";
-}
-
 std::string_view GetSearchEngineName(std::string_view engine_id) {
     if (engine_id == "duckduckgo") return "DuckDuckGo";
     if (engine_id == "brave") return "Brave Search";

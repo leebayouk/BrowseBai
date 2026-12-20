@@ -586,7 +586,7 @@ void QuickSwitcherPopup::Show(HINSTANCE hInst, HWND owner, float dpi_scale, uint
                                  DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
     }
     if (!m_editBg) {
-        m_editBg = CreateSolidBrush(RGB(15, 23, 42));
+        m_editBg = CreateSolidBrush(RGB(15, 22, 35));
     }
 
     if (!m_hwnd) {
@@ -606,6 +606,8 @@ void QuickSwitcherPopup::Show(HINSTANCE hInst, HWND owner, float dpi_scale, uint
             0, 0, m_width, m_height,
             owner, nullptr, hInst, this);
         if (!m_hwnd) return;
+        BOOL dark = TRUE;
+        DwmSetWindowAttribute(m_hwnd, 20, &dark, sizeof(dark));
         DWORD corner = 2 /*DWMWCP_ROUND*/;
         DwmSetWindowAttribute(m_hwnd, 33, &corner, sizeof(corner));
 
@@ -632,8 +634,16 @@ void QuickSwitcherPopup::Show(HINSTANCE hInst, HWND owner, float dpi_scale, uint
 
     RECT orc{};
     GetWindowRect(owner, &orc);
-    const int left = orc.left + std::max<int>(12, ((orc.right - orc.left) - m_width) / 2);
-    const int top = orc.top + static_cast<int>(std::lround(84.0f * s));
+    int left = orc.left + ((orc.right - orc.left) - m_width) / 2;
+    int top = orc.top + static_cast<int>(std::lround(84.0f * s));
+    HMONITOR mon = MonitorFromWindow(owner, MONITOR_DEFAULTTONEAREST);
+    MONITORINFO mi{sizeof(mi)};
+    if (GetMonitorInfoW(mon, &mi)) {
+        const int max_l = std::max<int>(mi.rcWork.left + 8, mi.rcWork.right - m_width - 8);
+        const int max_t = std::max<int>(mi.rcWork.top + 8, mi.rcWork.bottom - m_height - 8);
+        left = std::clamp(left, static_cast<int>(mi.rcWork.left + 8), max_l);
+        top = std::clamp(top, static_cast<int>(mi.rcWork.top + 8), max_t);
+    }
 
     m_fade.Begin(m_hwnd, 75);
     SetWindowPos(m_hwnd, HWND_TOPMOST, left, top, m_width, m_height, SWP_SHOWWINDOW);
@@ -755,7 +765,7 @@ LRESULT CALLBACK QuickSwitcherPopup::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPA
         case WM_CTLCOLOREDIT: {
             HDC dc = reinterpret_cast<HDC>(wp);
             SetTextColor(dc, RGB(241, 245, 249));
-            SetBkColor(dc, RGB(15, 23, 42));
+            SetBkColor(dc, RGB(15, 22, 35));
             return reinterpret_cast<LRESULT>(self->m_editBg);
         }
         case WM_COMMAND:

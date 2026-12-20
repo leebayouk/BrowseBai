@@ -134,6 +134,8 @@ struct BrowserTab {
     int blocked_count = 0;
     std::vector<std::string> blocked_domains;
     std::string cached_page_host;
+    std::wstring cosmetic_script_id;
+    std::wstring helper_script_id;
     std::string last_stripped_url;
     bool favicon_pending = false;
     int auto_refresh_sec = 0;
@@ -213,6 +215,7 @@ public:
     void FindNextInActiveTab();
     void FindPrevInActiveTab();
     void StopFindInActiveTab();
+    void StopFindInTabById(int tab_id);
     void SetFindMatchesHandler(std::function<void(int active_idx, int match_count)> cb) { m_onFindMatches = std::move(cb); }
     const PendingPermissionPrompt* ActivePermissionPrompt() const;
     void ResolvePendingPermission(bool allow, bool remember);
@@ -236,6 +239,7 @@ public:
     void TickAutoRefresh();
     void ToggleActiveSiteShield();
     void SyncMetaSeenBlockerToTabs();
+    void SyncCosmeticHidingToTabs();
     bool IsTabProtectedFromSleep(const BrowserTab* tab) const;
     bool IsActiveSiteProtected() const;
     bool ToggleSiteProtectedForTab(int index);

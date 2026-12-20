@@ -2,6 +2,22 @@
 
 All notable changes to BrowseBai are documented here.
 
+## v3.6.2
+- Bug Fixes & Stability:
+  - Fixed recycled WebView2 controller script accumulation (`src/tab_manager.hpp/.cpp`, `src/tab_manager_events.cpp`): `AddScriptToExecuteOnDocumentCreated` IDs (`cosmetic_script_id`, `helper_script_id`) are now captured and removed in `UnregisterTabTokens()` whenever a tab closes or recycles into `m_pooledCtrl`, preventing duplicate script registration and stale settings on reused tabs.
+  - Fixed Find-in-Page highlight leak on tab switch (`src/tab_manager.hpp`, `src/tab_manager_ram.cpp`, `src/browser_window.cpp`): added `StopFindInTabById()` so closing the Find bar on a tab switch clears highlights on the *previous* tab (`m_lastFindTabId`) instead of the newly activated tab.
+  - Fixed Start Page shortcut grid density (`4 Columns` <-> `5 Columns`) animation reset (`src/chrome_renderer_hits.cpp`): checked `m_lastQlGridCols != cols` so switching grid columns resets spring positions cleanly.
+  - Fixed live Ad Shield & Cosmetic Hiding sync (`src/window_actions.cpp`, `src/tab_manager_ram.cpp`): calling **Resume Shield** (`unwhitelist_site`), toggling Shield from an internal page, or toggling **Cosmetic Hiding** now immediately updates `WebResourceRequested` filters and `bb-cosmetic-hide` styles across all open web tabs (`SyncCosmeticHidingToTabs()`).
+  - Fixed Quick Switcher (`Ctrl+K`) Option 3 input background seam (`RGB(15, 22, 35)`), added DWM dark frame attribute, and clamped position inside `mi.rcWork` (`src/ui_popups_menus.cpp`).
+  - Tracked `m_lastNativeStartVisible` in `BrowserWindow` so navigating back to `browsebai://newtab` always repositions `m_startSearchEdit` after window resizes, and killed `kHoverWakeTimerId` & `kConfigSaveTimerId` cleanly on `WM_DESTROY`.
+  - Added `D2D1_DRAW_TEXT_OPTIONS_CLIP` to remaining banner and placeholder text draws in `chrome_renderer_tabs.cpp` and `chrome_renderer_start.cpp`.
+- Deep Optimizations & Code Cleanup:
+  - Fixed host-boundary parsing in `ShouldBlockMetaSeenUrl()` and added zero-allocation `ShouldBlockMetaSeenUrlWide()` so lookalike domains (e.g. `fakefacebook.com`) never false-positive and `WebResourceRequested` skips per-request `WideToUtf8()` conversions. (`src/core_logic.hpp`, `src/core_shield.cpp`, `src/tab_manager_events.cpp`) to eliminate per-request `WideToUtf8()` heap conversions inside `WebResourceRequested` on Instagram/Facebook/Messenger.
+  - Replaced remaining `IsInternalPageUrl(WideToUtf8(tab->url))` calls in `src/tab_manager.cpp` with zero-allocation `IsInternalPageUrlWide()`.
+  - Cached Start Page brand, date-pill, and Recent Tabs text widths in `ChromeRenderer` (`m_cachedBrandTextW`, `m_cachedStartDateWidth`, `m_cachedRecentLblW`), removing 3 DirectWrite layout measurements per Start Page paint frame.
+  - Removed dead `GetSearchEngineHomeUrl()` (0 callers in `src/` and `tests/`).
+- Expanded pure-logic C++20 unit tests to 270 suites (all existing tests preserved intact).
+
 ## v3.6.1
 - Added **Native Instagram, Facebook & Messenger Seen Blocker** inside BrowseBai's Shield & Settings:
   - Three independent persistent toggles (`seen_block_stories`, `seen_block_messages`, `seen_block_typing` in `config.ini` and Backup export/import): **Hide Story Seen**, **Hide Message Read Receipts**, and **Hide Typing Indicator**.

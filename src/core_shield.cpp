@@ -537,8 +537,14 @@ bool ShouldBlockMetaSeenUrl(std::string_view url, std::string_view page_host,
 
     bool on_meta = IsMetaSocialHost(page_host);
     if (!on_meta) {
-        on_meta = contains_ci("instagram.com/") || contains_ci("facebook.com/") ||
-                  contains_ci("messenger.com/") || contains_ci("fb.com/");
+        // Strict host boundary extraction (prevents false positives on lookalike hosts like fakefacebook.com)
+        size_t s = url.find("://");
+        s = (s == std::string_view::npos) ? 0 : (s + 3);
+        size_t e = s;
+        while (e < url.size() && url[e] != '/' && url[e] != '?' && url[e] != '#' && url[e] != ':') ++e;
+        if (e > s) {
+            on_meta = IsMetaSocialHost(url.substr(s, e - s));
+        }
     }
     if (!on_meta) return false;
 
@@ -567,6 +573,66 @@ bool ShouldBlockMetaSeenUrl(std::string_view url, std::string_view page_host,
             contains_ci("send_typing_indicator") ||
             contains_ci("typing_activity") ||
             contains_ci("update_typing_state")) {
+            return true;
+        }
+    }
+    return false;
+}
+
+
+bool ShouldBlockMetaSeenUrlWide(std::wstring_view url, std::string_view page_host,
+                                bool block_stories, bool block_messages, bool block_typing) noexcept {
+    if ((!block_stories && !block_messages && !block_typing) || url.empty()) return false;
+    auto low_wch = [](wchar_t c) noexcept -> wchar_t {
+        return (c >= L'A' && c <= L'Z') ? static_cast<wchar_t>(c + (L'a' - L'A')) : c;
+    };
+    auto contains_ci = [&](std::wstring_view needle) noexcept {
+        if (needle.empty() || url.size() < needle.size()) return false;
+        for (size_t i = 0; i + needle.size() <= url.size(); ++i) {
+            bool ok = true;
+            for (size_t j = 0; j < needle.size(); ++j) {
+                if (low_wch(url[i + j]) != needle[j]) { ok = false; break; }
+            }
+            if (ok) return true;
+        }
+        return false;
+    };
+
+    bool on_meta = IsMetaSocialHost(page_host);
+    if (!on_meta) {
+        char host_buf[256];
+        const size_t hlen = ExtractAsciiHostFromWide(url, host_buf, sizeof(host_buf));
+        if (hlen > 0) {
+            on_meta = IsMetaSocialHost(std::string_view(host_buf, hlen));
+        }
+    }
+    if (!on_meta) return false;
+
+    if (block_stories) {
+        if (contains_ci(L"/stories/reel/seen") ||
+            contains_ci(L"polarisstoriesv3seenmutation") ||
+            contains_ci(L"storiesupdateseenstatemutation") ||
+            contains_ci(L"directstoryseenmutation") ||
+            contains_ci(L"mark_story_seen")) {
+            return true;
+        }
+    }
+    if (block_messages) {
+        if (contains_ci(L"change_read_status") ||
+            contains_ci(L"mark_seen.php") ||
+            contains_ci(L"delivery_receipts") ||
+            contains_ci(L"markthreadasread") ||
+            contains_ci(L"igdirectitemseenmutation") ||
+            contains_ci(L"send_thread_seen_marker") ||
+            contains_ci(L"mark_thread_seen")) {
+            return true;
+        }
+    }
+    if (block_typing) {
+        if (contains_ci(L"/messaging/typ.php") ||
+            contains_ci(L"send_typing_indicator") ||
+            contains_ci(L"typing_activity") ||
+            contains_ci(L"update_typing_state")) {
             return true;
         }
     }

@@ -342,11 +342,10 @@ void TabManager::WireResourceShieldEvents(BrowserTab& tab, int tab_id) {
                             return S_OK;
                         }
                         if (check_meta_seen) {
-                            const std::string req_u8 = WideToUtf8(uri_raw);
-                            if (ShouldBlockMetaSeenUrl(req_u8, page_host,
-                                                       m_config.seen_block_stories,
-                                                       m_config.seen_block_messages,
-                                                       m_config.seen_block_typing)) {
+                            if (ShouldBlockMetaSeenUrlWide(wsv, page_host,
+                                                           m_config.seen_block_stories,
+                                                           m_config.seen_block_messages,
+                                                           m_config.seen_block_typing)) {
                                 CoTaskMemFree(uri_raw);
                                 if (ICoreWebView2WebResourceResponse* ok_resp = GetOrCreateSeenOkResponse()) {
                                     args->put_Response(ok_resp);
@@ -1000,7 +999,16 @@ void TabManager::WireNavigationEvents(BrowserTab& tab, int tab_id) {
                         L"  }"
                         L"})();";
                     tab.cosmetic_css_injected = true;
-                    tab.webview->AddScriptToExecuteOnDocumentCreated(kCosmeticHideScript, nullptr);
+                    tab.webview->AddScriptToExecuteOnDocumentCreated(
+                        kCosmeticHideScript,
+                        Callback<ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler>(
+                            [this, alive, tab_id](HRESULT err, LPCWSTR script_id) -> HRESULT {
+                                if (!alive->load(std::memory_order_acquire) || FAILED(err) || !script_id) return S_OK;
+                                if (BrowserTab* t = FindTabById(tab_id)) {
+                                    t->cosmetic_script_id = script_id;
+                                }
+                                return S_OK;
+                            }).Get());
                 }
                 const std::wstring helper_script =
                     L"(() => {"
@@ -1164,7 +1172,16 @@ void TabManager::WireNavigationEvents(BrowserTab& tab, int tab_id) {
     }
   }
 })();)JS";
-                tab.webview->AddScriptToExecuteOnDocumentCreated(helper_script.c_str(), nullptr);
+                tab.webview->AddScriptToExecuteOnDocumentCreated(
+                    helper_script.c_str(),
+                    Callback<ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler>(
+                        [this, alive, tab_id](HRESULT err, LPCWSTR script_id) -> HRESULT {
+                            if (!alive->load(std::memory_order_acquire) || FAILED(err) || !script_id) return S_OK;
+                            if (BrowserTab* t = FindTabById(tab_id)) {
+                                t->helper_script_id = script_id;
+                            }
+                            return S_OK;
+                        }).Get());
             }
 
             tab.webview->add_NavigationStarting(

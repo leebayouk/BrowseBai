@@ -348,6 +348,9 @@ private:
     int m_lastQlGridCols = 4;
     int m_cachedStartDateKey = -1;
     std::wstring m_cachedStartDateW;
+    float m_cachedStartDateWidth = 0.0f;
+    float m_cachedBrandTextW = 0.0f;
+    float m_cachedRecentLblW = 0.0f;
     std::string m_cachedExtBannerKey;
     size_t m_cachedExtBannerCount = 0;
     std::wstring m_cachedExtBannerW;

@@ -335,7 +335,16 @@ void TabManager::UnregisterTabTokens(BrowserTab& tab) {
                 if (tab.tokens.find_cnt.value) finder->remove_MatchCountChanged(tab.tokens.find_cnt);
             }
         }
+        if (!tab.cosmetic_script_id.empty()) {
+            tab.webview->RemoveScriptToExecuteOnDocumentCreated(tab.cosmetic_script_id.c_str());
+        }
+        if (!tab.helper_script_id.empty()) {
+            tab.webview->RemoveScriptToExecuteOnDocumentCreated(tab.helper_script_id.c_str());
+        }
     }
+    tab.cosmetic_script_id.clear();
+    tab.helper_script_id.clear();
+    tab.cosmetic_css_injected = false;
     tab.find_events_wired = false;
     tab.tokens = {};
 }
@@ -493,7 +502,7 @@ int TabManager::CreateTab(const std::wstring& initial_url, bool activate, bool i
     tab->id = m_nextTabId++;
     tab->is_private = is_private;
     tab->url = initial_url.empty() ? m_config.home_url : initial_url;
-    if (IsInternalPageUrl(WideToUtf8(tab->url))) {
+    if (IsInternalPageUrlWide(tab->url)) {
         tab->is_internal_page = true;
         tab->is_native_start = (!is_private && tab->url == kNewTabUrlW);
         tab->title = is_private ? L"InPrivate" : InternalTitleForUrl(tab->url);
@@ -1080,7 +1089,7 @@ void TabManager::ReloadOrStop() {
         NotifyChanged(false);
         return;
     }
-    if (tab->is_internal_page || IsInternalPageUrl(WideToUtf8(tab->url))) {
+    if (tab->is_internal_page || IsInternalPageUrlWide(tab->url)) {
         NavigateTabToCurrentUrl(tab);
     } else if (tab->is_loading) {
         tab->webview->Stop();
@@ -1095,7 +1104,7 @@ void TabManager::ForceReloadWebTabs() {
         if (!tab || !tab->webview || tab->is_native_start || tab->is_internal_page || tab->is_suspended || tab->is_discarded) {
             continue;
         }
-        if (IsInternalPageUrl(WideToUtf8(tab->url))) continue;
+        if (IsInternalPageUrlWide(tab->url)) continue;
         tab->webview->Reload();
     }
 }

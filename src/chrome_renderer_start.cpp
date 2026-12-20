@@ -261,13 +261,13 @@ void ChromeRenderer::DrawStartPage(const ChromeRenderState& state, int left_w, i
         SYSTEMTIME st_now{};
         GetLocalTime(&st_now);
         const int date_key = ((st_now.wMonth * 32 + st_now.wDay) * 24 + st_now.wHour) * 60 + st_now.wMinute;
-        if (date_key != m_cachedStartDateKey) {
+        const float dp_h = 26.0f * s;
+        if (date_key != m_cachedStartDateKey || m_cachedStartDateWidth <= 0.0f) {
             m_cachedStartDateKey = date_key;
             m_cachedStartDateW = Utf8ToWide(FormatStartDatePill(st_now.wDayOfWeek, st_now.wMonth, st_now.wDay, st_now.wHour, st_now.wMinute));
+            m_cachedStartDateWidth = m_subFormat ? MeasureTextWidth(m_cachedStartDateW, m_subFormat.Get(), 300.0f * s, dp_h) : (180.0f * s);
         }
-        m_scratchSub = m_cachedStartDateW;
-        const float dp_h = 26.0f * s;
-        const float measured_dw = m_subFormat ? MeasureTextWidth(m_scratchSub, m_subFormat.Get(), 300.0f * s, dp_h) : (180.0f * s);
+        const float measured_dw = m_cachedStartDateWidth;
         const float dp_w = std::clamp(measured_dw + 26.0f * s, 148.0f * s, 260.0f * s);
         const D2D1_ROUNDED_RECT dp = D2D1::RoundedRect(
             D2D1::RectF(swf - dp_w - 18.0f * s, 14.0f * s, swf - 18.0f * s, 14.0f * s + dp_h),
@@ -279,8 +279,8 @@ void ChromeRenderer::DrawStartPage(const ChromeRenderState& state, int left_w, i
             m_rt->DrawRoundedRectangle(dp, m_brDynamic.Get(), 1.0f);
         }
         if (m_subFormat) {
-            m_rt->DrawTextW(m_scratchSub.c_str(), static_cast<UINT32>(m_scratchSub.size()),
-                            m_subFormat.Get(), dp.rect, m_brMuted.Get());
+            m_rt->DrawTextW(m_cachedStartDateW.c_str(), static_cast<UINT32>(m_cachedStartDateW.size()),
+                            m_subFormat.Get(), dp.rect, m_brMuted.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
         }
     }
 
@@ -289,7 +289,10 @@ void ChromeRenderer::DrawStartPage(const ChromeRenderState& state, int left_w, i
         static const std::wstring kBrandStr = L"BrowseBai";
         const float lsz = 46.0f * s;
         const float gap_b = 14.0f * s;
-        const float text_w = m_brandFormat ? MeasureTextWidth(kBrandStr, m_brandFormat.Get(), 460.0f * s, 60.0f * s) : (210.0f * s);
+        if (m_cachedBrandTextW <= 0.0f && m_brandFormat) {
+            m_cachedBrandTextW = MeasureTextWidth(kBrandStr, m_brandFormat.Get(), 460.0f * s, 60.0f * s);
+        }
+        const float text_w = (m_cachedBrandTextW > 0.0f) ? m_cachedBrandTextW : (210.0f * s);
         const float total_bw = lsz + gap_b + text_w;
         const float bx = cx_mid - total_bw * 0.5f;
         const float row_cy = base_y + 28.0f * s;
@@ -428,7 +431,7 @@ void ChromeRenderer::DrawStartPage(const ChromeRenderState& state, int left_w, i
             if (m_textFormat && !active_search) {
                 m_rt->DrawTextW(L"Search...", 9, m_textFormat.Get(),
                                 D2D1::RectF(local.left + 38.0f * s, local.top, local.right - 20.0f * s, local.bottom),
-                                m_brMuted.Get());
+                                m_brMuted.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
             }
         } else if (hreg.kind == HitKind::StartQuickLink && state.quick_links &&
                    hreg.index >= 0 && hreg.index < static_cast<int>(state.quick_links->size())) {
@@ -466,7 +469,10 @@ void ChromeRenderer::DrawStartPage(const ChromeRenderState& state, int left_w, i
             static const std::wstring kRecentLbl = L"Recent Tabs";
             const float bh = std::max<float>(12.0f, local.bottom - local.top);
             const float bw_btn = std::max<float>(24.0f, local.right - local.left);
-            const float tw = m_textFormat ? std::min<float>(bw_btn - 28.0f * s, MeasureTextWidth(kRecentLbl, m_textFormat.Get(), bw_btn - 28.0f * s, bh)) : (72.0f * s);
+            if (m_cachedRecentLblW <= 0.0f && m_textFormat) {
+                m_cachedRecentLblW = MeasureTextWidth(kRecentLbl, m_textFormat.Get(), 220.0f * s, bh);
+            }
+            const float tw = std::min<float>(bw_btn - 28.0f * s, (m_cachedRecentLblW > 0.0f) ? m_cachedRecentLblW : (72.0f * s));
             const float ico_w = 13.0f * s;
             const float ico_gap = 7.0f * s;
             const float start_x = std::max<float>(local.left + 12.0f * s, (local.left + local.right - (ico_w + ico_gap + tw)) * 0.5f);

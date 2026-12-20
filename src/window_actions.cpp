@@ -447,6 +447,8 @@ void BrowserWindow::HandleInternalUiAction(const std::string& action, const std:
         const std::string host = ToLowerAscii(Trim(value));
         if (!host.empty()) {
             m_config.shield_whitelist.erase(host);
+            m_tabs->SyncAdShieldFilters();
+            m_tabs->SyncCosmeticHidingToTabs();
             ScheduleConfigSave();
             m_bannerNotice = L"Resumed Ad Shield on: " + Utf8ToWide(host);
         }
@@ -568,6 +570,7 @@ void BrowserWindow::HandleInternalUiAction(const std::string& action, const std:
     }
     if (action == "toggle_cosmetic") {
         m_config.cosmetic_hiding_enabled = (value == "1");
+        m_tabs->SyncCosmeticHidingToTabs();
         ScheduleConfigSave();
         m_tabs->PushSnapshotToInternalTabs();
         return;
@@ -587,6 +590,7 @@ void BrowserWindow::HandleInternalUiAction(const std::string& action, const std:
     if (action == "toggle_shield") {
         m_config.ad_shield_enabled = (value == "1");
         m_tabs->SyncAdShieldFilters();
+        m_tabs->SyncCosmeticHidingToTabs();
         ScheduleConfigSave();
         LayoutControls();
         InvalidateAllChrome();

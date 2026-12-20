@@ -120,16 +120,19 @@ bool BrowserWindow::Create(HINSTANCE hInst, const std::wstring& startup_url, boo
             const bool blk_pos = (m_tabs->ActiveTabBlockedCount() > 0);
             const bool zoom_now = ShowZoomPill();
             const bool split_now = m_tabs->HasSplitView();
+            const bool native_start_now = m_tabs->IsActiveTabNativeStart();
             if (perm_now != m_lastPermBannerVisible ||
                 aud_now != m_lastAudibleVisible || tab_n != m_lastTabCount ||
                 blk_pos != m_lastBlockedBadge || zoom_now != m_lastShowZoomPill ||
-                split_now != m_lastSplitViewVisible) {
+                split_now != m_lastSplitViewVisible ||
+                native_start_now != m_lastNativeStartVisible) {
                 m_lastPermBannerVisible = perm_now;
                 m_lastAudibleVisible = aud_now;
                 m_lastTabCount = tab_n;
                 m_lastBlockedBadge = blk_pos;
                 m_lastShowZoomPill = zoom_now;
                 m_lastSplitViewVisible = split_now;
+                m_lastNativeStartVisible = native_start_now;
                 LayoutControls();
                 StartTabAnimTimer();
             } else {
@@ -379,16 +382,20 @@ void BrowserWindow::OpenFindBar() {
         if (m_tabs) m_tabs->FindPrevInActiveTab();
     };
     cb.on_close = [this]() {
+        const int stop_tid = m_lastFindTabId;
         m_lastFindTabId = -1;
-        if (m_tabs) m_tabs->StopFindInActiveTab();
+        if (m_tabs) m_tabs->StopFindInTabById(stop_tid);
     };
     m_findBar.Show(m_hInst, m_hwnd, fr.left, fr.top, fr.width, fr.height,
                    sc, GetAccentPalette(m_config.accent_color).rgb, std::move(cb));
 }
 
 void BrowserWindow::CloseFindBar() {
+    const int stop_tid = m_lastFindTabId;
     if (m_findBar.IsVisible()) {
         m_findBar.Hide(true);
+    } else if (stop_tid > 0 && m_tabs) {
+        m_tabs->StopFindInTabById(stop_tid);
     }
     m_lastFindTabId = -1;
 }
