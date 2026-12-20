@@ -320,7 +320,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.5.9\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.6.0\"") != std::string::npos);
     }
 
     // 245. v3.5.8: NormalizeShellLaunchTarget preserves web/internal URLs and converts local Windows paths to file:/// URIs
@@ -415,5 +415,62 @@ void RunV351OptimizationSuites() {
         const std::string html = BuildToolbarFlyoutHtml("shield", s);
         assert(html.find("toggle_site_copy_unlock") != std::string::npos);
         assert(html.find("Copy &amp; Paste Unlock") != std::string::npos);
+    }
+
+    // 254. v3.6.0: DefaultWebView2BrowserArgs applies safe --renderer-process-limit=6 only in Ultra-Light mode
+    {
+        const std::string_view bal = DefaultWebView2BrowserArgs(false);
+        const std::string_view ul = DefaultWebView2BrowserArgs(true);
+        assert(bal.find("--renderer-process-limit=") == std::string_view::npos);
+        assert(ul.find("--renderer-process-limit=6") != std::string_view::npos);
+        assert(ul.find("FluentOverlayScrollbar") != std::string_view::npos);
+        assert(ul.find("BackForwardCache") != std::string_view::npos);
+        assert(ul.find("  ") == std::string_view::npos);
+    }
+
+    // 255. v3.6.0: FormatFindMatchCounter formats empty, zero-match, active, and out-of-range states cleanly
+    {
+        assert(FormatFindMatchCounter(0, 0, false).empty());
+        assert(FormatFindMatchCounter(-1, 0, true) == "0 / 0");
+        assert(FormatFindMatchCounter(0, 0, true) == "0 / 0");
+        assert(FormatFindMatchCounter(1, 1, true) == "1 / 1");
+        assert(FormatFindMatchCounter(3, 12, true) == "3 / 12");
+        assert(FormatFindMatchCounter(0, 5, true) == "1 / 5");
+        assert(FormatFindMatchCounter(99, 5, true) == "5 / 5");
+    }
+
+    // 256. v3.6.0: ComputeFindBarRect anchors cleanly in top-right viewport across 100/125/150% DPI
+    {
+        for (float sc : {1.0f, 1.25f, 1.5f}) {
+            const auto r = ComputeFindBarRect(1440, static_cast<int>(72.0f * sc), 100, 50,
+                                              0, 0, 1920, 1040, sc);
+            assert(r.width >= static_cast<int>(360.0f * sc));
+            assert(r.height >= static_cast<int>(40.0f * sc));
+            assert(r.left >= 6 && r.top >= 6);
+            assert(r.left + r.width <= 1920 - 6);
+            assert(r.top + r.height <= 1040 - 6);
+        }
+    }
+
+    // 257. v3.6.0: ComputeFindBarRect clamps cleanly inside narrow windows and small monitors
+    {
+        const auto nr = ComputeFindBarRect(320, 72, 0, 0, 0, 0, 800, 600, 1.0f);
+        assert(nr.width <= 300 && nr.width >= 260);
+        assert(nr.left >= 6 && nr.left + nr.width <= 800 - 6);
+        assert(nr.top >= 6 && nr.top + nr.height <= 600 - 6);
+    }
+
+    // 258. v3.6.0: SerializeSnapshotJson reflects v3.6.0 version cleanly
+    {
+        UiPageSnapshot s;
+        const std::string j = SerializeSnapshotJson(s);
+        assert(j.find("\"app_version\":\"3.6.0\"") != std::string::npos);
+    }
+
+    // 259. v3.6.0: NormalizeMemoryMode routes ultralight preset consistently for renderer cap
+    {
+        assert(NormalizeMemoryMode("ULTRALIGHT") == "ultralight");
+        assert(NormalizeMemoryMode("balanced") == "balanced");
+        assert(NormalizeMemoryMode("unknown") == "balanced");
     }
 }

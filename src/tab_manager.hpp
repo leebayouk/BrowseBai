@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "config.hpp"
+#include "dib_buffer.hpp"
 #include "core_logic.hpp"
 #include "internal_pages.hpp"
 #include "ui_popups.hpp"
@@ -84,6 +85,8 @@ struct TabTokens {
     EventRegistrationToken permission{};
     EventRegistrationToken web_res{};
     EventRegistrationToken ctx_menu{};
+    EventRegistrationToken find_idx{};
+    EventRegistrationToken find_cnt{};
 };
 
 struct PendingPermissionPrompt {
@@ -110,6 +113,8 @@ struct BrowserTab {
     bool is_internal_page = false;
     bool is_native_start = false;
     bool ad_filter_attached = false;
+    bool shield_bypassed = false;
+    bool find_events_wired = false;
     bool dark_css_injected = false;
     bool copy_unlock_injected = false;
     bool cosmetic_css_injected = false;
@@ -204,6 +209,11 @@ public:
     void TriggerActivePictureInPicture();
     void ShowPrintDialog();
     void ViewPageSource();
+    bool FindInActiveTab(const std::wstring& term, bool match_case);
+    void FindNextInActiveTab();
+    void FindPrevInActiveTab();
+    void StopFindInActiveTab();
+    void SetFindMatchesHandler(std::function<void(int active_idx, int match_count)> cb) { m_onFindMatches = std::move(cb); }
     const PendingPermissionPrompt* ActivePermissionPrompt() const;
     void ResolvePendingPermission(bool allow, bool remember);
     void ToggleTabPin(int index);
@@ -325,7 +335,8 @@ private:
     void FetchFaviconForTab(int tab_id);
     void NavigateTabToCurrentUrl(BrowserTab* tab);
     void AttachWebViewToTab(int tab_id);
-    void ConfigureAttachedController(int tab_id, ICoreWebView2Controller* controller, bool skip_initial_navigate = false);
+    void ConfigureAttachedController(int tab_id, ICoreWebView2Controller* controller, bool skip_initial_navigate = false, bool already_preconfigured = false);
+    ICoreWebView2WebResourceResponse* GetOrCreateBlockedResponse();
     void WireResourceShieldEvents(BrowserTab& tab, int tab_id);
     void WireContextMenuEvents(BrowserTab& tab);
     void WireDownloadEvents(BrowserTab& tab);
@@ -402,18 +413,28 @@ private:
     bool m_previewPrivate = false;
     float m_previewScale = 1.0f;
     int m_previewHeaderH = 38;
-    int m_previewHoverBtn = 0; // 0=none, 1=split, 2=open, 3=close
+    int m_previewHoverBtn = 0; // 0=none, 1=split, 2=open, 3=close, 4=back, 5=fwd, 6=copy
     bool m_previewTrackingMouse = false;
+    bool m_previewCanGoBack = false;
+    bool m_previewCanGoForward = false;
     uint64_t m_previewOpenedMs = 0;
+    uint64_t m_previewCopiedUntilMs = 0;
+    std::wstring m_previewPendingOpenUrl;
+    RECT m_previewBtnBack{};
+    RECT m_previewBtnFwd{};
+    RECT m_previewBtnCopy{};
     RECT m_previewBtnSplit{};
     RECT m_previewBtnOpen{};
     RECT m_previewBtnClose{};
+    DibBackBuffer m_previewHeaderBuf;
     Microsoft::WRL::ComPtr<ICoreWebView2Controller> m_previewCtrl;
     Microsoft::WRL::ComPtr<ICoreWebView2> m_previewWebView;
     EventRegistrationToken m_previewAccelTok{};
     EventRegistrationToken m_previewTitleTok{};
     EventRegistrationToken m_previewSrcTok{};
+    EventRegistrationToken m_previewHistTok{};
     EventRegistrationToken m_previewNewWinTok{};
+    EventRegistrationToken m_previewWebResTok{};
     int m_activeIndex = -1;
     int m_nextTabId = 1;
     int m_nextDownloadId = 1;
@@ -422,7 +443,10 @@ private:
     bool m_envInitializing = false;
     Microsoft::WRL::ComPtr<ICoreWebView2Controller> m_pooledCtrl;
     Microsoft::WRL::ComPtr<ICoreWebView2> m_pooledWebView;
+    Microsoft::WRL::ComPtr<ICoreWebView2WebResourceResponse> m_cachedBlockedResp;
     uint64_t m_pooledAtMs = 0;
+    bool m_pooledPreconfigured = false;
+    bool m_profilePrefsApplied = false;
     UINT32 m_browserPid = 0;
     bool m_profileNotified = false;
     bool m_extensionsWaking = false;
@@ -448,6 +472,7 @@ private:
     void CloseTabEntryUnnotified(int idx);
     std::function<void(int, uint32_t, uint32_t, std::vector<uint8_t>&&)> m_onFaviconReady;
     std::function<void(std::vector<DarkContextMenuItem>, std::function<void(int)>, std::function<void()>)> m_onWebContextMenu;
+    std::function<void(int, int)> m_onFindMatches;
 };
 
 } // namespace browsebai

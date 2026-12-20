@@ -2,6 +2,24 @@
 
 All notable changes to BrowseBai are documented here.
 
+## v3.6.0
+- Added **Custom Dark Direct2D Find-in-Page Bar (`Ctrl+F`)**:
+  - Built `FindBarPopup` (`src/ui_popups.hpp`, `src/ui_popups_menus.cpp`) in Option 3 dark pill styling (`0x131B29` shell, `0x0F1623` recessed input, `0x28364B` border) with live match count (`3 / 12`), Match Case (`Aa`) toggle, Next/Previous arrows (`Enter`/`Shift+Enter`, `F3`/`Shift+F3`), and `Esc` close.
+  - Wired WebView2's native `ICoreWebView2Find` (`ICoreWebView2_28` + `ICoreWebView2Environment15::CreateFindOptions`) with `put_SuppressDefaultFindDialog(TRUE)` and live `ActiveMatchIndexChanged` / `MatchCountChanged` updates.
+  - Added **Find in page (`Ctrl+F`)** to the App Menu under **Page & Tools**.
+- Upgraded **Link Preview Modal (`Shift+Click`)**:
+  - Added Back (`←`), Forward (`→`), and **Copy** (with brief `Copied` confirmation) buttons plus live `HistoryChanged` navigation state.
+  - Enabled Ad & Tracker Shield (`WebResourceRequested`) inside Link Preview windows using the shared cached 204 response.
+  - Fixed re-entrant teardown in `NewWindowRequested` by deferring close and tab open via `PostMessageW(WM_APP + 77)`.
+  - Eliminated header flicker and per-paint GDI allocations using `DibBackBuffer` + stock `DC_BRUSH`/`DC_PEN`.
+- Engine & Responsiveness Optimizations:
+  - Switched DirectComposition `Present1()` to `sync_interval = 0` (`src/chrome_renderer.cpp`) to eliminate UI-thread VBlank stalls while staying DWM VSync tear-free.
+  - Cached the Ad Shield 204 COM response (`m_cachedBlockedResp`) and added a per-tab `shield_bypassed` flag for O(1) whitelist bypass on subresources.
+  - Applied shared `ICoreWebView2Profile` preferences once per default profile instead of on every tab attach, and pre-configured pooled controllers (`DefaultBackgroundColor`, `IsStatusBarEnabled`, `IsSwipeNavigationEnabled`) at prewarm time.
+  - Added safe `--renderer-process-limit=6` in Ultra-Light memory mode (`DefaultWebView2BrowserArgs(true)`).
+  - Hardened `HandleBrowserProcessCrash()` to reset the cached 204 response, profile flag, Link Preview modal, and per-tab find wiring; removed dead `m_origFindProc` field and duplicate minimize cleanup line.
+- Expanded pure-logic C++20 unit tests to 255 suites.
+
 ## v3.5.9
 - Added **Quick Split-View Link Open**:
   - Right-click any link -> **Open link in Split View** (or click **Split View** inside the Link Preview Modal) to open the link directly beside your active tab via `TabManager::OpenLinkInSplitView()`.

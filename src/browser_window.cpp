@@ -109,6 +109,9 @@ bool BrowserWindow::Create(HINSTANCE hInst, const std::wstring& startup_url, boo
             const uint32_t acc = GetAccentPalette(m_config.accent_color).rgb;
             m_ctxMenu.Show(m_hInst, m_hwnd, pt.x, pt.y, false, sc, acc, std::move(items), std::move(on_sel), std::move(on_dis));
         });
+    m_tabs->SetFindMatchesHandler([this](int active_idx, int match_count) {
+        m_findBar.UpdateMatches(active_idx, match_count);
+    });
     m_tabs->Initialize(
         [this](bool sync_url) {
             const bool perm_now = (m_tabs->ActivePermissionPrompt() != nullptr);
@@ -134,6 +137,10 @@ bool BrowserWindow::Create(HINSTANCE hInst, const std::wstring& startup_url, boo
             }
             UpdateLoadingTimer();
             UpdateAutoRefreshTimer();
+            const int cur_tid = (m_tabs->ActiveTab()) ? m_tabs->ActiveTab()->id : -1;
+            if (m_findBar.IsVisible() && cur_tid != m_lastFindTabId) {
+                CloseFindBar();
+            }
             if (sync_url) SyncUrlBarFromActiveTab();
             if (m_tabs->IsActiveTabNativeStart() && !m_config.start_wallpaper_path.empty() &&
                 m_renderer.NeedsStartWallpaperDecode(m_config.start_wallpaper_path)) {
@@ -340,6 +347,69 @@ void BrowserWindow::FocusStartSearchEdit() {
     SetFocus(m_startSearchEdit);
     SendMessageW(m_startSearchEdit, EM_SETSEL, 0, -1);
     InvalidateAllChrome();
+}
+
+void BrowserWindow::OpenFindBar() {
+    if (m_isFullscreen || !m_tabs) return;
+    const BrowserTab* tab = m_tabs->ActiveTab();
+    if (!tab || tab->is_native_start || !tab->webview) return;
+    RECT crc{};
+    GetClientRect(m_hwnd, &crc);
+    POINT org{0, 0};
+    ClientToScreen(m_hwnd, &org);
+    HMONITOR mon = MonitorFromWindow(m_hwnd, MONITOR_DEFAULTTONEAREST);
+    MONITORINFO mi{sizeof(mi)};
+    RECT wrc{0, 0, 1920, 1040};
+    if (GetMonitorInfoW(mon, &mi)) wrc = mi.rcWork;
+    const float sc = m_renderer.Metrics().scale;
+    const int top_h = m_renderer.TopChromeTotalHeight(false, m_config.show_bookmarks_bar, HasUpdateBanner(),
+                                                      HasPermissionBanner(), HasExtensionPromptBar(),
+                                                      m_config.vertical_tabs_enabled, m_config.compact_mode);
+    const auto fr = ComputeFindBarRect(crc.right - crc.left, top_h, org.x, org.y,
+                                       wrc.left, wrc.top, wrc.right, wrc.bottom, sc);
+    m_lastFindTabId = tab->id;
+    FindBarPopup::Callbacks cb;
+    cb.on_query = [this](const std::wstring& term, bool match_case) {
+        if (m_tabs) m_tabs->FindInActiveTab(term, match_case);
+    };
+    cb.on_next = [this]() {
+        if (m_tabs) m_tabs->FindNextInActiveTab();
+    };
+    cb.on_prev = [this]() {
+        if (m_tabs) m_tabs->FindPrevInActiveTab();
+    };
+    cb.on_close = [this]() {
+        m_lastFindTabId = -1;
+        if (m_tabs) m_tabs->StopFindInActiveTab();
+    };
+    m_findBar.Show(m_hInst, m_hwnd, fr.left, fr.top, fr.width, fr.height,
+                   sc, GetAccentPalette(m_config.accent_color).rgb, std::move(cb));
+}
+
+void BrowserWindow::CloseFindBar() {
+    if (m_findBar.IsVisible()) {
+        m_findBar.Hide(true);
+    }
+    m_lastFindTabId = -1;
+}
+
+void BrowserWindow::RepositionFindBar() {
+    if (!m_findBar.IsVisible() || m_isFullscreen || m_isMinimized) return;
+    RECT crc{};
+    GetClientRect(m_hwnd, &crc);
+    POINT org{0, 0};
+    ClientToScreen(m_hwnd, &org);
+    HMONITOR mon = MonitorFromWindow(m_hwnd, MONITOR_DEFAULTTONEAREST);
+    MONITORINFO mi{sizeof(mi)};
+    RECT wrc{0, 0, 1920, 1040};
+    if (GetMonitorInfoW(mon, &mi)) wrc = mi.rcWork;
+    const float sc = m_renderer.Metrics().scale;
+    const int top_h = m_renderer.TopChromeTotalHeight(false, m_config.show_bookmarks_bar, HasUpdateBanner(),
+                                                      HasPermissionBanner(), HasExtensionPromptBar(),
+                                                      m_config.vertical_tabs_enabled, m_config.compact_mode);
+    const auto fr = ComputeFindBarRect(crc.right - crc.left, top_h, org.x, org.y,
+                                       wrc.left, wrc.top, wrc.right, wrc.bottom, sc);
+    m_findBar.Reposition(fr.left, fr.top, fr.width, fr.height, sc);
 }
 
 void BrowserWindow::FocusNewTabSearch() {
@@ -680,6 +750,9 @@ void BrowserWindow::HandleAppMenuCommand(AppMenuCommand cmd) {
             break;
         case AppMenuCommand::ToggleFullscreen:
             SetFullscreenMode(!m_isFullscreen);
+            break;
+        case AppMenuCommand::FindInPage:
+            OpenFindBar();
             break;
         case AppMenuCommand::Print:
             m_tabs->ShowPrintDialog();
@@ -1307,6 +1380,7 @@ void BrowserWindow::SetFullscreenMode(bool fullscreen) {
         if (m_urlEdit) ShowWindow(m_urlEdit, SW_HIDE);
         if (m_vertFilterEdit) ShowWindow(m_vertFilterEdit, SW_HIDE);
         if (m_startSearchEdit) ShowWindow(m_startSearchEdit, SW_HIDE);
+        CloseFindBar();
 
         DWORD corner = 1 /*DWMWCP_DONOTROUND*/;
         DwmSetWindowAttribute(m_hwnd, 33, &corner, sizeof(corner));

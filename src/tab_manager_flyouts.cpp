@@ -1,6 +1,7 @@
 #include "tab_manager.hpp"
 #include "core_logic.hpp"
 #include "core_ui_math.hpp"
+#include "window_dialogs.hpp"
 #include "extension_store.hpp"
 #include <dwmapi.h>
 #include <windowsx.h>
@@ -712,7 +713,9 @@ void TabManager::CloseLinkPreviewModal() {
     if (m_previewWebView) {
         if (m_previewTitleTok.value) m_previewWebView->remove_DocumentTitleChanged(m_previewTitleTok);
         if (m_previewSrcTok.value) m_previewWebView->remove_SourceChanged(m_previewSrcTok);
+        if (m_previewHistTok.value) m_previewWebView->remove_HistoryChanged(m_previewHistTok);
         if (m_previewNewWinTok.value) m_previewWebView->remove_NewWindowRequested(m_previewNewWinTok);
+        if (m_previewWebResTok.value) m_previewWebView->remove_WebResourceRequested(m_previewWebResTok);
     }
     if (m_previewCtrl) {
         if (m_previewAccelTok.value) m_previewCtrl->remove_AcceleratorKeyPressed(m_previewAccelTok);
@@ -722,12 +725,16 @@ void TabManager::CloseLinkPreviewModal() {
     m_previewAccelTok = {};
     m_previewTitleTok = {};
     m_previewSrcTok = {};
+    m_previewHistTok = {};
     m_previewNewWinTok = {};
+    m_previewWebResTok = {};
     m_previewWebView.Reset();
     if (m_previewHwnd) {
+        KillTimer(m_previewHwnd, 95);
         DestroyWindow(m_previewHwnd);
         m_previewHwnd = nullptr;
     }
+    m_previewHeaderBuf.Release();
     if (m_previewFont) {
         DeleteObject(m_previewFont);
         m_previewFont = nullptr;
@@ -738,6 +745,10 @@ void TabManager::CloseLinkPreviewModal() {
     }
     m_previewUrl.clear();
     m_previewTitle.clear();
+    m_previewPendingOpenUrl.clear();
+    m_previewCanGoBack = false;
+    m_previewCanGoForward = false;
+    m_previewCopiedUntilMs = 0;
     m_previewHoverBtn = 0;
     m_previewTrackingMouse = false;
 }
@@ -752,10 +763,12 @@ void TabManager::OpenLinkPreviewModal(const std::wstring& url, bool is_private) 
         const std::string host = ExtractHost(WideToUtf8(url));
         m_previewTitle = host.empty() ? url : Utf8ToWide(host);
         m_previewOpenedMs = GetTickCount64();
+        m_previewCopiedUntilMs = 0;
         m_previewWebView->Navigate(url.c_str());
         ShowWindow(m_previewHwnd, SW_SHOW);
         SetForegroundWindow(m_previewHwnd);
-        InvalidateRect(m_previewHwnd, nullptr, TRUE);
+        RECT hrc{0, 0, 4096, m_previewHeaderH};
+        InvalidateRect(m_previewHwnd, &hrc, FALSE);
         return;
     }
 
@@ -787,6 +800,9 @@ void TabManager::OpenLinkPreviewModal(const std::wstring& url, bool is_private) 
     const std::string host = ExtractHost(WideToUtf8(url));
     m_previewTitle = host.empty() ? url : Utf8ToWide(host);
     m_previewPrivate = is_private;
+    m_previewCanGoBack = false;
+    m_previewCanGoForward = false;
+    m_previewCopiedUntilMs = 0;
     m_previewHoverBtn = 0;
     m_previewTrackingMouse = false;
     m_previewOpenedMs = GetTickCount64();
@@ -828,7 +844,7 @@ void TabManager::OpenLinkPreviewModal(const std::wstring& url, bool is_private) 
     DwmSetWindowAttribute(m_previewHwnd, 33, &corner, sizeof(corner));
     ShowWindow(m_previewHwnd, SW_SHOW);
     SetForegroundWindow(m_previewHwnd);
-    InvalidateRect(m_previewHwnd, nullptr, TRUE);
+    InvalidateRect(m_previewHwnd, nullptr, FALSE);
 
     auto alive = m_alive;
     HWND target_hwnd = m_previewHwnd;
@@ -870,7 +886,10 @@ void TabManager::OpenLinkPreviewModal(const std::wstring& url, bool is_private) 
                     }).Get(), &m_previewAccelTok);
 
             if (m_previewWebView) {
-                ApplyProfileSettingsToTab(m_previewWebView.Get());
+                if (!m_profilePrefsApplied || m_previewPrivate) {
+                    ApplyProfileSettingsToTab(m_previewWebView.Get());
+                    if (!m_previewPrivate) m_profilePrefsApplied = true;
+                }
                 ComPtr<ICoreWebView2Settings> settings;
                 if (SUCCEEDED(m_previewWebView->get_Settings(&settings)) && settings) {
                     settings->put_IsStatusBarEnabled(FALSE);
@@ -880,6 +899,64 @@ void TabManager::OpenLinkPreviewModal(const std::wstring& url, bool is_private) 
                         settings6->put_IsSwipeNavigationEnabled(FALSE);
                     }
                 }
+
+                // Ad & Tracker Shield protection inside Link Preview Modal
+                if (m_config.ad_shield_enabled) {
+                    static constexpr COREWEBVIEW2_WEB_RESOURCE_CONTEXT kPrevAdCtx[] = {
+                        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_SCRIPT,
+                        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_XML_HTTP_REQUEST,
+                        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_FETCH,
+                        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_PING,
+                        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT,
+                        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_OTHER,
+                    };
+                    ComPtr<ICoreWebView2_22> wv22;
+                    const bool has_wv22 = SUCCEEDED(m_previewWebView.As(&wv22)) && wv22;
+                    for (auto ctx : kPrevAdCtx) {
+                        if (has_wv22) {
+                            wv22->AddWebResourceRequestedFilterWithRequestSourceKinds(
+                                L"*", ctx, COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_DOCUMENT);
+                        } else {
+                            m_previewWebView->AddWebResourceRequestedFilter(L"*", ctx);
+                        }
+                    }
+                    m_previewWebView->add_WebResourceRequested(
+                        Callback<ICoreWebView2WebResourceRequestedEventHandler>(
+                            [this, alive, target_hwnd](ICoreWebView2*, ICoreWebView2WebResourceRequestedEventArgs* args) -> HRESULT {
+                                if (!alive->load(std::memory_order_acquire) || m_previewHwnd != target_hwnd || !args || !m_config.ad_shield_enabled) {
+                                    return S_OK;
+                                }
+                                const std::string page_host = ExtractHost(WideToUtf8(m_previewUrl));
+                                if (!page_host.empty() && m_config.shield_whitelist.contains(page_host)) return S_OK;
+                                ComPtr<ICoreWebView2WebResourceRequest> req;
+                                if (FAILED(args->get_Request(&req)) || !req) return S_OK;
+                                LPWSTR uri_raw = nullptr;
+                                if (FAILED(req->get_Uri(&uri_raw)) || !uri_raw) return S_OK;
+                                const std::wstring_view wsv(uri_raw);
+                                char host_buf[256];
+                                std::string req_fb;
+                                std::string_view req_host;
+                                const size_t hlen = ExtractAsciiHostFromWide(wsv, host_buf, sizeof(host_buf));
+                                if (hlen > 0) {
+                                    CoTaskMemFree(uri_raw);
+                                    req_host = std::string_view(host_buf, hlen);
+                                } else {
+                                    const std::string req_url = WideToUtf8(uri_raw);
+                                    CoTaskMemFree(uri_raw);
+                                    req_fb = ExtractHost(req_url);
+                                    req_host = req_fb;
+                                }
+                                if (!req_host.empty() &&
+                                    (IsBlockedAdOrTrackerHost(req_host, page_host) ||
+                                     IsCustomBlockedHost(req_host, page_host, m_config.custom_ad_domains))) {
+                                    if (ICoreWebView2WebResourceResponse* resp = GetOrCreateBlockedResponse()) {
+                                        args->put_Response(resp);
+                                    }
+                                }
+                                return S_OK;
+                            }).Get(), &m_previewWebResTok);
+                }
+
                 m_previewWebView->add_DocumentTitleChanged(
                     Callback<ICoreWebView2DocumentTitleChangedEventHandler>(
                         [this, alive, target_hwnd](ICoreWebView2* sender, IUnknown*) -> HRESULT {
@@ -889,7 +966,7 @@ void TabManager::OpenLinkPreviewModal(const std::wstring& url, bool is_private) 
                                 if (t_raw[0]) m_previewTitle = t_raw;
                                 CoTaskMemFree(t_raw);
                                 RECT hrc{0, 0, 4096, m_previewHeaderH};
-                                InvalidateRect(target_hwnd, &hrc, TRUE);
+                                InvalidateRect(target_hwnd, &hrc, FALSE);
                             }
                             return S_OK;
                         }).Get(), &m_previewTitleTok);
@@ -902,14 +979,36 @@ void TabManager::OpenLinkPreviewModal(const std::wstring& url, bool is_private) 
                             if (SUCCEEDED(sender->get_Source(&s_raw)) && s_raw) {
                                 if (s_raw[0] && wcscmp(s_raw, L"about:blank") != 0) {
                                     m_previewUrl = s_raw;
-                                    RECT hrc{0, 0, 4096, m_previewHeaderH};
-                                    InvalidateRect(target_hwnd, &hrc, TRUE);
                                 }
                                 CoTaskMemFree(s_raw);
                             }
+                            BOOL cb = FALSE, cf = FALSE;
+                            sender->get_CanGoBack(&cb);
+                            sender->get_CanGoForward(&cf);
+                            m_previewCanGoBack = (cb == TRUE);
+                            m_previewCanGoForward = (cf == TRUE);
+                            RECT hrc{0, 0, 4096, m_previewHeaderH};
+                            InvalidateRect(target_hwnd, &hrc, FALSE);
                             return S_OK;
                         }).Get(), &m_previewSrcTok);
 
+                m_previewWebView->add_HistoryChanged(
+                    Callback<ICoreWebView2HistoryChangedEventHandler>(
+                        [this, alive, target_hwnd](ICoreWebView2* sender, IUnknown*) -> HRESULT {
+                            if (!alive->load(std::memory_order_acquire) || m_previewHwnd != target_hwnd) return S_OK;
+                            BOOL cb = FALSE, cf = FALSE;
+                            sender->get_CanGoBack(&cb);
+                            sender->get_CanGoForward(&cf);
+                            if (m_previewCanGoBack != (cb == TRUE) || m_previewCanGoForward != (cf == TRUE)) {
+                                m_previewCanGoBack = (cb == TRUE);
+                                m_previewCanGoForward = (cf == TRUE);
+                                RECT hrc{0, 0, 4096, m_previewHeaderH};
+                                InvalidateRect(target_hwnd, &hrc, FALSE);
+                            }
+                            return S_OK;
+                        }).Get(), &m_previewHistTok);
+
+                // Deferred open-in-tab via PostMessageW to avoid re-entrant controller teardown during COM dispatch
                 m_previewWebView->add_NewWindowRequested(
                     Callback<ICoreWebView2NewWindowRequestedEventHandler>(
                         [this, alive, target_hwnd](ICoreWebView2*, ICoreWebView2NewWindowRequestedEventArgs* args) -> HRESULT {
@@ -920,9 +1019,8 @@ void TabManager::OpenLinkPreviewModal(const std::wstring& url, bool is_private) 
                                 CoTaskMemFree(uri_raw);
                                 if (IsPreviewableLinkUrl(WideToUtf8(nu))) {
                                     args->put_Handled(TRUE);
-                                    const bool priv = m_previewPrivate;
-                                    CloseLinkPreviewModal();
-                                    CreateTab(nu, true, priv);
+                                    m_previewPendingOpenUrl = std::move(nu);
+                                    PostMessageW(target_hwnd, WM_APP + 77, 0, 0);
                                 }
                             }
                             return S_OK;
@@ -963,16 +1061,26 @@ LRESULT CALLBACK TabManager::LinkPreviewWndProc(HWND hwnd, UINT msg, WPARAM wp, 
         const int pad = static_cast<int>(std::lround(8.0f * s));
         const int btn_h = static_cast<int>(std::lround(24.0f * s));
         const int btn_y = (self->m_previewHeaderH - btn_h) / 2;
+        const int nav_w = static_cast<int>(std::lround(24.0f * s));
+        const int gap = static_cast<int>(std::lround(5.0f * s));
+
+        int lx = pad;
+        self->m_previewBtnBack = {lx, btn_y, lx + nav_w, btn_y + btn_h};
+        lx += nav_w + gap;
+        self->m_previewBtnFwd = {lx, btn_y, lx + nav_w, btn_y + btn_h};
+
         const int close_w = static_cast<int>(std::lround(28.0f * s));
-        const int open_w = static_cast<int>(std::lround(74.0f * s));
-        const int split_w = static_cast<int>(std::lround(74.0f * s));
-        const int gap = static_cast<int>(std::lround(6.0f * s));
+        const int open_w = static_cast<int>(std::lround(72.0f * s));
+        const int split_w = static_cast<int>(std::lround(72.0f * s));
+        const int copy_w = static_cast<int>(std::lround(54.0f * s));
         int rx = w - pad;
         self->m_previewBtnClose = {rx - close_w, btn_y, rx, btn_y + btn_h};
         rx -= (close_w + gap);
         self->m_previewBtnOpen = {rx - open_w, btn_y, rx, btn_y + btn_h};
         rx -= (open_w + gap);
         self->m_previewBtnSplit = {rx - split_w, btn_y, rx, btn_y + btn_h};
+        rx -= (split_w + gap);
+        self->m_previewBtnCopy = {rx - copy_w, btn_y, rx, btn_y + btn_h};
     };
 
     auto hit_btn = [&](int x, int y) -> int {
@@ -980,6 +1088,9 @@ LRESULT CALLBACK TabManager::LinkPreviewWndProc(HWND hwnd, UINT msg, WPARAM wp, 
         if (PtInRect(&self->m_previewBtnClose, pt)) return 3;
         if (PtInRect(&self->m_previewBtnOpen, pt)) return 2;
         if (PtInRect(&self->m_previewBtnSplit, pt)) return 1;
+        if (PtInRect(&self->m_previewBtnCopy, pt)) return 6;
+        if (PtInRect(&self->m_previewBtnBack, pt)) return 4;
+        if (PtInRect(&self->m_previewBtnFwd, pt)) return 5;
         return 0;
     };
 
@@ -987,76 +1098,109 @@ LRESULT CALLBACK TabManager::LinkPreviewWndProc(HWND hwnd, UINT msg, WPARAM wp, 
         case WM_ERASEBKGND:
             return 1;
 
+        case WM_TIMER:
+            if (wp == 95) {
+                KillTimer(hwnd, 95);
+                self->m_previewCopiedUntilMs = 0;
+                RECT hrc{0, 0, 4096, self->m_previewHeaderH};
+                InvalidateRect(hwnd, &hrc, FALSE);
+                return 0;
+            }
+            break;
+
+        case WM_APP + 77: {
+            const std::wstring target = std::move(self->m_previewPendingOpenUrl);
+            const bool priv = self->m_previewPrivate;
+            self->m_previewPendingOpenUrl.clear();
+            self->CloseLinkPreviewModal();
+            if (!target.empty()) {
+                self->CreateTab(target, true, priv);
+            }
+            return 0;
+        }
+
         case WM_PAINT: {
             PAINTSTRUCT ps{};
-            HDC dc = BeginPaint(hwnd, &ps);
+            HDC paint_dc = BeginPaint(hwnd, &ps);
             RECT rc{};
             GetClientRect(hwnd, &rc);
-            const int w = rc.right - rc.left;
+            const int w = std::max<int>(1, rc.right - rc.left);
+            const int h = std::max<int>(1, rc.bottom - rc.top);
             layout_buttons(w);
 
-            // Outer frame & dark Option 3 header bar
-            SetDCBrushColor(dc, RGB(15, 23, 42));
-            FillRect(dc, &rc, reinterpret_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
-
-            RECT hdr{0, 0, w, self->m_previewHeaderH};
-            SetDCBrushColor(dc, RGB(19, 27, 41));
-            FillRect(dc, &hdr, reinterpret_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
-
-            RECT div{0, self->m_previewHeaderH - 1, w, self->m_previewHeaderH};
-            SetDCBrushColor(dc, RGB(37, 50, 71));
-            FillRect(dc, &div, reinterpret_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
-
-            // Title & host label
-            const float s = self->m_previewScale;
-            SetBkMode(dc, TRANSPARENT);
-            const int txt_l = static_cast<int>(std::lround(14.0f * s));
-            const int txt_r = std::max<int>(txt_l + 40, self->m_previewBtnSplit.left - static_cast<int>(std::lround(12.0f * s)));
-            const std::string host_u8 = ExtractHost(WideToUtf8(self->m_previewUrl));
-            std::wstring label = self->m_previewTitle.empty() ? L"Link Preview" : self->m_previewTitle;
-            if (!host_u8.empty()) {
-                label += L"   \u2022   " + Utf8ToWide(host_u8);
+            // Paint outer body background (outside header) + crisp 1px border
+            if (ps.rcPaint.bottom > self->m_previewHeaderH) {
+                RECT body{0, self->m_previewHeaderH, w, h};
+                SetDCBrushColor(paint_dc, RGB(15, 23, 42));
+                FillRect(paint_dc, &body, reinterpret_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
             }
-            HGDIOBJ old_f = self->m_previewFont ? SelectObject(dc, self->m_previewFont) : nullptr;
-            SetTextColor(dc, RGB(226, 232, 240));
-            RECT trc{txt_l, 0, txt_r, self->m_previewHeaderH - 1};
-            DrawTextW(dc, label.c_str(), static_cast<int>(label.size()), &trc,
-                      DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
-            if (old_f) SelectObject(dc, old_f);
 
-            // Action pills (Split View, Open Tab, Close)
-            auto draw_pill = [&](const RECT& pr, const wchar_t* text, int id, bool accent, bool danger) {
-                const bool hov = (self->m_previewHoverBtn == id);
-                COLORREF bg = danger ? (hov ? RGB(225, 29, 72) : RGB(28, 38, 56))
-                            : accent ? (hov ? RGB(125, 211, 252) : RGB(56, 189, 248))
-                                     : (hov ? RGB(38, 51, 72) : RGB(24, 34, 51));
-                COLORREF bd = danger ? (hov ? RGB(244, 63, 94) : RGB(43, 57, 78))
-                            : accent ? RGB(56, 189, 248)
-                                     : (hov ? RGB(56, 189, 248) : RGB(43, 57, 78));
-                COLORREF fg = (accent && !danger) ? RGB(12, 17, 28) : RGB(226, 232, 240);
-                HBRUSH br = CreateSolidBrush(bg);
-                HPEN pen = CreatePen(PS_SOLID, 1, bd);
-                HGDIOBJ ob = SelectObject(dc, br);
-                HGDIOBJ op = SelectObject(dc, pen);
+            // Flicker-free double-buffered header with stock DC_BRUSH / DC_PEN (zero GDI allocations/paint)
+            if (self->m_previewHeaderBuf.Ensure(paint_dc, w, self->m_previewHeaderH)) {
+                HDC dc = self->m_previewHeaderBuf.dc;
+                RECT hdr{0, 0, w, self->m_previewHeaderH};
+                SetDCBrushColor(dc, RGB(19, 27, 41));
+                FillRect(dc, &hdr, reinterpret_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
+
+                RECT div{0, self->m_previewHeaderH - 1, w, self->m_previewHeaderH};
+                SetDCBrushColor(dc, RGB(37, 50, 71));
+                FillRect(dc, &div, reinterpret_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
+
+                const float s = self->m_previewScale;
+                SetBkMode(dc, TRANSPARENT);
+                const int txt_l = self->m_previewBtnFwd.right + static_cast<int>(std::lround(10.0f * s));
+                const int txt_r = std::max<int>(txt_l + 40, self->m_previewBtnCopy.left - static_cast<int>(std::lround(10.0f * s)));
+                const std::string host_u8 = ExtractHost(WideToUtf8(self->m_previewUrl));
+                std::wstring label = self->m_previewTitle.empty() ? L"Link Preview" : self->m_previewTitle;
+                if (!host_u8.empty()) {
+                    label += L"   \u2022   " + Utf8ToWide(host_u8);
+                }
+                HGDIOBJ old_f = self->m_previewFont ? SelectObject(dc, self->m_previewFont) : nullptr;
+                SetTextColor(dc, RGB(226, 232, 240));
+                RECT trc{txt_l, 0, txt_r, self->m_previewHeaderH - 1};
+                DrawTextW(dc, label.c_str(), static_cast<int>(label.size()), &trc,
+                          DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+                if (old_f) SelectObject(dc, old_f);
+
+                HGDIOBJ ob = SelectObject(dc, GetStockObject(DC_BRUSH));
+                HGDIOBJ op = SelectObject(dc, GetStockObject(DC_PEN));
                 const int rr = static_cast<int>(std::lround(10.0f * s));
-                RoundRect(dc, pr.left, pr.top, pr.right, pr.bottom, rr, rr);
+                auto draw_pill = [&](const RECT& pr, const wchar_t* text, int id, bool accent, bool danger, bool enabled) {
+                    const bool hov = enabled && (self->m_previewHoverBtn == id);
+                    COLORREF bg = danger ? (hov ? RGB(225, 29, 72) : RGB(28, 38, 56))
+                                : accent ? (hov ? RGB(125, 211, 252) : RGB(56, 189, 248))
+                                         : (hov ? RGB(38, 51, 72) : RGB(24, 34, 51));
+                    COLORREF bd = danger ? (hov ? RGB(244, 63, 94) : RGB(43, 57, 78))
+                                : accent ? RGB(56, 189, 248)
+                                         : (hov ? RGB(56, 189, 248) : RGB(43, 57, 78));
+                    COLORREF fg = !enabled ? RGB(92, 107, 130)
+                                : (accent && !danger) ? RGB(12, 17, 28)
+                                                      : RGB(226, 232, 240);
+                    SetDCBrushColor(dc, bg);
+                    SetDCPenColor(dc, bd);
+                    RoundRect(dc, pr.left, pr.top, pr.right, pr.bottom, rr, rr);
+                    HGDIOBJ bf = self->m_previewSubFont ? SelectObject(dc, self->m_previewSubFont) : nullptr;
+                    SetTextColor(dc, fg);
+                    RECT text_rc = pr;
+                    DrawTextW(dc, text, -1, &text_rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+                    if (bf) SelectObject(dc, bf);
+                };
+
+                const bool copied = (self->m_previewCopiedUntilMs > 0 && GetTickCount64() < self->m_previewCopiedUntilMs);
+                draw_pill(self->m_previewBtnBack, L"\u2190", 4, false, false, self->m_previewCanGoBack);
+                draw_pill(self->m_previewBtnFwd, L"\u2192", 5, false, false, self->m_previewCanGoForward);
+                draw_pill(self->m_previewBtnCopy, copied ? L"Copied" : L"Copy", 6, copied, false, true);
+                draw_pill(self->m_previewBtnSplit, L"Split View", 1, false, false, true);
+                draw_pill(self->m_previewBtnOpen, L"Open Tab", 2, true, false, true);
+                draw_pill(self->m_previewBtnClose, L"\u2715", 3, false, true, true);
                 SelectObject(dc, ob);
                 SelectObject(dc, op);
-                DeleteObject(br);
-                DeleteObject(pen);
-                HGDIOBJ bf = self->m_previewSubFont ? SelectObject(dc, self->m_previewSubFont) : nullptr;
-                SetTextColor(dc, fg);
-                RECT text_rc = pr;
-                DrawTextW(dc, text, -1, &text_rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-                if (bf) SelectObject(dc, bf);
-            };
-            draw_pill(self->m_previewBtnSplit, L"Split View", 1, false, false);
-            draw_pill(self->m_previewBtnOpen, L"Open Tab", 2, true, false);
-            draw_pill(self->m_previewBtnClose, L"\u2715", 3, false, true);
 
-            // Crisp 1px outer border
-            SetDCBrushColor(dc, RGB(43, 57, 78));
-            FrameRect(dc, &rc, reinterpret_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
+                BitBlt(paint_dc, 0, 0, w, self->m_previewHeaderH, dc, 0, 0, SRCCOPY);
+            }
+
+            SetDCBrushColor(paint_dc, RGB(43, 57, 78));
+            FrameRect(paint_dc, &rc, reinterpret_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
 
             EndPaint(hwnd, &ps);
             return 0;
@@ -1067,7 +1211,11 @@ LRESULT CALLBACK TabManager::LinkPreviewWndProc(HWND hwnd, UINT msg, WPARAM wp, 
                 POINT pt{};
                 GetCursorPos(&pt);
                 ScreenToClient(hwnd, &pt);
-                if (hit_btn(pt.x, pt.y) != 0) {
+                const int b = hit_btn(pt.x, pt.y);
+                const bool clickable = (b == 1 || b == 2 || b == 3 || b == 6 ||
+                                        (b == 4 && self->m_previewCanGoBack) ||
+                                        (b == 5 && self->m_previewCanGoForward));
+                if (clickable) {
                     SetCursor(LoadCursorW(nullptr, IDC_HAND));
                     return TRUE;
                 }
@@ -1085,7 +1233,7 @@ LRESULT CALLBACK TabManager::LinkPreviewWndProc(HWND hwnd, UINT msg, WPARAM wp, 
             if (nb != self->m_previewHoverBtn) {
                 self->m_previewHoverBtn = nb;
                 RECT hrc{0, 0, 4096, self->m_previewHeaderH};
-                InvalidateRect(hwnd, &hrc, TRUE);
+                InvalidateRect(hwnd, &hrc, FALSE);
             }
             return 0;
         }
@@ -1095,13 +1243,31 @@ LRESULT CALLBACK TabManager::LinkPreviewWndProc(HWND hwnd, UINT msg, WPARAM wp, 
             if (self->m_previewHoverBtn != 0) {
                 self->m_previewHoverBtn = 0;
                 RECT hrc{0, 0, 4096, self->m_previewHeaderH};
-                InvalidateRect(hwnd, &hrc, TRUE);
+                InvalidateRect(hwnd, &hrc, FALSE);
             }
             return 0;
         }
 
         case WM_LBUTTONUP: {
             const int btn = hit_btn(GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
+            if (btn == 4) {
+                if (self->m_previewWebView && self->m_previewCanGoBack) self->m_previewWebView->GoBack();
+                return 0;
+            }
+            if (btn == 5) {
+                if (self->m_previewWebView && self->m_previewCanGoForward) self->m_previewWebView->GoForward();
+                return 0;
+            }
+            if (btn == 6) {
+                if (!self->m_previewUrl.empty()) {
+                    CopyTextToClipboard(hwnd, self->m_previewUrl);
+                    self->m_previewCopiedUntilMs = GetTickCount64() + 1200ULL;
+                    SetTimer(hwnd, 95, 1250, nullptr);
+                    RECT hrc{0, 0, 4096, self->m_previewHeaderH};
+                    InvalidateRect(hwnd, &hrc, FALSE);
+                }
+                return 0;
+            }
             if (btn == 1) {
                 const std::wstring target = self->m_previewUrl;
                 const bool priv = self->m_previewPrivate;

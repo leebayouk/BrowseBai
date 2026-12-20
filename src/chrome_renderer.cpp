@@ -852,8 +852,9 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state, const R
             } else {
                 m_prevDirtyRect = {};
             }
-            const UINT sync_interval = (state.is_dragging_tab || state.is_dragging_ql) ? 0u : 1u;
-            const HRESULT phr = m_swapChain->Present1(sync_interval, 0, &pp);
+            // DirectComposition flip-model swap chains are VSync-composited by DWM;
+            // sync_interval=0 prevents UI-thread VBlank stalls while remaining tear-free.
+            const HRESULT phr = m_swapChain->Present1(0u, 0, &pp);
             if (phr == DXGI_ERROR_DEVICE_REMOVED || phr == DXGI_ERROR_DEVICE_RESET) {
                 ReleaseResources();
                 ResetSharedGpuDevices();

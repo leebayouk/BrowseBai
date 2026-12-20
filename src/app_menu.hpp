@@ -30,6 +30,7 @@ enum class AppMenuCommand {
     ZoomReset,
     ZoomIn,
     ToggleFullscreen,
+    FindInPage,
     Print,
     SplitView,
     ToggleCopyUnlock,

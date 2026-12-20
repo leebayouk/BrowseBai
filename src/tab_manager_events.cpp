@@ -128,9 +128,11 @@ void TabManager::AttachWebViewToTab(int tab_id) {
     // Fast path: reuse warm pooled WebView2 controller (0ms startup overhead)
     if (!is_private && m_pooledCtrl && m_pooledWebView) {
         ComPtr<ICoreWebView2Controller> reused = std::move(m_pooledCtrl);
+        const bool preconf = m_pooledPreconfigured;
         m_pooledWebView.Reset();
         m_pooledAtMs = 0;
-        ConfigureAttachedController(tab_id, reused.Get());
+        m_pooledPreconfigured = false;
+        ConfigureAttachedController(tab_id, reused.Get(), false, preconf);
         return;
     }
 
@@ -160,7 +162,7 @@ void TabManager::AttachWebViewToTab(int tab_id) {
     m_env->CreateCoreWebView2Controller(m_hwnd, on_controller.Get());
 }
 
-void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller* controller, bool skip_initial_navigate) {
+void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller* controller, bool skip_initial_navigate, bool already_preconfigured) {
     if (!controller) return;
     BrowserTab* tab = FindTabById(tab_id);
     if (!tab || tab->is_native_start) {
@@ -181,7 +183,10 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
         }
     }
 
-            ApplyProfileSettingsToTab(tab->webview.Get());
+            if (!m_profilePrefsApplied || tab->is_private) {
+                ApplyProfileSettingsToTab(tab->webview.Get());
+                if (!tab->is_private) m_profilePrefsApplied = true;
+            }
     if (ActiveTab() == tab) {
         ComPtr<ICoreWebView2_19> wv19;
         if (SUCCEEDED(tab->webview.As(&wv19)) && wv19) {
@@ -189,11 +194,12 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
         }
     }
 
-            // Eliminate white flash while new pages initialize
-            ComPtr<ICoreWebView2Controller2> ctrl2;
-            if (SUCCEEDED(controller->QueryInterface(IID_PPV_ARGS(&ctrl2))) && ctrl2) {
-                COREWEBVIEW2_COLOR dark_bg{255, 15, 23, 42};
-                ctrl2->put_DefaultBackgroundColor(dark_bg);
+            if (!already_preconfigured) {
+                ComPtr<ICoreWebView2Controller2> ctrl2;
+                if (SUCCEEDED(controller->QueryInterface(IID_PPV_ARGS(&ctrl2))) && ctrl2) {
+                    COREWEBVIEW2_COLOR dark_bg{255, 15, 23, 42};
+                    ctrl2->put_DefaultBackgroundColor(dark_bg);
+                }
             }
             LayoutVisibleControllers();
             {
@@ -270,15 +276,17 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
                         return S_OK;
                     }).Get(), &tab->tokens.zoom);
 
-            ComPtr<ICoreWebView2Settings> settings;
-            if (SUCCEEDED(tab->webview->get_Settings(&settings)) && settings) {
-                settings->put_AreDefaultContextMenusEnabled(TRUE);
-                settings->put_IsStatusBarEnabled(FALSE);
-                settings->put_AreDevToolsEnabled(TRUE);
-                settings->put_IsWebMessageEnabled(TRUE);
-                ComPtr<ICoreWebView2Settings6> settings6;
-                if (SUCCEEDED(settings.As(&settings6)) && settings6) {
-                    settings6->put_IsSwipeNavigationEnabled(FALSE);
+            if (!already_preconfigured) {
+                ComPtr<ICoreWebView2Settings> settings;
+                if (SUCCEEDED(tab->webview->get_Settings(&settings)) && settings) {
+                    settings->put_AreDefaultContextMenusEnabled(TRUE);
+                    settings->put_IsStatusBarEnabled(FALSE);
+                    settings->put_AreDevToolsEnabled(TRUE);
+                    settings->put_IsWebMessageEnabled(TRUE);
+                    ComPtr<ICoreWebView2Settings6> settings6;
+                    if (SUCCEEDED(settings.As(&settings6)) && settings6) {
+                        settings6->put_IsSwipeNavigationEnabled(FALSE);
+                    }
                 }
             }
 
@@ -311,14 +319,14 @@ void TabManager::WireResourceShieldEvents(BrowserTab& tab, int tab_id) {
                         BrowserTab* t = FindTabById(tab_id);
                         if (!t || t->is_internal_page) return S_OK;
 
+                        if (t->shield_bypassed) return S_OK;
                         if (t->cached_page_host.empty() && !t->url.empty()) {
                             t->cached_page_host = ExtractHost(WideToUtf8(t->url));
+                            t->shield_bypassed = !t->cached_page_host.empty() && m_config.shield_whitelist.contains(t->cached_page_host);
                             t->last_stripped_url.clear();
+                            if (t->shield_bypassed) return S_OK;
                         }
                         const std::string& page_host = t->cached_page_host;
-                        if (!page_host.empty() && m_config.shield_whitelist.contains(page_host)) {
-                            return S_OK;
-                        }
 
                         ComPtr<ICoreWebView2WebResourceRequest> req;
                         if (FAILED(args->get_Request(&req)) || !req) return S_OK;
@@ -349,10 +357,8 @@ void TabManager::WireResourceShieldEvents(BrowserTab& tab, int tab_id) {
                         }
 
                         if (IsBlockedAdOrTrackerHost(req_host, page_host) || IsCustomBlockedHost(req_host, page_host, m_config.custom_ad_domains)) {
-                            ComPtr<ICoreWebView2WebResourceResponse> empty_resp;
-                            if (SUCCEEDED(m_env->CreateWebResourceResponse(
-                                    nullptr, 204, L"Blocked", L"Content-Type: text/plain", &empty_resp)) && empty_resp) {
-                                args->put_Response(empty_resp.Get());
+                            if (ICoreWebView2WebResourceResponse* empty_resp = GetOrCreateBlockedResponse()) {
+                                args->put_Response(empty_resp);
                                 ++t->blocked_count;
                                 if (t->blocked_domains.size() < 20 &&
                                     std::find(t->blocked_domains.begin(), t->blocked_domains.end(), req_host) == t->blocked_domains.end()) {
@@ -1125,6 +1131,7 @@ void TabManager::WireNavigationEvents(BrowserTab& tab, int tab_id) {
 
                         if (!t->is_internal_page && sender) {
                             t->cached_page_host = ExtractHost(page_utf8);
+                            t->shield_bypassed = !t->cached_page_host.empty() && m_config.shield_whitelist.contains(t->cached_page_host);
                             const bool hide_cosmetic = m_config.ad_shield_enabled && m_config.cosmetic_hiding_enabled &&
                                                        !t->cached_page_host.empty() && !m_config.shield_whitelist.contains(t->cached_page_host);
                             if (!hide_cosmetic && t->cosmetic_css_injected) {
@@ -1172,6 +1179,7 @@ void TabManager::WireNavigationEvents(BrowserTab& tab, int tab_id) {
                                 const bool host_changed = (next_host != t->cached_page_host);
                                 t->cached_page_host = next_host;
                                 if (host_changed) {
+                                    SyncAdShieldForTab(*t);
                                     ApplySiteDarkMode(*t);
                                     ApplySiteCopyUnlock(*t);
                                 }

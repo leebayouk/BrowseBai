@@ -989,4 +989,31 @@ ModalRectPx ComputeLinkPreviewModalRect(int owner_l, int owner_t, int owner_r, i
     return {left, top, target_w, target_h};
 }
 
+
+std::string FormatFindMatchCounter(int active_match_1based, int match_count, bool has_query) {
+    if (!has_query) return {};
+    if (match_count <= 0) return "0 / 0";
+    const int idx = std::clamp(active_match_1based, 1, match_count);
+    return std::to_string(idx) + " / " + std::to_string(match_count);
+}
+
+ModalRectPx ComputeFindBarRect(int owner_client_w, int top_chrome_h,
+                               int owner_screen_x, int owner_screen_y,
+                               int work_l, int work_t, int work_r, int work_b,
+                               float scale) {
+    const float s = std::clamp(scale, 1.0f, 3.0f);
+    const int bar_w = std::min<int>(std::max<int>(260, owner_client_w - 20),
+                                    static_cast<int>(std::lround(372.0f * s)));
+    const int bar_h = static_cast<int>(std::lround(42.0f * s));
+    const int pad_r = static_cast<int>(std::lround(14.0f * s));
+    const int pad_t = static_cast<int>(std::lround(10.0f * s));
+    int left = owner_screen_x + std::max<int>(8, owner_client_w - bar_w - pad_r);
+    int top = owner_screen_y + std::max<int>(8, top_chrome_h + pad_t);
+    const int max_l = std::max<int>(work_l + 6, work_r - bar_w - 6);
+    const int max_t = std::max<int>(work_t + 6, work_b - bar_h - 6);
+    left = std::clamp(left, work_l + 6, max_l);
+    top = std::clamp(top, work_t + 6, max_t);
+    return {left, top, bar_w, bar_h};
+}
+
 } // namespace browsebai

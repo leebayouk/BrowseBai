@@ -210,6 +210,12 @@ private:
 
     void FocusNewTabSearch();
 
+    void OpenFindBar();
+
+    void CloseFindBar();
+
+    void RepositionFindBar();
+
     HWND ActiveSearchEdit() const;
 
     void SyncUrlEditVisibility();
@@ -351,7 +357,6 @@ private:
     HWND m_qlUrlEdit = nullptr;
     WNDPROC m_origQlEditProc = nullptr;
     WNDPROC m_origEditProc = nullptr;
-    WNDPROC m_origFindProc = nullptr;
     WNDPROC m_origVertFilterProc = nullptr;
     WNDPROC m_origStartSearchProc = nullptr;
     ScopedBrush m_editBgBrush;
@@ -435,6 +440,8 @@ private:
     DarkContextMenuPopup m_ctxMenu;
     QuickSwitcherPopup m_quickSwitcher;
     MruStripPopup m_mruStrip;
+    FindBarPopup m_findBar;
+    int m_lastFindTabId = -1;
     int m_dragBookmarkIndex = -1;
     bool m_isDraggingBookmark = false;
     int m_editingBookmarkIndex = -1;

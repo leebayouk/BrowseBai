@@ -137,6 +137,7 @@ void AppMenuPopup::BuildRows() {
         m_subHits.push_back({AppMenuCommand::ToggleFullscreen, D2D1::RectF(wf - 36.0f * s, y + 3.0f * s, wf - 8.0f * s, y + h - 3.0f * s), true});
         y += h;
     }
+    add_action(AppMenuCommand::FindInPage, IconKind::ZoomLens, L"Find in page", L"Ctrl+F");
     add_action(AppMenuCommand::ToggleCopyUnlock, IconKind::UnlockKey,
                m_state.copy_unlock_active ? L"Copy & paste: Unlocked" : L"Unlock copy & paste", L"Ctrl+Shift+U");
     add_action(AppMenuCommand::Print, IconKind::PrintDoc, L"Print / Save PDF", L"Ctrl+P");

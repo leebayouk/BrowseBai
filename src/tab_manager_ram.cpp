@@ -417,6 +417,7 @@ void TabManager::ToggleActiveSiteShield() {
     } else {
         m_config.shield_whitelist.insert(host);
     }
+    SyncAdShieldFilters();
     if (m_onConfigDirty) m_onConfigDirty();
     ReloadOrStop();
     NotifyChanged(false);
@@ -650,6 +651,7 @@ bool TabManager::SleepTab(int index) {
 
 void TabManager::SyncAdShieldForTab(BrowserTab& tab) {
     const bool whitelisted = !tab.cached_page_host.empty() && m_config.shield_whitelist.contains(tab.cached_page_host);
+    tab.shield_bypassed = whitelisted;
     const bool want = m_config.ad_shield_enabled && !tab.is_internal_page && !tab.is_native_start && !whitelisted;
     ApplyAdShieldFilters(tab, want);
 }
@@ -660,12 +662,16 @@ void TabManager::HandleBrowserProcessCrash() {
     m_envReady = false;
     m_envInitializing = false;
     m_browserPid = 0;
+    CloseLinkPreviewModal();
     DestroyPooledFlyout();
     EvictStalePooledController(true);
+    m_cachedBlockedResp.Reset();
+    m_profilePrefsApplied = false;
     for (auto& tab : m_tabs) {
         if (!tab) continue;
         tab->tokens = {};
         tab->ad_filter_attached = false;
+        tab->find_events_wired = false;
         tab->controller.Reset();
         tab->webview.Reset();
         if (!tab->is_native_start) {
@@ -896,6 +902,106 @@ bool TabManager::PreResumeTabById(int tab_id) {
         return true;
     }
     return false;
+}
+
+
+bool TabManager::FindInActiveTab(const std::wstring& term, bool match_case) {
+    BrowserTab* tab = ActiveTab();
+    if (!tab || !tab->webview || !m_env || tab->is_native_start) {
+        if (m_onFindMatches) m_onFindMatches(0, 0);
+        return false;
+    }
+    ComPtr<ICoreWebView2_28> wv28;
+    ComPtr<ICoreWebView2Find> finder;
+    if (FAILED(tab->webview.As(&wv28)) || !wv28 || FAILED(wv28->get_Find(&finder)) || !finder) {
+        return false;
+    }
+    if (term.empty()) {
+        finder->Stop();
+        if (m_onFindMatches) m_onFindMatches(0, 0);
+        return true;
+    }
+
+    auto alive = m_alive;
+    const int tid = tab->id;
+    auto push_counts = [this, alive, tid](ICoreWebView2Find* sender) {
+        if (!alive->load(std::memory_order_acquire) || !sender || !m_onFindMatches) return;
+        const BrowserTab* act = ActiveTab();
+        if (!act || act->id != tid) return;
+        INT32 active_idx = -1;
+        INT32 total_cnt = 0;
+        sender->get_ActiveMatchIndex(&active_idx);
+        sender->get_MatchCount(&total_cnt);
+        m_onFindMatches(active_idx, total_cnt);
+    };
+
+    if (!tab->find_events_wired) {
+        tab->find_events_wired = true;
+        finder->add_ActiveMatchIndexChanged(
+            Callback<ICoreWebView2FindActiveMatchIndexChangedEventHandler>(
+                [push_counts](ICoreWebView2Find* sender, IUnknown*) -> HRESULT {
+                    push_counts(sender);
+                    return S_OK;
+                }).Get(), &tab->tokens.find_idx);
+        finder->add_MatchCountChanged(
+            Callback<ICoreWebView2FindMatchCountChangedEventHandler>(
+                [push_counts](ICoreWebView2Find* sender, IUnknown*) -> HRESULT {
+                    push_counts(sender);
+                    return S_OK;
+                }).Get(), &tab->tokens.find_cnt);
+    }
+
+    ComPtr<ICoreWebView2Environment15> env15;
+    ComPtr<ICoreWebView2FindOptions> opts;
+    if (FAILED(m_env.As(&env15)) || !env15 || FAILED(env15->CreateFindOptions(&opts)) || !opts) {
+        return false;
+    }
+    opts->put_FindTerm(term.c_str());
+    opts->put_IsCaseSensitive(match_case ? TRUE : FALSE);
+    opts->put_ShouldHighlightAllMatches(TRUE);
+    opts->put_SuppressDefaultFindDialog(TRUE);
+
+    ComPtr<ICoreWebView2Find> finder_ref = finder;
+    finder->Start(
+        opts.Get(),
+        Callback<ICoreWebView2FindStartCompletedHandler>(
+            [push_counts, finder_ref](HRESULT hr) -> HRESULT {
+                if (SUCCEEDED(hr)) {
+                    push_counts(finder_ref.Get());
+                }
+                return S_OK;
+            }).Get());
+    return true;
+}
+
+void TabManager::FindNextInActiveTab() {
+    BrowserTab* tab = ActiveTab();
+    if (!tab || !tab->webview) return;
+    ComPtr<ICoreWebView2_28> wv28;
+    ComPtr<ICoreWebView2Find> finder;
+    if (SUCCEEDED(tab->webview.As(&wv28)) && wv28 && SUCCEEDED(wv28->get_Find(&finder)) && finder) {
+        finder->FindNext();
+    }
+}
+
+void TabManager::FindPrevInActiveTab() {
+    BrowserTab* tab = ActiveTab();
+    if (!tab || !tab->webview) return;
+    ComPtr<ICoreWebView2_28> wv28;
+    ComPtr<ICoreWebView2Find> finder;
+    if (SUCCEEDED(tab->webview.As(&wv28)) && wv28 && SUCCEEDED(wv28->get_Find(&finder)) && finder) {
+        finder->FindPrevious();
+    }
+}
+
+void TabManager::StopFindInActiveTab() {
+    BrowserTab* tab = ActiveTab();
+    if (!tab || !tab->webview) return;
+    ComPtr<ICoreWebView2_28> wv28;
+    ComPtr<ICoreWebView2Find> finder;
+    if (SUCCEEDED(tab->webview.As(&wv28)) && wv28 && SUCCEEDED(wv28->get_Find(&finder)) && finder) {
+        finder->Stop();
+    }
 }
 
 } // namespace browsebai

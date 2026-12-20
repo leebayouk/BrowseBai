@@ -122,6 +122,7 @@ bool DecodePngBytesToPbgra(const std::vector<uint8_t>& bytes, uint32_t& out_w, u
 struct SharedWebViewEnvState {
     ComPtr<ICoreWebView2Environment> env;
     bool initializing = false;
+    bool ultralight = false;
     int retry_attempt = 0;
     UINT_PTR retry_timer_id = 0;
     std::vector<std::function<void(ICoreWebView2Environment*, HRESULT)>> waiters;
@@ -182,7 +183,8 @@ void CompleteSharedWebViewEnvAttempt(HRESULT result, ICoreWebView2Environment* e
 
 void StartSharedWebViewEnvAttempt() {
     auto options = Microsoft::WRL::Make<CoreWebView2EnvironmentOptions>();
-    const std::wstring browser_args = Utf8ToWide(std::string(DefaultWebView2BrowserArgs()));
+    const bool is_ul = GetSharedWebViewEnv().ultralight;
+    const std::wstring browser_args = Utf8ToWide(std::string(DefaultWebView2BrowserArgs(is_ul)));
     options->put_AdditionalBrowserArguments(browser_args.c_str());
 
     ComPtr<ICoreWebView2EnvironmentOptions2> options2;
@@ -238,6 +240,7 @@ TabManager::~TabManager() {
     CloseLinkPreviewModal();
     DestroyPooledFlyout();
     EvictStalePooledController(true);
+    m_cachedBlockedResp.Reset();
     for (auto& dl : m_downloads) {
         if (dl) UnregisterDownloadTokens(*dl);
     }
@@ -323,7 +326,16 @@ void TabManager::UnregisterTabTokens(BrowserTab& tab) {
         if (SUCCEEDED(tab.webview.As(&wv12)) && wv12) {
             if (tab.tokens.status_bar.value) wv12->remove_StatusBarTextChanged(tab.tokens.status_bar);
         }
+        if (tab.tokens.find_idx.value || tab.tokens.find_cnt.value) {
+            ComPtr<ICoreWebView2_28> wv28;
+            ComPtr<ICoreWebView2Find> finder;
+            if (SUCCEEDED(tab.webview.As(&wv28)) && wv28 && SUCCEEDED(wv28->get_Find(&finder)) && finder) {
+                if (tab.tokens.find_idx.value) finder->remove_ActiveMatchIndexChanged(tab.tokens.find_idx);
+                if (tab.tokens.find_cnt.value) finder->remove_MatchCountChanged(tab.tokens.find_cnt);
+            }
+        }
     }
+    tab.find_events_wired = false;
     tab.tokens = {};
 }
 
@@ -739,11 +751,16 @@ void TabManager::ApplyProfileSettingsToTab(ICoreWebView2* webview) {
 }
 
 void TabManager::ApplyProfilePreferences() {
+    bool applied_default = false;
     for (auto& tab : m_tabs) {
-        if (tab && tab->webview) {
-            ApplyProfileSettingsToTab(tab->webview.Get());
+        if (!tab || !tab->webview) continue;
+        if (!tab->is_private) {
+            if (applied_default) continue;
+            applied_default = true;
         }
+        ApplyProfileSettingsToTab(tab->webview.Get());
     }
+    if (applied_default) m_profilePrefsApplied = true;
 }
 
 void TabManager::FetchFaviconForTab(int tab_id) {
@@ -913,11 +930,20 @@ void TabManager::RecycleOrCloseController(BrowserTab& tab) {
         m_pooledCtrl = std::move(tab.controller);
         m_pooledWebView = std::move(tab.webview);
         m_pooledAtMs = GetTickCount64();
+        m_pooledPreconfigured = true;
     } else {
         tab.controller->Close();
         tab.controller.Reset();
         tab.webview.Reset();
     }
+}
+
+ICoreWebView2WebResourceResponse* TabManager::GetOrCreateBlockedResponse() {
+    if (!m_cachedBlockedResp && m_env) {
+        m_env->CreateWebResourceResponse(nullptr, 204, L"Blocked", L"Content-Type: text/plain",
+                                         m_cachedBlockedResp.GetAddressOf());
+    }
+    return m_cachedBlockedResp.Get();
 }
 
 void TabManager::EvictStalePooledController(bool force) {
@@ -928,6 +954,7 @@ void TabManager::EvictStalePooledController(bool force) {
         m_pooledCtrl.Reset();
         m_pooledWebView.Reset();
         m_pooledAtMs = 0;
+        m_pooledPreconfigured = false;
     }
 }
 
@@ -951,9 +978,25 @@ void TabManager::PrewarmPooledController() {
                     return S_OK;
                 }
                 controller->put_IsVisible(FALSE);
+                ComPtr<ICoreWebView2Controller2> ctrl2;
+                if (SUCCEEDED(controller->QueryInterface(IID_PPV_ARGS(&ctrl2))) && ctrl2) {
+                    COREWEBVIEW2_COLOR dark_bg{255, 15, 23, 42};
+                    ctrl2->put_DefaultBackgroundColor(dark_bg);
+                }
                 ComPtr<ICoreWebView2> wv;
                 controller->get_CoreWebView2(&wv);
                 if (wv) {
+                    ComPtr<ICoreWebView2Settings> settings;
+                    if (SUCCEEDED(wv->get_Settings(&settings)) && settings) {
+                        settings->put_AreDefaultContextMenusEnabled(TRUE);
+                        settings->put_IsStatusBarEnabled(FALSE);
+                        settings->put_AreDevToolsEnabled(TRUE);
+                        settings->put_IsWebMessageEnabled(TRUE);
+                        ComPtr<ICoreWebView2Settings6> settings6;
+                        if (SUCCEEDED(settings.As(&settings6)) && settings6) {
+                            settings6->put_IsSwipeNavigationEnabled(FALSE);
+                        }
+                    }
                     ComPtr<ICoreWebView2_19> wv19;
                     if (SUCCEEDED(wv.As(&wv19)) && wv19) {
                         wv19->put_MemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW);
@@ -961,6 +1004,7 @@ void TabManager::PrewarmPooledController() {
                     m_pooledCtrl = controller;
                     m_pooledWebView = std::move(wv);
                     m_pooledAtMs = GetTickCount64();
+                    m_pooledPreconfigured = true;
                 } else {
                     controller->Close();
                 }

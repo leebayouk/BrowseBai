@@ -81,5 +81,10 @@ struct ModalRectPx {
 ModalRectPx ComputeLinkPreviewModalRect(int owner_l, int owner_t, int owner_r, int owner_b,
                                         int work_l, int work_t, int work_r, int work_b,
                                         float scale);
+std::string FormatFindMatchCounter(int active_match_1based, int match_count, bool has_query);
+ModalRectPx ComputeFindBarRect(int owner_client_w, int top_chrome_h,
+                               int owner_screen_x, int owner_screen_y,
+                               int work_l, int work_t, int work_r, int work_b,
+                               float scale);
 
 } // namespace browsebai

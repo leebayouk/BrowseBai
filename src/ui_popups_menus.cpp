@@ -1,13 +1,16 @@
 #include "ui_popups.hpp"
 #include "d2d_shared.hpp"
 #include "config.hpp"
+#include "core_ui_math.hpp"
 
 #include <windowsx.h>
+#include <commctrl.h>
 #include <dwmapi.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <cwchar>
 
 namespace browsebai {
 
@@ -804,6 +807,444 @@ LRESULT CALLBACK QuickSwitcherPopup::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPA
         default:
             return DefWindowProcW(hwnd, msg, wp, lp);
     }
+}
+
+
+namespace {
+constexpr wchar_t kFindBarClass[] = L"BrowseBaiFindBarPopup";
+constexpr int kFindBarEditId = 4102;
+} // namespace
+
+FindBarPopup::~FindBarPopup() {
+    Hide(false);
+    ReleaseD2D();
+    if (m_hwnd) {
+        DestroyWindow(m_hwnd);
+        m_hwnd = nullptr;
+    }
+    if (m_editFont) DeleteObject(m_editFont);
+    if (m_editBg) DeleteObject(m_editBg);
+}
+
+bool FindBarPopup::IsVisible() const {
+    return m_hwnd && IsWindowVisible(m_hwnd);
+}
+
+void FindBarPopup::Hide(bool invoke_on_close) {
+    m_fade.Stop(m_hwnd);
+    const bool was_vis = IsVisible();
+    if (m_hwnd && was_vis) {
+        ShowWindow(m_hwnd, SW_HIDE);
+    }
+    m_buf.Release();
+    m_hoverBtn = 0;
+    m_tracking = false;
+    if (invoke_on_close && was_vis && m_cb.on_close) {
+        auto cb = m_cb.on_close;
+        cb();
+    }
+}
+
+bool FindBarPopup::EnsureD2D() {
+    if (!m_d2dFactory) {
+        m_d2dFactory = GetSharedD2DFactory();
+        if (!m_d2dFactory) return false;
+    }
+    if (!m_dwFactory) {
+        m_dwFactory = GetSharedDWriteFactory();
+        if (!m_dwFactory) return false;
+    }
+    if (!m_dcTarget) {
+        const D2D1_RENDER_TARGET_PROPERTIES props = D2D1::RenderTargetProperties(
+            D2D1_RENDER_TARGET_TYPE_DEFAULT,
+            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE));
+        if (FAILED(m_d2dFactory->CreateDCRenderTarget(&props, m_dcTarget.GetAddressOf()))) return false;
+        m_dcTarget->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+    }
+    if (!m_brDynamic && m_dcTarget) {
+        m_dcTarget->CreateSolidColorBrush(D2D1::ColorF(0xFFFFFFu), m_brDynamic.GetAddressOf());
+    }
+    if (!m_btnFmt && m_dwFactory) {
+        m_dwFactory->CreateTextFormat(L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                                      DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
+                                      11.5f * m_scale, L"en-us", m_btnFmt.GetAddressOf());
+        if (m_btnFmt) {
+            m_btnFmt->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+            m_btnFmt->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+            m_btnFmt->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+        }
+    }
+    if (!m_countFmt && m_dwFactory) {
+        m_dwFactory->CreateTextFormat(L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_MEDIUM,
+                                      DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
+                                      11.0f * m_scale, L"en-us", m_countFmt.GetAddressOf());
+        if (m_countFmt) {
+            m_countFmt->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+            m_countFmt->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING);
+            m_countFmt->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+        }
+    }
+    return m_dcTarget && m_brDynamic;
+}
+
+void FindBarPopup::ReleaseD2D() {
+    m_brDynamic.Reset();
+    m_btnFmt.Reset();
+    m_countFmt.Reset();
+    m_dcTarget.Reset();
+    m_buf.Release();
+}
+
+void FindBarPopup::LayoutControls() {
+    const float s = m_scale;
+    const float wf = static_cast<float>(m_width);
+    const float hf = static_cast<float>(m_height);
+    const float pad = 7.0f * s;
+    const float btn_h = 26.0f * s;
+    const float by1 = (hf - btn_h) * 0.5f;
+    const float by2 = by1 + btn_h;
+    const float bw = 24.0f * s;
+    const float case_w = 28.0f * s;
+    const float gap = 4.0f * s;
+
+    float rx = wf - pad;
+    m_rcClose = D2D1::RectF(rx - bw, by1, rx, by2);
+    rx -= (bw + gap);
+    m_rcNext = D2D1::RectF(rx - bw, by1, rx, by2);
+    rx -= (bw + gap);
+    m_rcPrev = D2D1::RectF(rx - bw, by1, rx, by2);
+    rx -= (bw + gap);
+    m_rcCase = D2D1::RectF(rx - case_w, by1, rx, by2);
+    rx -= (case_w + 6.0f * s);
+
+    const float cnt_w = 50.0f * s;
+    m_rcCount = D2D1::RectF(rx - cnt_w, by1, rx, by2);
+    const float edit_r = m_rcCount.left - 6.0f * s;
+    const float edit_l = 12.0f * s;
+    const int eh = std::max<int>(16, static_cast<int>(std::lround(19.0f * s)));
+    const int ey = std::max<int>(4, (m_height - eh) / 2);
+    if (m_edit) {
+        MoveWindow(m_edit,
+                   static_cast<int>(std::lround(edit_l)), ey,
+                   std::max<int>(48, static_cast<int>(std::lround(edit_r - edit_l))), eh, TRUE);
+    }
+}
+
+void FindBarPopup::TriggerQuery() {
+    if (!m_edit) return;
+    wchar_t buf[256]{};
+    GetWindowTextW(m_edit, buf, 256);
+    std::wstring term(buf);
+    m_hasQuery = !term.empty();
+    if (!m_hasQuery) {
+        m_activeMatch = 0;
+        m_matchCount = 0;
+        m_countText.clear();
+        if (m_hwnd) InvalidateRect(m_hwnd, nullptr, FALSE);
+    }
+    if (m_cb.on_query) {
+        m_cb.on_query(term, m_matchCase);
+    }
+}
+
+void FindBarPopup::UpdateMatches(int active_match_1based, int match_count) {
+    m_activeMatch = active_match_1based;
+    m_matchCount = match_count;
+    m_countText = Utf8ToWide(FormatFindMatchCounter(m_activeMatch, m_matchCount, m_hasQuery));
+    if (m_hwnd && IsWindowVisible(m_hwnd)) {
+        InvalidateRect(m_hwnd, nullptr, FALSE);
+    }
+}
+
+void FindBarPopup::Reposition(int left, int top, int width, int height, float dpi_scale) {
+    if (!m_hwnd || !IsWindowVisible(m_hwnd)) return;
+    const float next_s = std::clamp(dpi_scale, 1.0f, 3.0f);
+    if (std::abs(next_s - m_scale) > 0.01f) {
+        m_scale = next_s;
+        m_btnFmt.Reset();
+        m_countFmt.Reset();
+        if (m_editFont) { DeleteObject(m_editFont); m_editFont = nullptr; }
+        m_editFont = CreateFontW(-static_cast<int>(std::lround(13.5f * m_scale)), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+                                 DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+                                 DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
+        if (m_edit && m_editFont) SendMessageW(m_edit, WM_SETFONT, reinterpret_cast<WPARAM>(m_editFont), TRUE);
+    }
+    m_width = std::max<int>(220, width);
+    m_height = std::max<int>(34, height);
+    SetWindowPos(m_hwnd, nullptr, left, top, m_width, m_height, SWP_NOZORDER | SWP_NOACTIVATE);
+    LayoutControls();
+    InvalidateRect(m_hwnd, nullptr, FALSE);
+}
+
+void FindBarPopup::Show(HINSTANCE hInst, HWND owner, int left, int top, int width, int height,
+                        float dpi_scale, uint32_t accent_rgb, Callbacks cb) {
+    m_owner = owner;
+    m_accentRgb = accent_rgb;
+    m_cb = std::move(cb);
+    const float next_s = std::clamp(dpi_scale, 1.0f, 3.0f);
+    if (std::abs(next_s - m_scale) > 0.01f) {
+        m_scale = next_s;
+        m_btnFmt.Reset();
+        m_countFmt.Reset();
+        if (m_editFont) { DeleteObject(m_editFont); m_editFont = nullptr; }
+    }
+    m_width = std::max<int>(220, width);
+    m_height = std::max<int>(34, height);
+
+    if (!m_editFont) {
+        m_editFont = CreateFontW(-static_cast<int>(std::lround(13.5f * m_scale)), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+                                 DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+                                 DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
+    }
+    if (!m_editBg) {
+        m_editBg = CreateSolidBrush(RGB(15, 22, 35));
+    }
+
+    if (!m_hwnd) {
+        WNDCLASSEXW wc{};
+        wc.cbSize = sizeof(wc);
+        wc.style = CS_HREDRAW | CS_VREDRAW;
+        wc.lpfnWndProc = WndProc;
+        wc.hInstance = hInst;
+        wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+        wc.lpszClassName = kFindBarClass;
+        RegisterClassExW(&wc);
+
+        m_hwnd = CreateWindowExW(
+            WS_EX_TOOLWINDOW,
+            kFindBarClass, L"",
+            WS_POPUP | WS_CLIPCHILDREN,
+            left, top, m_width, m_height,
+            owner, nullptr, hInst, this);
+        if (!m_hwnd) return;
+        BOOL dark = TRUE;
+        DwmSetWindowAttribute(m_hwnd, 20, &dark, sizeof(dark));
+        DWORD corner = 2 /*DWMWCP_ROUND*/;
+        DwmSetWindowAttribute(m_hwnd, 33, &corner, sizeof(corner));
+
+        m_edit = CreateWindowExW(
+            0, L"EDIT", L"",
+            WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL,
+            12, 10, 140, 20,
+            m_hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kFindBarEditId)), hInst, nullptr);
+        if (m_edit) {
+            SendMessageW(m_edit, WM_SETFONT, reinterpret_cast<WPARAM>(m_editFont), TRUE);
+            SendMessageW(m_edit, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(L"Find in page..."));
+            SetWindowLongPtrW(m_edit, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
+            m_origEditProc = reinterpret_cast<WNDPROC>(SetWindowLongPtrW(m_edit, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(EditProc)));
+        }
+    } else if (m_edit && m_editFont) {
+        SendMessageW(m_edit, WM_SETFONT, reinterpret_cast<WPARAM>(m_editFont), TRUE);
+    }
+
+    LayoutControls();
+    const bool already_vis = IsWindowVisible(m_hwnd) != FALSE;
+    if (!already_vis) {
+        m_fade.Begin(m_hwnd, 70);
+    }
+    SetWindowPos(m_hwnd, HWND_TOP, left, top, m_width, m_height, SWP_SHOWWINDOW);
+    if (m_edit) {
+        SetFocus(m_edit);
+        SendMessageW(m_edit, EM_SETSEL, 0, -1);
+        if (GetWindowTextLengthW(m_edit) > 0) {
+            TriggerQuery();
+        }
+    }
+    InvalidateRect(m_hwnd, nullptr, FALSE);
+}
+
+int FindBarPopup::HitButton(float x, float y) const {
+    auto in_r = [x, y](const D2D1_RECT_F& r) {
+        return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+    };
+    if (in_r(m_rcClose)) return 4;
+    if (in_r(m_rcNext)) return 3;
+    if (in_r(m_rcPrev)) return 2;
+    if (in_r(m_rcCase)) return 1;
+    return 0;
+}
+
+void FindBarPopup::Paint(HDC paint_dc) {
+    if (!EnsureD2D() || !m_buf.Ensure(paint_dc, m_width, m_height)) return;
+    RECT bind_rc{0, 0, m_width, m_height};
+    if (FAILED(m_dcTarget->BindDC(m_buf.dc, &bind_rc))) return;
+
+    const float s = m_scale;
+    const float wf = static_cast<float>(m_width);
+    const float hf = static_cast<float>(m_height);
+
+    m_dcTarget->BeginDraw();
+    m_dcTarget->Clear(D2D1::ColorF(0x131B29u));
+
+    // Recessed input capsule behind EDIT + match counter
+    const D2D1_ROUNDED_RECT inp_rr = D2D1::RoundedRect(
+        D2D1::RectF(7.0f * s, 6.0f * s, m_rcCase.left - 5.0f * s, hf - 6.0f * s),
+        10.0f * s, 10.0f * s);
+    m_brDynamic->SetColor(D2D1::ColorF(0x0F1623u));
+    m_dcTarget->FillRoundedRectangle(inp_rr, m_brDynamic.Get());
+    const bool focused = (m_edit && GetFocus() == m_edit);
+    m_brDynamic->SetColor(D2D1::ColorF(focused ? m_accentRgb : 0x28364Bu, focused ? 0.85f : 0.90f));
+    m_dcTarget->DrawRoundedRectangle(inp_rr, m_brDynamic.Get(), 1.0f);
+
+    // Match counter ("3 / 12" or "0 / 0")
+    if (m_countFmt && !m_countText.empty()) {
+        const uint32_t col = (m_hasQuery && m_matchCount == 0) ? 0xFB7185u : 0x94A3B8u;
+        m_brDynamic->SetColor(D2D1::ColorF(col));
+        m_dcTarget->DrawTextW(m_countText.c_str(), static_cast<UINT32>(m_countText.size()),
+                              m_countFmt.Get(), m_rcCount, m_brDynamic.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    }
+
+    auto draw_btn = [&](const D2D1_RECT_F& r, const wchar_t* lbl, int id, bool active, bool danger) {
+        const bool hov = (m_hoverBtn == id);
+        const D2D1_ROUNDED_RECT br = D2D1::RoundedRect(r, 7.0f * s, 7.0f * s);
+        if (active) {
+            m_brDynamic->SetColor(D2D1::ColorF(m_accentRgb, 0.22f));
+            m_dcTarget->FillRoundedRectangle(br, m_brDynamic.Get());
+            m_brDynamic->SetColor(D2D1::ColorF(m_accentRgb, 0.85f));
+            m_dcTarget->DrawRoundedRectangle(br, m_brDynamic.Get(), 1.0f);
+        } else if (hov) {
+            m_brDynamic->SetColor(D2D1::ColorF(danger ? 0xE11D48u : 0x223047u, danger ? 0.88f : 1.0f));
+            m_dcTarget->FillRoundedRectangle(br, m_brDynamic.Get());
+        }
+        if (m_btnFmt) {
+            const uint32_t fg = (danger && hov) ? 0xF8FAFCu : (active ? m_accentRgb : (hov ? 0xF1F5F9u : 0x94A3B8u));
+            m_brDynamic->SetColor(D2D1::ColorF(fg));
+            m_dcTarget->DrawTextW(lbl, static_cast<UINT32>(wcslen(lbl)), m_btnFmt.Get(), r,
+                                  m_brDynamic.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        }
+    };
+
+    draw_btn(m_rcCase, L"Aa", 1, m_matchCase, false);
+    draw_btn(m_rcPrev, L"\u2191", 2, false, false);
+    draw_btn(m_rcNext, L"\u2193", 3, false, false);
+    draw_btn(m_rcClose, L"\u2715", 4, false, true);
+
+    m_brDynamic->SetColor(D2D1::ColorF(0x28364Bu));
+    m_dcTarget->DrawRectangle(D2D1::RectF(0.5f, 0.5f, wf - 0.5f, hf - 0.5f), m_brDynamic.Get(), 1.0f);
+
+    const HRESULT hr = m_dcTarget->EndDraw();
+    if (hr == D2DERR_RECREATE_TARGET) ReleaseD2D();
+    BitBlt(paint_dc, 0, 0, m_width, m_height, m_buf.dc, 0, 0, SRCCOPY);
+}
+
+LRESULT CALLBACK FindBarPopup::EditProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    auto* self = reinterpret_cast<FindBarPopup*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+    if (!self) return DefWindowProcW(hwnd, msg, wp, lp);
+    if (msg == WM_CHAR && (wp == VK_RETURN || wp == VK_ESCAPE || wp == 1 /*Ctrl+A*/ || wp == 6 /*Ctrl+F*/)) {
+        return 0;
+    }
+    if (msg == WM_KEYDOWN) {
+        const bool shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+        const bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
+        if (wp == VK_ESCAPE) {
+            self->Hide(true);
+            if (self->m_owner) SetFocus(self->m_owner);
+            return 0;
+        }
+        if (wp == VK_RETURN || wp == VK_F3) {
+            if (shift) {
+                if (self->m_cb.on_prev) self->m_cb.on_prev();
+            } else {
+                if (self->m_cb.on_next) self->m_cb.on_next();
+            }
+            return 0;
+        }
+        if (ctrl && (wp == 'A' || wp == 'F')) {
+            SendMessageW(hwnd, EM_SETSEL, 0, -1);
+            return 0;
+        }
+    }
+    return CallWindowProcW(self->m_origEditProc, hwnd, msg, wp, lp);
+}
+
+LRESULT CALLBACK FindBarPopup::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    FindBarPopup* self = nullptr;
+    if (msg == WM_NCCREATE) {
+        auto* cs = reinterpret_cast<CREATESTRUCTW*>(lp);
+        self = reinterpret_cast<FindBarPopup*>(cs->lpCreateParams);
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
+    } else {
+        self = reinterpret_cast<FindBarPopup*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+    }
+    if (!self) return DefWindowProcW(hwnd, msg, wp, lp);
+
+    switch (msg) {
+        case WM_TIMER:
+            if (self->m_fade.HandleTimer(hwnd, wp)) return 0;
+            break;
+        case WM_ERASEBKGND:
+            return 1;
+        case WM_CTLCOLOREDIT: {
+            HDC dc = reinterpret_cast<HDC>(wp);
+            SetTextColor(dc, RGB(241, 245, 249));
+            SetBkColor(dc, RGB(15, 22, 35));
+            return reinterpret_cast<LRESULT>(self->m_editBg);
+        }
+        case WM_COMMAND:
+            if (LOWORD(wp) == kFindBarEditId) {
+                if (HIWORD(wp) == EN_CHANGE) {
+                    self->TriggerQuery();
+                } else if (HIWORD(wp) == EN_SETFOCUS || HIWORD(wp) == EN_KILLFOCUS) {
+                    InvalidateRect(hwnd, nullptr, FALSE);
+                }
+            }
+            return 0;
+        case WM_PAINT: {
+            PAINTSTRUCT ps{};
+            HDC dc = BeginPaint(hwnd, &ps);
+            self->Paint(dc);
+            EndPaint(hwnd, &ps);
+            return 0;
+        }
+        case WM_SETCURSOR:
+            if (LOWORD(lp) == HTCLIENT && self->m_hoverBtn != 0) {
+                SetCursor(LoadCursorW(nullptr, IDC_HAND));
+                return TRUE;
+            }
+            break;
+        case WM_MOUSEMOVE: {
+            if (!self->m_tracking) {
+                TRACKMOUSEEVENT tme{sizeof(tme), TME_LEAVE, hwnd, 0};
+                TrackMouseEvent(&tme);
+                self->m_tracking = true;
+            }
+            const int hb = self->HitButton(static_cast<float>(GET_X_LPARAM(lp)),
+                                           static_cast<float>(GET_Y_LPARAM(lp)));
+            if (hb != self->m_hoverBtn) {
+                self->m_hoverBtn = hb;
+                InvalidateRect(hwnd, nullptr, FALSE);
+            }
+            return 0;
+        }
+        case WM_MOUSELEAVE:
+            self->m_tracking = false;
+            if (self->m_hoverBtn != 0) {
+                self->m_hoverBtn = 0;
+                InvalidateRect(hwnd, nullptr, FALSE);
+            }
+            return 0;
+        case WM_LBUTTONUP: {
+            const int hb = self->HitButton(static_cast<float>(GET_X_LPARAM(lp)),
+                                           static_cast<float>(GET_Y_LPARAM(lp)));
+            if (hb == 1) {
+                self->m_matchCase = !self->m_matchCase;
+                self->TriggerQuery();
+                InvalidateRect(hwnd, nullptr, FALSE);
+                if (self->m_edit) SetFocus(self->m_edit);
+            } else if (hb == 2) {
+                if (self->m_cb.on_prev) self->m_cb.on_prev();
+            } else if (hb == 3) {
+                if (self->m_cb.on_next) self->m_cb.on_next();
+            } else if (hb == 4) {
+                self->Hide(true);
+                if (self->m_owner) SetFocus(self->m_owner);
+            }
+            return 0;
+        }
+        default:
+            return DefWindowProcW(hwnd, msg, wp, lp);
+    }
+    return DefWindowProcW(hwnd, msg, wp, lp);
 }
 
 } // namespace browsebai

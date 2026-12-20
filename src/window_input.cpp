@@ -4,8 +4,10 @@ namespace browsebai {
 
 bool BrowserWindow::HandleAccelerator(UINT vk, bool ctrl, bool shift) {
     if (vk == VK_F11) { SetFullscreenMode(!m_isFullscreen); return true; }
+    if (vk == VK_F3 && m_findBar.IsVisible() && m_tabs) { if (shift) m_tabs->FindPrevInActiveTab(); else m_tabs->FindNextInActiveTab(); return true; }
     if (vk == VK_F5 && m_tabs) { m_tabs->ReloadOrStop(); return true; }
     if (vk == VK_F6 && !m_isFullscreen && m_urlEdit) { FocusUrlEdit(); return true; }
+    if (vk == VK_ESCAPE && m_findBar.IsVisible()) { CloseFindBar(); return true; }
     if (vk == VK_ESCAPE && m_tabs && m_tabs->IsLinkPreviewOpen()) { m_tabs->CloseLinkPreviewModal(); return true; }
     if (vk == VK_ESCAPE && m_mruStrip.IsVisible()) { KillTimer(m_hwnd, kMruCtrlTimerId); m_mruStrip.Hide(); return true; }
     if (vk == VK_ESCAPE && shift && !ctrl && !m_isFullscreen && m_tabs) { m_tabs->OpenOrFocusInternalTab(kTasksUrlW); return true; }
@@ -62,6 +64,7 @@ bool BrowserWindow::HandleAccelerator(UINT vk, bool ctrl, bool shift) {
         return true;
     }
     if (vk == 'W' && !shift) { m_tabs->CloseTab(m_tabs->ActiveIndex()); return true; }
+    if (vk == 'F' && !shift && !m_isFullscreen) { OpenFindBar(); return true; }
     if (vk == 'L' && !m_isFullscreen && m_urlEdit) { FocusUrlEdit(); return true; }
     if (((vk == 'K' && !shift) || (vk == 'A' && shift)) && !m_isFullscreen) { OpenQuickSwitcher(); return true; }
     if (vk == 'C' && shift && m_tabs->ActiveTab()) {
@@ -265,8 +268,9 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                     m_ctxMenu.Hide();
                     m_ctxMenu.TrimResources();
                     m_quickSwitcher.Hide();
-            if (m_tabs && m_tabs->IsLinkPreviewOpen()) m_tabs->CloseLinkPreviewModal();
                     m_quickSwitcher.TrimResources();
+                    CloseFindBar();
+                    m_findBar.TrimResources();
                     m_toast.Hide();
                     SyncStartSearchEditVisibility();
                     if (m_tabs) { m_tabs->CloseExtensionPopup(); m_tabs->CloseLinkPreviewModal(); }
@@ -295,12 +299,14 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                 UpdateLoadingTimer();
             }
             LayoutControls();
+            RepositionFindBar();
             InvalidateAllChrome();
             return 0;
 
         case WM_MOVE:
             HideAutocomplete();
             UpdateHoverPreview(L"");
+            RepositionFindBar();
             return 0;
 
         case WM_MOUSEWHEEL: {
@@ -1162,6 +1168,7 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
             m_mruStrip.Hide();
             m_ctxMenu.Hide();
             m_quickSwitcher.Hide();
+            m_findBar.Hide(false);
             m_tabs.reset();
             m_renderer.ReleaseResources();
             FlushConfigSave(AllOtherWindowsClosed(this));

@@ -277,4 +277,68 @@ private:
     Microsoft::WRL::ComPtr<IDWriteTextFormat> m_badgeFmt;
 };
 
+class FindBarPopup {
+public:
+    FindBarPopup() = default;
+    ~FindBarPopup();
+
+    struct Callbacks {
+        std::function<void(const std::wstring& term, bool match_case)> on_query;
+        std::function<void()> on_next;
+        std::function<void()> on_prev;
+        std::function<void()> on_close;
+    };
+
+    void Show(HINSTANCE hInst, HWND owner, int left, int top, int width, int height,
+              float dpi_scale, uint32_t accent_rgb, Callbacks cb);
+    void Reposition(int left, int top, int width, int height, float dpi_scale);
+    void UpdateMatches(int active_match_1based, int match_count);
+    void Hide(bool invoke_on_close = false);
+    void TrimResources() { ReleaseD2D(); }
+    bool IsVisible() const;
+
+private:
+    bool EnsureD2D();
+    void ReleaseD2D();
+    void LayoutControls();
+    void TriggerQuery();
+    void Paint(HDC paint_dc);
+    int HitButton(float x, float y) const; // 0=none, 1=case, 2=prev, 3=next, 4=close
+    static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
+    static LRESULT CALLBACK EditProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
+
+    HWND m_hwnd = nullptr;
+    HWND m_owner = nullptr;
+    HWND m_edit = nullptr;
+    PopupFadeAnimator m_fade;
+    WNDPROC m_origEditProc = nullptr;
+    HFONT m_editFont = nullptr;
+    HBRUSH m_editBg = nullptr;
+    float m_scale = 1.0f;
+    uint32_t m_accentRgb = 0x38BDF8u;
+    int m_width = 372;
+    int m_height = 42;
+    bool m_matchCase = false;
+    bool m_hasQuery = false;
+    int m_activeMatch = 0;
+    int m_matchCount = 0;
+    std::wstring m_countText;
+    int m_hoverBtn = 0;
+    bool m_tracking = false;
+    D2D1_RECT_F m_rcCase{};
+    D2D1_RECT_F m_rcPrev{};
+    D2D1_RECT_F m_rcNext{};
+    D2D1_RECT_F m_rcClose{};
+    D2D1_RECT_F m_rcCount{};
+    Callbacks m_cb;
+
+    DibBackBuffer m_buf;
+    Microsoft::WRL::ComPtr<ID2D1Factory> m_d2dFactory;
+    Microsoft::WRL::ComPtr<IDWriteFactory> m_dwFactory;
+    Microsoft::WRL::ComPtr<ID2D1DCRenderTarget> m_dcTarget;
+    Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> m_brDynamic;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> m_btnFmt;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> m_countFmt;
+};
+
 } // namespace browsebai
