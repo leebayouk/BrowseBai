@@ -6,6 +6,7 @@
 #include <dcomp.h>
 #include <dwrite.h>
 #include <dxgi1_2.h>
+#include <wincodec.h>
 #include <wrl/client.h>
 
 namespace browsebai {
@@ -17,6 +18,7 @@ struct SharedD2DFactories {
     Microsoft::WRL::ComPtr<IDXGIDevice> dxgiDevice;
     Microsoft::WRL::ComPtr<ID2D1Device> d2dDevice;
     Microsoft::WRL::ComPtr<IDCompositionDevice> dcompDevice;
+    Microsoft::WRL::ComPtr<IWICImagingFactory> wicFactory;
     bool gpu_failed = false;
 };
 
@@ -46,6 +48,15 @@ inline IDWriteFactory* GetSharedDWriteFactory() {
                             reinterpret_cast<IUnknown**>(st.dwrite.GetAddressOf()));
     }
     return st.dwrite.Get();
+}
+
+inline IWICImagingFactory* GetSharedUiWicFactory() {
+    auto& st = SharedD2DStorage();
+    if (!st.wicFactory) {
+        CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
+                         IID_PPV_ARGS(st.wicFactory.GetAddressOf()));
+    }
+    return st.wicFactory.Get();
 }
 
 inline bool EnsureSharedGpuDevices() {
@@ -118,6 +129,7 @@ inline void ResetSharedGpuDevices() {
 inline void ReleaseSharedD2DFactories() {
     ResetSharedGpuDevices();
     auto& st = SharedD2DStorage();
+    st.wicFactory.Reset();
     st.dwrite.Reset();
     st.d2d1.Reset();
 }

@@ -563,6 +563,9 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                 } else if (hit.kind == HitKind::PinnedExtension && hit.index >= 0 && hit.index < static_cast<int>(m_pinnedBadges.size())) {
                     std::wstring tip = m_pinnedBadges[static_cast<size_t>(hit.index)].name + L" (Click to open, Right-click for options)";
                     UpdateTooltipText(tip.c_str());
+                    } else if (hit.kind == HitKind::ShieldToggle && m_tabs) {
+                        const std::wstring stip = Utf8ToWide(FormatShieldPillLabel(m_tabs->IsActiveSiteShieldEnabled(), m_tabs->ActiveTabBlockedCount(), false));
+                        UpdateTooltipText(stip.c_str());
                     } else if (hit.kind == HitKind::Downloads && m_tabs && m_tabs->LatestDownload()) {
                         const auto* dl = m_tabs->LatestDownload();
                         if (dl->status == DownloadStatus::InProgress || dl->status == DownloadStatus::Paused) {
@@ -1101,10 +1104,7 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                 if (q.size() >= 2 && m_urlEdit && GetFocus() == m_urlEdit) {
                     GlobalBgWorker().Enqueue([alive = m_alive, hwnd = m_hwnd, gen, q]() {
                         if (!alive->load(std::memory_order_acquire)) return;
-                        auto* p = new WebSuggestPayload{gen, q, FetchWebSearchSuggestions(q, 5)};
-                        if (!alive->load(std::memory_order_acquire) || !PostMessageW(hwnd, WM_APP_SUGGEST_READY, 0, reinterpret_cast<LPARAM>(p))) {
-                            delete p;
-                        }
+                        PostOwnedMessage(hwnd, WM_APP_SUGGEST_READY, std::make_unique<WebSuggestPayload>(WebSuggestPayload{gen, q, FetchWebSearchSuggestions(q, 5)}), alive);
                     });
                 }
             } else if (wp == kTabAnimTimerId) {

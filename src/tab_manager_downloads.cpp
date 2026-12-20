@@ -830,7 +830,7 @@ void TabManager::AdjustZoom(double delta) {
     tab->controller->put_ZoomFactor(next_z);
     m_applyingZoom = false;
     if (!tab->is_internal_page && !tab->is_native_start) {
-        const std::string host = ExtractHost(WideToUtf8(tab->url));
+        const std::string host = TabHostUtf8(*tab);
         if (!host.empty()) {
             const double def_z = ClampDefaultZoom(m_config.default_zoom);
             if (std::abs(next_z - def_z) <= 0.005) {
@@ -855,7 +855,7 @@ void TabManager::ResetZoom() {
     tab->controller->put_ZoomFactor(def_z);
     m_applyingZoom = false;
     if (!tab->is_internal_page && !tab->is_native_start) {
-        const std::string host = ExtractHost(WideToUtf8(tab->url));
+        const std::string host = TabHostUtf8(*tab);
         if (!host.empty()) {
             m_config.zoom_by_host.erase(host);
             if (m_onConfigDirty) m_onConfigDirty();
@@ -869,7 +869,7 @@ void TabManager::SetDefaultZoom(double factor) {
     m_config.default_zoom = ClampDefaultZoom(factor);
     for (auto& tab : m_tabs) {
         if (!tab || !tab->controller || tab->is_internal_page || tab->is_native_start) continue;
-        const std::string host = ExtractHost(WideToUtf8(tab->url));
+        const std::string host = TabHostUtf8(*tab);
         if (!m_config.zoom_by_host.contains(host)) {
             tab->zoom_factor = m_config.default_zoom;
             tab->suppress_zoom_until_ms = GetTickCount64() + 350;
@@ -889,7 +889,7 @@ void TabManager::ClearSiteZoom(const std::string& host) {
     const double def_z = ClampDefaultZoom(m_config.default_zoom);
     for (auto& tab : m_tabs) {
         if (!tab || !tab->controller || tab->is_internal_page || tab->is_native_start) continue;
-        if (ExtractHost(WideToUtf8(tab->url)) == host) {
+        if (TabHostUtf8(*tab) == host) {
             tab->zoom_factor = def_z;
             tab->suppress_zoom_until_ms = GetTickCount64() + 350;
             m_applyingZoom = true;
@@ -1041,9 +1041,11 @@ void TabManager::SaveSessionTabs() {
     if (!m_config.restore_session) return;
     m_config.session_tabs.reserve(m_tabs.size());
     for (const auto& tab : m_tabs) {
-        if (tab && !tab->is_private && IsRestorableTabUrl(WideToUtf8(tab->url))) {
+        if (tab && !tab->is_private) {
+            const std::string tab_u8 = WideToUtf8(tab->url);
+            if (!IsRestorableTabUrl(tab_u8)) continue;
             SessionTabRecord rec;
-            rec.url = WideToUtf8(tab->url);
+            rec.url = tab_u8;
             rec.pinned = tab->is_pinned;
             rec.group_name = WideToUtf8(tab->group_name);
             rec.group_color_rgb = tab->group_color;

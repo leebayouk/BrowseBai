@@ -1,4 +1,5 @@
 #include "chrome_renderer.hpp"
+#include "win_msg_util.hpp"
 #include <cwchar>
 #include "d2d_shared.hpp"
 #include <wincodec.h>
@@ -238,6 +239,8 @@ void ChromeRenderer::ReleaseOffscreenStrips() {
 void ChromeRenderer::TrimCaches() {
     m_textLayoutCache.clear();
     m_cachedUrlLayoutPtr = nullptr;
+    if (m_faviconCache.size() > 128) m_faviconCache.clear();
+    if (m_extIconCache.size() > 64) m_extIconCache.clear();
     if (m_qlIconCache.size() > 64) m_qlIconCache.clear();
 }
 
@@ -552,6 +555,9 @@ void ChromeRenderer::DrawTabFadeMask(const D2D1_RECT_F& fade_rc, bool active, bo
 
 ID2D1Bitmap* ChromeRenderer::GetOrUploadFavicon(int tab_id, const TabFavicon& fav) {
     if (!m_rt || fav.width == 0 || fav.height == 0 || fav.bgra.empty()) return nullptr;
+    if (ShouldEvictCacheEntry(m_faviconCache.size(), 128, m_faviconCache.contains(tab_id))) {
+        m_faviconCache.clear();
+    }
     auto& entry = m_faviconCache[tab_id];
     if (entry.bitmap && entry.generation == fav.generation) {
         return entry.bitmap.Get();
@@ -570,7 +576,10 @@ ID2D1Bitmap* ChromeRenderer::GetOrUploadFavicon(int tab_id, const TabFavicon& fa
 
 
 ID2D1Bitmap* ChromeRenderer::GetOrUploadExtIcon(const PinnedExtBadge& badge) {
-    if (!m_rt || badge.icon_w == 0 || badge.icon_h == 0 || badge.icon_bgra.empty()) return nullptr;
+    if (!m_rt || badge.id.empty() || badge.icon_w == 0 || badge.icon_h == 0 || badge.icon_bgra.empty()) return nullptr;
+    if (ShouldEvictCacheEntry(m_extIconCache.size(), 64, m_extIconCache.contains(badge.id))) {
+        m_extIconCache.clear();
+    }
     auto& entry = m_extIconCache[badge.id];
     if (entry.bitmap && entry.generation == badge.icon_gen) {
         return entry.bitmap.Get();
@@ -589,7 +598,7 @@ ID2D1Bitmap* ChromeRenderer::GetOrUploadExtIcon(const PinnedExtBadge& badge) {
 
 ID2D1Bitmap* ChromeRenderer::GetOrUploadQuickLinkIcon(const QuickLinkIconBadge& badge) {
     if (!m_rt || badge.host.empty() || badge.icon_w == 0 || badge.icon_h == 0 || badge.icon_bgra.empty()) return nullptr;
-    if (m_qlIconCache.size() >= 64 && !m_qlIconCache.contains(badge.host)) {
+    if (ShouldEvictCacheEntry(m_qlIconCache.size(), 64, m_qlIconCache.contains(badge.host))) {
         m_qlIconCache.clear();
     }
     auto& entry = m_qlIconCache[badge.host];
@@ -644,7 +653,7 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state, const R
     const int start_h = std::max<int>(1, h - top_h - bot_h);
     const int start_w = std::max<int>(1, w - left_w);
     auto draw_top = [&]() { DrawTopChrome(state, lay, w, top_h); };
-    auto draw_left = [&]() { DrawLeftSidebar(state, lay, left_w, rail_top_y, rail_h); };
+    auto draw_left = [&]() { DrawLeftSidebar(state, left_w, rail_top_y, rail_h); };
     auto draw_start = [&]() { DrawStartPage(state, left_w, top_h, start_w, start_h); };
 
     const bool use_dcomp = (m_d2dContext && m_swapChain);

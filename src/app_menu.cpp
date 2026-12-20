@@ -350,7 +350,7 @@ void AppMenuPopup::InvokeCommand(AppMenuCommand cmd, bool close_on_click) {
 }
 
 // Original minimalist BrowseBai icons with smooth rounded stroke caps
-void AppMenuPopup::DrawOriginalIcon(IconKind icon, const D2D1_RECT_F& r, ID2D1Brush* brush, bool accent_dot) {
+void AppMenuPopup::DrawOriginalIcon(IconKind icon, const D2D1_RECT_F& r, ID2D1Brush* brush) {
     const float s = m_state.dpi_scale;
     const float cx = (r.left + r.right) * 0.5f;
     const float cy = (r.top + r.bottom) * 0.5f;
@@ -528,8 +528,7 @@ void AppMenuPopup::Paint(HDC dc) {
             m_dcTarget->DrawRoundedRectangle(D2D1::RoundedRect(qt.rect, 8.0f * s, 8.0f * s),
                                              hov ? m_brAccent.Get() : m_brSep.Get(), 1.0f);
             D2D1_RECT_F icon_rc{qt.rect.left, qt.rect.top + 4.0f * s, qt.rect.right, qt.rect.top + 24.0f * s};
-            DrawOriginalIcon(qt.icon, icon_rc, hov ? m_brText.Get() : m_brMuted.Get(),
-                             qt.cmd == AppMenuCommand::Settings && m_state.update_available);
+            DrawOriginalIcon(qt.icon, icon_rc, hov ? m_brText.Get() : m_brMuted.Get());
             if (m_tileFmt) {
                 D2D1_RECT_F lbl_rc{qt.rect.left + 2.0f * s, qt.rect.top + 24.0f * s, qt.rect.right - 2.0f * s, qt.rect.bottom - 2.0f * s};
                 m_dcTarget->DrawTextW(qt.label.c_str(), static_cast<UINT32>(qt.label.size()),

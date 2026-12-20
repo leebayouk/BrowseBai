@@ -24,6 +24,7 @@
 
 #include <atomic>
 #include "bg_worker.hpp"
+#include "win_msg_util.hpp"
 #include "d2d_shared.hpp"
 #include "gdi_raii.hpp"
 #include "drop_target.hpp"

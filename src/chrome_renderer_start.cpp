@@ -1,5 +1,5 @@
 #include "chrome_renderer.hpp"
-#include <wincodec.h>
+#include "d2d_shared.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cwchar>
@@ -39,8 +39,7 @@ ID2D1Bitmap* ChromeRenderer::GetOrLoadBrandLogo() {
         GetModuleHandleW(nullptr), MAKEINTRESOURCEW(101), IMAGE_ICON, 128, 128, LR_DEFAULTCOLOR));
     if (!hIcon) return nullptr;
 
-    ComPtr<IWICImagingFactory> wic;
-    if (SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic))) && wic) {
+    if (IWICImagingFactory* wic = GetSharedUiWicFactory()) {
         ComPtr<IWICBitmap> wic_bmp;
         if (SUCCEEDED(wic->CreateBitmapFromHICON(hIcon, &wic_bmp)) && wic_bmp) {
             ComPtr<IWICFormatConverter> conv;
@@ -80,8 +79,8 @@ ID2D1Bitmap* ChromeRenderer::GetOrLoadStartWallpaper(const std::wstring& path) {
     if (m_wallpaperAttempted || !m_rt) return nullptr;
     m_wallpaperAttempted = true;
 
-    ComPtr<IWICImagingFactory> wic;
-    if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic))) || !wic) {
+    IWICImagingFactory* wic = GetSharedUiWicFactory();
+    if (!wic) {
         return nullptr;
     }
     ComPtr<IWICBitmapDecoder> dec;

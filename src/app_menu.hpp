@@ -124,7 +124,7 @@ private:
     void EnsureD2D();
     void ReleaseD2D();
     void Paint(HDC dc);
-    void DrawOriginalIcon(IconKind icon, const D2D1_RECT_F& r, ID2D1Brush* brush, bool accent_dot = false);
+    void DrawOriginalIcon(IconKind icon, const D2D1_RECT_F& r, ID2D1Brush* brush);
     SubHit HitTest(float x, float y) const;
     void StepKeyboardSelection(int delta);
     void InvokeCommand(AppMenuCommand cmd, bool close_on_click);

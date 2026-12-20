@@ -240,12 +240,12 @@ private:
                           const std::function<void()>& draw_fn);
     void DrawGlyph(HitKind kind, const D2D1_RECT_F& r, ID2D1Brush* brush, bool state_flag = false);
     void DrawTopChrome(const ChromeRenderState& state, const ChromeLayoutResult& lay, int w, int top_h);
-    void DrawLeftSidebar(const ChromeRenderState& state, const ChromeLayoutResult& lay, int left_w, int rail_top_y, int rail_h);
+    void DrawLeftSidebar(const ChromeRenderState& state, int left_w, int rail_top_y, int rail_h);
     void DrawStartPage(const ChromeRenderState& state, int left_w, int top_h, int start_w, int start_h);
     IDWriteTextLayout* GetOrCreateTextLayout(const std::wstring& text, IDWriteTextFormat* fmt, float max_w, float max_h);
     float MeasureTextWidth(const std::wstring& text, IDWriteTextFormat* fmt, float max_w, float max_h);
     void DrawSecurityIcon(UrlSecurityKind sec, const D2D1_RECT_F& r);
-    void DrawShieldBadge(const D2D1_RECT_F& r, bool enabled, int blocked_count, bool hovered, bool compact = true);
+    void DrawShieldBadge(const D2D1_RECT_F& r, bool enabled, bool hovered);
     ID2D1Bitmap* GetOrUploadFavicon(int tab_id, const TabFavicon& fav);
     ID2D1Bitmap* GetOrUploadExtIcon(const PinnedExtBadge& badge);
     ID2D1Bitmap* GetOrUploadQuickLinkIcon(const QuickLinkIconBadge& badge);
@@ -327,9 +327,6 @@ private:
     int m_lastQlGridCols = 4;
     int m_cachedStartDateKey = -1;
     std::wstring m_cachedStartDateW;
-    bool m_cachedShieldFullEnabled = true;
-    int m_cachedShieldFullCount = -1;
-    std::wstring m_cachedShieldFullW;
     struct TextLayoutKey {
         std::wstring text;
         int wb = 0;

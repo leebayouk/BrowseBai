@@ -150,7 +150,7 @@ size_t TabManager::DiscardAllBackgroundTabs() {
 
 void TabManager::ApplySiteDarkMode(BrowserTab& tab) {
     if (!tab.webview || tab.is_internal_page || tab.is_native_start) return;
-    const std::string host = ExtractHost(WideToUtf8(tab.url));
+    const std::string host = TabHostUtf8(tab);
     const bool want_dark = !host.empty() && m_config.dark_mode_sites.contains(host);
     if (want_dark) {
         static constexpr const wchar_t* kDarkCssJs =
@@ -173,14 +173,14 @@ void TabManager::ApplySiteDarkMode(BrowserTab& tab) {
 bool TabManager::IsActiveSiteDarkModeEnabled() const {
     const auto* tab = ActiveTab();
     if (!tab || tab->is_internal_page || tab->is_native_start) return false;
-    const std::string host = ExtractHost(WideToUtf8(tab->url));
+    const std::string host = TabHostUtf8(*tab);
     return !host.empty() && m_config.dark_mode_sites.contains(host);
 }
 
 void TabManager::ToggleActiveSiteDarkMode() {
     auto* tab = ActiveTab();
     if (!tab || tab->is_internal_page || tab->is_native_start) return;
-    const std::string host = ExtractHost(WideToUtf8(tab->url));
+    const std::string host = TabHostUtf8(*tab);
     if (host.empty()) return;
     if (m_config.dark_mode_sites.contains(host)) {
         m_config.dark_mode_sites.erase(host);
@@ -199,7 +199,7 @@ bool TabManager::IsActiveSiteShieldEnabled() const {
     if (!tab->cached_page_host.empty()) {
         return !m_config.shield_whitelist.contains(tab->cached_page_host);
     }
-    const std::string host = ExtractHost(WideToUtf8(tab->url));
+    const std::string host = TabHostUtf8(*tab);
     return host.empty() || !m_config.shield_whitelist.contains(host);
 }
 
@@ -214,7 +214,7 @@ void TabManager::ClearActiveSiteData(std::function<void(bool ok)> on_done) {
         if (on_done) on_done(false);
         return;
     }
-    const std::string host = ExtractHost(WideToUtf8(tab->url));
+    const std::string host = TabHostUtf8(*tab);
     if (host.empty()) {
         if (on_done) on_done(false);
         return;
@@ -303,7 +303,7 @@ void TabManager::ToggleActiveSiteShield() {
         PushSnapshotToInternalTabs();
         return;
     }
-    const std::string host = ExtractHost(WideToUtf8(tab->url));
+    const std::string host = TabHostUtf8(*tab);
     if (host.empty()) return;
     if (!m_config.ad_shield_enabled) {
         m_config.ad_shield_enabled = true;
@@ -461,7 +461,7 @@ bool TabManager::IsTabProtectedFromSleep(const BrowserTab* tab) const {
     if (!tab->cached_page_host.empty()) {
         return IsHostProtectedFromSleep(tab->cached_page_host, m_config.never_sleep_sites);
     }
-    const std::string host = ExtractHost(WideToUtf8(tab->url));
+    const std::string host = TabHostUtf8(*tab);
     return IsHostProtectedFromSleep(host, m_config.never_sleep_sites);
 }
 

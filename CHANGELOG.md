@@ -2,6 +2,25 @@
 
 All notable changes to BrowseBai are documented here.
 
+## v3.5.0
+- Minimal icon-only Shield button in the URL bar: removed the `Shield: Active (N blocked)` pill text for a cleaner 24px icon-only button while moving the live blocked count into the hover tooltip.
+- Codebase modularization for faster parallel MSVC `/MP` builds:
+  - Split CRX/ZIP/PE archive helpers from `src/core_logic.cpp` into `src/core_extensions.cpp`.
+  - Split `AttachWebViewToTab()` event wiring from `src/tab_manager.cpp` into `src/tab_manager_events.cpp`.
+  - Split extension/quick-link/bookmark icon loaders and the Quick Link popup dialog from `src/browser_window.cpp` into `src/browser_window_icons.cpp`.
+  - Split animation stepping and hit-region layout from `src/chrome_renderer_tabs.cpp` into `src/chrome_renderer_hits.cpp`.
+  - Split `DarkContextMenuPopup` and `QuickSwitcherPopup` from `src/ui_popups.cpp` into `src/ui_popups_menus.cpp`.
+  - Split `tests/test_browsebai.cpp` into modular test files (`test_main.cpp`, `test_core_logic.cpp`, `test_chrome_ui.cpp`, `test_v350_hygiene.cpp`).
+- Runtime memory & safety improvements:
+  - Replaced all 13 manual `new`/`delete` `PostMessageW` heap payloads with RAII `PostOwnedMessage<T>` (`src/win_msg_util.hpp`).
+  - Added `TabHostUtf8()` to reuse `tab->cached_page_host` across zoom, dark mode, shield, and site-permission paths, and removed a duplicate `WideToUtf8()` conversion in `SaveSessionTabs()`.
+  - Bounded `ChromeRenderer` Direct2D icon caches (`m_faviconCache` <= 128, `m_extIconCache` <= 64, `m_qlIconCache` <= 64) via `ShouldEvictCacheEntry()`.
+  - Added a shared UI-thread `IWICImagingFactory` in `src/d2d_shared.hpp` (released cleanly on shutdown) for Start Page logo and wallpaper decoding.
+- Compiler & CI hardening:
+  - Resolved MSVC `/W4` warnings (`C4100` in `app_menu.cpp` and `chrome_renderer_tabs.cpp`, `C4018` in `config.cpp`) and enabled `/W4` on both `BrowseBai` and `BrowseBaiTests`.
+  - Added `actions/cache@v4` for the pinned WebView2 SDK (`1.0.4402.50`) in `.github/workflows/release.yml` while preserving Authenticode verification on every run.
+- Expanded pure-logic C++20 unit tests to 213 suites.
+
 ## v3.4.3
 - Cleaned up the native Start Page bottom bar by removing the redundant Shield pill and Downloads button, leaving a single centered **Recent Tabs** capsule.
 - Enlarged the Start Page inline brand header (`46px` BrowseBai logo + `44px` SemiBold title) with measured optical centering and updated grid spacing.

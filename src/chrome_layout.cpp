@@ -165,23 +165,9 @@ ChromeLayoutResult ComputeChromeLayout(const ChromeLayoutInput& in) {
         in_rx = r.zoom_pill.left - 4.0f * s;
     }
 
-    // Adaptive right-side single-line Shield pill inside URL bar
-    const float avail_inside = in_rx - (nav_left + 30.0f * s);
-    float shield_w = 24.0f * s;
-    if (avail_inside >= 320.0f * s) {
-        r.shield_pill_compact = false;
-        if (in.shield_enabled && in.blocked_count > 0) {
-            shield_w = (in.blocked_count >= 100 ? 190.0f : 176.0f) * s;
-        } else {
-            shield_w = 116.0f * s;
-        }
-    } else if (avail_inside >= 170.0f * s) {
-        r.shield_pill_compact = true;
-        shield_w = (in.shield_enabled && in.blocked_count > 0) ? (48.0f * s) : (26.0f * s);
-    } else {
-        r.shield_pill_compact = true;
-        shield_w = 24.0f * s;
-    }
+    // Minimal icon-only Shield button inside right side of URL bar
+    r.shield_pill_compact = true;
+    const float shield_w = 24.0f * s;
     const float shield_l = std::max<float>(nav_left + 26.0f * s, in_rx - shield_w);
     r.shield_pill = {shield_l, pill_top + inner_pad_y, in_rx, pill_bot - inner_pad_y};
     in_rx = r.shield_pill.left - 4.0f * s;

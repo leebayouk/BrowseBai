@@ -824,10 +824,7 @@ void BrowserWindow::HandleInternalUiAction(const std::string& action, const std:
             // Async ZIP extraction so the UI thread never freezes
             GlobalBgWorker().Enqueue([alive = m_alive, hwnd = m_hwnd, zip_path]() {
                 if (!alive->load(std::memory_order_acquire)) return;
-                auto* res = new StoreDownloadResult(UnpackExtensionZipFile(zip_path));
-                if (!alive->load(std::memory_order_acquire) || !PostMessageW(hwnd, WM_APP_STORE_RESULT, 0, reinterpret_cast<LPARAM>(res))) {
-                    delete res;
-                }
+                PostOwnedMessage(hwnd, WM_APP_STORE_RESULT, std::make_unique<StoreDownloadResult>(UnpackExtensionZipFile(zip_path)), alive);
             });
         }
         return;

@@ -92,6 +92,9 @@ struct PendingPermissionPrompt {
     Microsoft::WRL::ComPtr<ICoreWebView2Deferral> deferral;
 };
 
+struct BrowserTab;
+std::string TabHostUtf8(const BrowserTab& tab);
+
 struct BrowserTab {
     int id = 0;
     int parent_tab_id = -1;

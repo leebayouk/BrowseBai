@@ -56,7 +56,7 @@ std::filesystem::path GetExeDir() {
         while (true) {
             len = GetModuleFileNameW(nullptr, buf.data(), static_cast<DWORD>(buf.size()));
             if (len == 0) return std::filesystem::path{};
-            if (len < buf.size() - 1) {
+            if (static_cast<size_t>(len) < buf.size() - 1) {
                 buf.resize(len);
                 break;
             }
