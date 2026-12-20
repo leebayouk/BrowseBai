@@ -241,6 +241,7 @@ TabManager::~TabManager() {
     DestroyPooledFlyout();
     EvictStalePooledController(true);
     m_cachedBlockedResp.Reset();
+    m_cachedSeenOkResp.Reset();
     for (auto& dl : m_downloads) {
         if (dl) UnregisterDownloadTokens(*dl);
     }
@@ -944,6 +945,14 @@ ICoreWebView2WebResourceResponse* TabManager::GetOrCreateBlockedResponse() {
                                          m_cachedBlockedResp.GetAddressOf());
     }
     return m_cachedBlockedResp.Get();
+}
+
+ICoreWebView2WebResourceResponse* TabManager::GetOrCreateSeenOkResponse() {
+    if (!m_cachedSeenOkResp && m_env) {
+        m_env->CreateWebResourceResponse(nullptr, 200, L"OK", L"Content-Type: application/json",
+                                         m_cachedSeenOkResp.GetAddressOf());
+    }
+    return m_cachedSeenOkResp.Get();
 }
 
 void TabManager::EvictStalePooledController(bool force) {

@@ -235,6 +235,7 @@ public:
     bool HasAutoRefreshTabs() const;
     void TickAutoRefresh();
     void ToggleActiveSiteShield();
+    void SyncMetaSeenBlockerToTabs();
     bool IsTabProtectedFromSleep(const BrowserTab* tab) const;
     bool IsActiveSiteProtected() const;
     bool ToggleSiteProtectedForTab(int index);
@@ -337,6 +338,7 @@ private:
     void AttachWebViewToTab(int tab_id);
     void ConfigureAttachedController(int tab_id, ICoreWebView2Controller* controller, bool skip_initial_navigate = false, bool already_preconfigured = false);
     ICoreWebView2WebResourceResponse* GetOrCreateBlockedResponse();
+    ICoreWebView2WebResourceResponse* GetOrCreateSeenOkResponse();
     void WireResourceShieldEvents(BrowserTab& tab, int tab_id);
     void WireContextMenuEvents(BrowserTab& tab);
     void WireDownloadEvents(BrowserTab& tab);
@@ -444,6 +446,7 @@ private:
     Microsoft::WRL::ComPtr<ICoreWebView2Controller> m_pooledCtrl;
     Microsoft::WRL::ComPtr<ICoreWebView2> m_pooledWebView;
     Microsoft::WRL::ComPtr<ICoreWebView2WebResourceResponse> m_cachedBlockedResp;
+    Microsoft::WRL::ComPtr<ICoreWebView2WebResourceResponse> m_cachedSeenOkResp;
     uint64_t m_pooledAtMs = 0;
     bool m_pooledPreconfigured = false;
     bool m_profilePrefsApplied = false;

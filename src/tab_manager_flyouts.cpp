@@ -175,6 +175,8 @@ void TabManager::NotifyActiveStorePageInstalled(const std::string& ext_id, const
         L"    document.body && document.body.appendChild(b);"
         L"  }"
         L"  b.textContent = '\\u2713 Added to BrowseBai: " + JsEscapeW(label) + L"';"
+        L"  const sb = document.getElementById('bb-store-install-btn');"
+        L"  if (sb) { sb.textContent = '\\u2713 Installed in BrowseBai'; sb.style.borderColor = '#10b981'; sb.style.color = '#6ee7b7'; }"
         L"  setTimeout(() => { if (b && b.parentNode) b.remove(); }, 5000);"
         L"})();";
     tab->webview->ExecuteScript(script.c_str(), nullptr);
@@ -525,6 +527,13 @@ void TabManager::OpenExtensionPopup(HINSTANCE hInst, int anchor_right_x, int anc
                                             }
                                         });
                                     }
+                                } else if (msg == "ext_tabs_reload") {
+                                    ReloadOrStop();
+                                } else if (msg.starts_with("ext_tabs_create:")) {
+                                    const std::string nu = msg.substr(16);
+                                    if (IsPreviewableLinkUrl(nu)) {
+                                        CreateTab(Utf8ToWide(nu), true, false);
+                                    }
                                 } else if (msg.starts_with("ext_popup_mgr:") && m_onInternalAction) {
                                     CloseExtensionPopup();
                                     m_onInternalAction("open_internal", std::string(kExtensionsUrl));
@@ -623,6 +632,49 @@ void TabManager::OpenExtensionPopup(HINSTANCE hInst, int anchor_right_x, int anc
                     if (m_onProfileReady) m_onProfileReady();
                 }
                 if (!url.empty()) {
+                    const BrowserTab* act_t = ActiveTab();
+                    const std::wstring act_url = (act_t && !act_t->is_native_start) ? act_t->url : L"https://example.com/";
+                    const std::wstring act_title = (act_t && !act_t->title.empty()) ? act_t->title : L"Tab";
+                    const int act_tid = act_t ? std::max<int>(1, act_t->id) : 1;
+                    const std::wstring tabs_shim =
+                        L"(() => {"
+                        L"  if (location.protocol !== 'chrome-extension:' && location.protocol !== 'extension:') return;"
+                        L"  try {"
+                        L"    const fakeTab = {id:" + std::to_wstring(act_tid) + L",windowId:1,index:0,active:true,highlighted:true,selected:true,pinned:false,incognito:false,status:'complete',url:'" + JsEscapeW(act_url) + L"',title:'" + JsEscapeW(act_title) + L"'};"
+                        L"    const c = window.chrome = window.chrome || {};"
+                        L"    const t = c.tabs || (c.tabs = {});"
+                        L"    const origQuery = typeof t.query === 'function' ? t.query.bind(t) : null;"
+                        L"    t.query = function(info, cb) {"
+                        L"      const deliver = (arr) => {"
+                        L"        const out = (Array.isArray(arr) && arr.length > 0) ? arr : [fakeTab];"
+                        L"        if (typeof cb === 'function') { try { cb(out); } catch {} return; }"
+                        L"        return Promise.resolve(out);"
+                        L"      };"
+                        L"      if (origQuery) {"
+                        L"        try {"
+                        L"          if (typeof cb === 'function') { origQuery(info || {}, (res) => deliver(res)); return; }"
+                        L"          const p = origQuery(info || {});"
+                        L"          if (p && typeof p.then === 'function') return p.then(deliver, () => [fakeTab]);"
+                        L"        } catch {}"
+                        L"      }"
+                        L"      return deliver([fakeTab]);"
+                        L"    };"
+                        L"    if (typeof t.reload !== 'function') {"
+                        L"      t.reload = function(_tid, _props, cb) {"
+                        L"        if (c.webview) c.webview.postMessage('ext_tabs_reload');"
+                        L"        if (typeof cb === 'function') cb(); return Promise.resolve();"
+                        L"      };"
+                        L"    }"
+                        L"    if (typeof t.create !== 'function') {"
+                        L"      t.create = function(props, cb) {"
+                        L"        if (props && props.url && c.webview) c.webview.postMessage('ext_tabs_create:' + props.url);"
+                        L"        if (typeof cb === 'function') cb(fakeTab); return Promise.resolve(fakeTab);"
+                        L"      };"
+                        L"    }"
+                        L"  } catch {}"
+                        L"})();";
+                    m_extPopupWebView->AddScriptToExecuteOnDocumentCreated(tabs_shim.c_str(), nullptr);
+
                     if (ShouldDeferExtensionNavigation(WideToUtf8(url), IsExtensionsWaking())) {
                         const std::string loading_html = BuildExtensionLoadingPopupHtml(WideToUtf8(ext_name), accent_hex);
                         m_extPopupWebView->NavigateToString(Utf8ToWide(loading_html).c_str());

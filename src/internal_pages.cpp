@@ -369,6 +369,11 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
       << "<div class='row set-row'><div><div class='row-title'>Clear Cache &amp; Cookies on Exit</div><div class='row-desc'>Wipes site cookies, cache, and storage on close</div></div><label class='switch'><input id='chk-clear-exit' type='checkbox' onchange=\"send('toggle_clear_exit',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
       << "<div class='row set-row'><div><div class='row-title'>Clear Browsing Data Now</div><div class='row-desc'>Clears cookies, cache, DOM storage, and download history</div></div><button class='btn danger' onclick=\"send('clear_data_now')\">Clear Data</button></div>"
       << "</section>"
+      << "<section class='card'><h2>Social Seen Blocker (Instagram, Facebook &amp; Messenger)</h2>"
+      << "<div class='row set-row'><div><div class='row-title'>Hide Story Seen</div><div class='row-desc'>Blocks story view receipts on Instagram and Facebook stories</div></div><label class='switch'><input id='chk-seen-stories' type='checkbox' onchange=\"send('toggle_seen_stories',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
+      << "<div class='row set-row'><div><div class='row-title'>Hide Message Read Receipts</div><div class='row-desc'>Blocks DM &amp; Messenger Seen receipts (GraphQL, MQTT &amp; SharedWorker)</div></div><label class='switch'><input id='chk-seen-msgs' type='checkbox' onchange=\"send('toggle_seen_messages',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
+      << "<div class='row set-row'><div><div class='row-title'>Hide Typing Indicator</div><div class='row-desc'>Stops sending the &quot;is typing...&quot; signal while writing replies</div></div><label class='switch'><input id='chk-seen-typing' type='checkbox' onchange=\"send('toggle_seen_typing',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
+      << "</section>"
       << "<section class='card'><h2>Ad Shield Rules &amp; Custom Blocklist</h2>"
       << "<div class='row set-row' style='flex-direction:column;align-items:stretch;gap:6px'><div class='row-title'>Add Custom Blocked Domain</div>"
       << "<div class='input-row'><input id='custom-block-in' type='text' placeholder='e.g. ads.example.com or tracker.net' onkeydown=\"if(event.key==='Enter'&&this.value.trim()){send('add_custom_block',this.value.trim());this.value='';}\">"
@@ -484,6 +489,9 @@ function render(){
   document.getElementById('chk-shield').checked=!!STATE.ad_shield_enabled;
   const cosEl=document.getElementById('chk-cosmetic'); if(cosEl) cosEl.checked=!!STATE.cosmetic_hiding_enabled;
   const stEl=document.getElementById('chk-strip-track'); if(stEl) stEl.checked=!!STATE.strip_tracking_params;
+  const ssEl=document.getElementById('chk-seen-stories'); if(ssEl) ssEl.checked=!!STATE.seen_block_stories;
+  const smEl=document.getElementById('chk-seen-msgs'); if(smEl) smEl.checked=!!STATE.seen_block_messages;
+  const styEl=document.getElementById('chk-seen-typing'); if(styEl) styEl.checked=!!STATE.seen_block_typing;
   const cseEl=document.getElementById('inp-custom-se'); if(cseEl && document.activeElement!==cseEl) cseEl.value=STATE.custom_search_url||'';
   const nsEl=document.getElementById('never-sleep-list');
   if(nsEl){const ns=STATE.never_sleep_sites||[];nsEl.innerHTML=ns.length?ns.map(d=>`<div class='row'><div class='row-main'><div class='row-title'>${esc(d)}</div><div class='row-desc'>Never suspended or RAM-trimmed</div></div><button class='btn danger' onclick="send('remove_never_sleep','${escJsAttr(d)}')">Remove</button></div>`).join(''):`<div class='empty'>No protected sites yet.</div>`;}
@@ -821,6 +829,9 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
     j.append(",\"auto_install_updates\":"); append_bool(snap.auto_install_updates);
     j.append(",\"ad_shield_enabled\":"); append_bool(snap.ad_shield_enabled);
     j.append(",\"strip_tracking_params\":"); append_bool(snap.strip_tracking_params);
+    j.append(",\"seen_block_stories\":"); append_bool(snap.seen_block_stories);
+    j.append(",\"seen_block_messages\":"); append_bool(snap.seen_block_messages);
+    j.append(",\"seen_block_typing\":"); append_bool(snap.seen_block_typing);
     j.append(",\"cosmetic_hiding_enabled\":"); append_bool(snap.cosmetic_hiding_enabled);
     j.append(",\"open_tabs\":"); append_u64(snap.open_tabs);
     j.append(",\"suspended_tabs\":"); append_u64(snap.suspended_tabs);
@@ -1158,13 +1169,15 @@ function render(){
     const siteOn=!!STATE.active_site_shield_enabled;
     const globOn=!!STATE.ad_shield_enabled;
     const cosOn=!!STATE.cosmetic_hiding_enabled;
+    const isMeta=/(^|\.)(instagram\.com|facebook\.com|messenger\.com|fb\.com)$/i.test(host);
+    const metaRows=isMeta?(`<div class='row'><div class='row-main'><div class='row-t'>Hide Story Seen</div><div class='row-sub'>Instagram &amp; Facebook stories</div></div><button class='btn ${STATE.seen_block_stories?'pri':''}' onclick="send('toggle_seen_stories','${STATE.seen_block_stories?'0':'1'}')">${STATE.seen_block_stories?'On':'Off'}</button></div>`+`<div class='row'><div class='row-main'><div class='row-t'>Hide Read Receipts</div><div class='row-sub'>DMs &amp; Messenger Seen blocker</div></div><button class='btn ${STATE.seen_block_messages?'pri':''}' onclick="send('toggle_seen_messages','${STATE.seen_block_messages?'0':'1'}')">${STATE.seen_block_messages?'On':'Off'}</button></div>`+`<div class='row'><div class='row-main'><div class='row-t'>Hide Typing Indicator</div><div class='row-sub'>Block &quot;is typing...&quot; signals</div></div><button class='btn ${STATE.seen_block_typing?'pri':''}' onclick="send('toggle_seen_typing','${STATE.seen_block_typing?'0':'1'}')">${STATE.seen_block_typing?'On':'Off'}</button></div>`):'';
     app.innerHTML=`<div class='hd'><div class='hd-title'>Shield <span class='cnt'>${siteOn?'On':'Paused'}</span></div>`
       +`<button class='hd-act ${globOn?'on':''}' onclick="send('toggle_shield','${globOn?'0':'1'}')">Global: ${globOn?'On':'Off'}</button></div>`
       +`<div class='stat-grid'><div class='stat'><div class='stat-v'>${STATE.active_blocked_count||0}</div><div class='stat-l'>Blocked on tab</div></div>`
       +`<div class='stat'><div class='stat-v'>${STATE.total_ram_mb||0} MB</div><div class='stat-l'>Browser RAM</div></div></div>`
       +`<div class='hero'><div class='hero-info'><div class='hero-t'>${esc(host)}</div><div class='hero-u'>${siteOn?'Blocking ads &amp; trackers':'Paused for this site'}</div></div>`
       +`<button class='btn ${siteOn?'dg':'pri'}' onclick="send('toggle_site_shield')">${siteOn?'Pause':'Resume'}</button></div>`
-      +`<div class='list'><div class='row'><div class='row-main'><div class='row-t'>Cosmetic Hiding</div></div><button class='btn ${cosOn?'pri':''}' onclick="send('toggle_cosmetic','${cosOn?'0':'1'}')">${cosOn?'On':'Off'}</button></div>`
+      +`<div class='list'>${metaRows}<div class='row'><div class='row-main'><div class='row-t'>Cosmetic Hiding</div></div><button class='btn ${cosOn?'pri':''}' onclick="send('toggle_cosmetic','${cosOn?'0':'1'}')">${cosOn?'On':'Off'}</button></div>`
       +`<div class='row'><div class='row-main'><div class='row-t'>Native Dark Mode</div></div><button class='btn ${STATE.active_site_dark_mode?'pri':''}' onclick="send('toggle_site_dark')">${STATE.active_site_dark_mode?'On':'Off'}</button></div>`+`<div class='row'><div class='row-main'><div class='row-t'>Copy &amp; Paste Unlock</div><div class='row-sub'>Bypass right-click, select &amp; paste blocks</div></div><button class='btn ${STATE.active_site_copy_unlock?'pri':''}' onclick="send('toggle_site_copy_unlock')">${STATE.active_site_copy_unlock?'Unlocked':'Off'}</button></div>`+`<div class='row'><div class='row-main'><div class='row-t'>Keep Awake (RAM Guard)</div><div class='row-sub'>Never sleep or trim this site</div></div><button class='btn ${STATE.active_site_protected?'pri':''}' onclick="send('toggle_site_never_sleep')">${STATE.active_site_protected?'Protected':'Auto'}</button></div>`
       +(STATE.active_blocked_domains||[]).slice(0,6).map(d=>`<div class='row'><div class='row-main'><div class='row-t'>${esc(d)}</div></div><button class='btn' onclick="send('add_custom_block','${escJsAttr(d)}')">Block</button></div>`).join('')
       +`</div><div class='ft'><button class='ft-link' onclick="send('clear_site_data')">Clear Site Data &amp; Reload</button>`

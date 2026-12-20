@@ -473,4 +473,104 @@ bool IsPreviewableLinkUrl(std::string_view url) noexcept {
     return true;
 }
 
+
+StoreInstallRequest ParseStoreInstallMessage(std::string_view msg, std::string_view expected_nonce) {
+    StoreInstallRequest out;
+    if (expected_nonce.empty()) return out;
+    const std::string pfx = "__bb_store_install:" + std::string(expected_nonce) + "|";
+    if (!msg.starts_with(pfx)) return out;
+    const std::string_view body = msg.substr(pfx.size());
+    const size_t sep = body.find('|');
+    if (sep == std::string_view::npos) return out;
+    const std::string_view store_tok = body.substr(0, sep);
+    const std::string_view id_tok = body.substr(sep + 1);
+    if (!IsValidExtensionId(id_tok)) return out;
+    if (store_tok == "edge") {
+        out.store = ExtensionStoreKind::EdgeAddons;
+    } else if (store_tok == "chrome") {
+        out.store = ExtensionStoreKind::ChromeWebStore;
+    } else {
+        return out;
+    }
+    out.extension_id = ToLowerAscii(id_tok);
+    out.valid = true;
+    return out;
+}
+
+bool IsMetaSocialHost(std::string_view host) noexcept {
+    if (host.empty()) return false;
+    auto low_ch = [](char c) noexcept {
+        return (c >= 'A' && c <= 'Z') ? static_cast<char>(c + ('a' - 'A')) : c;
+    };
+    auto match_domain = [&](std::string_view dom) noexcept {
+        if (host.size() < dom.size()) return false;
+        const size_t off = host.size() - dom.size();
+        if (off > 0 && host[off - 1] != '.') return false;
+        for (size_t i = 0; i < dom.size(); ++i) {
+            if (low_ch(host[off + i]) != dom[i]) return false;
+        }
+        return true;
+    };
+    return match_domain("instagram.com") ||
+           match_domain("facebook.com") ||
+           match_domain("messenger.com") ||
+           match_domain("fb.com");
+}
+
+bool ShouldBlockMetaSeenUrl(std::string_view url, std::string_view page_host,
+                            bool block_stories, bool block_messages, bool block_typing) noexcept {
+    if ((!block_stories && !block_messages && !block_typing) || url.empty()) return false;
+    auto low_ch = [](char c) noexcept {
+        return (c >= 'A' && c <= 'Z') ? static_cast<char>(c + ('a' - 'A')) : c;
+    };
+    auto contains_ci = [&](std::string_view needle) noexcept {
+        if (needle.empty() || url.size() < needle.size()) return false;
+        for (size_t i = 0; i + needle.size() <= url.size(); ++i) {
+            bool ok = true;
+            for (size_t j = 0; j < needle.size(); ++j) {
+                if (low_ch(url[i + j]) != needle[j]) { ok = false; break; }
+            }
+            if (ok) return true;
+        }
+        return false;
+    };
+
+    bool on_meta = IsMetaSocialHost(page_host);
+    if (!on_meta) {
+        on_meta = contains_ci("instagram.com/") || contains_ci("facebook.com/") ||
+                  contains_ci("messenger.com/") || contains_ci("fb.com/");
+    }
+    if (!on_meta) return false;
+
+    if (block_stories) {
+        if (contains_ci("/stories/reel/seen") ||
+            contains_ci("polarisstoriesv3seenmutation") ||
+            contains_ci("storiesupdateseenstatemutation") ||
+            contains_ci("directstoryseenmutation") ||
+            contains_ci("mark_story_seen")) {
+            return true;
+        }
+    }
+    if (block_messages) {
+        if (contains_ci("change_read_status") ||
+            contains_ci("mark_seen.php") ||
+            contains_ci("delivery_receipts") ||
+            contains_ci("markthreadasread") ||
+            contains_ci("igdirectitemseenmutation") ||
+            contains_ci("send_thread_seen_marker") ||
+            contains_ci("mark_thread_seen")) {
+            return true;
+        }
+    }
+    if (block_typing) {
+        if (contains_ci("/messaging/typ.php") ||
+            contains_ci("send_typing_indicator") ||
+            contains_ci("typing_activity") ||
+            contains_ci("update_typing_state")) {
+            return true;
+        }
+    }
+    return false;
+}
+
 } // namespace browsebai

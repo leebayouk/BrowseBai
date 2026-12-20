@@ -422,7 +422,7 @@ ParsedStoreRequest ParseExtensionStoreInput(std::string_view input, ExtensionSto
     } else {
         out.download_url =
             "https://clients2.google.com/service/update2/crx?response=redirect"
-            "&prodversion=131.0.6778.109&acceptformat=crx2,crx3&x=id%3D" + ext_id + "%26uc";
+            "&prodversion=145.0.0.0&acceptformat=crx2,crx3&x=id%3D" + ext_id + "%26uc";
     }
     return out;
 }

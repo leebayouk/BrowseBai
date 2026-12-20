@@ -2,6 +2,18 @@
 
 All notable changes to BrowseBai are documented here.
 
+## v3.6.1
+- Added **Native Instagram, Facebook & Messenger Seen Blocker** inside BrowseBai's Shield & Settings:
+  - Three independent persistent toggles (`seen_block_stories`, `seen_block_messages`, `seen_block_typing` in `config.ini` and Backup export/import): **Hide Story Seen**, **Hide Message Read Receipts**, and **Hide Typing Indicator**.
+  - Accessible directly inside the **Shield flyout** whenever you are on Instagram, Facebook, or Messenger, and globally under **Settings -> Privacy & Shield -> Social Seen Blocker**.
+  - Two-layer Meta-only interception (zero overhead on non-Meta websites): native C++ `WebResourceRequested` (`ShouldBlockMetaSeenUrl()`) + pre-paint main-world interceptor covering `fetch`, `XMLHttpRequest`, `navigator.sendBeacon`, MQTT-over-WebSocket (`WebSocket.prototype.send`), and `SharedWorker` `MessagePort.prototype.postMessage`, with instant live toggling on already-open tabs via `SyncMetaSeenBlockerToTabs()`.
+- Fixed **Microsoft Edge Add-ons ("Incompatible with your browser") & Chrome Web Store one-click installs**:
+  - Injects a floating **+ Add to BrowseBai** pill button on Edge Add-ons and Chrome Web Store detail pages (with SPA navigation tracking and per-session nonce authentication via `ParseStoreInstallMessage()`).
+  - Bumped CRX store `prodversion` and WinHTTP User-Agent to Chrome `145.0.0.0` and added automatic cross-store fallback on HTTP 204/404.
+- Improved **MV3 Extension Compatibility**:
+  - Auto-reloads open web tabs after store installs, re-enabled background startup `WakeEnabledExtensions()` when enabled extensions exist, and added a non-destructive `chrome.tabs` compatibility shim (`query`, `reload`, `create`) inside `OpenExtensionPopup()`.
+- Expanded pure-logic C++20 unit tests to 264 suites.
+
 ## v3.6.0
 - Added **Custom Dark Direct2D Find-in-Page Bar (`Ctrl+F`)**:
   - Built `FindBarPopup` (`src/ui_popups.hpp`, `src/ui_popups_menus.cpp`) in Option 3 dark pill styling (`0x131B29` shell, `0x0F1623` recessed input, `0x28364B` border) with live match count (`3 / 12`), Match Case (`Aa`) toggle, Next/Previous arrows (`Enter`/`Shift+Enter`, `F3`/`Shift+F3`), and `Esc` close.

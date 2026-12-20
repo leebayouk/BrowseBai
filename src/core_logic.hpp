@@ -417,4 +417,15 @@ std::string NormalizeShellLaunchTarget(std::string_view raw_arg);
 bool IsBrowseBaiDefaultProgId(std::string_view prog_id) noexcept;
 bool IsPreviewableLinkUrl(std::string_view url) noexcept;
 
+struct StoreInstallRequest {
+    bool valid = false;
+    ExtensionStoreKind store = ExtensionStoreKind::ChromeWebStore;
+    std::string extension_id;
+};
+
+StoreInstallRequest ParseStoreInstallMessage(std::string_view msg, std::string_view expected_nonce);
+bool IsMetaSocialHost(std::string_view host) noexcept;
+bool ShouldBlockMetaSeenUrl(std::string_view url, std::string_view page_host,
+                            bool block_stories, bool block_messages, bool block_typing) noexcept;
+
 } // namespace browsebai

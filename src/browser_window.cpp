@@ -1202,11 +1202,21 @@ void BrowserWindow::RefreshExtensionsAndMaybeDetect(bool run_detector) {
             }
         }
 
-        // Mark extension startup ready immediately for instant popup opens;
-        // OpenExtensionPopup() soft-reloads a specific extension on demand only if navigation fails.
-        m_extensionsWokenOnStartup = true;
-        if (m_tabs) {
-            m_tabs->MarkExtensionsStartupComplete();
+        // Wake MV3 extension service workers & dynamic rules once per launch without blocking UI startup
+        if (!m_extensionsWokenOnStartup && m_tabs) {
+            m_extensionsWokenOnStartup = true;
+            const bool has_enabled_ext = std::any_of(m_cachedExtensions.begin(), m_cachedExtensions.end(),
+                [](const ExtensionInfo& e) { return e.enabled; });
+            if (has_enabled_ext) {
+                m_tabs->WakeEnabledExtensions([this, alive](int woke_count) {
+                    if (!alive->load(std::memory_order_acquire) || !m_tabs) return;
+                    if (woke_count > 0) {
+                        m_tabs->ForceReloadWebTabs();
+                    }
+                });
+            } else {
+                m_tabs->MarkExtensionsStartupComplete();
+            }
         }
 
         DeduplicateInstalledExtensions();

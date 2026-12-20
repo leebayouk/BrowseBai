@@ -134,6 +134,12 @@ AppConfig LoadConfig() {
             cfg.cosmetic_hiding_enabled = (line.substr(14) != "0");
         } else if (line.starts_with("strip_tracking=")) {
             cfg.strip_tracking_params = (line.substr(15) != "0");
+        } else if (line.starts_with("seen_block_stories=")) {
+            cfg.seen_block_stories = (line.substr(19) == "1");
+        } else if (line.starts_with("seen_block_messages=")) {
+            cfg.seen_block_messages = (line.substr(20) == "1");
+        } else if (line.starts_with("seen_block_typing=")) {
+            cfg.seen_block_typing = (line.substr(18) == "1");
         } else if (line.starts_with("ui_sounds=")) {
             cfg.ui_sounds_enabled = (line.substr(10) != "0");
         } else if (line.starts_with("vertical_tabs=")) {
@@ -291,6 +297,9 @@ void SaveConfig(const AppConfig& cfg) {
         out << "ad_shield=" << (cfg.ad_shield_enabled ? "1" : "0") << "\n";
         out << "cosmetic_hide=" << (cfg.cosmetic_hiding_enabled ? "1" : "0") << "\n";
         out << "strip_tracking=" << (cfg.strip_tracking_params ? "1" : "0") << "\n";
+        out << "seen_block_stories=" << (cfg.seen_block_stories ? "1" : "0") << "\n";
+        out << "seen_block_messages=" << (cfg.seen_block_messages ? "1" : "0") << "\n";
+        out << "seen_block_typing=" << (cfg.seen_block_typing ? "1" : "0") << "\n";
         out << "ui_sounds=" << (cfg.ui_sounds_enabled ? "1" : "0") << "\n";
         out << "vertical_tabs=" << (cfg.vertical_tabs_enabled ? "1" : "0") << "\n";
         out << "sidebar_collapsed=" << (cfg.sidebar_collapsed ? "1" : "0") << "\n";

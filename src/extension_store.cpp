@@ -18,7 +18,7 @@ namespace browsebai {
 namespace {
 
 constexpr const wchar_t* kBrowserUserAgent =
-    L"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36";
+    L"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36";
 
 struct ScopedWinHttp {
     HINTERNET h = nullptr;
@@ -327,15 +327,28 @@ StoreDownloadResult DownloadExtensionFromStore(const std::string& url_or_id,
     DWORD http_status = 0, win_err = 0;
 
     if (!DownloadBinaryHttps(Utf8ToWide(parsed.download_url), crx_bytes, http_status, win_err)) {
+        bool recovered = false;
         if (http_status == 204 || http_status == 404) {
-            res.message = L"Extension not found on that store (HTTP " + std::to_wstring(http_status) +
-                          L"). Try switching between Chrome Web Store and Edge Add-ons.";
-        } else if (http_status != 0) {
-            res.message = L"Store download failed with HTTP " + std::to_wstring(http_status) + L".";
-        } else {
-            res.message = L"Store download failed (WinHTTP error " + std::to_wstring(win_err) + L").";
+            const ExtensionStoreKind alt_store = (parsed.store == ExtensionStoreKind::EdgeAddons)
+                ? ExtensionStoreKind::ChromeWebStore
+                : ExtensionStoreKind::EdgeAddons;
+            const auto alt = ParseExtensionStoreInput(parsed.extension_id, alt_store);
+            DWORD alt_http = 0, alt_err = 0;
+            if (alt.valid && DownloadBinaryHttps(Utf8ToWide(alt.download_url), crx_bytes, alt_http, alt_err)) {
+                recovered = true;
+            }
         }
-        return res;
+        if (!recovered) {
+            if (http_status == 204 || http_status == 404) {
+                res.message = L"Extension not found on that store (HTTP " + std::to_wstring(http_status) +
+                              L"). Try switching between Chrome Web Store and Edge Add-ons.";
+            } else if (http_status != 0) {
+                res.message = L"Store download failed with HTTP " + std::to_wstring(http_status) + L".";
+            } else {
+                res.message = L"Store download failed (WinHTTP error " + std::to_wstring(win_err) + L").";
+            }
+            return res;
+        }
     }
 
     const auto zip_offset = FindCrxZipPayloadOffset(crx_bytes.data(), crx_bytes.size());

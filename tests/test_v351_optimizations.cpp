@@ -320,7 +320,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.6.0\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.6.1\"") != std::string::npos);
     }
 
     // 245. v3.5.8: NormalizeShellLaunchTarget preserves web/internal URLs and converts local Windows paths to file:/// URIs
@@ -464,7 +464,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.6.0\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.6.1\"") != std::string::npos);
     }
 
     // 259. v3.6.0: NormalizeMemoryMode routes ultralight preset consistently for renderer cap
@@ -472,5 +472,103 @@ void RunV351OptimizationSuites() {
         assert(NormalizeMemoryMode("ULTRALIGHT") == "ultralight");
         assert(NormalizeMemoryMode("balanced") == "balanced");
         assert(NormalizeMemoryMode("unknown") == "balanced");
+    }
+
+    // 260. v3.6.1: ParseStoreInstallMessage authenticates nonce, store kind, and 32-char extension ID
+    {
+        const auto edge_ok = ParseStoreInstallMessage(
+            "__bb_store_install:abc123|edge|abcdefghijklmnopabcdefghijklmnop", "abc123");
+        assert(edge_ok.valid && edge_ok.store == ExtensionStoreKind::EdgeAddons);
+        assert(edge_ok.extension_id == "abcdefghijklmnopabcdefghijklmnop");
+
+        const auto ch_ok = ParseStoreInstallMessage(
+            "__bb_store_install:abc123|chrome|ABCDEFGHIJKLMNOPABCDEFGHIJKLMNOP", "abc123");
+        assert(ch_ok.valid && ch_ok.store == ExtensionStoreKind::ChromeWebStore);
+        assert(ch_ok.extension_id == "abcdefghijklmnopabcdefghijklmnop");
+    }
+
+    // 261. v3.6.1: ParseStoreInstallMessage rejects wrong nonce, unknown store, or invalid extension ID
+    {
+        assert(!ParseStoreInstallMessage("__bb_store_install:WRONG|edge|abcdefghijklmnopabcdefghijklmnop", "abc123").valid);
+        assert(!ParseStoreInstallMessage("__bb_store_install:abc123|firefox|abcdefghijklmnopabcdefghijklmnop", "abc123").valid);
+        assert(!ParseStoreInstallMessage("__bb_store_install:abc123|edge|not_an_ext_id", "abc123").valid);
+        assert(!ParseStoreInstallMessage("__bb_store_install:abc123|edge|abcdefghijklmnopabcdefghijklmnop", "").valid);
+    }
+
+    // 262. v3.6.1: ParseExtensionStoreInput parses Edge Add-ons URL & uses modern Chrome 145 prodversion
+    {
+        const auto p = ParseExtensionStoreInput(
+            "https://microsoftedge.microsoft.com/addons/detail/stay-unseen-ig-fb-seen-/abcdefghijklmnopabcdefghijklmnop",
+            ExtensionStoreKind::ChromeWebStore);
+        assert(p.valid && p.store == ExtensionStoreKind::EdgeAddons);
+        assert(p.extension_id == "abcdefghijklmnopabcdefghijklmnop");
+        assert(p.download_url.find("edge.microsoft.com/extensionwebstorebase/v1/crx") != std::string::npos);
+
+        const auto c = ParseExtensionStoreInput(
+            "https://chromewebstore.google.com/detail/stay-unseen/abcdefghijklmnopabcdefghijklmnop",
+            ExtensionStoreKind::EdgeAddons);
+        assert(c.valid && c.store == ExtensionStoreKind::ChromeWebStore);
+        assert(c.download_url.find("prodversion=145.0.0.0") != std::string::npos);
+    }
+
+    // 263. v3.6.1: IsMetaSocialHost matches IG/FB/Messenger domains & subdomains and rejects lookalikes
+    {
+        assert(IsMetaSocialHost("instagram.com"));
+        assert(IsMetaSocialHost("www.instagram.com"));
+        assert(IsMetaSocialHost("WWW.FACEBOOK.COM"));
+        assert(IsMetaSocialHost("www.messenger.com"));
+        assert(IsMetaSocialHost("edge-chat.messenger.com"));
+        assert(IsMetaSocialHost("m.fb.com"));
+        assert(!IsMetaSocialHost("fakeinstagram.com"));
+        assert(!IsMetaSocialHost("github.com"));
+        assert(!IsMetaSocialHost(""));
+    }
+
+    // 264. v3.6.1: ShouldBlockMetaSeenUrl blocks story-seen endpoints only when block_stories is on
+    {
+        assert(ShouldBlockMetaSeenUrl("https://www.instagram.com/api/v1/stories/reel/seen", "www.instagram.com", true, false, false));
+        assert(!ShouldBlockMetaSeenUrl("https://www.instagram.com/api/v1/stories/reel/seen", "www.instagram.com", false, true, true));
+        assert(!ShouldBlockMetaSeenUrl("https://www.instagram.com/api/v1/feed/timeline/", "www.instagram.com", true, true, true));
+    }
+
+    // 265. v3.6.1: ShouldBlockMetaSeenUrl blocks DM/Messenger read receipts only when block_messages is on
+    {
+        assert(ShouldBlockMetaSeenUrl("https://www.facebook.com/ajax/mercury/change_read_status.php", "www.facebook.com", false, true, false));
+        assert(ShouldBlockMetaSeenUrl("https://www.messenger.com/ajax/mercury/mark_seen.php", "www.messenger.com", false, true, false));
+        assert(!ShouldBlockMetaSeenUrl("https://www.facebook.com/ajax/mercury/change_read_status.php", "www.facebook.com", true, false, true));
+        assert(!ShouldBlockMetaSeenUrl("https://example.com/ajax/mercury/change_read_status.php", "example.com", true, true, true));
+    }
+
+    // 266. v3.6.1: ShouldBlockMetaSeenUrl blocks typing indicators only when block_typing is on
+    {
+        assert(ShouldBlockMetaSeenUrl("https://www.messenger.com/ajax/messaging/typ.php", "www.messenger.com", false, false, true));
+        assert(!ShouldBlockMetaSeenUrl("https://www.messenger.com/ajax/messaging/typ.php", "www.messenger.com", true, true, false));
+    }
+
+    // 267. v3.6.1: SerializeSnapshotJson includes seen_block_stories/messages/typing & v3.6.1
+    {
+        UiPageSnapshot s;
+        s.seen_block_stories = true;
+        s.seen_block_messages = true;
+        s.seen_block_typing = false;
+        const std::string j = SerializeSnapshotJson(s);
+        assert(j.find("\"app_version\":\"3.6.1\"") != std::string::npos);
+        assert(j.find("\"seen_block_stories\":true") != std::string::npos);
+        assert(j.find("\"seen_block_messages\":true") != std::string::npos);
+        assert(j.find("\"seen_block_typing\":false") != std::string::npos);
+    }
+
+    // 268. v3.6.1: Settings & Shield flyout render Social Seen Blocker toggles
+    {
+        UiPageSnapshot s;
+        const std::string settings_html = BuildInternalPageHtml("browsebai://settings", s);
+        assert(settings_html.find("toggle_seen_stories") != std::string::npos);
+        assert(settings_html.find("toggle_seen_messages") != std::string::npos);
+        assert(settings_html.find("toggle_seen_typing") != std::string::npos);
+
+        const std::string flyout_html = BuildToolbarFlyoutHtml("shield", s);
+        assert(flyout_html.find("Hide Story Seen") != std::string::npos);
+        assert(flyout_html.find("Hide Read Receipts") != std::string::npos);
+        assert(flyout_html.find("Hide Typing Indicator") != std::string::npos);
     }
 }

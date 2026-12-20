@@ -310,23 +310,26 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
 void TabManager::WireResourceShieldEvents(BrowserTab& tab, int tab_id) {
     auto alive = m_alive;
             // Native Network-Level Ad & Tracker Shield (WebResourceRequested)
-            ApplyAdShieldFilters(tab, m_config.ad_shield_enabled);
+            const bool any_seen_on = m_config.seen_block_stories || m_config.seen_block_messages || m_config.seen_block_typing;
+            ApplyAdShieldFilters(tab, m_config.ad_shield_enabled || (any_seen_on && IsMetaSocialHost(TabHostUtf8(tab))));
             tab.webview->add_WebResourceRequested(
                 Callback<ICoreWebView2WebResourceRequestedEventHandler>(
                     [this, alive, tab_id](ICoreWebView2*, ICoreWebView2WebResourceRequestedEventArgs* args) -> HRESULT {
                         if (!alive->load(std::memory_order_acquire) || !args || !m_env) return S_OK;
-                        if (!m_config.ad_shield_enabled) return S_OK;
+                        const bool seen_any = m_config.seen_block_stories || m_config.seen_block_messages || m_config.seen_block_typing;
+                        if (!m_config.ad_shield_enabled && !seen_any) return S_OK;
                         BrowserTab* t = FindTabById(tab_id);
                         if (!t || t->is_internal_page) return S_OK;
 
-                        if (t->shield_bypassed) return S_OK;
                         if (t->cached_page_host.empty() && !t->url.empty()) {
                             t->cached_page_host = ExtractHost(WideToUtf8(t->url));
                             t->shield_bypassed = !t->cached_page_host.empty() && m_config.shield_whitelist.contains(t->cached_page_host);
                             t->last_stripped_url.clear();
-                            if (t->shield_bypassed) return S_OK;
                         }
                         const std::string& page_host = t->cached_page_host;
+                        const bool check_meta_seen = seen_any && IsMetaSocialHost(page_host);
+                        const bool check_ad_shield = m_config.ad_shield_enabled && !t->shield_bypassed;
+                        if (!check_meta_seen && !check_ad_shield) return S_OK;
 
                         ComPtr<ICoreWebView2WebResourceRequest> req;
                         if (FAILED(args->get_Request(&req)) || !req) return S_OK;
@@ -337,6 +340,23 @@ void TabManager::WireResourceShieldEvents(BrowserTab& tab, int tab_id) {
                             wsv.starts_with(L"browsebai://") || wsv.starts_with(L"chrome-extension://")) {
                             CoTaskMemFree(uri_raw);
                             return S_OK;
+                        }
+                        if (check_meta_seen) {
+                            const std::string req_u8 = WideToUtf8(uri_raw);
+                            if (ShouldBlockMetaSeenUrl(req_u8, page_host,
+                                                       m_config.seen_block_stories,
+                                                       m_config.seen_block_messages,
+                                                       m_config.seen_block_typing)) {
+                                CoTaskMemFree(uri_raw);
+                                if (ICoreWebView2WebResourceResponse* ok_resp = GetOrCreateSeenOkResponse()) {
+                                    args->put_Response(ok_resp);
+                                }
+                                return S_OK;
+                            }
+                            if (!check_ad_shield) {
+                                CoTaskMemFree(uri_raw);
+                                return S_OK;
+                            }
                         }
                         char host_buf[256];
                         std::string req_host_fallback;
@@ -677,6 +697,21 @@ void TabManager::WireTabLifecycleEvents(BrowserTab& tab, int tab_id) {
                             return S_OK;
                         }
 
+                        // Authenticated "+ Add to BrowseBai" button from Edge Add-ons / Chrome Web Store detail pages
+                        if (!t->is_internal_page) {
+                            const auto sreq = ParseStoreInstallMessage(msg, m_previewNonce);
+                            if (sreq.valid && m_onCrxDownload) {
+                                const std::string cur_u8 = ToLowerAscii(WideToUtf8(t->url));
+                                const bool on_store = (cur_u8.find("microsoftedge.microsoft.com/addons") != std::string::npos) ||
+                                                      (cur_u8.find("chromewebstore.google.com") != std::string::npos) ||
+                                                      (cur_u8.find("chrome.google.com/webstore") != std::string::npos);
+                                if (on_store) {
+                                    m_onCrxDownload(sreq.extension_id, sreq.store);
+                                }
+                                return S_OK;
+                            }
+                        }
+
                         if (!m_onInternalAction || (!t->is_internal_page && !IsInternalPageUrlWide(t->url))) return S_OK;
                         const size_t sep = msg.find('|');
                         const std::string action = (sep == std::string::npos) ? msg : msg.substr(0, sep);
@@ -1003,6 +1038,131 @@ void TabManager::WireNavigationEvents(BrowserTab& tab, int tab_id) {
                     L"      }"
                     L"    } catch {}"
                     L"  }, true);"
+                    L"  const host = (location.hostname || '').toLowerCase();"
+                    L"  const isEdgeStore = host === 'microsoftedge.microsoft.com';"
+                    L"  const isChromeStore = host === 'chromewebstore.google.com' || host === 'chrome.google.com';"
+                    L"  if (isEdgeStore || isChromeStore) {"
+                    L"    let lastHref = '';"
+                    L"    const extractId = (p) => {"
+                    L"      const parts = String(p || '').split('/').filter(Boolean);"
+                    L"      for (let i = parts.length - 1; i >= 0; --i) {"
+                    L"        if (/^[a-p]{32}$/i.test(parts[i])) return parts[i].toLowerCase();"
+                    L"      }"
+                    L"      return '';"
+                    L"    };"
+                    L"    const syncBtn = () => {"
+                    L"      if (location.href === lastHref && document.getElementById('bb-store-install-btn')) return;"
+                    L"      lastHref = location.href;"
+                    L"      const p = (location.pathname || '').toLowerCase();"
+                    L"      const isDetail = isEdgeStore ? p.includes('/addons/detail/') : p.includes('/detail/');"
+                    L"      const extId = isDetail ? extractId(p) : '';"
+                    L"      let btn = document.getElementById('bb-store-install-btn');"
+                    L"      if (!extId) { if (btn) btn.remove(); return; }"
+                    L"      if (!document.body) return;"
+                    L"      if (!btn) {"
+                    L"        btn = document.createElement('button');"
+                    L"        btn.id = 'bb-store-install-btn';"
+                    L"        btn.type = 'button';"
+                    L"        btn.style.cssText = 'position:fixed;bottom:20px;right:20px;z-index:2147483647;display:inline-flex;align-items:center;gap:8px;padding:10px 18px;border-radius:999px;border:1px solid #38bdf8;background:#131b29;color:#f8fafc;font:600 13px Segoe UI,system-ui,sans-serif;cursor:pointer;box-shadow:0 10px 28px rgba(0,0,0,.55);transition:transform .12s,background .12s';"
+                    L"        btn.onmouseenter = () => { btn.style.background = '#1e293b'; btn.style.transform = 'translateY(-1px)'; };"
+                    L"        btn.onmouseleave = () => { btn.style.background = '#131b29'; btn.style.transform = 'none'; };"
+                    L"        btn.onclick = () => {"
+                    L"          const curId = btn.dataset.extId || '';"
+                    L"          if (!curId || !(window.chrome && window.chrome.webview)) return;"
+                    L"          btn.textContent = 'Installing to BrowseBai...';"
+                    L"          btn.style.borderColor = '#fbbf24'; btn.style.color = '#fde68a';"
+                    L"          window.chrome.webview.postMessage('__bb_store_install:' + NONCE + '|' + (isEdgeStore ? 'edge' : 'chrome') + '|' + curId);"
+                    L"        };"
+                    L"        document.body.appendChild(btn);"
+                    L"      }"
+                    L"      if (btn.dataset.extId !== extId) {"
+                    L"        btn.dataset.extId = extId;"
+                    L"        btn.textContent = '+ Add to BrowseBai';"
+                    L"        btn.style.borderColor = '#38bdf8'; btn.style.color = '#f8fafc';"
+                    L"      }"
+                    L"    };"
+                    L"    window.addEventListener('DOMContentLoaded', syncBtn, {once: true});"
+                    L"    window.addEventListener('popstate', syncBtn);"
+                    L"    setInterval(syncBtn, 700);"
+                    L"  }"
+                    L"  if (/(^|\.)(instagram\.com|facebook\.com|messenger\.com|fb\.com)$/.test(host)) {"
+                    L"    window.__bbSeenCfg = window.__bbSeenCfg || {stories:" + std::wstring(m_config.seen_block_stories ? L"true" : L"false") +
+                    L",messages:" + std::wstring(m_config.seen_block_messages ? L"true" : L"false") +
+                    L",typing:" + std::wstring(m_config.seen_block_typing ? L"true" : L"false") + L"};"
+                    L"    const toTxt = (d) => {"
+                    L"      if (!d) return '';"
+                    L"      if (typeof d === 'string') return d;"
+                    L"      if (d instanceof URLSearchParams) return d.toString();"
+                    L"      if (typeof FormData !== 'undefined' && d instanceof FormData) {"
+                    L"        let s = ''; d.forEach((v, k) => { if (typeof v === 'string') s += k + '=' + v + '&'; }); return s;"
+                    L"      }"
+                    L"      if (d instanceof ArrayBuffer) return new TextDecoder('latin1').decode(new Uint8Array(d));"
+                    L"      if (ArrayBuffer.isView(d)) return new TextDecoder('latin1').decode(new Uint8Array(d.buffer, d.byteOffset, d.byteLength));"
+                    L"      try { return JSON.stringify(d); } catch { return ''; }"
+                    L"    };"
+                    L"    const shouldDrop = (urlStr, payloadStr, isWs) => {"
+                    L"      const c = window.__bbSeenCfg;"
+                    L"      if (!c || (!c.stories && !c.messages && !c.typing)) return false;"
+                    L"      const hay = (String(urlStr || '') + ' ' + String(payloadStr || '')).toLowerCase();"
+                    L"      if (c.stories && /polarisstoriesv3seenmutation|storiesupdateseenstatemutation|directstoryseenmutation|stories\/reel\/seen|mark_story_seen|reel_seen/.test(hay)) return true;"
+                    L"      if (c.messages && /markthreadasread|useigdmarkthreadasread|igdirectitemseenmutation|xig_direct_item_seen|send_thread_seen_marker|mark_thread_seen|mark_thread_read|change_read_status|mark_seen\.php|delivery_receipts|read_receipt|"label"\s*:\s*"21"|\\"label\\"\s*:\s*\\"21\\"/.test(hay)) return true;"
+                    L"      if (c.typing && /typing_activity|typing_on|send_typing_indicator|update_typing_state|is_typing|messaging\/typ\.php|"label"\s*:\s*"3"|\\"label\\"\s*:\s*\\"3\\"/.test(hay)) return true;"
+                    L"      if (isWs && (c.messages || c.typing) && /co_presence/.test(hay)) return true;"
+                    L"      return false;"
+                    L"    };"
+                    L"    const origFetch = window.fetch;"
+                    L"    if (typeof origFetch === 'function') {"
+                    L"      window.fetch = function(input, init) {"
+                    L"        try {"
+                    L"          const u = typeof input === 'string' ? input : (input && input.url ? input.url : '');"
+                    L"          const b = init && init.body ? toTxt(init.body) : '';"
+                    L"          if (shouldDrop(u, b, false)) {"
+                    L"            return Promise.resolve(new Response('{"status":"ok","data":{}}', {status: 200, headers: {'Content-Type': 'application/json'}}));"
+                    L"          }"
+                    L"        } catch {}"
+                    L"        return origFetch.apply(this, arguments);"
+                    L"      };"
+                    L"    }"
+                    L"    const xOpen = XMLHttpRequest.prototype.open;"
+                    L"    const xSend = XMLHttpRequest.prototype.send;"
+                    L"    XMLHttpRequest.prototype.open = function(_m, u) { this.__bbUrl = u || ''; return xOpen.apply(this, arguments); };"
+                    L"    XMLHttpRequest.prototype.send = function(body) {"
+                    L"      try {"
+                    L"        if (shouldDrop(this.__bbUrl, toTxt(body), false)) {"
+                    L"          Object.defineProperty(this, 'readyState', {configurable: true, value: 4});"
+                    L"          Object.defineProperty(this, 'status', {configurable: true, value: 200});"
+                    L"          Object.defineProperty(this, 'responseText', {configurable: true, value: '{"status":"ok","data":{}}'});"
+                    L"          Object.defineProperty(this, 'response', {configurable: true, value: '{"status":"ok","data":{}}'});"
+                    L"          setTimeout(() => {"
+                    L"            try { this.dispatchEvent(new Event('readystatechange')); this.dispatchEvent(new Event('load')); this.dispatchEvent(new Event('loadend')); } catch {}"
+                    L"          }, 0);"
+                    L"          return;"
+                    L"        }"
+                    L"      } catch {}"
+                    L"      return xSend.apply(this, arguments);"
+                    L"    };"
+                    L"    if (navigator && typeof navigator.sendBeacon === 'function') {"
+                    L"      const origBeacon = navigator.sendBeacon.bind(navigator);"
+                    L"      navigator.sendBeacon = function(u, d) {"
+                    L"        try { if (shouldDrop(u, toTxt(d), false)) return true; } catch {}"
+                    L"        return origBeacon(u, d);"
+                    L"      };"
+                    L"    }"
+                    L"    if (typeof WebSocket !== 'undefined' && WebSocket.prototype && WebSocket.prototype.send) {"
+                    L"      const wsSend = WebSocket.prototype.send;"
+                    L"      WebSocket.prototype.send = function(data) {"
+                    L"        try { if (shouldDrop(this.url || '', toTxt(data), true)) return; } catch {}"
+                    L"        return wsSend.apply(this, arguments);"
+                    L"      };"
+                    L"    }"
+                    L"    if (typeof MessagePort !== 'undefined' && MessagePort.prototype && MessagePort.prototype.postMessage) {"
+                    L"      const mpPost = MessagePort.prototype.postMessage;"
+                    L"      MessagePort.prototype.postMessage = function(msg) {"
+                    L"        try { if (shouldDrop('', toTxt(msg), false)) return; } catch {}"
+                    L"        return mpPost.apply(this, arguments);"
+                    L"      };"
+                    L"    }"
+                    L"  }"
                     L"})();";
                 tab.webview->AddScriptToExecuteOnDocumentCreated(helper_script.c_str(), nullptr);
             }
@@ -1141,6 +1301,16 @@ void TabManager::WireNavigationEvents(BrowserTab& tab, int tab_id) {
                         if (!t->is_internal_page) {
                             ApplySiteDarkMode(*t);
                             ApplySiteCopyUnlock(*t);
+                            if (IsMetaSocialHost(t->cached_page_host) && t->webview) {
+                                SyncAdShieldForTab(*t);
+                                const std::wstring seen_sync =
+                                    L"(() => { window.__bbSeenCfg = {stories:" +
+                                    std::wstring(m_config.seen_block_stories ? L"true" : L"false") +
+                                    L",messages:" + std::wstring(m_config.seen_block_messages ? L"true" : L"false") +
+                                    L",typing:" + std::wstring(m_config.seen_block_typing ? L"true" : L"false") +
+                                    L"}; })();";
+                                t->webview->ExecuteScript(seen_sync.c_str(), nullptr);
+                            }
                         }
 
                         if (!t->is_internal_page && t->controller) {

@@ -458,6 +458,7 @@ bool BrowserWindow::HandleAsyncAppMessage(UINT msg, WPARAM wp, LPARAM lp, LRESUL
                                 InvalidateAllChrome();
                                 if (m_tabs) {
                                     m_tabs->NotifyActiveStorePageInstalled(installed_id, installed_name);
+                                    m_tabs->ForceReloadWebTabs();
                                     m_tabs->PushSnapshotToInternalTabs();
                                 }
                             });

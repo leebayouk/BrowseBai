@@ -38,6 +38,9 @@ UiPageSnapshot BrowserWindow::BuildSnapshot() const {
     s.ad_shield_enabled = m_config.ad_shield_enabled;
     s.cosmetic_hiding_enabled = m_config.cosmetic_hiding_enabled;
     s.strip_tracking_params = m_config.strip_tracking_params;
+    s.seen_block_stories = m_config.seen_block_stories;
+    s.seen_block_messages = m_config.seen_block_messages;
+    s.seen_block_typing = m_config.seen_block_typing;
     s.open_tabs = m_tabs ? m_tabs->Tabs().size() : 0;
     s.suspended_tabs = m_tabs ? m_tabs->SuspendedTabCount() : 0;
     s.discarded_tabs = m_tabs ? m_tabs->DiscardedTabCount() : 0;
@@ -300,6 +303,33 @@ void BrowserWindow::HandleInternalUiAction(const std::string& action, const std:
         m_config.strip_tracking_params = (value == "1" || value == "true");
         ScheduleConfigSave();
         m_bannerNotice = m_config.strip_tracking_params ? L"Automatic URL tracking parameter stripping enabled." : L"URL tracking parameter stripping disabled.";
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "toggle_seen_stories") {
+        m_config.seen_block_stories = (value == "1" || value == "true");
+        m_sounds.Play(UiSoundKind::Click);
+        ScheduleConfigSave();
+        m_tabs->SyncMetaSeenBlockerToTabs();
+        ShowToast(m_config.seen_block_stories ? L"Hide Story Seen enabled (IG & FB)." : L"Hide Story Seen disabled.");
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "toggle_seen_messages") {
+        m_config.seen_block_messages = (value == "1" || value == "true");
+        m_sounds.Play(UiSoundKind::Click);
+        ScheduleConfigSave();
+        m_tabs->SyncMetaSeenBlockerToTabs();
+        ShowToast(m_config.seen_block_messages ? L"Hide Read Receipts enabled (IG & Messenger)." : L"Hide Read Receipts disabled.");
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "toggle_seen_typing") {
+        m_config.seen_block_typing = (value == "1" || value == "true");
+        m_sounds.Play(UiSoundKind::Click);
+        ScheduleConfigSave();
+        m_tabs->SyncMetaSeenBlockerToTabs();
+        ShowToast(m_config.seen_block_typing ? L"Hide Typing Indicator enabled (IG & Messenger)." : L"Hide Typing Indicator disabled.");
         m_tabs->PushSnapshotToInternalTabs();
         return;
     }

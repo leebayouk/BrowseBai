@@ -1,5 +1,5 @@
 #pragma once
-// bb-internal-rev: 360-leebayouk
+// bb-internal-rev: 361-leebayouk
 
 #include <cstdint>
 #include <filesystem>
@@ -50,6 +50,9 @@ struct AppConfig {
     bool ad_shield_enabled = true;
     bool cosmetic_hiding_enabled = true;
     bool strip_tracking_params = true;
+    bool seen_block_stories = false;
+    bool seen_block_messages = false;
+    bool seen_block_typing = false;
     bool ui_sounds_enabled = true;
     bool vertical_tabs_enabled = false;
     bool sidebar_collapsed = false;

@@ -652,8 +652,26 @@ bool TabManager::SleepTab(int index) {
 void TabManager::SyncAdShieldForTab(BrowserTab& tab) {
     const bool whitelisted = !tab.cached_page_host.empty() && m_config.shield_whitelist.contains(tab.cached_page_host);
     tab.shield_bypassed = whitelisted;
-    const bool want = m_config.ad_shield_enabled && !tab.is_internal_page && !tab.is_native_start && !whitelisted;
+    const bool seen_any = m_config.seen_block_stories || m_config.seen_block_messages || m_config.seen_block_typing;
+    const bool meta_seen = seen_any && !tab.is_internal_page && !tab.is_native_start && IsMetaSocialHost(tab.cached_page_host);
+    const bool want = meta_seen || (m_config.ad_shield_enabled && !tab.is_internal_page && !tab.is_native_start && !whitelisted);
     ApplyAdShieldFilters(tab, want);
+}
+
+void TabManager::SyncMetaSeenBlockerToTabs() {
+    const std::wstring js =
+        L"(() => { window.__bbSeenCfg = {stories:" +
+        std::wstring(m_config.seen_block_stories ? L"true" : L"false") +
+        L",messages:" + std::wstring(m_config.seen_block_messages ? L"true" : L"false") +
+        L",typing:" + std::wstring(m_config.seen_block_typing ? L"true" : L"false") +
+        L"}; })();";
+    for (auto& tab : m_tabs) {
+        if (!tab || !tab->webview || tab->is_internal_page || tab->is_native_start) continue;
+        SyncAdShieldForTab(*tab);
+        if (IsMetaSocialHost(TabHostUtf8(*tab))) {
+            tab->webview->ExecuteScript(js.c_str(), nullptr);
+        }
+    }
 }
 
 void TabManager::HandleBrowserProcessCrash() {
@@ -666,6 +684,7 @@ void TabManager::HandleBrowserProcessCrash() {
     DestroyPooledFlyout();
     EvictStalePooledController(true);
     m_cachedBlockedResp.Reset();
+    m_cachedSeenOkResp.Reset();
     m_profilePrefsApplied = false;
     for (auto& tab : m_tabs) {
         if (!tab) continue;
