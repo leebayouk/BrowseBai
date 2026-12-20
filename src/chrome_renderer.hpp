@@ -328,6 +328,12 @@ private:
     int m_lastQlGridCols = 4;
     int m_cachedStartDateKey = -1;
     std::wstring m_cachedStartDateW;
+    bool m_cachedShieldFullEnabled = true;
+    int m_cachedShieldFullCount = -1;
+    std::wstring m_cachedShieldFullW;
+    bool m_cachedShieldCompactEnabled = true;
+    int m_cachedShieldCompactCount = -1;
+    std::wstring m_cachedShieldCompactW;
     struct TextLayoutKey {
         std::wstring text;
         int wb = 0;

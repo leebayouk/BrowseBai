@@ -223,6 +223,7 @@ void ChromeRenderer::ReleaseOffscreenStrips() {
 void ChromeRenderer::TrimCaches() {
     m_textLayoutCache.clear();
     m_cachedUrlLayoutPtr = nullptr;
+    if (m_qlIconCache.size() > 64) m_qlIconCache.clear();
 }
 
 void ChromeRenderer::ReleaseResources() {
@@ -561,7 +562,10 @@ ID2D1Bitmap* ChromeRenderer::GetOrUploadExtIcon(const PinnedExtBadge& badge) {
 }
 
 ID2D1Bitmap* ChromeRenderer::GetOrUploadQuickLinkIcon(const QuickLinkIconBadge& badge) {
-    if (!m_rt || badge.icon_w == 0 || badge.icon_h == 0 || badge.icon_bgra.empty()) return nullptr;
+    if (!m_rt || badge.host.empty() || badge.icon_w == 0 || badge.icon_h == 0 || badge.icon_bgra.empty()) return nullptr;
+    if (m_qlIconCache.size() >= 64 && !m_qlIconCache.contains(badge.host)) {
+        m_qlIconCache.clear();
+    }
     auto& entry = m_qlIconCache[badge.host];
     if (entry.bitmap && entry.generation == badge.icon_gen) {
         return entry.bitmap.Get();

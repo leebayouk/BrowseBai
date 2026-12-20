@@ -1152,7 +1152,7 @@ void BrowserWindow::UpdateAutoRefreshTimer() {
 }
 
 void BrowserWindow::CreateChildControls() {
-    m_editBgBrush.Reset(CreateSolidBrush(RGB(34, 48, 71)));
+    m_editBgBrush.Reset(CreateSolidBrush(RGB(24, 34, 51)));
     m_filterBgBrush.Reset(CreateSolidBrush(RGB(30, 41, 59)));
     m_hoverBgBrush.Reset(CreateSolidBrush(RGB(20, 26, 36)));
     RecreateEditFonts();

@@ -902,4 +902,35 @@ StartBottomDockLayout ComputeStartBottomDockLayout(float start_w, float start_h,
     return out;
 }
 
+
+StartPageGridLayout ComputeStartPageGridLayout(float vp_w, float area_h, int ql_count,
+                                               bool show_add, float scale, int requested_cols) {
+    StartPageGridLayout g;
+    const float s = std::clamp(scale, 1.0f, 3.0f);
+    const float w = std::max<float>(320.0f, vp_w);
+    const float h = std::max<float>(240.0f, area_h);
+    g.cols = NormalizeStartGridCols(requested_cols);
+    g.max_cw = std::min<float>((g.cols == 5 ? 800.0f : 660.0f) * s, w - 48.0f * s);
+    g.cx_mid = w * 0.5f;
+    g.left_x = g.cx_mid - g.max_cw * 0.5f;
+    g.gap = 10.0f * s;
+    g.card_w = (g.max_cw - g.gap * static_cast<float>(g.cols - 1)) / static_cast<float>(g.cols);
+    g.card_h = 42.0f * s;
+    g.sb_w = std::min<float>(540.0f * s, g.max_cw);
+    g.sb_x = g.cx_mid - g.sb_w * 0.5f;
+    g.sb_h = 44.0f * s;
+
+    const int clamped_ql = std::clamp(ql_count, 0, kMaxStartQuickLinks);
+    const int slots = std::max<int>(1, clamped_ql + (show_add ? 1 : 0));
+    const int rows = (slots + g.cols - 1) / g.cols;
+    const float grid_h = static_cast<float>(rows) * g.card_h +
+                         static_cast<float>(std::max<int>(0, rows - 1)) * g.gap;
+    const float total_content_h = 134.0f * s + grid_h;
+    g.base_y = std::max<float>(24.0f * s, (h - total_content_h - 68.0f * s) * 0.44f);
+    g.sb_y = g.base_y + 66.0f * s;
+    g.grid_y = g.sb_y + 68.0f * s;
+    g.grid_bottom_y = g.grid_y + grid_h;
+    return g;
+}
+
 } // namespace browsebai

@@ -457,8 +457,11 @@ void TabManager::CloseTabGroup(const std::wstring& group_name) {
 
 
 bool TabManager::IsTabProtectedFromSleep(const BrowserTab* tab) const {
-    if (!tab || tab->is_internal_page || tab->is_native_start) return false;
-    const std::string host = !tab->cached_page_host.empty() ? tab->cached_page_host : ExtractHost(WideToUtf8(tab->url));
+    if (m_config.never_sleep_sites.empty() || !tab || tab->is_internal_page || tab->is_native_start) return false;
+    if (!tab->cached_page_host.empty()) {
+        return IsHostProtectedFromSleep(tab->cached_page_host, m_config.never_sleep_sites);
+    }
+    const std::string host = ExtractHost(WideToUtf8(tab->url));
     return IsHostProtectedFromSleep(host, m_config.never_sleep_sites);
 }
 

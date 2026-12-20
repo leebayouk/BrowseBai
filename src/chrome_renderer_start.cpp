@@ -21,20 +21,13 @@ int ChromeRenderer::QuickLinkDropIndexForPoint(const ChromeRenderState& state, f
     const int left_w_px = lay.left_rail_w;
     const float area_h = std::max<float>(240.0f, static_cast<float>(state.height - top_y - bot_h));
     const float vp_w = std::max<float>(320.0f, static_cast<float>(state.width - left_w_px));
-    const int cols = NormalizeStartGridCols(state.start_grid_cols);
-    const float max_cw = std::min<float>((cols == 5 ? 800.0f : 660.0f) * s, vp_w - 48.0f * s);
-    const float cx_mid = static_cast<float>(left_w_px) + vp_w * 0.5f;
-    const float left_x = cx_mid - max_cw * 0.5f;
     const bool show_add = (ql_n < kMaxStartQuickLinks);
-    const float content_h = ComputeStartPageContentHeight(ql_n, show_add, s, cols);
-    const float base_y = static_cast<float>(top_y) + std::max<float>(28.0f * s, (area_h - content_h - 68.0f * s) * 0.42f);
-    const float grid_y = base_y + 134.0f * s;
-    const float gap = 10.0f * s;
-    const float card_w = (max_cw - gap * static_cast<float>(cols - 1)) / static_cast<float>(cols);
-    const float card_h = 42.0f * s;
-    const float probe_x = (state.is_dragging_ql && state.drag_ql_x >= 0.0f) ? (state.drag_ql_x + card_w * 0.5f) : px;
-    const float probe_y = (state.is_dragging_ql && state.drag_ql_y >= 0.0f) ? (state.drag_ql_y + card_h * 0.5f) : py;
-    return ComputeQuickLinkDropIndex(probe_x, probe_y, left_x, grid_y, card_w, card_h, gap, cols, ql_n);
+    const auto sg = ComputeStartPageGridLayout(vp_w, area_h, ql_n, show_add, s, state.start_grid_cols);
+    const float left_x = static_cast<float>(left_w_px) + sg.left_x;
+    const float grid_y = static_cast<float>(top_y) + sg.grid_y;
+    const float probe_x = (state.is_dragging_ql && state.drag_ql_x >= 0.0f) ? (state.drag_ql_x + sg.card_w * 0.5f) : px;
+    const float probe_y = (state.is_dragging_ql && state.drag_ql_y >= 0.0f) ? (state.drag_ql_y + sg.card_h * 0.5f) : py;
+    return ComputeQuickLinkDropIndex(probe_x, probe_y, left_x, grid_y, sg.card_w, sg.card_h, sg.gap, sg.cols, ql_n);
 }
 
 ID2D1Bitmap* ChromeRenderer::GetOrLoadBrandLogo() {
@@ -164,13 +157,12 @@ void ChromeRenderer::DrawStartPage(const ChromeRenderState& state, int left_w, i
         }
     }
 
-    const int cols_draw = NormalizeStartGridCols(state.start_grid_cols);
-    const float cx_mid = swf * 0.5f;
     const int ql_n_draw = state.quick_links ? std::min<int>(kMaxStartQuickLinks, static_cast<int>(state.quick_links->size())) : 0;
     const bool show_add = (ql_n_draw < kMaxStartQuickLinks);
-    const float content_h = ComputeStartPageContentHeight(ql_n_draw, show_add, s, cols_draw);
-    const float base_y = std::max<float>(28.0f * s, (shf - content_h - 68.0f * s) * 0.42f);
-    const float sb_y = base_y + 66.0f * s;
+    const auto sg = ComputeStartPageGridLayout(swf, shf, ql_n_draw, show_add, s, state.start_grid_cols);
+    const float cx_mid = sg.cx_mid;
+    const float base_y = sg.base_y;
+    const float sb_y = sg.sb_y;
 
     // Subtle ambient radial glow behind centered brand & search pill
     if (!m_brStartGlow && m_rt) {
@@ -245,14 +237,7 @@ void ChromeRenderer::DrawStartPage(const ChromeRenderState& state, int left_w, i
 
     // Outer rounded container behind bottom dock (Recent Tabs + Downloads)
     {
-        const float grid_y_local = sb_y + 68.0f * s;
-        const float gap = 10.0f * s;
-        const float card_h = 42.0f * s;
-        const int total_slots = std::max<int>(1, ql_n_draw + (show_add ? 1 : 0));
-        const int total_rows = (total_slots + cols_draw - 1) / cols_draw;
-        const float local_grid_bot = grid_y_local + static_cast<float>(total_rows) * card_h +
-                                     static_cast<float>(std::max<int>(0, total_rows - 1)) * gap;
-        const auto dock = ComputeStartBottomDockLayout(swf, shf, local_grid_bot, s);
+        const auto dock = ComputeStartBottomDockLayout(swf, shf, sg.grid_bottom_y, s);
         if (dock.show_dock && m_brDynamic) {
             const D2D1_ROUNDED_RECT dr = D2D1::RoundedRect(
                 D2D1::RectF(dock.dock_outer.left, dock.dock_outer.top, dock.dock_outer.right, dock.dock_outer.bottom),
@@ -458,8 +443,12 @@ void ChromeRenderer::DrawStartPage(const ChromeRenderState& state, int left_w, i
             m_rt->DrawLine({sx - 3.5f * s, sy + 1.6f * s}, {sx - 4.2f * s, sy - 2.6f * s}, sfg, 1.3f * s, st);
             m_rt->DrawLine({sx - 4.2f * s, sy - 2.6f * s}, {sx, sy - 4.8f * s}, sfg, 1.3f * s, st);
             if (m_subFormat) {
-                const std::wstring slbl = Utf8ToWide(FormatShieldPillLabel(state.shield_enabled, state.blocked_count, true));
-                m_rt->DrawTextW(slbl.c_str(), static_cast<UINT32>(slbl.size()), m_subFormat.Get(),
+                if (m_cachedShieldCompactCount != state.blocked_count || m_cachedShieldCompactEnabled != state.shield_enabled) {
+                    m_cachedShieldCompactEnabled = state.shield_enabled;
+                    m_cachedShieldCompactCount = state.blocked_count;
+                    m_cachedShieldCompactW = Utf8ToWide(FormatShieldPillLabel(state.shield_enabled, state.blocked_count, true));
+                }
+                m_rt->DrawTextW(m_cachedShieldCompactW.c_str(), static_cast<UINT32>(m_cachedShieldCompactW.size()), m_subFormat.Get(),
                                 D2D1::RectF(sx + 8.0f * s, local.top, local.right - 8.0f * s, local.bottom),
                                 hovered ? m_brText.Get() : m_brMuted.Get());
             }

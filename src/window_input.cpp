@@ -1069,7 +1069,7 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                 SetBkColor(hdc, RGB(30, 41, 59));
                 return reinterpret_cast<LRESULT>(m_filterBgBrush.Get());
             }
-            SetBkColor(hdc, RGB(34, 48, 71));
+            SetBkColor(hdc, RGB(24, 34, 51));
             return reinterpret_cast<LRESULT>(m_editBgBrush.Get());
         }
 

@@ -251,31 +251,76 @@ bool IsDirectoryWritable(const std::filesystem::path& dir) {
     return true;
 }
 
-bool ValidateExeFile(const std::filesystem::path& exe_path) {
-    std::error_code ec;
-    const auto sz = std::filesystem::file_size(exe_path, ec);
-    if (ec || sz < 65536) return false;
-    std::ifstream in(exe_path, std::ios::binary);
-    if (!in.is_open()) return false;
+HANDLE OpenFileSharedWithRetry(const std::filesystem::path& path, DWORD& last_err_out, int max_attempts = 5) {
+    last_err_out = 0;
+    for (int attempt = 0; attempt < max_attempts; ++attempt) {
+        HANDLE h = CreateFileW(path.c_str(), GENERIC_READ,
+                               FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                               nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (h != INVALID_HANDLE_VALUE) return h;
+        last_err_out = GetLastError();
+        if (last_err_out != ERROR_SHARING_VIOLATION && last_err_out != ERROR_LOCK_VIOLATION &&
+            last_err_out != ERROR_ACCESS_DENIED) {
+            break;
+        }
+        Sleep(60u * static_cast<DWORD>(attempt + 1));
+    }
+    return INVALID_HANDLE_VALUE;
+}
+
+bool CopyFileWithRetry(const std::filesystem::path& src, const std::filesystem::path& dst, DWORD& last_err_out) {
+    last_err_out = 0;
+    for (int attempt = 0; attempt < 5; ++attempt) {
+        if (CopyFileW(src.c_str(), dst.c_str(), FALSE)) return true;
+        last_err_out = GetLastError();
+        if (last_err_out != ERROR_SHARING_VIOLATION && last_err_out != ERROR_LOCK_VIOLATION &&
+            last_err_out != ERROR_ACCESS_DENIED) {
+            break;
+        }
+        Sleep(70u * static_cast<DWORD>(attempt + 1));
+    }
+    return false;
+}
+
+bool ValidateExeFile(const std::filesystem::path& exe_path, DWORD* win_err_out = nullptr) {
+    DWORD err = 0;
+    HANDLE h = OpenFileSharedWithRetry(exe_path, err);
+    if (h == INVALID_HANDLE_VALUE) {
+        if (win_err_out) *win_err_out = err ? err : ERROR_OPEN_FAILED;
+        return false;
+    }
+    LARGE_INTEGER fsz{};
     uint8_t hdr[64]{};
-    in.read(reinterpret_cast<char*>(hdr), sizeof(hdr));
-    return in.gcount() == static_cast<std::streamsize>(sizeof(hdr)) && IsValidPeHeader(hdr, sizeof(hdr));
+    DWORD got = 0;
+    const bool ok = GetFileSizeEx(h, &fsz) && fsz.QuadPart >= 65536 &&
+                    ReadFile(h, hdr, static_cast<DWORD>(sizeof(hdr)), &got, nullptr) &&
+                    got == sizeof(hdr) && IsValidPeHeader(hdr, sizeof(hdr));
+    if (!ok && win_err_out) *win_err_out = ERROR_INVALID_DATA;
+    CloseHandle(h);
+    return ok;
 }
 
 std::string ReadExeFileVersionUtf8(const std::filesystem::path& exe_path) {
-    DWORD handle = 0;
-    const DWORD sz = GetFileVersionInfoSizeW(exe_path.c_str(), &handle);
-    if (sz == 0 || sz > 262144u) return {};
-    std::vector<uint8_t> buf(sz);
-    if (!GetFileVersionInfoW(exe_path.c_str(), 0, sz, buf.data())) return {};
-    VS_FIXEDFILEINFO* ffi = nullptr;
-    UINT len = 0;
-    if (!VerQueryValueW(buf.data(), L"\\", reinterpret_cast<void**>(&ffi), &len) || !ffi || len < sizeof(VS_FIXEDFILEINFO)) {
-        return {};
+    DWORD err = 0;
+    HANDLE h = OpenFileSharedWithRetry(exe_path, err);
+    if (h == INVALID_HANDLE_VALUE) return {};
+    LARGE_INTEGER fsz{};
+    std::string out;
+    if (GetFileSizeEx(h, &fsz) && fsz.QuadPart >= 65536 && fsz.QuadPart <= 64LL * 1024LL * 1024LL) {
+        std::vector<uint8_t> bytes(static_cast<size_t>(fsz.QuadPart));
+        size_t total = 0;
+        while (total < bytes.size()) {
+            const DWORD chunk = static_cast<DWORD>(std::min<size_t>(bytes.size() - total, 1024u * 1024u));
+            DWORD got = 0;
+            if (!ReadFile(h, bytes.data() + total, chunk, &got, nullptr) || got == 0) break;
+            total += got;
+        }
+        if (total == bytes.size()) {
+            out = ExtractPeFileVersionFromBytes(bytes.data(), bytes.size());
+        }
     }
-    return std::to_string(HIWORD(ffi->dwFileVersionMS)) + "." +
-           std::to_string(LOWORD(ffi->dwFileVersionMS)) + "." +
-           std::to_string(HIWORD(ffi->dwFileVersionLS));
+    CloseHandle(h);
+    return out;
 }
 
 bool RunHiddenProcessAndWait(std::wstring cmd, DWORD timeout_ms, DWORD& exit_code_out) {
@@ -372,12 +417,14 @@ std::wstring ConsumeLastUpdateErrorLog() {
 
 bool ComputeFileSha256Hex(const std::filesystem::path& file_path, std::string& hex_out) {
     hex_out.clear();
-    std::ifstream in(file_path, std::ios::binary);
-    if (!in.is_open()) return false;
+    DWORD open_err = 0;
+    HANDLE hFile = OpenFileSharedWithRetry(file_path, open_err);
+    if (hFile == INVALID_HANDLE_VALUE) return false;
 
     BCRYPT_ALG_HANDLE hAlg = nullptr;
     BCRYPT_HASH_HANDLE hHash = nullptr;
     if (!BCRYPT_SUCCESS(BCryptOpenAlgorithmProvider(&hAlg, BCRYPT_SHA256_ALGORITHM, nullptr, 0))) {
+        CloseHandle(hFile);
         return false;
     }
 
@@ -392,15 +439,17 @@ bool ComputeFileSha256Hex(const std::filesystem::path& file_path, std::string& h
     if (BCRYPT_SUCCESS(BCryptCreateHash(hAlg, &hHash, hash_obj.data(), hash_obj_size, nullptr, 0, 0))) {
         std::vector<char> buf(65536);
         bool stream_ok = true;
-        while (in.good()) {
-            in.read(buf.data(), static_cast<std::streamsize>(buf.size()));
-            const auto got = in.gcount();
-            if (got > 0) {
-                if (!BCRYPT_SUCCESS(BCryptHashData(hHash, reinterpret_cast<PUCHAR>(buf.data()),
-                                                   static_cast<ULONG>(got), 0))) {
-                    stream_ok = false;
-                    break;
-                }
+        for (;;) {
+            DWORD got = 0;
+            if (!ReadFile(hFile, buf.data(), static_cast<DWORD>(buf.size()), &got, nullptr)) {
+                stream_ok = false;
+                break;
+            }
+            if (got == 0) break;
+            if (!BCRYPT_SUCCESS(BCryptHashData(hHash, reinterpret_cast<PUCHAR>(buf.data()),
+                                               static_cast<ULONG>(got), 0))) {
+                stream_ok = false;
+                break;
             }
         }
         if (stream_ok && BCRYPT_SUCCESS(BCryptFinishHash(hHash, hash_val.data(), hash_len, 0))) {
@@ -416,6 +465,7 @@ bool ComputeFileSha256Hex(const std::filesystem::path& file_path, std::string& h
     }
 
     BCryptCloseAlgorithmProvider(hAlg, 0);
+    CloseHandle(hFile);
     return ok;
 }
 
@@ -621,23 +671,30 @@ bool DownloadAndApplyUpdate(const UpdateCheckResult& info,
     const bool dir_writable = IsDirectoryWritable(exe_dir);
     bool need_deferred_script = !dir_writable;
 
-    // Primary path: Pure C++ in-process atomic rename-and-replace (skips unchanged DLLs!)
+    std::string payload_exe_sha256;
+    ComputeFileSha256Hex(payload_dir / L"BrowseBai.exe", payload_exe_sha256);
+
+    // Primary path: Pure C++ in-process atomic rename-and-replace (skips unchanged DLLs, verifies by SHA-256!)
     if (dir_writable) {
         const std::wstring pid_suffix = L"." + std::to_wstring(GetCurrentProcessId()) + L".old";
         std::vector<std::pair<std::filesystem::path, std::filesystem::path>> moved_backups;
         bool swap_ok = true;
         DWORD last_err = 0;
+        std::wstring fail_stage = L"replacing files";
 
-        for (const auto& entry : std::filesystem::directory_iterator(payload_dir, ec)) {
+        std::error_code iter_ec;
+        for (const auto& entry : std::filesystem::directory_iterator(payload_dir, iter_ec)) {
             if (!entry.is_regular_file()) continue;
             const auto src_file = entry.path();
             const auto dst_file = exe_dir / src_file.filename();
 
             // Skip unchanged files (e.g. WebView2Loader.dll) so locked identical DLLs never fail updates
-            if (std::filesystem::exists(dst_file, ec) && !ec) {
-                const auto src_sz = std::filesystem::file_size(src_file, ec);
-                const auto dst_sz = std::filesystem::file_size(dst_file, ec);
-                if (!ec && src_sz == dst_sz) {
+            std::error_code f_ec;
+            if (std::filesystem::exists(dst_file, f_ec) && !f_ec) {
+                std::error_code sz_ec1, sz_ec2;
+                const auto src_sz = std::filesystem::file_size(src_file, sz_ec1);
+                const auto dst_sz = std::filesystem::file_size(dst_file, sz_ec2);
+                if (!sz_ec1 && !sz_ec2 && src_sz == dst_sz) {
                     std::string src_hash, dst_hash;
                     if (ComputeFileSha256Hex(src_file, src_hash) &&
                         ComputeFileSha256Hex(dst_file, dst_hash) &&
@@ -647,38 +704,48 @@ bool DownloadAndApplyUpdate(const UpdateCheckResult& info,
                 }
             }
 
-            if (std::filesystem::exists(dst_file, ec)) {
+            std::error_code ex_ec;
+            if (std::filesystem::exists(dst_file, ex_ec) && !ex_ec) {
                 const auto backup_file = std::filesystem::path(dst_file.wstring() + pid_suffix);
-                std::filesystem::remove(backup_file, ec);
+                std::error_code rm_ec;
+                std::filesystem::remove(backup_file, rm_ec);
                 if (!MoveFileExW(dst_file.c_str(), backup_file.c_str(),
                                  MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
                     last_err = GetLastError();
+                    fail_stage = L"moving " + dst_file.filename().wstring();
                     swap_ok = false;
                     break;
                 }
                 moved_backups.push_back({backup_file, dst_file});
             }
 
-            if (!CopyFileW(src_file.c_str(), dst_file.c_str(), FALSE)) {
-                last_err = GetLastError();
+            if (!CopyFileWithRetry(src_file, dst_file, last_err)) {
+                fail_stage = L"copying " + dst_file.filename().wstring();
                 swap_ok = false;
                 break;
             }
 
-            const auto src_sz = std::filesystem::file_size(src_file, ec);
-            const auto dst_sz = std::filesystem::file_size(dst_file, ec);
-            if (ec || src_sz != dst_sz) {
+            std::error_code v_ec1, v_ec2;
+            const auto src_sz = std::filesystem::file_size(src_file, v_ec1);
+            const auto dst_sz = std::filesystem::file_size(dst_file, v_ec2);
+            if (v_ec1 || v_ec2 || src_sz != dst_sz) {
                 last_err = ERROR_WRITE_FAULT;
+                fail_stage = L"sizing " + dst_file.filename().wstring();
                 swap_ok = false;
                 break;
             }
         }
 
         if (swap_ok) {
-            const std::string installed_ver = ReadExeFileVersionUtf8(target_exe_path);
-            if (!ValidateExeFile(target_exe_path) ||
-                (!installed_ver.empty() && !DoesExeVersionSatisfyTag(installed_ver, info.latest_tag))) {
-                last_err = ERROR_INVALID_DATA;
+            DWORD val_err = 0;
+            std::string installed_sha256;
+            const bool pe_ok = ValidateExeFile(target_exe_path, &val_err);
+            const bool hash_ok = payload_exe_sha256.empty() ||
+                                 (ComputeFileSha256Hex(target_exe_path, installed_sha256) &&
+                                  installed_sha256 == payload_exe_sha256);
+            if (!pe_ok || !hash_ok) {
+                last_err = val_err ? val_err : ERROR_INVALID_DATA;
+                fail_stage = L"verifying BrowseBai.exe";
                 swap_ok = false;
             }
         }
@@ -698,12 +765,14 @@ bool DownloadAndApplyUpdate(const UpdateCheckResult& info,
             MoveFileExW(it->first.c_str(), it->second.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
         }
 
-        if (last_err == ERROR_ACCESS_DENIED || last_err == ERROR_SHARING_VIOLATION || last_err == ERROR_LOCK_VIOLATION) {
+        if (last_err == ERROR_ACCESS_DENIED || last_err == ERROR_SHARING_VIOLATION ||
+            last_err == ERROR_LOCK_VIOLATION || last_err == ERROR_USER_MAPPED_FILE) {
             need_deferred_script = true;
         } else {
             std::filesystem::remove_all(extract_dir, ec);
             std::filesystem::remove(zip_path, ec);
-            status_out = L"Could not replace BrowseBai files (Win32 error " + std::to_wstring(last_err) + L").";
+            status_out = L"Could not update BrowseBai while " + fail_stage +
+                         L" (Win32 error " + std::to_wstring(last_err) + L").";
             report(0, 0, 0, status_out, true, false, false);
             return false;
         }

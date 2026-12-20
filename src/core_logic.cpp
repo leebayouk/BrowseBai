@@ -1010,6 +1010,64 @@ bool DoesExeVersionSatisfyTag(std::string_view exe_file_ver, std::string_view ta
     return !(*tgt_v > *exe_v);
 }
 
+std::string ExtractPeFileVersionFromBytes(const uint8_t* data, size_t size) {
+    if (!IsValidPeHeader(data, size)) return {};
+    auto rd16 = [&](size_t off) -> uint16_t {
+        return static_cast<uint16_t>(data[off]) | (static_cast<uint16_t>(data[off + 1]) << 8);
+    };
+    auto rd32 = [&](size_t off) -> uint32_t {
+        return static_cast<uint32_t>(data[off]) |
+               (static_cast<uint32_t>(data[off + 1]) << 8) |
+               (static_cast<uint32_t>(data[off + 2]) << 16) |
+               (static_cast<uint32_t>(data[off + 3]) << 24);
+    };
+
+    const uint32_t pe_off = rd32(0x3C);
+    if (pe_off < 0x40 || static_cast<size_t>(pe_off) + 24u > size) return {};
+    if (data[pe_off] != 'P' || data[pe_off + 1] != 'E' || data[pe_off + 2] != 0 || data[pe_off + 3] != 0) {
+        return {};
+    }
+    const uint16_t num_sections = rd16(pe_off + 6);
+    const uint16_t opt_hdr_size = rd16(pe_off + 20);
+    const size_t sec_table = static_cast<size_t>(pe_off) + 24u + static_cast<size_t>(opt_hdr_size);
+
+    auto scan_range = [&](size_t start, size_t end) -> std::string {
+        if (end > size || start + 52u > end) return {};
+        for (size_t i = start; i + 52u <= end; i += 2) {
+            if (data[i] == 0xBD && data[i + 1] == 0x04 && data[i + 2] == 0xEF && data[i + 3] == 0xFE) {
+                const uint32_t struc_ver = rd32(i + 4);
+                const uint32_t file_ms = rd32(i + 8);
+                const uint32_t file_ls = rd32(i + 12);
+                const uint32_t file_os = rd32(i + 32);
+                if (struc_ver == 0x00010000u && (file_os == 0x00040004u || file_os == 0x00000004u || file_os == 0x00040000u)) {
+                    const uint32_t maj = (file_ms >> 16) & 0xFFFFu;
+                    const uint32_t min = file_ms & 0xFFFFu;
+                    const uint32_t pat = (file_ls >> 16) & 0xFFFFu;
+                    return std::to_string(maj) + "." + std::to_string(min) + "." + std::to_string(pat);
+                }
+            }
+        }
+        return {};
+    };
+
+    if (sec_table + static_cast<size_t>(num_sections) * 40u <= size) {
+        for (uint16_t s = 0; s < num_sections; ++s) {
+            const size_t sh = sec_table + static_cast<size_t>(s) * 40u;
+            if (data[sh] == '.' && data[sh + 1] == 'r' && data[sh + 2] == 's' &&
+                data[sh + 3] == 'r' && data[sh + 4] == 'c') {
+                const size_t raw_size = rd32(sh + 16);
+                const size_t raw_ptr = rd32(sh + 20);
+                if (raw_ptr < size && raw_size >= 52u) {
+                    const size_t end = std::min<size_t>(size, raw_ptr + raw_size);
+                    std::string v = scan_range(raw_ptr, end);
+                    if (!v.empty()) return v;
+                }
+            }
+        }
+    }
+    return {};
+}
+
  // namespace
 
 std::string SanitizeCacheFilename(std::string_view host) {

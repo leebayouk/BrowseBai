@@ -1247,9 +1247,9 @@ int main() {
     // 104. v2.5.0: Version string bumped to 2.5.0 in UiPageSnapshot & Settings page
     {
         UiPageSnapshot s250;
-        assert(s250.app_version == "3.4.0");
+        assert(s250.app_version == "3.4.1");
         const std::string j250 = SerializeSnapshotJson(s250);
-        assert(j250.find("\"app_version\":\"3.4.0\"") != std::string::npos);
+        assert(j250.find("\"app_version\":\"3.4.1\"") != std::string::npos);
     }
 
     // 106. v2.5.0: All 6 toolbar flyouts still emit clean escJsAttr & render()
@@ -2284,6 +2284,66 @@ int main() {
         assert(!d.show_dock);
     }
 
-    std::cout << "All BrowseBai v3.4.0 pure-logic tests passed (200 suites).\n";
+    
+    // 205. v3.4.1: ExtractPeFileVersionFromBytes parses VS_FIXEDFILEINFO from raw PE .rsrc bytes without LoadLibraryEx
+    {
+        std::vector<uint8_t> pe(512, 0);
+        pe[0] = 'M'; pe[1] = 'Z';
+        pe[0x3C] = 0x80;
+        pe[0x80] = 'P'; pe[0x81] = 'E';
+        pe[0x86] = 1;
+        pe[0x94] = 0x10;
+        const size_t sh = 0xA8;
+        pe[sh] = '.'; pe[sh + 1] = 'r'; pe[sh + 2] = 's'; pe[sh + 3] = 'r'; pe[sh + 4] = 'c';
+        pe[sh + 16] = 128;
+        pe[sh + 20] = 0x00; pe[sh + 21] = 0x01;
+        const size_t vi = 0x110;
+        auto wr32 = [&](size_t off, uint32_t v) {
+            pe[off] = static_cast<uint8_t>(v & 0xFFu);
+            pe[off + 1] = static_cast<uint8_t>((v >> 8) & 0xFFu);
+            pe[off + 2] = static_cast<uint8_t>((v >> 16) & 0xFFu);
+            pe[off + 3] = static_cast<uint8_t>((v >> 24) & 0xFFu);
+        };
+        wr32(vi + 0, 0xFEEF04BDu);
+        wr32(vi + 4, 0x00010000u);
+        wr32(vi + 8, (3u << 16) | 4u);
+        wr32(vi + 12, (1u << 16) | 0u);
+        wr32(vi + 32, 0x00040004u);
+        assert(ExtractPeFileVersionFromBytes(pe.data(), pe.size()) == "3.4.1");
+        assert(DoesExeVersionSatisfyTag(ExtractPeFileVersionFromBytes(pe.data(), pe.size()), "v3.4.1"));
+        assert(!DoesExeVersionSatisfyTag(ExtractPeFileVersionFromBytes(pe.data(), pe.size()), "v3.4.2"));
+    }
+
+    // 206. v3.4.1: ExtractPeFileVersionFromBytes safely rejects invalid/truncated/non-PE payloads
+    {
+        const uint8_t junk[64]{'N', 'O', 'P', 'E'};
+        assert(ExtractPeFileVersionFromBytes(nullptr, 0).empty());
+        assert(ExtractPeFileVersionFromBytes(junk, sizeof(junk)).empty());
+        std::vector<uint8_t> mz_only(128, 0);
+        mz_only[0] = 'M'; mz_only[1] = 'Z';
+        assert(ExtractPeFileVersionFromBytes(mz_only.data(), mz_only.size()).empty());
+    }
+
+    // 207. v3.4.1: ComputeStartPageGridLayout computes consistent compact 42px pill metrics & centering
+    {
+        const auto g4 = ComputeStartPageGridLayout(1280.0f, 760.0f, 6, true, 1.0f, 4);
+        assert(g4.cols == 4 && g4.card_h == 42.0f && g4.gap == 10.0f);
+        assert(g4.sb_y == g4.base_y + 66.0f && g4.grid_y == g4.sb_y + 68.0f);
+        assert(g4.grid_bottom_y > g4.grid_y);
+        assert(std::abs((g4.left_x + g4.max_cw * 0.5f) - g4.cx_mid) < 0.01f);
+
+        const auto g5 = ComputeStartPageGridLayout(1440.0f, 800.0f, 9, true, 1.0f, 5);
+        assert(g5.cols == 5 && g5.max_cw == 800.0f);
+        assert(g5.grid_bottom_y - g5.grid_y < (42.0f * 3.0f));
+    }
+
+    // 208. v3.4.1: ComputeStartPageGridLayout stays safely inside narrow viewports and scales with DPI
+    {
+        const auto gn = ComputeStartPageGridLayout(420.0f, 480.0f, 4, true, 1.25f, 4);
+        assert(gn.left_x >= 0.0f && gn.sb_x >= 0.0f && gn.card_w > 0.0f);
+        assert(gn.card_h == 42.0f * 1.25f);
+    }
+
+    std::cout << "All BrowseBai v3.4.1 pure-logic tests passed (204 suites).\n";
     return 0;
 }

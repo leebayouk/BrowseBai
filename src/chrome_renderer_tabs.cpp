@@ -135,18 +135,15 @@ bool ChromeRenderer::StepTabAnimations(const ChromeRenderState& state, float dt_
         const int left_w_px = lay.left_rail_w;
         const float area_h = std::max<float>(240.0f, static_cast<float>(state.height - top_y - bot_h));
         const float vp_w = std::max<float>(320.0f, static_cast<float>(state.width - left_w_px));
-        const int cols = NormalizeStartGridCols(state.start_grid_cols);
-        const float max_cw = std::min<float>((cols == 5 ? 800.0f : 660.0f) * s, vp_w - 48.0f * s);
-        const float cx_mid = static_cast<float>(left_w_px) + vp_w * 0.5f;
-        const float left_x = cx_mid - max_cw * 0.5f;
         const int ql_n = std::min<int>(kMaxStartQuickLinks, static_cast<int>(state.quick_links->size()));
         const bool show_add = (ql_n < kMaxStartQuickLinks);
-        const float content_h = ComputeStartPageContentHeight(ql_n, show_add, s, cols);
-        const float base_y = static_cast<float>(top_y) + std::max<float>(28.0f * s, (area_h - content_h - 68.0f * s) * 0.42f);
-        const float grid_y = base_y + 134.0f * s;
-        const float gap = 10.0f * s;
-        const float card_w = (max_cw - gap * static_cast<float>(cols - 1)) / static_cast<float>(cols);
-        const float card_h = 42.0f * s;
+        const auto sg = ComputeStartPageGridLayout(vp_w, area_h, ql_n, show_add, s, state.start_grid_cols);
+        const int cols = sg.cols;
+        const float left_x = static_cast<float>(left_w_px) + sg.left_x;
+        const float grid_y = static_cast<float>(top_y) + sg.grid_y;
+        const float gap = sg.gap;
+        const float card_w = sg.card_w;
+        const float card_h = sg.card_h;
         bool ql_moving = false;
         for (int i = 0; i < ql_n; ++i) {
             const auto& ql = (*state.quick_links)[static_cast<size_t>(i)];
@@ -570,21 +567,15 @@ void ChromeRenderer::RebuildHitRegions(const ChromeRenderState& state) {
         const int top_y = lay.top_total_h;
         const int bot_h = lay.bottom_h;
         const float area_h = std::max<float>(240.0f, static_cast<float>(h - top_y - bot_h));
-        const int cols = NormalizeStartGridCols(state.start_grid_cols);
         const float vp_w = std::max<float>(320.0f, static_cast<float>(w - left_w_px));
-        const float max_cw = std::min<float>((cols == 5 ? 800.0f : 660.0f) * s, vp_w - 48.0f * s);
-        const float cx_mid = static_cast<float>(left_w_px) + vp_w * 0.5f;
-        const float left_x = cx_mid - max_cw * 0.5f;
         const int ql_n = state.quick_links ? std::min<int>(kMaxStartQuickLinks, static_cast<int>(state.quick_links->size())) : 0;
         const bool show_add = (ql_n < kMaxStartQuickLinks);
-        const float content_h = ComputeStartPageContentHeight(ql_n, show_add, s, cols);
-        const float base_y = static_cast<float>(top_y) + std::max<float>(28.0f * s, (area_h - content_h - 68.0f * s) * 0.42f);
-
-        // v3.4.0: Sleek pill search bar directly beneath inline BrowseBai brand header
-        const float sb_w = std::min<float>(540.0f * s, max_cw);
-        const float sb_x = cx_mid - sb_w * 0.5f;
-        const float sb_y = base_y + 66.0f * s;
-        m_hits.push_back({HitKind::StartSearch, -1, D2D1::RectF(sb_x, sb_y, sb_x + sb_w, sb_y + 44.0f * s)});
+        const auto sg = ComputeStartPageGridLayout(vp_w, area_h, ql_n, show_add, s, state.start_grid_cols);
+        const int cols = sg.cols;
+        const float left_x = static_cast<float>(left_w_px) + sg.left_x;
+        const float sb_x = static_cast<float>(left_w_px) + sg.sb_x;
+        const float sb_y = static_cast<float>(top_y) + sg.sb_y;
+        m_hits.push_back({HitKind::StartSearch, -1, D2D1::RectF(sb_x, sb_y, sb_x + sg.sb_w, sb_y + sg.sb_h)});
 
         if (!state.is_dragging_ql && (m_lastQlLayoutW != w || m_lastQlLayoutH != h || m_qlAnimPos.size() > 32)) {
             m_qlAnimPos.clear();
@@ -592,11 +583,10 @@ void ChromeRenderer::RebuildHitRegions(const ChromeRenderState& state) {
             m_lastQlLayoutH = h;
             m_lastQlGridCols = cols;
         }
-        // v3.4.0: Up to 16 Compact Horizontal Pill Shortcuts (4 or 5 cols) with 2D spring drag
-        const float grid_y = sb_y + 68.0f * s;
-        const float gap = 10.0f * s;
-        const float card_w = (max_cw - gap * static_cast<float>(cols - 1)) / static_cast<float>(cols);
-        const float card_h = 42.0f * s;
+        const float grid_y = static_cast<float>(top_y) + sg.grid_y;
+        const float gap = sg.gap;
+        const float card_w = sg.card_w;
+        const float card_h = sg.card_h;
         for (int i = 0; i < ql_n; ++i) {
             const auto& ql = (*state.quick_links)[static_cast<size_t>(i)];
             m_qlKeyScratch.clear();
@@ -888,8 +878,12 @@ void ChromeRenderer::DrawShieldBadge(const D2D1_RECT_F& r, bool enabled, int blo
     }
 
     if (!compact && m_subFormat) {
-        const std::wstring lbl = Utf8ToWide(FormatShieldPillLabel(enabled, blocked_count, false));
-        m_rt->DrawTextW(lbl.c_str(), static_cast<UINT32>(lbl.size()), m_subFormat.Get(),
+        if (m_cachedShieldFullCount != blocked_count || m_cachedShieldFullEnabled != enabled) {
+            m_cachedShieldFullEnabled = enabled;
+            m_cachedShieldFullCount = blocked_count;
+            m_cachedShieldFullW = Utf8ToWide(FormatShieldPillLabel(enabled, blocked_count, false));
+        }
+        m_rt->DrawTextW(m_cachedShieldFullW.c_str(), static_cast<UINT32>(m_cachedShieldFullW.size()), m_subFormat.Get(),
                         D2D1::RectF(sx + 7.5f * s, r.top, r.right - 8.0f * s, r.bottom),
                         enabled ? m_brOk.Get() : m_brMuted.Get());
     } else if (blocked_count > 0 && m_badgeFormat) {

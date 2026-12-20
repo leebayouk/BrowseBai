@@ -2,6 +2,12 @@
 
 All notable changes to BrowseBai are documented here.
 
+## v3.4.1
+- Fixed self-updater `Win32 error 13` (`ERROR_INVALID_DATA`) rollback bug caused by `GetFileVersionInfoW` reading the running `BrowseBai.exe` image from memory via `LoadLibraryExW`: replaced with a pure-C++ PE `VS_FIXEDFILEINFO` parser (`ExtractPeFileVersionFromBytes`), direct SHA-256 post-copy verification, `FILE_SHARE_DELETE` shared reads with 5-attempt antivirus-lock retries, `ERROR_USER_MAPPED_FILE` deferred fallback, and exact stage diagnostics.
+- Matched the native URL `EDIT` control background (`0x182233`) seamlessly to the v3.4.0 rounded address bar pill.
+- Unified Start Page grid geometry (`ComputeStartPageGridLayout`) across paint, hit-testing, and 2D spring drag to eliminate vertical centering drift, cached wide Shield pill labels for zero-allocation 250Hz repaints, bounded `m_qlIconCache` to 64 entries, and removed string copies in `IsTabProtectedFromSleep()`.
+- Expanded pure-logic C++20 unit tests to 204 suites.
+
 ## v3.4.0
 - Redesigned top chrome and native Start Page around a compact, rounded minimal dark slate layout:
   - Sleek horizontal rounded tabs with a dual-layer glowing bottom accent bar on the active tab and minimal flat hover nav buttons.
