@@ -375,4 +375,13 @@ bool ShouldSkipVisibilityUpdate(int prev_visible, bool want_visible) noexcept {
     return (prev_visible == 1 && want_visible) || (prev_visible == 0 && !want_visible);
 }
 
+std::string_view DefaultWebView2BrowserArgs() noexcept {
+    return "--disable-background-networking --disable-sync --disable-breakpad "
+           "--disable-component-update --disable-domain-reliability --metrics-recording-only "
+           "--no-first-run --disable-speech-api --disk-cache-size=104857600 --media-cache-size=33554432 "
+           "--enable-smooth-scrolling "
+           "--enable-features=BackForwardCache,FluentOverlayScrollbar,FluentScrollbar,OverlayScrollbar:mode/overlay "
+           "--disable-features=msEdgeSidebarV2,msEdgeCollections,msEdgeShoppingAssistant,msEdgeReadAloud,msEdgeDiscover,Translate,OptimizationHints,AutofillServerCommunication,InterestFeedContentSuggestions,MediaEngagementBypassAutoplayPolicies";
+}
+
 } // namespace browsebai

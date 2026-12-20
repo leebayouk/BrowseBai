@@ -2,6 +2,10 @@
 
 All notable changes to BrowseBai are documented here.
 
+## v3.5.5
+- Fixed right-edge clipping inside narrow scrollable web panels (such as Facebook Reels comment reactions) on Windows 10 by enabling 0px-layout-width overlay scrollbars (`FluentOverlayScrollbar`, `FluentScrollbar`, `OverlayScrollbar:mode/overlay`) via `DefaultWebView2BrowserArgs()` instead of classic 17px non-overlay scrollbars.
+- Expanded pure-logic C++20 unit tests to 233 suites.
+
 ## v3.5.4
 - GPU & Direct2D geometry optimizations:
   - Cached the Option 3 connected active tab fill and open shoulder/flare rim `ID2D1PathGeometry` (`EnsureActiveTabGeometry()`) keyed by quarter-pixel dimensions, eliminating per-frame `CreatePathGeometry` and tessellation while adding a crisp 1px edge highlight along the rounded shoulders and concave flares with zero bottom seam.

@@ -218,4 +218,16 @@ void RunV351OptimizationSuites() {
             }
         }
     }
+
+    // 237. v3.5.5: DefaultWebView2BrowserArgs enables 0px-layout-width Fluent/Overlay scrollbars so narrow panels never clip
+    {
+        const std::string_view args = DefaultWebView2BrowserArgs();
+        assert(args.find("BackForwardCache") != std::string_view::npos);
+        assert(args.find("FluentOverlayScrollbar") != std::string_view::npos);
+        assert(args.find("FluentScrollbar") != std::string_view::npos);
+        assert(args.find("OverlayScrollbar:mode/overlay") != std::string_view::npos);
+        assert(args.find("--disk-cache-size=104857600") != std::string_view::npos);
+        assert(args.find("--media-cache-size=33554432") != std::string_view::npos);
+        assert(args.find("  ") == std::string_view::npos);
+    }
 }

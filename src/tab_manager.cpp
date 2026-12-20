@@ -181,11 +181,8 @@ void CompleteSharedWebViewEnvAttempt(HRESULT result, ICoreWebView2Environment* e
 
 void StartSharedWebViewEnvAttempt() {
     auto options = Microsoft::WRL::Make<CoreWebView2EnvironmentOptions>();
-    options->put_AdditionalBrowserArguments(
-        L"--disable-background-networking --disable-sync --disable-breakpad "
-        L"--disable-component-update --disable-domain-reliability --metrics-recording-only "
-        L"--no-first-run --disable-speech-api --disk-cache-size=104857600 --media-cache-size=33554432 --enable-smooth-scrolling --enable-features=BackForwardCache "
-        L"--disable-features=msEdgeSidebarV2,msEdgeCollections,msEdgeShoppingAssistant,msEdgeReadAloud,msEdgeDiscover,Translate,OptimizationHints,AutofillServerCommunication,InterestFeedContentSuggestions,MediaEngagementBypassAutoplayPolicies");
+    const std::wstring browser_args = Utf8ToWide(std::string(DefaultWebView2BrowserArgs()));
+    options->put_AdditionalBrowserArguments(browser_args.c_str());
 
     ComPtr<ICoreWebView2EnvironmentOptions2> options2;
     if (SUCCEEDED(options.As(&options2)) && options2) {

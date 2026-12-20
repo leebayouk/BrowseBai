@@ -409,5 +409,6 @@ bool ShouldPushSnapshotToTab(bool is_internal_page, bool is_active_or_split) noe
 bool ShouldHoverWakeTab(bool is_suspended, bool is_discarded, bool is_active, bool is_native_start) noexcept;
 bool ShouldSkipRectUpdate(int l1, int t1, int r1, int b1, int l2, int t2, int r2, int b2, bool has_prev) noexcept;
 bool ShouldSkipVisibilityUpdate(int prev_visible, bool want_visible) noexcept;
+std::string_view DefaultWebView2BrowserArgs() noexcept;
 
 } // namespace browsebai
