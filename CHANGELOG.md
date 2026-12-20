@@ -2,6 +2,12 @@
 
 All notable changes to BrowseBai are documented here.
 
+## v3.4.3
+- Cleaned up the native Start Page bottom bar by removing the redundant Shield pill and Downloads button, leaving a single centered **Recent Tabs** capsule.
+- Enlarged the Start Page inline brand header (`46px` BrowseBai logo + `44px` SemiBold title) with measured optical centering and updated grid spacing.
+- Minimized and refined active tab indicator lines: removed the bulky 5.5px glow slab and 2.3px bar in favor of a subtle `0.85px` border and a razor-thin `1.25px` inset accent hairline, plus slimmer group-color and vertical-tab active indicators.
+- Eliminated a temporary `std::wstring` allocation in pinned-tab fallback rendering.
+
 ## v3.4.2
 - Fixed URL bar Shield pill text wrapping/clipping (`Shield: Active`) by enforcing `DWRITE_WORD_WRAPPING_NO_WRAP` across all badge/pill DirectWrite formats, adding `m_pillTextFormat` (11.5px Medium) and `MeasureTextWidth()` optical centering, and sizing the inline Shield pill cleanly for all blocked counts.
 - Removed the extra Split View toolbar icon so the right toolbar stays minimal (`Downloads`, `Extensions`, `Menu`); **Split view** (`Ctrl+Shift+V`) remains cleanly accessible in the App Menu under **Tabs & Window**.

@@ -630,10 +630,6 @@ void ChromeRenderer::RebuildHitRegions(const ChromeRenderState& state) {
         const float oy = static_cast<float>(top_y);
         if (dock.show_dock) {
             m_hits.push_back({HitKind::StartRecentTabs, -1, D2D1::RectF(ox + dock.recent_btn.left, oy + dock.recent_btn.top, ox + dock.recent_btn.right, oy + dock.recent_btn.bottom)});
-            m_hits.push_back({HitKind::StartDownloads, -1, D2D1::RectF(ox + dock.downloads_btn.left, oy + dock.downloads_btn.top, ox + dock.downloads_btn.right, oy + dock.downloads_btn.bottom)});
-        }
-        if (dock.show_shield) {
-            m_hits.push_back({HitKind::StartShieldPill, -1, D2D1::RectF(ox + dock.shield_pill.left, oy + dock.shield_pill.top, ox + dock.shield_pill.right, oy + dock.shield_pill.bottom)});
         }
     }
     m_hitsDirty = false;
@@ -796,8 +792,6 @@ const wchar_t* ChromeRenderer::TooltipForHit(HitKind kind) const {
         case HitKind::StartSearch: return L"Search or enter URL (Ctrl+L)";
         case HitKind::StartAddQuickLink: return L"Add a custom shortcut";
         case HitKind::StartRecentTabs: return L"Recent Tabs & Browsing History (Right-click to reopen closed tab)";
-        case HitKind::StartDownloads: return L"Downloads (Ctrl+J)";
-        case HitKind::StartShieldPill: return L"BrowseBai Shield & Privacy Settings";
         case HitKind::NewTab: return L"New Tab (Ctrl+T)";
         case HitKind::TabScrollLeft: return L"Scroll Tabs Left";
         case HitKind::TabScrollRight: return L"Scroll Tabs Right";
@@ -1264,28 +1258,18 @@ void ChromeRenderer::DrawTopChrome(const ChromeRenderState& state, const ChromeL
                         m_brDynamic.Get());
                     m_rt->FillRoundedRectangle(trr, m_brTabActive.Get());
                 }
-                m_rt->DrawRoundedRectangle(trr, is_dragged ? m_brAccent.Get() : (tab->is_private ? m_brPrivate.Get() : m_brPillBorder.Get()), is_dragged ? 1.5f : 1.1f);
+                m_rt->DrawRoundedRectangle(trr, is_dragged ? m_brAccent.Get() : (tab->is_private ? m_brPrivate.Get() : m_brPillBorder.Get()), is_dragged ? 1.25f : 0.85f);
                 if (m_brDynamic) {
-                    m_brDynamic->SetColor(D2D1::ColorF(0xFFFFFFu, 0.12f));
-                    m_rt->DrawLine({hreg.rect.left + 10.0f * s, hreg.rect.top + 0.8f},
-                                   {hreg.rect.right - 10.0f * s, hreg.rect.top + 0.8f}, m_brDynamic.Get(), 1.0f);
-                }
-                const uint32_t tab_glow_rgb = tab->is_private ? 0xA855F7u : m_accentRgb;
-                if (m_brDynamic) {
-                    m_brDynamic->SetColor(D2D1::ColorF(tab_glow_rgb, 0.22f));
+                    const uint32_t tab_accent_rgb = tab->is_private ? 0xA855F7u : m_accentRgb;
+                    m_brDynamic->SetColor(D2D1::ColorF(tab_accent_rgb, 0.85f));
+                    const float inset = std::min<float>(16.0f * s, (hreg.rect.right - hreg.rect.left) * 0.22f);
                     m_rt->FillRoundedRectangle(
                         D2D1::RoundedRect(
-                            D2D1::RectF(hreg.rect.left + 6.0f * s, hreg.rect.bottom - 5.5f * s,
-                                        hreg.rect.right - 6.0f * s, hreg.rect.bottom - 0.5f * s),
-                            2.5f * s, 2.5f * s),
+                            D2D1::RectF(hreg.rect.left + inset, hreg.rect.bottom - 1.25f * s,
+                                        hreg.rect.right - inset, hreg.rect.bottom - 0.15f * s),
+                            0.6f * s, 0.6f * s),
                         m_brDynamic.Get());
                 }
-                m_rt->FillRoundedRectangle(
-                    D2D1::RoundedRect(
-                        D2D1::RectF(hreg.rect.left + 8.0f * s, hreg.rect.bottom - 2.3f * s,
-                                    hreg.rect.right - 8.0f * s, hreg.rect.bottom),
-                        1.15f * s, 1.15f * s),
-                    tab->is_private ? m_brPrivate.Get() : m_brAccent.Get());
                 if (state.is_dragging_tab && state.drag_tab_index == hreg.index) {
                     m_rt->FillRoundedRectangle(
                         D2D1::RoundedRect(
@@ -1330,9 +1314,9 @@ void ChromeRenderer::DrawTopChrome(const ChromeRenderState& state, const ChromeL
                 text_left = ix + icon_sz + 6.0f * s;
             } else if (tab->is_pinned) {
                 // Fallback single-letter badge for pinned tab without favicon
-                std::wstring ch = tab->title.empty() ? L"P" : tab->title.substr(0, 1);
+                const wchar_t ch = tab->title.empty() ? L'P' : tab->title[0];
                 if (m_badgeFormat) {
-                    m_rt->DrawTextW(ch.c_str(), 1, m_badgeFormat.Get(), hreg.rect,
+                    m_rt->DrawTextW(&ch, 1, m_badgeFormat.Get(), hreg.rect,
                                           tab->is_private ? m_brPrivate.Get() : m_brAccent.Get());
                 }
             }
@@ -1344,7 +1328,7 @@ void ChromeRenderer::DrawTopChrome(const ChromeRenderState& state, const ChromeL
                 auto& label = m_scratchLabel;
                 if (!tab->group_name.empty() && tab->group_color != 0 && m_brDynamic) {
                     m_brDynamic->SetColor(D2D1::ColorF(tab->group_color));
-                    m_rt->FillRectangle(D2D1::RectF(hreg.rect.left + 6.0f * s, hreg.rect.bottom - 2.0f * s, hreg.rect.right - 6.0f * s, hreg.rect.bottom), m_brDynamic.Get());
+                    m_rt->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(hreg.rect.left + 12.0f * s, hreg.rect.bottom - 1.25f * s, hreg.rect.right - 12.0f * s, hreg.rect.bottom - 0.15f * s), 0.6f * s, 0.6f * s), m_brDynamic.Get());
                 }
                 if (state.tabs->SplitTabIndex() == hreg.index) label += L"[Split] ";
                 if (tab->is_private) label += L"[P] ";
@@ -1356,7 +1340,7 @@ void ChromeRenderer::DrawTopChrome(const ChromeRenderState& state, const ChromeL
                 if (IDWriteTextLayout* tl = GetOrCreateTextLayout(label, tfmt, tw, th)) {
                     m_rt->DrawTextLayout({text_rc.left, text_rc.top}, tl, active ? m_brText.Get() : m_brMuted.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
                     if (tw > 28.0f * s) {
-                        DrawTabFadeMask(D2D1::RectF(text_rc.right - 14.0f * s, text_rc.top + 3.0f * s, text_rc.right, text_rc.bottom - 3.0f * s), active, tab_hovered);
+                        DrawTabFadeMask(D2D1::RectF(text_rc.right - 14.0f * s, text_rc.top + 4.0f * s, text_rc.right, text_rc.bottom - 4.0f * s), active, tab_hovered);
                     }
                 } else {
                     m_rt->DrawTextW(label.c_str(), static_cast<UINT32>(label.size()), tfmt,
@@ -1711,7 +1695,7 @@ void ChromeRenderer::DrawLeftSidebar(const ChromeRenderState& state, const Chrom
                 const bool v_drag = (state.is_dragging_tab && state.drag_tab_index == hreg.index);
                 m_rt->DrawRoundedRectangle(vr, v_drag ? m_brAccent.Get() : (tab->is_private ? m_brPrivate.Get() : m_brPillBorder.Get()), v_drag ? 1.5f : 1.0f);
                 m_rt->FillRoundedRectangle(
-                    D2D1::RoundedRect(D2D1::RectF(local.left, local.top + 6.0f * s, local.left + 3.0f * s, local.bottom - 6.0f * s), 1.5f * s, 1.5f * s),
+                    D2D1::RoundedRect(D2D1::RectF(local.left + 0.5f * s, local.top + 8.0f * s, local.left + 2.3f * s, local.bottom - 8.0f * s), 0.9f * s, 0.9f * s),
                     tab->is_private ? m_brPrivate.Get() : m_brAccent.Get());
             } else if (tab_hov) {
                 m_rt->FillRoundedRectangle(vr, m_brTabHover.Get());

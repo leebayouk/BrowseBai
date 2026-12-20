@@ -1247,9 +1247,9 @@ int main() {
     // 104. v2.5.0: Version string bumped to 2.5.0 in UiPageSnapshot & Settings page
     {
         UiPageSnapshot s250;
-        assert(s250.app_version == "3.4.2");
+        assert(s250.app_version == "3.4.3");
         const std::string j250 = SerializeSnapshotJson(s250);
-        assert(j250.find("\"app_version\":\"3.4.2\"") != std::string::npos);
+        assert(j250.find("\"app_version\":\"3.4.3\"") != std::string::npos);
     }
 
     // 106. v2.5.0: All 6 toolbar flyouts still emit clean escJsAttr & render()
@@ -2262,20 +2262,19 @@ int main() {
         assert(nr.url_edit.right <= nr.shield_pill.left);
     }
 
-    // 202. v3.4.0: ComputeStartBottomDockLayout centers Recent Tabs & Downloads dock and shows bottom-left shield pill on desktop
+    // 202. v3.4.3: ComputeStartBottomDockLayout centers single Recent Tabs pill cleanly on desktop
     {
         const auto d = ComputeStartBottomDockLayout(1280.0f, 760.0f, 440.0f, 1.0f);
-        assert(d.show_dock && d.show_shield);
-        assert(d.recent_btn.right < d.downloads_btn.left);
-        assert(d.shield_pill.right < d.dock_outer.left);
-        assert(d.dock_outer.top >= 440.0f);
+        assert(d.show_dock);
+        assert(std::abs((d.recent_btn.left + d.recent_btn.right) * 0.5f - 640.0f) < 0.01f);
+        assert(d.recent_btn.top >= 440.0f);
     }
 
-    // 203. v3.4.0: ComputeStartBottomDockLayout hides shield pill cleanly when medium width would overlap dock
+    // 203. v3.4.3: ComputeStartBottomDockLayout stays visible & centered on medium widths
     {
         const auto d = ComputeStartBottomDockLayout(520.0f, 700.0f, 420.0f, 1.0f);
         assert(d.show_dock);
-        assert(!d.show_shield);
+        assert(std::abs((d.recent_btn.left + d.recent_btn.right) * 0.5f - 260.0f) < 0.01f);
     }
 
     // 204. v3.4.0: ComputeStartBottomDockLayout hides dock safely when viewport is too short for the shortcut grid
@@ -2328,7 +2327,7 @@ int main() {
     {
         const auto g4 = ComputeStartPageGridLayout(1280.0f, 760.0f, 6, true, 1.0f, 4);
         assert(g4.cols == 4 && g4.card_h == 42.0f && g4.gap == 10.0f);
-        assert(g4.sb_y == g4.base_y + 62.0f && g4.grid_y == g4.sb_y + 66.0f);
+        assert(g4.sb_y == g4.base_y + 78.0f && g4.grid_y == g4.sb_y + 66.0f);
         assert(g4.grid_bottom_y > g4.grid_y);
         assert(std::abs((g4.left_x + g4.max_cw * 0.5f) - g4.cx_mid) < 0.01f);
 
@@ -2345,14 +2344,14 @@ int main() {
     }
 
     
-    // 209. v3.4.2: Bottom-left Shield pill shares exact vertical center with compact 348px Bottom Dock
+    // 209. v3.4.3: Single Recent Tabs bottom pill uses sleek 156x34 dimensions & scales cleanly with DPI
     {
         const auto d = ComputeStartBottomDockLayout(1920.0f, 1080.0f, 520.0f, 1.0f);
-        assert(d.show_dock && d.show_shield);
-        assert(std::abs(d.dock_outer.Width() - 348.0f) < 0.01f);
-        const float dock_cy = (d.dock_outer.top + d.dock_outer.bottom) * 0.5f;
-        const float shield_cy = (d.shield_pill.top + d.shield_pill.bottom) * 0.5f;
-        assert(std::abs(dock_cy - shield_cy) < 0.01f);
+        assert(d.show_dock);
+        assert(std::abs(d.recent_btn.Width() - 156.0f) < 0.01f);
+        assert(std::abs(d.recent_btn.Height() - 34.0f) < 0.01f);
+        const auto d_hidpi = ComputeStartBottomDockLayout(1920.0f, 1080.0f, 520.0f, 1.5f);
+        assert(d_hidpi.show_dock && std::abs(d_hidpi.recent_btn.Height() - 51.0f) < 0.01f);
     }
 
     // 210. v3.4.2: Inline Shield pill reserves ample width for single-line "Shield: Active" and 3-digit blocked counts
@@ -2382,6 +2381,6 @@ int main() {
         assert(r.url_pill.Width() >= 600.0f);
     }
 
-    std::cout << "All BrowseBai v3.4.2 pure-logic tests passed (207 suites).\n";
+    std::cout << "All BrowseBai v3.4.3 pure-logic tests passed (207 suites).\n";
     return 0;
 }

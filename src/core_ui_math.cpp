@@ -870,35 +870,14 @@ StartBottomDockLayout ComputeStartBottomDockLayout(float start_w, float start_h,
                                                    float grid_bottom_y, float scale) {
     StartBottomDockLayout out;
     const float s = std::clamp(scale, 1.0f, 3.0f);
-    const float dock_h = 46.0f * s;
-    const float dock_bottom = start_h - 18.0f * s;
-    const float dock_top = dock_bottom - dock_h;
-
-    const float max_dock_w = std::min<float>(348.0f * s, start_w - 48.0f * s);
-    if (max_dock_w >= 248.0f * s && dock_top >= grid_bottom_y + 16.0f * s) {
+    const float pill_h = 34.0f * s;
+    const float pill_bottom = start_h - 20.0f * s;
+    const float pill_top = pill_bottom - pill_h;
+    const float pill_w = std::min<float>(156.0f * s, start_w - 48.0f * s);
+    if (pill_w >= 116.0f * s && pill_top >= grid_bottom_y + 16.0f * s) {
         const float cx = start_w * 0.5f;
-        const float dock_l = cx - max_dock_w * 0.5f;
-        const float dock_r = cx + max_dock_w * 0.5f;
         out.show_dock = true;
-        out.dock_outer = {dock_l, dock_top, dock_r, dock_bottom};
-        const float pad = 6.0f * s;
-        const float gap = 8.0f * s;
-        const float btn_w = (max_dock_w - pad * 2.0f - gap) * 0.5f;
-        out.recent_btn = {dock_l + pad, dock_top + pad, dock_l + pad + btn_w, dock_bottom - pad};
-        out.downloads_btn = {dock_l + pad + btn_w + gap, dock_top + pad, dock_r - pad, dock_bottom - pad};
-    }
-
-    // Align bottom-left Shield pill to the exact vertical center of the bottom dock
-    const float sp_h = 30.0f * s;
-    const float sp_w = std::min<float>(154.0f * s, std::max<float>(118.0f * s, start_w * 0.16f));
-    const float sp_x = 18.0f * s;
-    const float sp_y = out.show_dock ? (dock_top + (dock_h - sp_h) * 0.5f) : (start_h - 18.0f * s - sp_h);
-    if (start_w >= 460.0f * s && sp_y >= grid_bottom_y + 8.0f * s) {
-        const bool overlaps_dock = out.show_dock && ((sp_x + sp_w + 14.0f * s) > out.dock_outer.left);
-        if (!overlaps_dock) {
-            out.show_shield = true;
-            out.shield_pill = {sp_x, sp_y, sp_x + sp_w, sp_y + sp_h};
-        }
+        out.recent_btn = {cx - pill_w * 0.5f, pill_top, cx + pill_w * 0.5f, pill_bottom};
     }
     return out;
 }
@@ -926,9 +905,9 @@ StartPageGridLayout ComputeStartPageGridLayout(float vp_w, float area_h, int ql_
     const int rows = (slots + g.cols - 1) / g.cols;
     const float grid_h = static_cast<float>(rows) * g.card_h +
                          static_cast<float>(std::max<int>(0, rows - 1)) * g.gap;
-    const float total_content_h = 128.0f * s + grid_h;
-    g.base_y = std::max<float>(28.0f * s, (h - total_content_h - 72.0f * s) * 0.45f);
-    g.sb_y = g.base_y + 62.0f * s;
+    const float total_content_h = 144.0f * s + grid_h;
+    g.base_y = std::max<float>(24.0f * s, (h - total_content_h - 62.0f * s) * 0.44f);
+    g.sb_y = g.base_y + 78.0f * s;
     g.grid_y = g.sb_y + 66.0f * s;
     g.grid_bottom_y = g.grid_y + grid_h;
     return g;

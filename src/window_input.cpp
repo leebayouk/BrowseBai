@@ -986,12 +986,6 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
             } else if (hit.kind == HitKind::StartRecentTabs && m_tabs) {
                 m_sounds.Play(UiSoundKind::Click);
                 m_tabs->OpenOrFocusInternalTab(kHistoryUrlW);
-            } else if (hit.kind == HitKind::StartDownloads && m_tabs) {
-                m_sounds.Play(UiSoundKind::Click);
-                m_tabs->OpenOrFocusInternalTab(kDownloadsUrlW);
-            } else if (hit.kind == HitKind::StartShieldPill && m_tabs) {
-                m_sounds.Play(UiSoundKind::Click);
-                m_tabs->OpenOrFocusInternalTab(kSettingsUrlW);
             } else if (hit.kind == HitKind::ShieldToggle && m_tabs) {
                 POINT anc{static_cast<LONG>(hit.rect.right), static_cast<LONG>(hit.rect.bottom + 4.0f)};
                 ClientToScreen(m_hwnd, &anc);
@@ -1176,7 +1170,7 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                     InvalidateAllChrome();
                 } else if (tabs_moving && on_start_page) {
                     if (m_hover.kind == HitKind::StartQuickLink || m_hover.kind == HitKind::StartSearch || m_hover.kind == HitKind::StartAddQuickLink ||
-                        m_hover.kind == HitKind::StartRecentTabs || m_hover.kind == HitKind::StartDownloads || m_hover.kind == HitKind::StartShieldPill) {
+                        m_hover.kind == HitKind::StartRecentTabs) {
                         InvalidateChromeRect(m_hover.rect, 14);
                     } else {
                         InvalidateAllChrome();

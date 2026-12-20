@@ -67,8 +67,6 @@ enum class HitKind {
     StartQuickLink,
     StartAddQuickLink,
     StartRecentTabs,
-    StartDownloads,
-    StartShieldPill,
     PromptEnable,
     PromptDisable,
     PromptReview,
@@ -332,9 +330,6 @@ private:
     bool m_cachedShieldFullEnabled = true;
     int m_cachedShieldFullCount = -1;
     std::wstring m_cachedShieldFullW;
-    bool m_cachedShieldCompactEnabled = true;
-    int m_cachedShieldCompactCount = -1;
-    std::wstring m_cachedShieldCompactW;
     struct TextLayoutKey {
         std::wstring text;
         int wb = 0;

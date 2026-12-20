@@ -415,12 +415,8 @@ struct UiRectF {
 };
 
 struct StartBottomDockLayout {
-    UiRectF dock_outer{};
     UiRectF recent_btn{};
-    UiRectF downloads_btn{};
-    UiRectF shield_pill{};
     bool show_dock = false;
-    bool show_shield = false;
 };
 
 std::string FormatShieldPillLabel(bool enabled, int blocked_count, bool compact = false);

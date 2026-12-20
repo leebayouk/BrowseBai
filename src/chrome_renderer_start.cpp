@@ -216,37 +216,23 @@ void ChromeRenderer::DrawStartPage(const ChromeRenderState& state, int left_w, i
         }
     }
 
-    // v3.4.2 Inline Brand Header: Measured optical centering of [Logo] + "BrowseBai"
+    // v3.4.3 Inline Brand Header: Larger 46px Logo + 44px "BrowseBai", optically centered
     {
         static const std::wstring kBrandStr = L"BrowseBai";
-        const float lsz = 32.0f * s;
-        const float gap_b = 10.0f * s;
-        const float text_w = m_brandFormat ? MeasureTextWidth(kBrandStr, m_brandFormat.Get(), 300.0f * s, 44.0f * s) : (152.0f * s);
+        const float lsz = 46.0f * s;
+        const float gap_b = 14.0f * s;
+        const float text_w = m_brandFormat ? MeasureTextWidth(kBrandStr, m_brandFormat.Get(), 460.0f * s, 60.0f * s) : (210.0f * s);
         const float total_bw = lsz + gap_b + text_w;
         const float bx = cx_mid - total_bw * 0.5f;
-        const float row_cy = base_y + 22.0f * s;
+        const float row_cy = base_y + 28.0f * s;
         if (ID2D1Bitmap* logo_bmp = GetOrLoadBrandLogo()) {
             m_rt->DrawBitmap(logo_bmp, D2D1::RectF(bx, row_cy - lsz * 0.5f, bx + lsz, row_cy + lsz * 0.5f), 1.0f,
                              D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
         }
         if (m_brandFormat) {
             m_rt->DrawTextW(kBrandStr.c_str(), static_cast<UINT32>(kBrandStr.size()), m_brandFormat.Get(),
-                            D2D1::RectF(bx + lsz + gap_b, row_cy - 22.0f * s, bx + total_bw + 8.0f * s, row_cy + 20.0f * s),
+                            D2D1::RectF(bx + lsz + gap_b, row_cy - 30.0f * s, bx + total_bw + 14.0f * s, row_cy + 28.0f * s),
                             m_brText.Get());
-        }
-    }
-
-    // Outer rounded container behind bottom dock (Recent Tabs + Downloads)
-    {
-        const auto dock = ComputeStartBottomDockLayout(swf, shf, sg.grid_bottom_y, s);
-        if (dock.show_dock && m_brDynamic) {
-            const D2D1_ROUNDED_RECT dr = D2D1::RoundedRect(
-                D2D1::RectF(dock.dock_outer.left, dock.dock_outer.top, dock.dock_outer.right, dock.dock_outer.bottom),
-                12.0f * s, 12.0f * s);
-            m_brDynamic->SetColor(D2D1::ColorF(0x131B28u, 0.84f));
-            m_rt->FillRoundedRectangle(dr, m_brDynamic.Get());
-            m_brDynamic->SetColor(D2D1::ColorF(0x283548u, 0.88f));
-            m_rt->DrawRoundedRectangle(dr, m_brDynamic.Get(), 1.0f);
         }
     }
 
@@ -332,9 +318,7 @@ void ChromeRenderer::DrawStartPage(const ChromeRenderState& state, int left_w, i
         if (hreg.kind != HitKind::StartSearch &&
             hreg.kind != HitKind::StartQuickLink &&
             hreg.kind != HitKind::StartAddQuickLink &&
-            hreg.kind != HitKind::StartRecentTabs &&
-            hreg.kind != HitKind::StartDownloads &&
-            hreg.kind != HitKind::StartShieldPill) {
+            hreg.kind != HitKind::StartRecentTabs) {
             continue;
         }
         D2D1_RECT_F local = hreg.rect;
@@ -395,76 +379,31 @@ void ChromeRenderer::DrawStartPage(const ChromeRenderState& state, int left_w, i
                                 D2D1::RectF(local.left + 32.0f * s, local.top, local.right - 10.0f * s, local.bottom),
                                 hovered ? m_brText.Get() : m_brMuted.Get());
             }
-        } else if (hreg.kind == HitKind::StartRecentTabs || hreg.kind == HitKind::StartDownloads) {
-            const D2D1_ROUNDED_RECT br = D2D1::RoundedRect(local, 8.0f * s, 8.0f * s);
+        } else if (hreg.kind == HitKind::StartRecentTabs) {
+            const float pr = (local.bottom - local.top) * 0.5f;
+            const D2D1_ROUNDED_RECT br = D2D1::RoundedRect(local, pr, pr);
             if (m_brDynamic) {
-                m_brDynamic->SetColor(D2D1::ColorF(hovered ? 0x243146u : 0x1A2333u, hovered ? 0.95f : 0.88f));
+                m_brDynamic->SetColor(D2D1::ColorF(hovered ? 0x222E42u : 0x161F2Eu, hovered ? 0.94f : 0.86f));
                 m_rt->FillRoundedRectangle(br, m_brDynamic.Get());
             }
-            m_rt->DrawRoundedRectangle(br, hovered ? m_brAccent.Get() : m_brPillBorder.Get(), hovered ? 1.25f : 1.0f);
-            const bool is_recent = (hreg.kind == HitKind::StartRecentTabs);
+            m_rt->DrawRoundedRectangle(br, hovered ? m_brAccent.Get() : m_brPillBorder.Get(), hovered ? 1.15f : 0.9f);
             static const std::wstring kRecentLbl = L"Recent Tabs";
-            static const std::wstring kDownLbl = L"Downloads";
-            const std::wstring& blbl = is_recent ? kRecentLbl : kDownLbl;
             const float bh = std::max<float>(12.0f, local.bottom - local.top);
             const float bw_btn = std::max<float>(24.0f, local.right - local.left);
-            const float tw = m_textFormat ? std::min<float>(bw_btn - 28.0f * s, MeasureTextWidth(blbl, m_textFormat.Get(), bw_btn - 28.0f * s, bh)) : (72.0f * s);
+            const float tw = m_textFormat ? std::min<float>(bw_btn - 28.0f * s, MeasureTextWidth(kRecentLbl, m_textFormat.Get(), bw_btn - 28.0f * s, bh)) : (72.0f * s);
             const float ico_w = 13.0f * s;
             const float ico_gap = 7.0f * s;
-            const float start_x = std::max<float>(local.left + 10.0f * s, (local.left + local.right - (ico_w + ico_gap + tw)) * 0.5f);
+            const float start_x = std::max<float>(local.left + 12.0f * s, (local.left + local.right - (ico_w + ico_gap + tw)) * 0.5f);
             const float icx = start_x + ico_w * 0.5f;
             const float icy = (local.top + local.bottom) * 0.5f;
             const float tx = start_x + ico_w + ico_gap;
             ID2D1Brush* ic_br = hovered ? m_brAccent.Get() : m_brMuted.Get();
-            if (is_recent) {
-                m_rt->DrawEllipse(D2D1::Ellipse({icx, icy}, 5.8f * s, 5.8f * s), ic_br, 1.35f * s);
-                m_rt->DrawLine({icx, icy - 3.3f * s}, {icx, icy + 0.2f * s}, ic_br, 1.3f * s, st);
-                m_rt->DrawLine({icx, icy + 0.2f * s}, {icx + 2.6f * s, icy + 1.6f * s}, ic_br, 1.3f * s, st);
-            } else {
-                m_rt->DrawLine({icx, icy - 5.0f * s}, {icx, icy + 1.5f * s}, ic_br, 1.4f * s, st);
-                m_rt->DrawLine({icx - 2.9f * s, icy - 1.1f * s}, {icx, icy + 1.8f * s}, ic_br, 1.4f * s, st);
-                m_rt->DrawLine({icx + 2.9f * s, icy - 1.1f * s}, {icx, icy + 1.8f * s}, ic_br, 1.4f * s, st);
-                m_rt->DrawLine({icx - 5.2f * s, icy + 4.6f * s}, {icx + 5.2f * s, icy + 4.6f * s}, ic_br, 1.4f * s, st);
-            }
+            m_rt->DrawEllipse(D2D1::Ellipse({icx, icy}, 5.6f * s, 5.6f * s), ic_br, 1.3f * s);
+            m_rt->DrawLine({icx, icy - 3.1f * s}, {icx, icy + 0.2f * s}, ic_br, 1.25f * s, st);
+            m_rt->DrawLine({icx, icy + 0.2f * s}, {icx + 2.5f * s, icy + 1.5f * s}, ic_br, 1.25f * s, st);
             if (m_textFormat) {
-                m_rt->DrawTextW(blbl.c_str(), static_cast<UINT32>(blbl.size()), m_textFormat.Get(),
-                                D2D1::RectF(tx, local.top, local.right - 8.0f * s, local.bottom),
-                                hovered ? m_brText.Get() : m_brMuted.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
-            }
-        } else if (hreg.kind == HitKind::StartShieldPill) {
-            const float pr = (local.bottom - local.top) * 0.5f;
-            const D2D1_ROUNDED_RECT sp = D2D1::RoundedRect(local, pr, pr);
-            if (m_brDynamic) {
-                m_brDynamic->SetColor(D2D1::ColorF(hovered ? 0x1F2C3Fu : 0x141C2Bu, 0.88f));
-                m_rt->FillRoundedRectangle(sp, m_brDynamic.Get());
-                m_brDynamic->SetColor(D2D1::ColorF(hovered ? m_accentRgb : 0x2B394Fu, 0.90f));
-                m_rt->DrawRoundedRectangle(sp, m_brDynamic.Get(), 1.0f);
-            }
-            if (m_cachedShieldCompactCount != state.blocked_count || m_cachedShieldCompactEnabled != state.shield_enabled) {
-                m_cachedShieldCompactEnabled = state.shield_enabled;
-                m_cachedShieldCompactCount = state.blocked_count;
-                m_cachedShieldCompactW = Utf8ToWide(FormatShieldPillLabel(state.shield_enabled, state.blocked_count, true));
-            }
-            IDWriteTextFormat* pfmt = m_pillTextFormat ? m_pillTextFormat.Get() : m_textFormat.Get();
-            const float ph = std::max<float>(12.0f, local.bottom - local.top);
-            const float pw = std::max<float>(24.0f, local.right - local.left);
-            const float tw = pfmt ? std::min<float>(pw - 24.0f * s, MeasureTextWidth(m_cachedShieldCompactW, pfmt, pw - 24.0f * s, ph)) : (76.0f * s);
-            const float ico_w = 9.0f * s;
-            const float ico_gap = 6.0f * s;
-            const float start_x = std::max<float>(local.left + 10.0f * s, (local.left + local.right - (ico_w + ico_gap + tw)) * 0.5f);
-            const float sx = start_x + ico_w * 0.5f;
-            const float sy = (local.top + local.bottom) * 0.5f;
-            const float tx = start_x + ico_w + ico_gap;
-            ID2D1Brush* sfg = state.shield_enabled ? m_brOk.Get() : m_brMuted.Get();
-            m_rt->DrawLine({sx, sy - 4.6f * s}, {sx + 4.0f * s, sy - 2.5f * s}, sfg, 1.3f * s, st);
-            m_rt->DrawLine({sx + 4.0f * s, sy - 2.5f * s}, {sx + 3.4f * s, sy + 1.5f * s}, sfg, 1.3f * s, st);
-            m_rt->DrawLine({sx + 3.4f * s, sy + 1.5f * s}, {sx, sy + 4.6f * s}, sfg, 1.3f * s, st);
-            m_rt->DrawLine({sx, sy + 4.6f * s}, {sx - 3.4f * s, sy + 1.5f * s}, sfg, 1.3f * s, st);
-            m_rt->DrawLine({sx - 3.4f * s, sy + 1.5f * s}, {sx - 4.0f * s, sy - 2.5f * s}, sfg, 1.3f * s, st);
-            m_rt->DrawLine({sx - 4.0f * s, sy - 2.5f * s}, {sx, sy - 4.6f * s}, sfg, 1.3f * s, st);
-            if (pfmt) {
-                m_rt->DrawTextW(m_cachedShieldCompactW.c_str(), static_cast<UINT32>(m_cachedShieldCompactW.size()), pfmt,
-                                D2D1::RectF(tx, local.top, local.right - 8.0f * s, local.bottom),
+                m_rt->DrawTextW(kRecentLbl.c_str(), static_cast<UINT32>(kRecentLbl.size()), m_textFormat.Get(),
+                                D2D1::RectF(tx, local.top, local.right - 10.0f * s, local.bottom),
                                 hovered ? m_brText.Get() : m_brMuted.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
             }
         }

@@ -64,7 +64,7 @@ void ChromeRenderer::EnsureBrandFormat() {
     if (m_brandFormat || !m_dwrite) return;
     m_dwrite->CreateTextFormat(m_uiFontFamily.c_str(), nullptr, DWRITE_FONT_WEIGHT_SEMI_BOLD,
                                DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
-                               32.0f * m_metrics.scale, L"en-us", m_brandFormat.GetAddressOf());
+                               44.0f * m_metrics.scale, L"en-us", m_brandFormat.GetAddressOf());
     if (m_brandFormat) {
         m_brandFormat->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
         m_brandFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
