@@ -240,7 +240,6 @@ TabManager::~TabManager() {
     CloseLinkPreviewModal();
     DestroyPooledFlyout();
     EvictStalePooledController(true);
-    m_cachedBlockedResp.Reset();
     m_cachedSeenOkResp.Reset();
     for (auto& dl : m_downloads) {
         if (dl) UnregisterDownloadTokens(*dl);
@@ -335,16 +334,11 @@ void TabManager::UnregisterTabTokens(BrowserTab& tab) {
                 if (tab.tokens.find_cnt.value) finder->remove_MatchCountChanged(tab.tokens.find_cnt);
             }
         }
-        if (!tab.cosmetic_script_id.empty()) {
-            tab.webview->RemoveScriptToExecuteOnDocumentCreated(tab.cosmetic_script_id.c_str());
-        }
         if (!tab.helper_script_id.empty()) {
             tab.webview->RemoveScriptToExecuteOnDocumentCreated(tab.helper_script_id.c_str());
         }
     }
-    tab.cosmetic_script_id.clear();
     tab.helper_script_id.clear();
-    tab.cosmetic_css_injected = false;
     tab.find_events_wired = false;
     tab.tokens = {};
 }
@@ -747,17 +741,6 @@ void TabManager::ApplyProfileSettingsToTab(ICoreWebView2* webview) {
         m_config.prefer_dark_web ? COREWEBVIEW2_PREFERRED_COLOR_SCHEME_DARK
                                  : COREWEBVIEW2_PREFERRED_COLOR_SCHEME_AUTO);
 
-    ComPtr<ICoreWebView2Profile3> profile3;
-    if (SUCCEEDED(profile.As(&profile3)) && profile3) {
-        COREWEBVIEW2_TRACKING_PREVENTION_LEVEL lvl = COREWEBVIEW2_TRACKING_PREVENTION_LEVEL_BALANCED;
-        switch (NormalizeTrackingLevel(m_config.tracking_prevention_level)) {
-            case 0: lvl = COREWEBVIEW2_TRACKING_PREVENTION_LEVEL_NONE; break;
-            case 1: lvl = COREWEBVIEW2_TRACKING_PREVENTION_LEVEL_BASIC; break;
-            case 2: lvl = COREWEBVIEW2_TRACKING_PREVENTION_LEVEL_BALANCED; break;
-            case 3: lvl = COREWEBVIEW2_TRACKING_PREVENTION_LEVEL_STRICT; break;
-        }
-        profile3->put_PreferredTrackingPreventionLevel(lvl);
-    }
 }
 
 void TabManager::ApplyProfilePreferences() {
@@ -948,14 +931,6 @@ void TabManager::RecycleOrCloseController(BrowserTab& tab) {
     }
 }
 
-ICoreWebView2WebResourceResponse* TabManager::GetOrCreateBlockedResponse() {
-    if (!m_cachedBlockedResp && m_env) {
-        m_env->CreateWebResourceResponse(nullptr, 204, L"Blocked", L"Content-Type: text/plain",
-                                         m_cachedBlockedResp.GetAddressOf());
-    }
-    return m_cachedBlockedResp.Get();
-}
-
 ICoreWebView2WebResourceResponse* TabManager::GetOrCreateSeenOkResponse() {
     if (!m_cachedSeenOkResp && m_env) {
         m_env->CreateWebResourceResponse(nullptr, 200, L"OK", L"Content-Type: application/json",
@@ -1041,7 +1016,6 @@ void TabManager::NavigateActive(const std::wstring& raw_input) {
         tab->is_native_start = true;
         tab->title = L"New Tab";
         tab->is_loading = false;
-        tab->blocked_count = 0; tab->blocked_domains.clear();
         tab->favicon = {};
         if (tab->controller) {
             RecycleOrCloseController(*tab);

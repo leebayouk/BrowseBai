@@ -57,9 +57,9 @@ void RunChromeUiSuites() {
     // 104. v2.5.0: Version string bumped to 2.5.0 in UiPageSnapshot & Settings page
     {
         UiPageSnapshot s250;
-        assert(s250.app_version == "3.6.3");
+        assert(s250.app_version == "3.6.4");
         const std::string j250 = SerializeSnapshotJson(s250);
-        assert(j250.find("\"app_version\":\"3.6.3\"") != std::string::npos);
+        assert(j250.find("\"app_version\":\"3.6.4\"") != std::string::npos);
     }
 
     // 106. v2.5.0: All 6 toolbar flyouts still emit clean escJsAttr & render()
@@ -247,14 +247,11 @@ void RunChromeUiSuites() {
         UiPageSnapshot s270;
         s270.search_engine = "custom";
         s270.custom_search_url = "https://kagi.com/search?q=%s";
-        s270.strip_tracking_params = true;
-        const std::string j270 = SerializeSnapshotJson(s270);
+            const std::string j270 = SerializeSnapshotJson(s270);
         assert(j270.find("\"custom_search_url\":\"https://kagi.com/search?q=%s\"") != std::string::npos);
-        assert(j270.find("\"strip_tracking_params\":true") != std::string::npos);
-        const std::string st270 = BuildInternalPageHtml(kSettingsUrl, s270);
+            const std::string st270 = BuildInternalPageHtml(kSettingsUrl, s270);
         assert(st270.find("set_custom_search") != std::string::npos);
-        assert(st270.find("toggle_strip_tracking") != std::string::npos);
-        assert(st270.find("export_backup") != std::string::npos);
+            assert(st270.find("export_backup") != std::string::npos);
         assert(st270.find("import_backup") != std::string::npos);
     }
 
@@ -351,13 +348,6 @@ void RunChromeUiSuites() {
         assert(!ShouldSkipHoverHitTest(0.900, 1.000, 0.008));
     }
 
-    // 131. v2.7.5: IsBlockedAdOrTrackerUrl fast-path handles both lowercase & mixed-case page_host
-    {
-        assert(!IsBlockedAdOrTrackerUrl("https://cdn.github.com/app.js", "github.com"));
-        assert(!IsBlockedAdOrTrackerUrl("https://cdn.github.com/app.js", "GitHub.COM"));
-        assert(IsBlockedAdOrTrackerUrl("https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js", "github.com"));
-        assert(IsBlockedAdOrTrackerUrl("https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js", "GitHub.COM"));
-    }
 
     
     // 132. v2.8.0: NormalizeProtectedHost extracts clean lowercase hosts from URLs and raw domains
@@ -539,15 +529,6 @@ void RunChromeUiSuites() {
         assert(sum.load() == 210);
     }
 
-    // 151. v3.0.0: Single-pass Ad Shield host matchers (IsBlockedAdOrTrackerHost / IsCustomBlockedHost)
-    {
-        assert(IsBlockedAdOrTrackerHost("pagead2.googlesyndication.com", "github.com"));
-        assert(!IsBlockedAdOrTrackerHost("cdn.github.com", "github.com"));
-        assert(!IsBlockedAdOrTrackerHost("cdn.github.com", "GitHub.COM"));
-        const std::unordered_set<std::string> cust = {"ads.example.net"};
-        assert(IsCustomBlockedHost("sub.ads.example.net", "news.org", cust));
-        assert(!IsCustomBlockedHost("ads.example.net", "ads.example.net", cust));
-    }
 
     // 152. v3.0.0: ShouldPaintRegion accurately clips dirty rects for Paint() region skipping
     {
@@ -782,9 +763,6 @@ void RunChromeUiSuites() {
         const std::unordered_map<std::string, bool> perms = {{"Meet.Google.Com|camera", true}};
         assert(HasSavedPermissionsForHost("meet.google.com", perms));
         assert(!HasSavedPermissionsForHost("google.com", perms));
-        const std::unordered_set<std::string> custom = {"tracker.net"};
-        assert(IsCustomBlockedHost("sub.tracker.net", "News.Org", custom));
-        assert(!IsCustomBlockedHost("tracker.net", "TRACKER.NET", custom));
     }
 
     
@@ -900,7 +878,6 @@ void RunChromeUiSuites() {
     // 185. v3.2.3: Settings HTML & JSON include dismissible banner, Cosmetic Ad Hiding, Copy Diagnostics, and category routing
     {
         UiPageSnapshot s323;
-        s323.cosmetic_hiding_enabled = true;
         s323.settings_cat_target = "system";
         s323.settings_cat_seq = 2;
         const std::string j323 = SerializeSnapshotJson(s323);
@@ -908,7 +885,6 @@ void RunChromeUiSuites() {
         assert(j323.find("\"settings_cat_seq\":2") != std::string::npos);
         const std::string html323 = BuildInternalPageHtml(kSettingsUrl, s323);
         assert(html323.find("dismiss_banner") != std::string::npos);
-        assert(html323.find("toggle_cosmetic") != std::string::npos);
         assert(html323.find("copy_runtime_diag") != std::string::npos);
         assert(html323.find("window.__bbSelectCat") != std::string::npos);
     }

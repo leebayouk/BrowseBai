@@ -85,12 +85,18 @@ struct UiProcessEntry {
 };
 
 struct UiPageSnapshot {
-    std::string app_version = "3.6.3";
+    std::string app_version = "3.6.4";
     std::string search_engine = "google";
     std::string custom_search_url;
     std::string accent_color = "cyan";
     std::string memory_mode = "balanced";
-    std::string start_bg_preset = "slate";
+    std::string start_bg_preset = "winter";
+    std::string snow_intensity = "normal";
+    std::string start_card_style = "glass";
+    std::string chrome_corner_style = "rounded";
+    std::string start_header_style = "logo";
+    bool show_start_clock = true;
+    bool show_start_quick_links = true;
     std::string start_wallpaper_path;
     int start_grid_cols = 4;
     std::string start_wallpaper_dim = "medium";
@@ -98,22 +104,15 @@ struct UiPageSnapshot {
     std::vector<RuntimeDependencyItem> runtime_deps;
     uint64_t idle_suspend_minutes = 10;
     uint64_t hard_discard_minutes = 30;
-    int tracking_prevention_level = 2;
     bool prefer_dark_web = true;
     bool restore_session = false;
     bool clear_on_exit = false;
-    bool external_downloader_handoff = false;
-    int idm_min_size_mb = 5;
-    std::string idm_extensions = "zip,rar,7z,exe,msi,iso,mp4,mkv,pdf,bin,tar,gz";
     bool auto_detect_extensions = true;
     bool show_bookmarks_bar = false;
     bool ui_sounds_enabled = true;
     bool vertical_tabs_enabled = false;
     bool compact_mode = false;
     bool auto_install_updates = true;
-    bool ad_shield_enabled = true;
-    bool strip_tracking_params = true;
-    bool cosmetic_hiding_enabled = true;
     bool seen_block_stories = false;
     bool seen_block_messages = false;
     bool seen_block_typing = false;
@@ -132,8 +131,6 @@ struct UiPageSnapshot {
     std::vector<UiTaskTabEntry> task_tabs;
     std::vector<UiProcessEntry> processes;
     size_t open_windows = 1;
-    std::vector<std::string> shield_whitelist;
-    std::vector<std::string> custom_ad_domains;
     std::vector<std::string> never_sleep_sites;
     std::string update_status;
     bool update_available = false;
@@ -148,7 +145,6 @@ struct UiPageSnapshot {
     std::string active_title;
     std::string active_url;
     std::string active_host;
-    bool active_site_shield_enabled = true;
     bool active_site_dark_mode = false;
     bool active_site_copy_unlock = false;
     bool active_site_protected = false;
@@ -156,8 +152,6 @@ struct UiPageSnapshot {
     bool is_default_browser = false;
     double default_zoom = 1.0;
     std::vector<std::pair<std::string, double>> site_zooms;
-    std::vector<std::string> active_blocked_domains;
-    int active_blocked_count = 0;
 };
 
 std::string SerializeSnapshotJson(const UiPageSnapshot& snap);

@@ -639,7 +639,7 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                     std::wstring tip = m_pinnedBadges[static_cast<size_t>(hit.index)].name + L" (Click to open, Right-click for options)";
                     UpdateTooltipText(tip.c_str());
                     } else if (hit.kind == HitKind::ShieldToggle && m_tabs) {
-                        const std::wstring stip = Utf8ToWide(FormatShieldPillLabel(m_tabs->IsActiveSiteShieldEnabled(), m_tabs->ActiveTabBlockedCount(), false));
+                        const std::wstring stip = Utf8ToWide(FormatShieldPillLabel((m_config.seen_block_stories || m_config.seen_block_messages || m_config.seen_block_typing), 0, false));
                         UpdateTooltipText(stip.c_str());
                     } else if (hit.kind == HitKind::Downloads && m_tabs && m_tabs->LatestDownload()) {
                         const auto* dl = m_tabs->LatestDownload();
@@ -1077,7 +1077,7 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                     const float dt = static_cast<float>(std::clamp(now_s - m_lastSnowAnimSec, 0.001, 0.05));
                     m_lastSnowAnimSec = now_s;
                     m_snowElapsedSec += dt;
-                    m_renderer.StepStartSnow(dt, m_snowElapsedSec);
+                    m_renderer.StepStartSnow(dt, m_snowElapsedSec, m_config.snow_intensity);
                     InvalidateStartPageArea();
                 }
             } else if (wp == kAutoRefreshTimerId) {

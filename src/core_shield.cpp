@@ -27,40 +27,6 @@ bool StartsWithLowerNeedle(std::string_view text, std::string_view lower_needle)
 
 namespace {
 
-const std::unordered_set<std::string_view>& AdTrackerDomainSet() {
-    static const std::unordered_set<std::string_view> kDomains = {
-        "doubleclick.net", "googlesyndication.com", "googleadservices.com", "adservice.google.com",
-        "pagead2.googlesyndication.com", "google-analytics.com", "googletagmanager.com", "googletagservices.com",
-        "adnxs.com", "adsrvr.org", "criteo.com", "criteo.net", "outbrain.com", "taboola.com",
-        "pubmatic.com", "rubiconproject.com", "openx.net", "scorecardresearch.com", "quantserve.com",
-        "moatads.com", "amazon-adsystem.com", "advertising.com", "ads-twitter.com", "analytics.tiktok.com",
-        "pixel.facebook.com", "an.facebook.com", "hotjar.com", "mixpanel.com", "segment.io", "segment.com",
-        "bugsnag.com", "newrelic.com", "nr-data.net", "chartbeat.com", "chartbeat.net", "omtrdc.net",
-        "demdex.net", "krxd.net", "bluekai.com", "casalemedia.com", "bidswitch.net", "popads.net",
-        "popcash.net", "propellerads.com", "exoclick.com", "juicyads.com", "mgid.com", "revcontent.com",
-        "zedo.com", "yieldmo.com", "sharethrough.com", "33across.com", "smartadserver.com", "indexww.com",
-        "lijit.com", "spotxchange.com", "innovid.com", "serving-sys.com", "mathtag.com", "rlcdn.com",
-        "tapad.com", "branch.io", "adjust.com", "appsflyer.com", "clarity.ms", "bat.bing.com",
-        "adform.net", "adroll.com", "mediavine.com", "adthrive.com", "media.net", "infolinks.com",
-        "buysellads.com", "carbonads.net", "adsafeprotected.com", "doubleverify.com", "imrworldwide.com",
-        "fullstory.com", "mouseflow.com", "crazyegg.com", "kissmetrics.com", "heapanalytics.com",
-        "amplitude.com", "pendo.io", "intercom.io", "drift.com", "onesignal.com", "pushengage.com",
-        "adsterra.com", "highperformanceformat.com", "profitableratecpm.com", "effectivegatecpm.com",
-        "ads.reddit.com", "ads.linkedin.com", "ads.pinterest.com", "tr.snapchat.com",
-        "mc.yandex.ru", "browser-intake-datadoghq.com", "sentry.io", "logrocket.com",
-        "logr-ingest.com", "adcolony.com", "unityads.unity3d.com", "vungle.com",
-        "flurry.com", "kochava.com", "singular.net", "tenjin.com"
-    };
-    return kDomains;
-}
-
-std::string_view ExtractRegistrableTail(std::string_view host) {
-    const size_t last = host.rfind('.');
-    if (last == std::string_view::npos || last == 0) return host;
-    const size_t prev = host.rfind('.', last - 1);
-    return (prev == std::string_view::npos) ? host : host.substr(prev + 1);
-}
-
 bool IsTrackingParamKey(std::string_view key_lower) {
     if (key_lower.starts_with("utm_")) return true;
     static constexpr std::string_view kKeys[] = {
@@ -75,46 +41,6 @@ bool IsTrackingParamKey(std::string_view key_lower) {
 }
 
 }
-bool IsBlockedAdOrTrackerUrl(std::string_view request_url, std::string_view page_host) {
-    if (request_url.empty()) return false;
-    if (request_url.starts_with("browsebai://") || request_url.starts_with("chrome-extension://") ||
-        request_url.starts_with("data:") || request_url.starts_with("blob:")) {
-        return false;
-    }
-
-    const std::string req_host = ExtractHost(request_url);
-    if (req_host.empty()) return false;
-
-    // Never block first-party same-site requests (fast-path when page_host is already lowercase)
-    if (!page_host.empty()) {
-        bool has_upper = false;
-        for (char c : page_host) {
-            if (c >= 'A' && c <= 'Z') { has_upper = true; break; }
-        }
-        if (!has_upper) {
-            if (req_host == page_host || ExtractRegistrableTail(req_host) == ExtractRegistrableTail(page_host)) {
-                return false;
-            }
-        } else {
-            const std::string page_l = ToLowerAscii(page_host);
-            if (req_host == page_l || ExtractRegistrableTail(req_host) == ExtractRegistrableTail(page_l)) {
-                return false;
-            }
-        }
-    }
-
-    const auto& blocked = AdTrackerDomainSet();
-    std::string_view sv(req_host);
-    while (true) {
-        if (blocked.contains(sv)) return true;
-        const size_t dot = sv.find('.');
-        if (dot == std::string_view::npos) break;
-        sv.remove_prefix(dot + 1);
-    }
-    return false;
-}
-
-
 std::string StripTrackingParams(std::string_view url) {
     const std::string s = Trim(url);
     const size_t qpos = s.find('?');
@@ -179,30 +105,6 @@ std::string NormalizeBlockDomain(std::string_view raw_input) {
 }
 
 
-bool IsCustomBlockedUrl(std::string_view request_url, std::string_view page_host,
-                        const std::unordered_set<std::string>& custom_domains) {
-    if (custom_domains.empty() || request_url.empty()) return false;
-    if (request_url.starts_with("browsebai://") || request_url.starts_with("chrome-extension://") ||
-        request_url.starts_with("data:") || request_url.starts_with("blob:")) {
-        return false;
-    }
-    const std::string req_host = ExtractHost(request_url);
-    if (req_host.empty()) return false;
-
-    std::string_view sv(req_host);
-    while (true) {
-        if (custom_domains.contains(std::string(sv))) return true;
-        const size_t dot = sv.find('.');
-        if (dot == std::string_view::npos) break;
-        sv.remove_prefix(dot + 1);
-    }
-    (void)page_host;
-    return false;
-}
-
-
-
-
 bool IsSameOriginHost(std::string_view url_a, std::string_view page_host) {
     if (page_host.empty()) return false;
     const std::string req_host = ExtractHost(url_a);
@@ -257,54 +159,6 @@ bool HasSavedPermissionsForHost(std::string_view host, const std::unordered_map<
     }
     return false;
 }
-
-
-bool IsBlockedAdOrTrackerHost(std::string_view req_host, std::string_view page_host) {
-    if (req_host.empty()) return false;
-    if (!page_host.empty()) {
-        bool has_upper = false;
-        for (char c : page_host) {
-            if (c >= 'A' && c <= 'Z') { has_upper = true; break; }
-        }
-        if (!has_upper) {
-            if (req_host == page_host || ExtractRegistrableTail(req_host) == ExtractRegistrableTail(page_host)) {
-                return false;
-            }
-        } else {
-            const std::string page_l = ToLowerAscii(page_host);
-            if (req_host == page_l || ExtractRegistrableTail(req_host) == ExtractRegistrableTail(page_l)) {
-                return false;
-            }
-        }
-    }
-    const auto& blocked = AdTrackerDomainSet();
-    std::string_view sv(req_host);
-    while (true) {
-        if (blocked.contains(sv)) return true;
-        const size_t dot = sv.find('.');
-        if (dot == std::string_view::npos) break;
-        sv.remove_prefix(dot + 1);
-    }
-    return false;
-}
-
-
-bool IsCustomBlockedHost(std::string_view req_host, std::string_view page_host,
-                         const std::unordered_set<std::string>& custom_domains) {
-    if (req_host.empty() || custom_domains.empty()) return false;
-    if (!page_host.empty() && req_host.size() == page_host.size() && StartsWithLowerNeedle(page_host, req_host)) {
-        return false;
-    }
-    std::string_view sv(req_host);
-    while (true) {
-        if (custom_domains.contains(std::string(sv))) return true;
-        const size_t dot = sv.find('.');
-        if (dot == std::string_view::npos) break;
-        sv.remove_prefix(dot + 1);
-    }
-    return false;
-}
-
 
 
 size_t ExtractAsciiHostFromWide(std::wstring_view url, char* out_buf, size_t out_cap) noexcept {
@@ -557,6 +411,9 @@ bool ShouldBlockMetaSeenUrl(std::string_view url, std::string_view page_host,
             return true;
         }
     }
+    if (contains_ci("send_messages") || contains_ci("send_message") || contains_ci("broadcast/text")) {
+        return false;
+    }
     if (block_messages) {
         if (contains_ci("change_read_status") ||
             contains_ci("mark_seen.php") ||
@@ -617,6 +474,9 @@ bool ShouldBlockMetaSeenUrlWide(std::wstring_view url, std::string_view page_hos
             return true;
         }
     }
+    if (contains_ci(L"send_messages") || contains_ci(L"send_message") || contains_ci(L"broadcast/text")) {
+        return false;
+    }
     if (block_messages) {
         if (contains_ci(L"change_read_status") ||
             contains_ci(L"mark_seen.php") ||
@@ -635,6 +495,81 @@ bool ShouldBlockMetaSeenUrlWide(std::wstring_view url, std::string_view page_hos
             contains_ci(L"update_typing_state")) {
             return true;
         }
+    }
+    return false;
+}
+
+
+bool IsMetaMessageSendPayload(std::string_view payload) noexcept {
+    if (payload.empty()) return false;
+    auto low_ch = [](char c) noexcept {
+        return (c >= 'A' && c <= 'Z') ? static_cast<char>(c + ('a' - 'A')) : c;
+    };
+    auto has_ci = [&](std::string_view needle) noexcept {
+        if (needle.empty() || payload.size() < needle.size()) return false;
+        for (size_t i = 0; i + needle.size() <= payload.size(); ++i) {
+            bool ok = true;
+            for (size_t j = 0; j < needle.size(); ++j) {
+                if (low_ch(payload[i + j]) != needle[j]) { ok = false; break; }
+            }
+            if (ok) return true;
+        }
+        return false;
+    };
+    return has_ci("\"label\":\"46\"") || has_ci("\\\"label\\\":\\\"46\\\"") ||
+           has_ci("\"label\": \"46\"") || has_ci("\"label\":\"29\"") ||
+           has_ci("\\\"label\\\":\\\"29\\\"") || has_ci("\"label\":\"30\"") ||
+           has_ci("\\\"label\\\":\\\"30\\\"") || has_ci("\"otid\"") ||
+           has_ci("\\\"otid\\\"") || has_ci("send_message") ||
+           has_ci("send_messages") || has_ci("send_text") ||
+           has_ci("send_media") || has_ci("send_attachment") ||
+           has_ci("broadcast/text") || has_ci("broadcast/media") ||
+           has_ci("broadcast/reel") || has_ci("broadcast/configure") ||
+           has_ci("send_item");
+}
+
+bool ShouldDropMetaSeenPayload(std::string_view url, std::string_view payload, bool is_ws,
+                               bool block_stories, bool block_messages, bool block_typing) noexcept {
+    if (!block_stories && !block_messages && !block_typing) return false;
+    if (IsMetaMessageSendPayload(url) || IsMetaMessageSendPayload(payload)) return false;
+
+    std::string hay;
+    hay.reserve(url.size() + payload.size() + 1);
+    for (char c : url) hay.push_back((c >= 'A' && c <= 'Z') ? static_cast<char>(c + ('a' - 'A')) : c);
+    hay.push_back(' ');
+    for (char c : payload) hay.push_back((c >= 'A' && c <= 'Z') ? static_cast<char>(c + ('a' - 'A')) : c);
+
+    auto has = [&](std::string_view k) noexcept {
+        return hay.find(k) != std::string::npos;
+    };
+    if (block_stories) {
+        if (has("polarisstoriesv3seenmutation") || has("storiesupdateseenstatemutation") ||
+            has("directstoryseenmutation") || has("stories/reel/seen") ||
+            has("mark_story_seen") || has("reel_seen")) {
+            return true;
+        }
+    }
+    if (block_messages) {
+        if (has("markthreadasread") || has("useigdmarkthreadasread") ||
+            has("igdirectitemseenmutation") || has("xig_direct_item_seen") ||
+            has("send_thread_seen_marker") || has("mark_thread_seen") ||
+            has("mark_thread_read") || has("change_read_status") ||
+            has("mark_seen.php") || has("delivery_receipts") ||
+            ((has("\"label\":\"21\"") || has("\\\"label\\\":\\\"21\\\"")) &&
+             (has("last_read_watermark_ts") || has("sync_group")))) {
+            return true;
+        }
+    }
+    if (block_typing) {
+        if (has("typing_activity") || has("typing_on") ||
+            has("send_typing_indicator") || has("update_typing_state") ||
+            has("messaging/typ.php") ||
+            ((has("\"label\":\"3\"") || has("\\\"label\\\":\\\"3\\\"")) && has("is_typing"))) {
+            return true;
+        }
+    }
+    if (is_ws && (block_messages || block_typing) && has("co_presence")) {
+        return true;
     }
     return false;
 }

@@ -177,8 +177,9 @@ void ChromeRenderer::DrawTopChrome(const ChromeRenderState& state, const ChromeL
     m_rt->DrawLine({0, chrome_h - 0.5f}, {wf, chrome_h - 0.5f}, m_brPillBorder.Get(), 1.0f);
 
     // Grouped Navigation Capsule (Back, Forward, Reload, Home)
+    const std::string_view cstyle = state.chrome_corner_style;
     if (lay.nav_group_pill.Width() > 20.0f && m_brDynamic) {
-        const float ng_rad = lay.nav_group_pill.Height() * 0.5f;
+        const float ng_rad = ResolveChromeCornerRadius(cstyle, lay.nav_group_pill.Height() * 0.5f / s, lay.nav_group_pill.Height(), s);
         const D2D1_ROUNDED_RECT ng_pill = D2D1::RoundedRect(
             D2D1::RectF(lay.nav_group_pill.left, lay.nav_group_pill.top, lay.nav_group_pill.right, lay.nav_group_pill.bottom),
             ng_rad, ng_rad);
@@ -210,7 +211,7 @@ void ChromeRenderer::DrawTopChrome(const ChromeRenderState& state, const ChromeL
     // Option 3 Recessed Pill Address Bar with thin accent-tinted border
     const float pill_left = lay.url_pill.left;
     const float pill_right = lay.url_pill.right;
-    const float pill_rad = lay.url_pill.Height() * 0.5f;
+    const float pill_rad = ResolveChromeCornerRadius(cstyle, lay.url_pill.Height() * 0.5f / s, lay.url_pill.Height(), s);
     const D2D1_ROUNDED_RECT pill = D2D1::RoundedRect(
         D2D1::RectF(pill_left, lay.url_pill.top, pill_right, lay.url_pill.bottom), pill_rad, pill_rad);
     if (m_brDynamic) {
@@ -425,8 +426,8 @@ void ChromeRenderer::DrawTopChrome(const ChromeRenderState& state, const ChromeL
                 const float b = tab_h + 1.0f;
                 const float tw_geo = std::max<float>(4.0f, r - l);
                 const float th_geo = std::max<float>(4.0f, b - t);
-                const float rad = std::min<float>(8.5f * s, tw_geo * 0.25f);
-                const float flare = is_dragged ? 0.0f : std::min<float>(7.0f * s, th_geo * 0.30f);
+                const float rad = std::min<float>(ResolveChromeCornerRadius(cstyle, 8.5f, th_geo, s), tw_geo * 0.25f);
+                const float flare = (is_dragged || cstyle == "sharp") ? 0.0f : std::min<float>(7.0f * s, th_geo * 0.30f);
 
                 if (EnsureActiveTabGeometry(tw_geo, th_geo, rad, flare) && m_brDynamic) {
                     D2D1_MATRIX_3X2_F prev_xf{};
@@ -453,9 +454,11 @@ void ChromeRenderer::DrawTopChrome(const ChromeRenderState& state, const ChromeL
                         m_brAccent.Get());
                 }
             } else {
+                const float inact_h = std::max<float>(4.0f, (hreg.rect.bottom - 3.0f * s) - (hreg.rect.top + 1.0f * s));
+                const float inact_r = ResolveChromeCornerRadius(cstyle, 8.0f, inact_h, s);
                 const D2D1_ROUNDED_RECT rr = D2D1::RoundedRect(
                     D2D1::RectF(hreg.rect.left, hreg.rect.top + 1.0f * s, hreg.rect.right, hreg.rect.bottom - 3.0f * s),
-                    8.0f * s, 8.0f * s);
+                    inact_r, inact_r);
                 if (tab_hovered && m_brDynamic) {
                     m_brDynamic->SetColor(D2D1::ColorF(0x182233u, std::clamp(0.60f + 0.40f * m_hoverAlpha, 0.50f, 1.0f)));
                     m_rt->FillRoundedRectangle(rr, m_brDynamic.Get());
@@ -847,8 +850,9 @@ void ChromeRenderer::DrawLeftSidebar(const ChromeRenderState& state, int left_w,
                         D2D1::RectF(12.0f * s, 10.0f * s, lwf - 40.0f * s, 34.0f * s), m_brMuted.Get());
     }
     if (!compact_rail) {
+        const float vfr = ResolveChromeCornerRadius(state.chrome_corner_style, 13.0f, 26.0f * s, s);
         const D2D1_ROUNDED_RECT fr = D2D1::RoundedRect(
-            D2D1::RectF(8.0f * s, 42.0f * s, lwf - 8.0f * s, 68.0f * s), 13.0f * s, 13.0f * s);
+            D2D1::RectF(8.0f * s, 42.0f * s, lwf - 8.0f * s, 68.0f * s), vfr, vfr);
         if (m_brDynamic) {
             m_brDynamic->SetColor(D2D1::ColorF(0x0F1623u));
             m_rt->FillRoundedRectangle(fr, m_brDynamic.Get());
@@ -882,7 +886,8 @@ void ChromeRenderer::DrawLeftSidebar(const ChromeRenderState& state, int left_w,
                 m_rt->DrawTextW(sym, 1, m_badgeFormat.Get(), local, hovered ? m_brAccent.Get() : m_brMuted.Get());
             }
         } else if (hreg.kind == HitKind::NewTab) {
-            const D2D1_ROUNDED_RECT nr = D2D1::RoundedRect(local, 8.0f * s, 8.0f * s);
+            const float nr_rad = ResolveChromeCornerRadius(state.chrome_corner_style, 8.0f, local.bottom - local.top, s);
+            const D2D1_ROUNDED_RECT nr = D2D1::RoundedRect(local, nr_rad, nr_rad);
             m_rt->FillRoundedRectangle(nr, hovered ? m_brTabActive.Get() : m_brNav.Get());
             m_rt->DrawRoundedRectangle(nr, hovered ? m_brAccent.Get() : m_brPillBorder.Get(), 1.0f);
             if (compact_rail) {
@@ -897,7 +902,8 @@ void ChromeRenderer::DrawLeftSidebar(const ChromeRenderState& state, int left_w,
             const bool tab_hov = hovered ||
                 ((state.hover.kind == HitKind::TabClose || state.hover.kind == HitKind::TabMute) &&
                  state.hover.index == hreg.index);
-            const D2D1_ROUNDED_RECT vr = D2D1::RoundedRect(local, 8.0f * s, 8.0f * s);
+            const float vr_rad = ResolveChromeCornerRadius(state.chrome_corner_style, 8.0f, local.bottom - local.top, s);
+            const D2D1_ROUNDED_RECT vr = D2D1::RoundedRect(local, vr_rad, vr_rad);
             if (active) {
                 const bool v_drag = (state.is_dragging_tab && state.drag_tab_index == hreg.index);
                 if (m_brDynamic) {

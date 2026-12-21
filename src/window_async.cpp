@@ -115,9 +115,9 @@ void BrowserWindow::HandleRightClickContextMenu(int px, int py) {
                 return;
             }
             if (hit.kind == HitKind::ShieldToggle && m_tabs) {
-                m_tabs->ToggleActiveSiteShield();
-                LayoutControls();
-                InvalidateAllChrome();
+                POINT anc{static_cast<LONG>(hit.rect.right), static_cast<LONG>(hit.rect.bottom + 4.0f)};
+                ClientToScreen(m_hwnd, &anc);
+                m_tabs->OpenToolbarFlyout(m_hInst, anc.x, anc.y, "shield", sc);
                 return;
             }
             if (hit.kind == HitKind::Bookmark && m_tabs) {

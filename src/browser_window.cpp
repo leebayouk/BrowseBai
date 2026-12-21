@@ -117,7 +117,7 @@ bool BrowserWindow::Create(HINSTANCE hInst, const std::wstring& startup_url, boo
             const bool perm_now = (m_tabs->ActivePermissionPrompt() != nullptr);
             const bool aud_now = m_tabs->HasAnyAudibleTab();
             const size_t tab_n = m_tabs->Tabs().size();
-            const bool blk_pos = (m_tabs->ActiveTabBlockedCount() > 0);
+            const bool blk_pos = false;
             const bool zoom_now = ShowZoomPill();
             const bool split_now = m_tabs->HasSplitView();
             const bool native_start_now = m_tabs->IsActiveTabNativeStart();
@@ -538,7 +538,7 @@ ChromeRenderState BrowserWindow::BuildRenderState() const {
         }
         st.url_security = m_cachedSecKind;
     }
-    st.shield_enabled = !m_tabs || m_tabs->IsActiveSiteShieldEnabled();
+    st.shield_enabled = !m_tabs || (m_config.seen_block_stories || m_config.seen_block_messages || m_config.seen_block_typing);
     if (const auto* tab = m_tabs ? m_tabs->ActiveTab() : nullptr; tab && !tab->is_internal_page && !tab->is_native_start) {
         if (m_cachedPermUrlW != tab->url || m_cachedPermCount != m_config.site_permissions.size()) {
             m_cachedPermUrlW = tab->url;
@@ -547,7 +547,7 @@ ChromeRenderState BrowserWindow::BuildRenderState() const {
         }
         st.active_site_has_permissions = m_cachedSiteHasPerms;
     }
-    st.blocked_count = m_tabs ? m_tabs->ActiveTabBlockedCount() : 0;
+    st.blocked_count = m_tabs ? 0 : 0;
     st.has_split_view = (m_tabs && m_tabs->HasSplitView());
     st.split_divider_x = m_tabs ? m_tabs->SplitDividerX() : 0;
     st.show_native_start = (m_tabs && m_tabs->IsActiveTabNativeStart() && !st.has_split_view);
@@ -559,6 +559,12 @@ ChromeRenderState BrowserWindow::BuildRenderState() const {
     st.vert_tab_filter = m_vertTabFilter;
     st.vert_filter_focused = (m_vertFilterEdit && GetFocus() == m_vertFilterEdit);
     st.start_bg_preset = m_config.start_bg_preset;
+    st.snow_intensity = m_config.snow_intensity;
+    st.start_card_style = m_config.start_card_style;
+    st.chrome_corner_style = m_config.chrome_corner_style;
+    st.start_header_style = m_config.start_header_style;
+    st.show_start_clock = m_config.show_start_clock;
+    st.show_start_quick_links = m_config.show_start_quick_links;
     st.start_wallpaper_path = m_config.start_wallpaper_path;
     st.start_grid_cols = NormalizeStartGridCols(m_config.start_grid_cols);
     st.start_wallpaper_dim = m_config.start_wallpaper_dim;
@@ -1621,8 +1627,8 @@ void BrowserWindow::LayoutControls() {
         if (rs.show_native_start) {
             const float area_h = std::max<float>(240.0f, static_cast<float>(h - lay.top_total_h - lay.bottom_h));
             const float vp_w = std::max<float>(320.0f, static_cast<float>(w - left_w));
-            const int ql_n = std::min<int>(kMaxStartQuickLinks, static_cast<int>(m_config.quick_links.size()));
-            const auto sg = ComputeStartPageGridLayout(vp_w, area_h, ql_n, ql_n < kMaxStartQuickLinks, s, m_config.start_grid_cols);
+            const int ql_n = m_config.show_start_quick_links ? std::min<int>(kMaxStartQuickLinks, static_cast<int>(m_config.quick_links.size())) : 0;
+            const auto sg = ComputeStartPageGridLayout(vp_w, area_h, ql_n, m_config.show_start_quick_links && ql_n < kMaxStartQuickLinks, s, m_config.start_grid_cols);
             const auto sr = ComputeStartSearchEditRect(static_cast<float>(left_w), static_cast<float>(lay.top_total_h), sg, s, edit_h);
             const int sx = static_cast<int>(std::lround(sr.left));
             const int sy = static_cast<int>(std::lround(sr.top));

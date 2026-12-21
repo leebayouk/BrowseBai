@@ -104,20 +104,12 @@ AppConfig LoadConfig() {
             try { cfg.idle_suspend_minutes = std::stoull(line.substr(12)); } catch (...) {}
         } else if (line.starts_with("hard_discard_min=")) {
             try { cfg.hard_discard_minutes = std::stoull(line.substr(17)); } catch (...) {}
-        } else if (line.starts_with("tracking_level=")) {
-            try { cfg.tracking_prevention_level = NormalizeTrackingLevel(std::stoi(line.substr(15))); } catch (...) {}
         } else if (line.starts_with("prefer_dark=")) {
             cfg.prefer_dark_web = (line.substr(12) != "0");
         } else if (line.starts_with("restore_session=")) {
             cfg.restore_session = (line.substr(16) == "1");
         } else if (line.starts_with("clear_on_exit=")) {
             cfg.clear_on_exit = (line.substr(14) == "1");
-        } else if (line.starts_with("ext_dl_handoff=")) {
-            cfg.external_downloader_handoff = (line.substr(15) == "1");
-        } else if (line.starts_with("idm_min_mb=")) {
-            try { cfg.idm_min_size_mb = std::clamp(std::stoi(line.substr(11)), 0, 1024); } catch (...) {}
-        } else if (line.starts_with("idm_exts=")) {
-            cfg.idm_extensions = NormalizeIdmExtensions(line.substr(9));
         } else if (line.starts_with("auto_detect_ext=")) {
             cfg.auto_detect_extensions = (line.substr(16) != "0");
         } else if (line.starts_with("ql_custom=")) {
@@ -128,12 +120,6 @@ AppConfig LoadConfig() {
             cfg.show_bookmarks_bar = (line.substr(14) == "1");
         } else if (line.starts_with("auto_update=")) {
             cfg.auto_install_updates = (line.substr(12) != "0");
-        } else if (line.starts_with("ad_shield=")) {
-            cfg.ad_shield_enabled = (line.substr(10) != "0");
-        } else if (line.starts_with("cosmetic_hide=")) {
-            cfg.cosmetic_hiding_enabled = (line.substr(14) != "0");
-        } else if (line.starts_with("strip_tracking=")) {
-            cfg.strip_tracking_params = (line.substr(15) != "0");
         } else if (line.starts_with("seen_block_stories=")) {
             cfg.seen_block_stories = (line.substr(19) == "1");
         } else if (line.starts_with("seen_block_messages=")) {
@@ -150,6 +136,18 @@ AppConfig LoadConfig() {
             cfg.compact_mode = (line.substr(11) == "1" || line.substr(11) == "true");
         } else if (line.starts_with("start_bg=")) {
             cfg.start_bg_preset = NormalizeStartBgPreset(line.substr(9));
+        } else if (line.starts_with("snow_intensity=")) {
+            cfg.snow_intensity = NormalizeSnowIntensity(line.substr(15));
+        } else if (line.starts_with("start_card_style=")) {
+            cfg.start_card_style = NormalizeStartCardStyle(line.substr(17));
+        } else if (line.starts_with("chrome_corner_style=")) {
+            cfg.chrome_corner_style = NormalizeChromeCornerStyle(line.substr(20));
+        } else if (line.starts_with("start_header_style=")) {
+            cfg.start_header_style = NormalizeStartHeaderStyle(line.substr(19));
+        } else if (line.starts_with("show_start_clock=")) {
+            cfg.show_start_clock = (line.substr(17) != "0");
+        } else if (line.starts_with("show_start_ql=")) {
+            cfg.show_start_quick_links = (line.substr(14) != "0");
         } else if (line.starts_with("start_wallpaper=")) {
             cfg.start_wallpaper_path = Utf8ToWide(Trim(line.substr(16)));
         } else if (line.starts_with("start_grid_cols=")) {
@@ -158,21 +156,12 @@ AppConfig LoadConfig() {
             cfg.start_wallpaper_dim = NormalizeWallpaperDim(line.substr(20));
         } else if (line.starts_with("download_dir=")) {
             cfg.custom_download_dir = Utf8ToWide(Trim(line.substr(13)));
-        } else if (line.starts_with("custom_block=")) {
-            const auto dom = NormalizeBlockDomain(line.substr(13));
-            if (!dom.empty()) cfg.custom_ad_domains.insert(dom);
         } else if (line.starts_with("dark_site=")) {
             const std::string dom = NormalizeBlockDomain(line.substr(10));
             if (!dom.empty()) cfg.dark_mode_sites.insert(dom);
         } else if (line.starts_with("copy_unlock=")) {
             const std::string dom = NormalizeBlockDomain(line.substr(12));
             if (!dom.empty()) cfg.copy_unlock_sites.insert(dom);
-        } else if (line.starts_with("shield_allow=")) {
-            std::string h = line.substr(13);
-            while (!h.empty() && std::isspace(static_cast<unsigned char>(h.front()))) h.erase(h.begin());
-            while (!h.empty() && std::isspace(static_cast<unsigned char>(h.back()))) h.pop_back();
-            std::transform(h.begin(), h.end(), h.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-            if (!h.empty()) cfg.shield_whitelist.insert(h);
         } else if (line.starts_with("never_sleep=")) {
             const auto h = NormalizeProtectedHost(line.substr(12));
             if (!h.empty()) cfg.never_sleep_sites.insert(h);
@@ -282,21 +271,14 @@ void SaveConfig(const AppConfig& cfg) {
 
         out << "suspend_min=" << cfg.idle_suspend_minutes << "\n";
         out << "hard_discard_min=" << cfg.hard_discard_minutes << "\n";
-        out << "tracking_level=" << NormalizeTrackingLevel(cfg.tracking_prevention_level) << "\n";
         out << "prefer_dark=" << (cfg.prefer_dark_web ? "1" : "0") << "\n";
         out << "restore_session=" << (cfg.restore_session ? "1" : "0") << "\n";
         out << "clear_on_exit=" << (cfg.clear_on_exit ? "1" : "0") << "\n";
-        out << "ext_dl_handoff=" << (cfg.external_downloader_handoff ? "1" : "0") << "\n";
-        out << "idm_min_mb=" << std::clamp(cfg.idm_min_size_mb, 0, 1024) << "\n";
-        out << "idm_exts=" << NormalizeIdmExtensions(cfg.idm_extensions) << "\n";
         out << "auto_detect_ext=" << (cfg.auto_detect_extensions ? "1" : "0") << "\n";
         out << "ql_custom=" << (cfg.quick_links_customized ? "1" : "0") << "\n";
         out << "never_sleep_custom=" << (cfg.never_sleep_customized ? "1" : "0") << "\n";
         out << "bookmarks_bar=" << (cfg.show_bookmarks_bar ? "1" : "0") << "\n";
         out << "auto_update=" << (cfg.auto_install_updates ? "1" : "0") << "\n";
-        out << "ad_shield=" << (cfg.ad_shield_enabled ? "1" : "0") << "\n";
-        out << "cosmetic_hide=" << (cfg.cosmetic_hiding_enabled ? "1" : "0") << "\n";
-        out << "strip_tracking=" << (cfg.strip_tracking_params ? "1" : "0") << "\n";
         out << "seen_block_stories=" << (cfg.seen_block_stories ? "1" : "0") << "\n";
         out << "seen_block_messages=" << (cfg.seen_block_messages ? "1" : "0") << "\n";
         out << "seen_block_typing=" << (cfg.seen_block_typing ? "1" : "0") << "\n";
@@ -305,18 +287,18 @@ void SaveConfig(const AppConfig& cfg) {
         out << "sidebar_collapsed=" << (cfg.sidebar_collapsed ? "1" : "0") << "\n";
         out << "compact_ui=" << (cfg.compact_mode ? "1" : "0") << "\n";
         out << "start_bg=" << NormalizeStartBgPreset(cfg.start_bg_preset) << "\n";
+        out << "snow_intensity=" << NormalizeSnowIntensity(cfg.snow_intensity) << "\n";
+        out << "start_card_style=" << NormalizeStartCardStyle(cfg.start_card_style) << "\n";
+        out << "chrome_corner_style=" << NormalizeChromeCornerStyle(cfg.chrome_corner_style) << "\n";
+        out << "start_header_style=" << NormalizeStartHeaderStyle(cfg.start_header_style) << "\n";
+        out << "show_start_clock=" << (cfg.show_start_clock ? "1" : "0") << "\n";
+        out << "show_start_ql=" << (cfg.show_start_quick_links ? "1" : "0") << "\n";
         out << "start_wallpaper=" << Trim(WideToUtf8(cfg.start_wallpaper_path)) << "\n";
         out << "start_grid_cols=" << NormalizeStartGridCols(cfg.start_grid_cols) << "\n";
         out << "start_wallpaper_dim=" << NormalizeWallpaperDim(cfg.start_wallpaper_dim) << "\n";
         out << "download_dir=" << Trim(WideToUtf8(cfg.custom_download_dir)) << "\n";
-        for (const auto& h : cfg.shield_whitelist) {
-            out << "shield_allow=" << h << "\n";
-        }
         for (const auto& h : cfg.never_sleep_sites) {
             out << "never_sleep=" << h << "\n";
-        }
-        for (const auto& dom : cfg.custom_ad_domains) {
-            out << "custom_block=" << dom << "\n";
         }
         for (const auto& dom : cfg.dark_mode_sites) {
             out << "dark_site=" << dom << "\n";

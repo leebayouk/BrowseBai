@@ -171,7 +171,13 @@ struct ChromeRenderState {
     std::wstring_view start_wallpaper_path;
     int start_grid_cols = 4;
     std::string_view start_wallpaper_dim = "medium";
-    std::string_view start_bg_preset = "slate";
+    std::string_view start_bg_preset = "winter";
+    std::string_view snow_intensity = "normal";
+    std::string_view start_card_style = "glass";
+    std::string_view chrome_corner_style = "rounded";
+    std::string_view start_header_style = "logo";
+    bool show_start_clock = true;
+    bool show_start_quick_links = true;
     std::wstring_view search_engine_name;
     const std::vector<QuickLinkItem>* quick_links = nullptr;
     const std::vector<QuickLinkIconBadge>* quick_link_icons = nullptr;
@@ -226,7 +232,7 @@ public:
     void PruneTab(int tab_id);
     void PruneExtensionIcon(const std::wstring& ext_id);
     bool StepTabAnimations(const ChromeRenderState& state, float dt_sec = 0.016f);
-    void StepStartSnow(float dt_sec, float elapsed_sec);
+    void StepStartSnow(float dt_sec, float elapsed_sec, std::string_view intensity);
     void ResetStartSnow();
     void RebuildHitRegions(const ChromeRenderState& state);
     HitRegion HitTestPoint(float px, float py) const;

@@ -195,9 +195,10 @@ ID2D1Bitmap* ChromeRenderer::GetOrLoadStartWallpaper(std::wstring_view path) {
     return nullptr;
 }
 
-void ChromeRenderer::StepStartSnow(float dt_sec, float elapsed_sec) {
-    if (m_startSnowParticles.empty()) {
-        InitSnowParticles(m_startSnowParticles, kStartSnowParticleCount);
+void ChromeRenderer::StepStartSnow(float dt_sec, float elapsed_sec, std::string_view intensity) {
+    const size_t target_n = ResolveSnowParticleCount(intensity);
+    if (m_startSnowParticles.size() != target_n) {
+        InitSnowParticles(m_startSnowParticles, target_n);
     }
     StepSnowParticles(m_startSnowParticles, dt_sec, elapsed_sec);
 }
@@ -236,8 +237,9 @@ void ChromeRenderer::DrawStartPage(const ChromeRenderState& state, int left_w, i
         }
     }
 
-    const int ql_n_draw = state.quick_links ? std::min<int>(kMaxStartQuickLinks, static_cast<int>(state.quick_links->size())) : 0;
-    const bool show_add = (ql_n_draw < kMaxStartQuickLinks);
+    const int ql_n_draw = (state.show_start_quick_links && state.quick_links)
+        ? std::min<int>(kMaxStartQuickLinks, static_cast<int>(state.quick_links->size())) : 0;
+    const bool show_add = state.show_start_quick_links && (ql_n_draw < kMaxStartQuickLinks);
     const auto sg = ComputeStartPageGridLayout(swf, shf, ql_n_draw, show_add, s, state.start_grid_cols);
     const float cx_mid = sg.cx_mid;
     const float base_y = sg.base_y;
@@ -269,8 +271,9 @@ void ChromeRenderer::DrawStartPage(const ChromeRenderState& state, int left_w, i
 
     // Winter Snow Theme (Start Page ONLY): 3-layer GPU snow falling behind logo, search pill & cards
     if (IsStartBgSnowEnabled(state.start_bg_preset) && m_brDynamic) {
-        if (m_startSnowParticles.empty()) {
-            InitSnowParticles(m_startSnowParticles, kStartSnowParticleCount);
+        const size_t target_snow = ResolveSnowParticleCount(state.snow_intensity);
+        if (m_startSnowParticles.size() != target_snow) {
+            InitSnowParticles(m_startSnowParticles, target_snow);
         }
         m_brDynamic->SetColor(D2D1::ColorF(0xBAE6FDu, 0.14f));
         m_rt->FillRectangle(D2D1::RectF(0.0f, 0.0f, swf, 1.5f * s), m_brDynamic.Get());
@@ -294,10 +297,10 @@ void ChromeRenderer::DrawStartPage(const ChromeRenderState& state, int left_w, i
         }
     }
 
-    // Subtle top-right frosted date & time capsule
-    {
-        SYSTEMTIME st_now{};
-        GetLocalTime(&st_now);
+    SYSTEMTIME st_now{};
+    GetLocalTime(&st_now);
+    // Subtle top-right frosted date & time capsule (optional via Appearance)
+    if (state.show_start_clock) {
         const int date_key = ((st_now.wMonth * 32 + st_now.wDay) * 24 + st_now.wHour) * 60 + st_now.wMinute;
         const float dp_h = 26.0f * s;
         if (date_key != m_cachedStartDateKey || m_cachedStartDateWidth <= 0.0f) {
@@ -322,8 +325,18 @@ void ChromeRenderer::DrawStartPage(const ChromeRenderState& state, int left_w, i
         }
     }
 
-    // v3.4.3 Inline Brand Header: Larger 46px Logo + 44px "BrowseBai", optically centered
-    {
+    // Brand Header Style: Logo (default), Greeting (time-of-day), or Hidden
+    if (state.start_header_style == "greeting") {
+        const std::wstring greet = Utf8ToWide(std::string(GetTimeOfDayGreeting(st_now.wHour)));
+        const float row_cy = base_y + 28.0f * s;
+        if (m_brandFormat) {
+            const float gw = MeasureTextWidth(greet, m_brandFormat.Get(), std::max<float>(200.0f * s, swf - 40.0f * s), 60.0f * s);
+            const float gx = cx_mid - gw * 0.5f;
+            m_rt->DrawTextW(greet.c_str(), static_cast<UINT32>(greet.size()), m_brandFormat.Get(),
+                            D2D1::RectF(gx, row_cy - 30.0f * s, gx + gw + 16.0f * s, row_cy + 28.0f * s),
+                            m_brText.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        }
+    } else if (state.start_header_style != "hidden") {
         static const std::wstring kBrandStr = L"BrowseBai";
         const float lsz = 46.0f * s;
         const float gap_b = 14.0f * s;
@@ -358,19 +371,22 @@ void ChromeRenderer::DrawStartPage(const ChromeRenderState& state, int left_w, i
         }
         const bool hovered = is_dragged || (!state.is_dragging_ql && hreg.kind == state.hover.kind && hreg.index == state.hover.index);
         const auto& ql = (*state.quick_links)[static_cast<size_t>(hreg.index)];
-        const D2D1_ROUNDED_RECT qr = D2D1::RoundedRect(local, 10.0f * s, 10.0f * s);
+        const float qrad = ResolveChromeCornerRadius(state.chrome_corner_style, 10.0f, local.bottom - local.top, s);
+        const D2D1_ROUNDED_RECT qr = D2D1::RoundedRect(local, qrad, qrad);
         if (is_dragged && m_brDynamic) {
             m_brDynamic->SetColor(D2D1::ColorF(0x020617u, 0.48f));
             m_rt->FillRoundedRectangle(
                 D2D1::RoundedRect(D2D1::RectF(local.left - 2.0f * s, local.top + 3.0f * s,
                                               local.right + 2.0f * s, local.bottom + 6.0f * s),
-                                  11.0f * s, 11.0f * s),
+                                  qrad + 1.0f * s, qrad + 1.0f * s),
                 m_brDynamic.Get());
         }
         const float ha = is_dragged ? 1.0f : (hovered ? std::clamp(m_hoverAlpha, 0.0f, 1.0f) : 0.0f);
         if (m_brDynamic) {
-            const uint32_t bg_c = is_dragged ? 0x253348u : (hovered ? 0x222E42u : 0x182130u);
-            const float bg_a = is_dragged ? 0.96f : (0.84f + 0.12f * ha);
+            const bool is_solid = (state.start_card_style == "solid");
+            const bool is_outline = (state.start_card_style == "outline");
+            const uint32_t bg_c = is_dragged ? 0x253348u : (hovered ? (is_solid ? 0x1E293Bu : 0x222E42u) : (is_solid ? 0x131B29u : (is_outline ? 0x0B1526u : 0x182130u)));
+            const float bg_a = is_dragged ? 0.96f : (is_solid ? 1.0f : (is_outline ? (0.24f + 0.34f * ha) : (0.84f + 0.12f * ha)));
             m_brDynamic->SetColor(D2D1::ColorF(bg_c, bg_a));
             m_rt->FillRoundedRectangle(qr, m_brDynamic.Get());
         } else {
@@ -440,7 +456,7 @@ void ChromeRenderer::DrawStartPage(const ChromeRenderState& state, int left_w, i
         if (hreg.kind == HitKind::StartSearch) {
             const bool active_search = state.start_search_focused || state.start_search_has_text;
             const bool glow = state.start_search_focused || hovered;
-            const float srad = (local.bottom - local.top) * 0.5f;
+            const float srad = ResolveChromeCornerRadius(state.chrome_corner_style, (local.bottom - local.top) * 0.5f / s, local.bottom - local.top, s);
             if (m_brDynamic && glow) {
                 m_brDynamic->SetColor(D2D1::ColorF(m_accentRgb, state.start_search_focused ? 0.18f : 0.14f));
                 m_rt->DrawRoundedRectangle(
@@ -453,6 +469,10 @@ void ChromeRenderer::DrawStartPage(const ChromeRenderState& state, int left_w, i
                 if (active_search) {
                     // Opaque fill matches m_startSearchBgBrush (RGB(28, 38, 56)) for seamless EDIT blend
                     m_brDynamic->SetColor(D2D1::ColorF(0x1C2638u, 1.0f));
+                } else if (state.start_card_style == "solid") {
+                    m_brDynamic->SetColor(D2D1::ColorF(hovered ? 0x1E293Bu : 0x161F2Eu, 1.0f));
+                } else if (state.start_card_style == "outline") {
+                    m_brDynamic->SetColor(D2D1::ColorF(hovered ? 0x182233u : 0x0F172Au, hovered ? 0.62f : 0.36f));
                 } else {
                     m_brDynamic->SetColor(D2D1::ColorF(hovered ? 0x202A3Du : 0x192231u, 0.92f));
                 }
@@ -479,9 +499,13 @@ void ChromeRenderer::DrawStartPage(const ChromeRenderState& state, int left_w, i
                 draw_ql_card(hreg, false);
             }
         } else if (hreg.kind == HitKind::StartAddQuickLink) {
-            const D2D1_ROUNDED_RECT ar = D2D1::RoundedRect(local, 10.0f * s, 10.0f * s);
+            const float arad = ResolveChromeCornerRadius(state.chrome_corner_style, 10.0f, local.bottom - local.top, s);
+            const D2D1_ROUNDED_RECT ar = D2D1::RoundedRect(local, arad, arad);
             if (m_brDynamic) {
-                m_brDynamic->SetColor(D2D1::ColorF(hovered ? 0x222E42u : 0x151E2Bu, hovered ? 0.92f : 0.78f));
+                const bool is_sol = (state.start_card_style == "solid");
+                const bool is_out = (state.start_card_style == "outline");
+                const float aa = is_sol ? 1.0f : (is_out ? (hovered ? 0.56f : 0.22f) : (hovered ? 0.92f : 0.78f));
+                m_brDynamic->SetColor(D2D1::ColorF(hovered ? 0x222E42u : (is_sol ? 0x131B29u : 0x151E2Bu), aa));
                 m_rt->FillRoundedRectangle(ar, m_brDynamic.Get());
             } else {
                 m_rt->FillRoundedRectangle(ar, hovered ? m_brTabActive.Get() : m_brPill.Get());

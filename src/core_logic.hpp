@@ -79,8 +79,6 @@ bool ShouldDeferExtensionNavigation(std::string_view url, bool extensions_waking
 bool IsBenignPopupNavError(int web_error_status);
 std::string BuildExtensionLoadingPopupHtml(std::string_view ext_name, std::string_view accent_hex = "#38bdf8");
 std::string NormalizeBlockDomain(std::string_view raw_input);
-bool IsCustomBlockedUrl(std::string_view request_url, std::string_view page_host,
-                        const std::unordered_set<std::string>& custom_domains);
 std::string_view GetTimeOfDayGreeting(int hour_24);
 std::string FormatStartDatePill(int day_of_week, int month, int day, int hour_24, int minute);
 std::string NormalizeMemoryMode(std::string_view raw_mode);
@@ -198,7 +196,6 @@ bool ShouldAutoInstallUpdate(std::string_view current_ver,
 bool DoesExeVersionSatisfyTag(std::string_view exe_file_ver, std::string_view target_tag);
 
 
-bool IsBlockedAdOrTrackerUrl(std::string_view request_url, std::string_view page_host);
 std::string StripTrackingParams(std::string_view url);
 float ClampSplitRatio(float ratio);
 
@@ -269,13 +266,15 @@ StartBgPreset GetStartBgPreset(std::string_view id);
 bool IsStartBgSnowEnabled(std::string_view preset_id) noexcept;
 bool ShouldAnimateStartSnow(bool is_winter_preset, bool show_native_start,
                             bool is_minimized, bool is_fullscreen) noexcept;
+std::string NormalizeSnowIntensity(std::string_view raw_id);
+size_t ResolveSnowParticleCount(std::string_view intensity) noexcept;
+std::string NormalizeStartCardStyle(std::string_view raw_id);
+std::string NormalizeChromeCornerStyle(std::string_view raw_id);
+float ResolveChromeCornerRadius(std::string_view corner_style, float base_px, float height_px, float scale) noexcept;
+std::string NormalizeStartHeaderStyle(std::string_view raw_id);
 
 
 
-std::string NormalizeIdmExtensions(std::string_view raw_csv);
-bool ShouldHandoffDownloadToIdm(std::string_view filename, std::string_view url,
-                                int64_t total_bytes, int min_size_mb,
-                                std::string_view allowed_exts_csv);
 
 
 struct CoverCropRect {
@@ -431,5 +430,8 @@ bool ShouldBlockMetaSeenUrl(std::string_view url, std::string_view page_host,
                             bool block_stories, bool block_messages, bool block_typing) noexcept;
 bool ShouldBlockMetaSeenUrlWide(std::wstring_view url, std::string_view page_host,
                                 bool block_stories, bool block_messages, bool block_typing) noexcept;
+bool IsMetaMessageSendPayload(std::string_view payload) noexcept;
+bool ShouldDropMetaSeenPayload(std::string_view url, std::string_view payload, bool is_ws,
+                               bool block_stories, bool block_messages, bool block_typing) noexcept;
 
 } // namespace browsebai

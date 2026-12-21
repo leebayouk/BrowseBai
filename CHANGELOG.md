@@ -2,6 +2,20 @@
 
 All notable changes to BrowseBai are documented here.
 
+## v3.6.4
+- Fixed **Facebook Messenger Social Seen Blocker** (`src/tab_manager_events.cpp`, `src/core_logic.hpp`, `src/core_shield.cpp`):
+  - Fixed outgoing Facebook/Messenger messages failing to send when **Hide Message Read Receipts** was toggled ON by removing the `MessagePort.prototype.postMessage` hook and adding a strict Send-Safe Allowlist (`IsMetaMessageSendPayload` / `ShouldDropMetaSeenPayload`) that never drops frames carrying send-message tasks (`label:"46"`, `29`, `30`, `otid`, `send_message`, `broadcast/text`).
+- Streamlined Privacy & Downloads (zero unused overhead):
+  - Removed all Privacy & Protection features (Ad & Tracker Shield, Cosmetic Ad Element Hiding, auto URL Tracking Parameter stripping, Tracking Prevention, Ad Shield Rules & Custom Blocklist, Shield Whitelist, and Site Permissions card) while keeping **Clear Cache & Cookies on Exit** and **Social Seen Blocker**.
+  - Removed **IDM Handoff** completely (Auto-Handoff to IDM, IDM Minimum File Size, IDM File Types, `FindIdmExePath`, `TryHandoffToExternalDownloader`, `DownloadStatus::HandedOff`, and all related config/UI code).
+  - Converted the URL-bar flyout into a clean **Site Controls** menu (Social Seen Blocker on IG/FB/Messenger, Native Dark Mode, Copy & Paste Unlock, Keep Awake, Clear Site Data).
+  - Engine speedup: `WebResourceRequested` is now attached **only** on Instagram/Facebook/Messenger tabs when a Seen Blocker toggle is enabled — zero network-interception IPC overhead on all other websites.
+- Appearance Customization Upgrades & Winter Snow Default:
+  - Set **Winter Snow** (`winter`) as the default Start Page theme.
+  - Added **Start Page Card Style** (`Glass` / `Solid` / `Outline`), **Tab & Chrome Corner Style** (`Sharp` / `Rounded` / `Pill`), and **Start Page Brand Header** (`Logo` / `Greeting` / `Hidden`).
+  - Added 3 new Start Page presets (**Northern Aurora**, **Midnight Sakura**, **Nordic Pine** — 9 presets total), 2 new Accent Colors (**Frost** `#7DD3FC`, **Violet** `#A855F7` — 8 accents total), **Snowfall Intensity** (`Gentle` / `Normal` / `Blizzard`), **Show Start Page Clock**, and **Show Quick Links Grid** toggles.
+- Updated pure-logic C++20 test suite to 283 suites.
+
 ## v3.6.3
 - Added **Winter Snow Theme (Startup / Start Page Only)**:
   - New `winter` (**Winter Snow**) Start Page background preset (`0x0B1526` deep winter sky + `0x7DD3FC` icy aurora glow) with a 3-depth-layer GPU Direct2D snowfall animation (`52` soft/mid/near snowflakes with gentle wind sway, near-layer frost halos, and a subtle icy top hairline) rendered strictly behind the Start Page logo, search pill, and quick links.

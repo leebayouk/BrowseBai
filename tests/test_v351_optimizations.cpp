@@ -37,10 +37,10 @@ void RunV351OptimizationSuites() {
     {
         char buf[256];
         const size_t n1 = ExtractAsciiHostFromWide(L"https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js", buf, sizeof(buf));
-        assert(n1 > 0 && IsBlockedAdOrTrackerHost(std::string_view(buf, n1), "news.ycombinator.com"));
+        assert(n1 > 0 && std::string_view(buf, n1) == "pagead2.googlesyndication.com");
 
         const size_t n2 = ExtractAsciiHostFromWide(L"https://cdn.github.com/assets/app.js", buf, sizeof(buf));
-        assert(n2 > 0 && !IsBlockedAdOrTrackerHost(std::string_view(buf, n2), "github.com"));
+        assert(n2 > 0 && std::string_view(buf, n2) == "cdn.github.com");
     }
 
     // 220. v3.5.1: ComputeLoadingBarDirtyRect returns a tight bottom-strip dirty rect instead of full chrome
@@ -140,7 +140,6 @@ void RunV351OptimizationSuites() {
         char buf[128];
         const size_t n = ExtractAsciiHostFromWide(L"HTTPS://TRACKER.ADSERVICE.GOOGLE.COM.:443/collect?v=2", buf, sizeof(buf));
         assert(std::string_view(buf, n) == "tracker.adservice.google.com");
-        assert(IsBlockedAdOrTrackerHost(std::string_view(buf, n), "example.org"));
     }
 
     // 230. v3.5.3: Option 3 nav_group_pill wraps 4 nav buttons cleanly without overlapping url_pill across DPI scales
@@ -290,8 +289,6 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         s.start_grid_cols = 5;
-        s.tracking_prevention_level = 3;
-        s.idm_min_size_mb = 12;
         s.open_windows = 2;
         s.update_percent = 87;
         UiTaskTabEntry te;
@@ -301,7 +298,6 @@ void RunV351OptimizationSuites() {
         pe.pid = 9999; pe.kind = "Renderer"; pe.ram_mb = 256; pe.can_kill = true;
         s.processes.push_back(pe);
         s.default_zoom = 1.10;
-        s.active_blocked_count = 17;
         UiDownloadEntry de;
         de.id = 7; de.filename = "rom.7z"; de.bytes_received = 5368709120LL; de.total_bytes = 6442450944LL;
         s.downloads.push_back(de);
@@ -313,14 +309,13 @@ void RunV351OptimizationSuites() {
         assert(j.find("\"bytes_received\":5368709120") != std::string::npos);
         assert(j.find("\"total_bytes\":6442450944") != std::string::npos);
         assert(j.find("\"default_zoom_pct\":110") != std::string::npos);
-        assert(j.find("\"active_blocked_count\":17") != std::string::npos);
     }
 
     // 244. v3.5.7: SerializeSnapshotJson includes updated app_version 3.5.7
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.6.3\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.6.4\"") != std::string::npos);
     }
 
     // 245. v3.5.8: NormalizeShellLaunchTarget preserves web/internal URLs and converts local Windows paths to file:/// URIs
@@ -464,7 +459,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.6.3\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.6.4\"") != std::string::npos);
     }
 
     // 259. v3.6.0: NormalizeMemoryMode routes ultralight preset consistently for renderer cap
@@ -552,7 +547,7 @@ void RunV351OptimizationSuites() {
         s.seen_block_messages = true;
         s.seen_block_typing = false;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.6.3\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.6.4\"") != std::string::npos);
         assert(j.find("\"seen_block_stories\":true") != std::string::npos);
         assert(j.find("\"seen_block_messages\":true") != std::string::npos);
         assert(j.find("\"seen_block_typing\":false") != std::string::npos);
@@ -622,7 +617,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.6.3\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.6.4\"") != std::string::npos);
     }
 
     // 275. v3.6.3: NormalizeStartBgPreset & GetStartBgPreset support Winter Snow preset cleanly
@@ -696,6 +691,128 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.6.3\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.6.4\"") != std::string::npos);
+    }
+
+    // 281. v3.6.4: IsMetaMessageSendPayload detects Messenger Lightspeed label 46/29/30, otid, and IG/FB send endpoints
+    {
+        assert(IsMetaMessageSendPayload("{\"tasks\":[{\"label\":\"46\",\"payload\":\"{\\\"otid\\\":\\\"123\\\"}\"}]}"));
+        assert(IsMetaMessageSendPayload("{\"tasks\":[{\"label\":\"21\",\"payload\":\"...\"},{\"label\":\"46\",\"payload\":\"hello\"}]}"));
+        assert(IsMetaMessageSendPayload("https://www.facebook.com/messaging/send_messages/"));
+        assert(IsMetaMessageSendPayload("https://www.instagram.com/api/v1/direct_v2/threads/broadcast/text/"));
+        assert(!IsMetaMessageSendPayload("{\"tasks\":[{\"label\":\"21\",\"payload\":\"{\\\"last_read_watermark_ts\\\":123}\"}]}"));
+    }
+
+    // 282. v3.6.4: ShouldDropMetaSeenPayload blocks pure read receipts/typing but NEVER drops outgoing Facebook messages
+    {
+        const std::string bundled_send = "{\"tasks\":[{\"label\":\"21\",\"payload\":\"{\\\"last_read_watermark_ts\\\":999}\"},{\"label\":\"46\",\"payload\":\"{\\\"otid\\\":\\\"777\\\",\\\"text\\\":\\\"hi\\\"}\"}]}";
+        assert(!ShouldDropMetaSeenPayload("wss://edge-chat.messenger.com/chat", bundled_send, true, true, true, true));
+
+        const std::string pure_seen = "{\"tasks\":[{\"label\":\"21\",\"payload\":\"{\\\"last_read_watermark_ts\\\":999,\\\"sync_group\\\":1}\"}]}";
+        assert(ShouldDropMetaSeenPayload("wss://edge-chat.messenger.com/chat", pure_seen, true, false, true, false));
+        assert(!ShouldDropMetaSeenPayload("wss://edge-chat.messenger.com/chat", pure_seen, true, true, false, true));
+
+        const std::string pure_typ = "{\"tasks\":[{\"label\":\"3\",\"payload\":\"{\\\"is_typing\\\":true}\"}]}";
+        assert(ShouldDropMetaSeenPayload("wss://edge-chat.messenger.com/chat", pure_typ, true, false, false, true));
+        assert(!ShouldDropMetaSeenPayload("wss://edge-chat.messenger.com/chat", pure_typ, true, true, true, false));
+    }
+
+    // 283. v3.6.4: Winter Snow is the default Start Page preset & new aurora/sakura/forest presets resolve cleanly
+    {
+        UiPageSnapshot def_s;
+        assert(def_s.start_bg_preset == "winter");
+        assert(NormalizeStartBgPreset("") == "winter");
+        assert(NormalizeStartBgPreset("aurora") == "aurora");
+        assert(NormalizeStartBgPreset("SAKURA") == "sakura");
+        assert(NormalizeStartBgPreset("forest") == "forest");
+        assert(GetStartBgPreset("aurora").glow_rgb == 0x2DD4BFu);
+        assert(GetStartBgPreset("sakura").glow_rgb == 0xF472B6u);
+        assert(GetStartBgPreset("forest").glow_rgb == 0x34D399u);
+    }
+
+    // 284. v3.6.4: New Frost and Violet accent palettes resolve cleanly
+    {
+        assert(NormalizeAccentId("frost") == "frost");
+        assert(NormalizeAccentId("VIOLET") == "violet");
+        assert(GetAccentPalette("frost").rgb == 0x7DD3FCu);
+        assert(GetAccentPalette("violet").rgb == 0xA855F7u);
+    }
+
+    // 285. v3.6.4: Snowfall intensity normalizer & particle counts
+    {
+        assert(NormalizeSnowIntensity("gentle") == "gentle");
+        assert(NormalizeSnowIntensity("HEAVY") == "heavy");
+        assert(NormalizeSnowIntensity("invalid") == "normal");
+        assert(ResolveSnowParticleCount("gentle") == 28);
+        assert(ResolveSnowParticleCount("normal") == 52);
+        assert(ResolveSnowParticleCount("heavy") == 84);
+    }
+
+    // 286. v3.6.4: Start Page Card Style normalizer (glass / solid / outline)
+    {
+        assert(NormalizeStartCardStyle("glass") == "glass");
+        assert(NormalizeStartCardStyle("SOLID") == "solid");
+        assert(NormalizeStartCardStyle("  outline ") == "outline");
+        assert(NormalizeStartCardStyle("unknown") == "glass");
+    }
+
+    // 287. v3.6.4: Tab & Chrome Corner Style normalizer & radius calculation (sharp / rounded / pill)
+    {
+        assert(NormalizeChromeCornerStyle("sharp") == "sharp");
+        assert(NormalizeChromeCornerStyle("PILL") == "pill");
+        assert(NormalizeChromeCornerStyle("rounded") == "rounded");
+        assert(NormalizeChromeCornerStyle("invalid") == "rounded");
+        assert(std::abs(ResolveChromeCornerRadius("sharp", 10.0f, 40.0f, 1.0f) - 3.0f) < 0.01f);
+        assert(std::abs(ResolveChromeCornerRadius("rounded", 10.0f, 40.0f, 1.0f) - 10.0f) < 0.01f);
+        assert(std::abs(ResolveChromeCornerRadius("pill", 10.0f, 40.0f, 1.0f) - 20.0f) < 0.01f);
+    }
+
+    // 288. v3.6.4: Start Page Brand Header Style normalizer (logo / greeting / hidden)
+    {
+        assert(NormalizeStartHeaderStyle("logo") == "logo");
+        assert(NormalizeStartHeaderStyle("GREETING") == "greeting");
+        assert(NormalizeStartHeaderStyle("hidden") == "hidden");
+        assert(NormalizeStartHeaderStyle("other") == "logo");
+    }
+
+    // 289. v3.6.4: Settings & Downloads pages omit removed IDM & Ad Shield/Blocklist UI while exposing all new Appearance options
+    {
+        UiPageSnapshot s;
+        const std::string set_html = BuildInternalPageHtml("browsebai://settings", s);
+        assert(set_html.find("toggle_clear_exit") != std::string::npos);
+        assert(set_html.find("toggle_seen_messages") != std::string::npos);
+        assert(set_html.find("set_snow_intensity") != std::string::npos);
+        assert(set_html.find("set_start_card_style") != std::string::npos);
+        assert(set_html.find("set_chrome_corner_style") != std::string::npos);
+        assert(set_html.find("set_start_header_style") != std::string::npos);
+        assert(set_html.find("toggle_start_clock") != std::string::npos);
+        assert(set_html.find("toggle_start_ql") != std::string::npos);
+        assert(set_html.find("toggle_idm") == std::string::npos);
+        assert(set_html.find("set_idm_min_mb") == std::string::npos);
+        assert(set_html.find("toggle_shield") == std::string::npos);
+        assert(set_html.find("add_custom_block") == std::string::npos);
+        assert(set_html.find("toggle_cosmetic") == std::string::npos);
+
+        const std::string dl_html = BuildInternalPageHtml("browsebai://downloads", s);
+        assert(dl_html.find("toggle_idm") == std::string::npos);
+    }
+
+    // 290. v3.6.4: SerializeSnapshotJson includes v3.6.4 and all new Appearance fields
+    {
+        UiPageSnapshot s;
+        s.snow_intensity = "heavy";
+        s.start_card_style = "outline";
+        s.chrome_corner_style = "pill";
+        s.start_header_style = "greeting";
+        s.show_start_clock = false;
+        s.show_start_quick_links = false;
+        const std::string j = SerializeSnapshotJson(s);
+        assert(j.find("\"app_version\":\"3.6.4\"") != std::string::npos);
+        assert(j.find("\"snow_intensity\":\"heavy\"") != std::string::npos);
+        assert(j.find("\"start_card_style\":\"outline\"") != std::string::npos);
+        assert(j.find("\"chrome_corner_style\":\"pill\"") != std::string::npos);
+        assert(j.find("\"start_header_style\":\"greeting\"") != std::string::npos);
+        assert(j.find("\"show_start_clock\":false") != std::string::npos);
+        assert(j.find("\"show_start_quick_links\":false") != std::string::npos);
     }
 }

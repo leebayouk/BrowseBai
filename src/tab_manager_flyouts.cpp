@@ -952,63 +952,6 @@ void TabManager::OpenLinkPreviewModal(const std::wstring& url, bool is_private) 
                     }
                 }
 
-                // Ad & Tracker Shield protection inside Link Preview Modal
-                if (m_config.ad_shield_enabled) {
-                    static constexpr COREWEBVIEW2_WEB_RESOURCE_CONTEXT kPrevAdCtx[] = {
-                        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_SCRIPT,
-                        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_XML_HTTP_REQUEST,
-                        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_FETCH,
-                        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_PING,
-                        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT,
-                        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_OTHER,
-                    };
-                    ComPtr<ICoreWebView2_22> wv22;
-                    const bool has_wv22 = SUCCEEDED(m_previewWebView.As(&wv22)) && wv22;
-                    for (auto ctx : kPrevAdCtx) {
-                        if (has_wv22) {
-                            wv22->AddWebResourceRequestedFilterWithRequestSourceKinds(
-                                L"*", ctx, COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_DOCUMENT);
-                        } else {
-                            m_previewWebView->AddWebResourceRequestedFilter(L"*", ctx);
-                        }
-                    }
-                    m_previewWebView->add_WebResourceRequested(
-                        Callback<ICoreWebView2WebResourceRequestedEventHandler>(
-                            [this, alive, target_hwnd](ICoreWebView2*, ICoreWebView2WebResourceRequestedEventArgs* args) -> HRESULT {
-                                if (!alive->load(std::memory_order_acquire) || m_previewHwnd != target_hwnd || !args || !m_config.ad_shield_enabled) {
-                                    return S_OK;
-                                }
-                                const std::string page_host = ExtractHost(WideToUtf8(m_previewUrl));
-                                if (!page_host.empty() && m_config.shield_whitelist.contains(page_host)) return S_OK;
-                                ComPtr<ICoreWebView2WebResourceRequest> req;
-                                if (FAILED(args->get_Request(&req)) || !req) return S_OK;
-                                LPWSTR uri_raw = nullptr;
-                                if (FAILED(req->get_Uri(&uri_raw)) || !uri_raw) return S_OK;
-                                const std::wstring_view wsv(uri_raw);
-                                char host_buf[256];
-                                std::string req_fb;
-                                std::string_view req_host;
-                                const size_t hlen = ExtractAsciiHostFromWide(wsv, host_buf, sizeof(host_buf));
-                                if (hlen > 0) {
-                                    CoTaskMemFree(uri_raw);
-                                    req_host = std::string_view(host_buf, hlen);
-                                } else {
-                                    const std::string req_url = WideToUtf8(uri_raw);
-                                    CoTaskMemFree(uri_raw);
-                                    req_fb = ExtractHost(req_url);
-                                    req_host = req_fb;
-                                }
-                                if (!req_host.empty() &&
-                                    (IsBlockedAdOrTrackerHost(req_host, page_host) ||
-                                     IsCustomBlockedHost(req_host, page_host, m_config.custom_ad_domains))) {
-                                    if (ICoreWebView2WebResourceResponse* resp = GetOrCreateBlockedResponse()) {
-                                        args->put_Response(resp);
-                                    }
-                                }
-                                return S_OK;
-                            }).Get(), &m_previewWebResTok);
-                }
-
                 m_previewWebView->add_DocumentTitleChanged(
                     Callback<ICoreWebView2DocumentTitleChangedEventHandler>(
                         [this, alive, target_hwnd](ICoreWebView2* sender, IUnknown*) -> HRESULT {

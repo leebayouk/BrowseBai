@@ -48,7 +48,6 @@ void TabManager::CheckIdleSuspension() {
             tab->is_discarded = true;
             tab->dark_css_injected = false;
             tab->copy_unlock_injected = false;
-            tab->cosmetic_css_injected = false;
             tab->blocked_domains.clear();
             tab->blocked_domains.shrink_to_fit();
             tab->last_stripped_url.clear();
@@ -155,7 +154,6 @@ size_t TabManager::DiscardAllBackgroundTabs() {
         tab->is_discarded = true;
         tab->dark_css_injected = false;
         tab->copy_unlock_injected = false;
-        tab->cosmetic_css_injected = false;
         tab->blocked_domains.clear();
         tab->blocked_domains.shrink_to_fit();
         tab->last_stripped_url.clear();
@@ -295,23 +293,6 @@ bool TabManager::ToggleActiveSiteCopyUnlock() {
     return now_enabled;
 }
 
-bool TabManager::IsActiveSiteShieldEnabled() const {
-    if (!m_config.ad_shield_enabled) return false;
-    if (m_config.shield_whitelist.empty()) return true;
-    const auto* tab = ActiveTab();
-    if (!tab || tab->is_internal_page || tab->is_native_start) return true;
-    if (!tab->cached_page_host.empty()) {
-        return !m_config.shield_whitelist.contains(tab->cached_page_host);
-    }
-    const std::string host = TabHostUtf8(*tab);
-    return host.empty() || !m_config.shield_whitelist.contains(host);
-}
-
-std::vector<std::string> TabManager::ActiveTabBlockedDomains() const {
-    const auto* tab = ActiveTab();
-    return tab ? tab->blocked_domains : std::vector<std::string>{};
-}
-
 void TabManager::ClearActiveSiteData(std::function<void(bool ok)> on_done) {
     auto* tab = ActiveTab();
     if (!tab || !tab->webview || tab->is_internal_page || tab->is_native_start) {
@@ -396,34 +377,6 @@ void TabManager::TickAutoRefresh() {
 int TabManager::ActiveTabBlockedCount() const {
     const auto* tab = ActiveTab();
     return tab ? tab->blocked_count : 0;
-}
-
-void TabManager::ToggleActiveSiteShield() {
-    auto* tab = ActiveTab();
-    if (!tab || tab->is_internal_page) {
-        m_config.ad_shield_enabled = !m_config.ad_shield_enabled;
-        SyncAdShieldFilters();
-        SyncCosmeticHidingToTabs();
-        if (m_onConfigDirty) m_onConfigDirty();
-        NotifyChanged(false);
-        PushSnapshotToInternalTabs();
-        return;
-    }
-    const std::string host = TabHostUtf8(*tab);
-    if (host.empty()) return;
-    if (!m_config.ad_shield_enabled) {
-        m_config.ad_shield_enabled = true;
-        m_config.shield_whitelist.erase(host);
-    } else if (m_config.shield_whitelist.contains(host)) {
-        m_config.shield_whitelist.erase(host);
-    } else {
-        m_config.shield_whitelist.insert(host);
-    }
-    SyncAdShieldFilters();
-    if (m_onConfigDirty) m_onConfigDirty();
-    ReloadOrStop();
-    NotifyChanged(false);
-    PushSnapshotToInternalTabs();
 }
 
 bool TabManager::HasSplitView() const {
@@ -652,11 +605,8 @@ bool TabManager::SleepTab(int index) {
 
 
 void TabManager::SyncAdShieldForTab(BrowserTab& tab) {
-    const bool whitelisted = !tab.cached_page_host.empty() && m_config.shield_whitelist.contains(tab.cached_page_host);
-    tab.shield_bypassed = whitelisted;
     const bool seen_any = m_config.seen_block_stories || m_config.seen_block_messages || m_config.seen_block_typing;
-    const bool meta_seen = seen_any && !tab.is_internal_page && !tab.is_native_start && IsMetaSocialHost(tab.cached_page_host);
-    const bool want = meta_seen || (m_config.ad_shield_enabled && !tab.is_internal_page && !tab.is_native_start && !whitelisted);
+    const bool want = seen_any && !tab.is_internal_page && !tab.is_native_start && IsMetaSocialHost(tab.cached_page_host);
     ApplyAdShieldFilters(tab, want);
 }
 
@@ -685,7 +635,6 @@ void TabManager::HandleBrowserProcessCrash() {
     CloseLinkPreviewModal();
     DestroyPooledFlyout();
     EvictStalePooledController(true);
-    m_cachedBlockedResp.Reset();
     m_cachedSeenOkResp.Reset();
     m_profilePrefsApplied = false;
     for (auto& tab : m_tabs) {
@@ -693,7 +642,6 @@ void TabManager::HandleBrowserProcessCrash() {
         tab->tokens = {};
         tab->ad_filter_attached = false;
         tab->find_events_wired = false;
-        tab->cosmetic_script_id.clear();
         tab->helper_script_id.clear();
         tab->controller.Reset();
         tab->webview.Reset();
@@ -1029,31 +977,6 @@ void TabManager::StopFindInTabById(int tab_id) {
 
 void TabManager::StopFindInActiveTab() {
     StopFindInTabById(-1);
-}
-
-void TabManager::SyncCosmeticHidingToTabs() {
-    static constexpr const wchar_t* kInjectCosmetic =
-        L"(() => {"
-        L"  if (location.protocol !== 'http:' && location.protocol !== 'https:') return;"
-        L"  if (!document.getElementById('bb-cosmetic-hide')) {"
-        L"    const s = document.createElement('style'); s.id = 'bb-cosmetic-hide';"
-        L"    s.textContent = 'ins.adsbygoogle,[id^=\"google_ads_iframe\"],[data-ad-slot],iframe[src*=\"doubleclick.net\"],iframe[src*=\"googlesyndication.com\"],.adsbygoogle{display:none!important;visibility:hidden!important;height:0!important;min-height:0!important}';"
-        L"    (document.head || document.documentElement).appendChild(s);"
-        L"  }"
-        L"})();";
-    static constexpr const wchar_t* kRemoveCosmetic =
-        L"(() => { const el = document.getElementById('bb-cosmetic-hide'); if (el) el.remove(); })();";
-    for (auto& tab : m_tabs) {
-        if (!tab || !tab->webview || tab->is_internal_page || tab->is_native_start || tab->is_suspended || tab->is_discarded) continue;
-        const bool want = m_config.ad_shield_enabled && m_config.cosmetic_hiding_enabled && !tab->shield_bypassed;
-        if (want) {
-            tab->cosmetic_css_injected = true;
-            tab->webview->ExecuteScript(kInjectCosmetic, nullptr);
-        } else if (tab->cosmetic_css_injected) {
-            tab->cosmetic_css_injected = false;
-            tab->webview->ExecuteScript(kRemoveCosmetic, nullptr);
-        }
-    }
 }
 
 } // namespace browsebai

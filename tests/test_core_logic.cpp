@@ -157,9 +157,6 @@ void RunCoreLogicSuites() {
     assert(ClassifyUrlSecurity("https://github.com/leebayouk") == UrlSecurityKind::SecureHttps);
     assert(ClassifyUrlSecurity("http://example.com") == UrlSecurityKind::InsecureHttp);
     assert(ClassifyUrlSecurity("browsebai://settings") == UrlSecurityKind::Internal);
-    assert(NormalizeTrackingLevel(-5) == 0);
-    assert(NormalizeTrackingLevel(2) == 2);
-    assert(NormalizeTrackingLevel(99) == 3);
 
     // 11. URL bar autocomplete ranking (bookmarks boosted, deduplicated)
     std::vector<AutocompleteCandidate> pool = {
@@ -192,7 +189,6 @@ void RunCoreLogicSuites() {
     const std::string st14 = BuildInternalPageHtml(kSettingsUrl, snap);
     assert(st14.find("Auto-Update on Every Launch") != std::string::npos);
     assert(st14.find("Show Bookmarks Bar") != std::string::npos);
-    assert(st14.find("Site Permissions") != std::string::npos);
     assert(st14.find("upd-prog-fill") != std::string::npos);
 
     
@@ -269,11 +265,6 @@ void RunCoreLogicSuites() {
                "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") == "C:\\Users\\Admin\\Ext\\adguard");
 
     // 18. v1.6.0: Native Ad & Tracker Shield (3rd-party block + 1st-party safe pass)
-    assert(IsBlockedAdOrTrackerUrl("https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js", "example.com"));
-    assert(IsBlockedAdOrTrackerUrl("https://stats.g.doubleclick.net/r/collect", "news.ycombinator.com"));
-    assert(!IsBlockedAdOrTrackerUrl("https://www.youtube.com/watch?v=123", "www.youtube.com"));
-    assert(!IsBlockedAdOrTrackerUrl("https://cdn.doubleclick.net/logo.png", "doubleclick.net")); // 1st-party safe
-    assert(!IsBlockedAdOrTrackerUrl("chrome-extension://abcdefghijklmnopabcdefghijklmnop/popup.html", "example.com"));
 
     // 19. v1.6.0: Clean URL tracker stripping & Split View ratio clamping
     assert(StripTrackingParams("https://youtu.be/abc?si=12345&t=42&utm_source=share") == "https://youtu.be/abc?t=42");
@@ -469,10 +460,6 @@ void RunCoreLogicSuites() {
 
     
     // 33. v1.7.0: Expanded Ad & Tracker Shield coverage
-    assert(IsBlockedAdOrTrackerUrl("https://cdn.adsterra.com/banner.js", "example.com"));
-    assert(IsBlockedAdOrTrackerUrl("https://o123.ingest.sentry.io/api/1/envelope/", "github.com"));
-    assert(IsBlockedAdOrTrackerUrl("https://mc.yandex.ru/metrika/tag.js", "news.site"));
-    assert(!IsBlockedAdOrTrackerUrl("https://sentry.io/docs/", "sentry.io")); // 1st-party safe
 
     
     // 34. v1.7.1: Neon accent palette
@@ -488,14 +475,11 @@ void RunCoreLogicSuites() {
 
     // 36. v1.7.1: Shield, History, Media compact flyouts + filter input
     snap.active_host = "www.youtube.com";
-    snap.active_site_shield_enabled = true;
-    snap.active_blocked_count = 7;
     snap.total_ram_mb = 142;
     snap.discarded_tabs = 2;
     const std::string fly_sh = BuildToolbarFlyoutHtml("shield", snap);
     assert(fly_sh.find("let KIND='shield';") != std::string::npos);
-    assert(fly_sh.find("toggle_site_shield") != std::string::npos);
-    assert(fly_sh.find("toggle_cosmetic") != std::string::npos);
+    assert(fly_sh.find("Site Controls") != std::string::npos);
     const std::string fly_hi = BuildToolbarFlyoutHtml("history", snap);
     assert(fly_hi.find("let KIND='history';") != std::string::npos);
     assert(fly_hi.find("Search recent history") != std::string::npos);
@@ -586,23 +570,12 @@ void RunCoreLogicSuites() {
     assert(NormalizeBlockDomain("localhost").empty());
     assert(NormalizeBlockDomain("bad domain!.com").empty());
 
-    // 47. v1.8.0: IsCustomBlockedUrl (domain + subdomain match)
-    std::unordered_set<std::string> custom_blocks = {"ads.example.com", "tracker.net"};
-    assert(IsCustomBlockedUrl("https://ads.example.com/p.js", "news.site", custom_blocks));
-    assert(IsCustomBlockedUrl("https://cdn.tracker.net/t.png", "news.site", custom_blocks));
-    assert(!IsCustomBlockedUrl("https://example.com/", "news.site", custom_blocks));
-    assert(!IsCustomBlockedUrl("chrome-extension://abc/popup.html", "news.site", custom_blocks));
 
     // 48-49. v1.8.0 -> v2.0.0: Settings UI includes Custom Blocklist and Shield Whitelist (Auto Gaming Mode removed)
     UiPageSnapshot s180;
-    s180.shield_whitelist.push_back("example.org");
-    s180.custom_ad_domains.push_back("ads.example.com");
     const std::string j180 = SerializeSnapshotJson(s180);
-    assert(j180.find("\"example.org\"") != std::string::npos);
-    assert(j180.find("\"ads.example.com\"") != std::string::npos);
     const std::string st180 = BuildInternalPageHtml(kSettingsUrl, s180);
     assert(st180.find("Auto Gaming Mode") == std::string::npos);
-    assert(st180.find("Ad Shield Rules &amp; Custom Blocklist") != std::string::npos);
 
     
     // 50. v1.8.2: Design 1 time-of-day greeting
@@ -700,7 +673,7 @@ void RunCoreLogicSuites() {
     // 61. v2.0.0: Start Page background preset normalization & lookup
     assert(NormalizeStartBgPreset("indigo") == "indigo");
     assert(NormalizeStartBgPreset("OBSIDIAN") == "obsidian");
-    assert(NormalizeStartBgPreset("unknown-bg") == "slate");
+    assert(NormalizeStartBgPreset("unknown-bg") == "winter");
     assert(GetStartBgPreset("emerald").bg_rgb == 0x0B1B1Au);
     assert(GetStartBgPreset("crimson").glow_rgb == 0xF43F5Eu);
 
@@ -716,26 +689,13 @@ void RunCoreLogicSuites() {
     assert(st200.find("set_start_bg") != std::string::npos);
 
     
-    // 64. v2.0.1: NormalizeIdmExtensions & ShouldHandoffDownloadToIdm
-    assert(NormalizeIdmExtensions(".ZIP, rar; .7z  ZIP ") == "zip,rar,7z");
-    assert(ShouldHandoffDownloadToIdm("archive.zip", "https://example.com/archive.zip", 10LL * 1024 * 1024, 5, "zip,rar,exe"));
-    assert(!ShouldHandoffDownloadToIdm("tiny.zip", "https://example.com/tiny.zip", 1024LL * 1024, 5, "zip,rar,exe")); // 1MB < 5MB
-    assert(!ShouldHandoffDownloadToIdm("photo.png", "https://example.com/photo.png", 20LL * 1024 * 1024, 5, "zip,rar,exe")); // wrong ext
-    assert(ShouldHandoffDownloadToIdm("installer.exe", "https://example.com/installer.exe", 0, 5, "zip,exe")); // unknown size + matching ext
-    assert(ShouldHandoffDownloadToIdm("anything.dat", "https://example.com/anything.dat", 1024, 0, "")); // 0MB + empty filter = allow all
 
     // 65. v2.0.1: Settings & Shield flyout expose Per-Site Dark Mode, IDM rules, and Workspace tab counts
     UiPageSnapshot s201;
     s201.active_site_dark_mode = true;
-    s201.idm_min_size_mb = 25;
-    s201.idm_extensions = "zip,iso";
     const std::string j201 = SerializeSnapshotJson(s201);
     assert(j201.find("\"active_site_dark_mode\":true") != std::string::npos);
-    assert(j201.find("\"idm_min_size_mb\":25") != std::string::npos);
-    assert(j201.find("\"idm_extensions\":\"zip,iso\"") != std::string::npos);
     const std::string st201 = BuildInternalPageHtml(kSettingsUrl, s201);
-    assert(st201.find("set_idm_min_mb") != std::string::npos);
-    assert(st201.find("set_idm_exts") != std::string::npos);
     const std::string sh201 = BuildToolbarFlyoutHtml("shield", s201);
     assert(sh201.find("toggle_site_dark") != std::string::npos);
     assert(sh201.find("Native Dark Mode") != std::string::npos);
@@ -808,11 +768,9 @@ void RunCoreLogicSuites() {
     UiPageSnapshot s210;
     s210.default_zoom = 1.10;
     s210.site_zooms = {{"github.com", 1.25}};
-    s210.active_blocked_domains = {"doubleclick.net", "ads.example.com"};
     const std::string j210 = SerializeSnapshotJson(s210);
     assert(j210.find("\"default_zoom_pct\":110") != std::string::npos);
     assert(j210.find("\"host\":\"github.com\",\"pct\":125") != std::string::npos);
-    assert(j210.find("\"doubleclick.net\"") != std::string::npos);
     const std::string st210 = BuildInternalPageHtml(kSettingsUrl, s210);
     assert(st210.find("set_default_zoom") != std::string::npos);
     assert(st210.find("clear_site_zoom") != std::string::npos);
@@ -1108,8 +1066,7 @@ void RunCoreLogicSuites() {
         assert(ExtractHost("https://[2001:db8::1]:8080/test") == "[2001:db8::1]");
         assert(ExtractHost("http://[::1]:3000/") == "[::1]");
         assert(ExtractHost("https://doubleclick.net./ad.js") == "doubleclick.net");
-        assert(IsBlockedAdOrTrackerUrl("https://doubleclick.net./ad.js", "example.com"));
-    }
+        }
 
     // 97. Audit fix: FormatDownloadSpeed & ComputeDownloadEtaSeconds reject NaN and Infinity safely
     {

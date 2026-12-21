@@ -108,6 +108,8 @@ AccentPalette GetAccentPalette(std::string_view accent_id) {
     if (id == "amber")   return {"amber",   "Amber",   0xFBBF24u, "#fbbf24", "#fde68a"};
     if (id == "rose")    return {"rose",    "Rose",    0xFB7185u, "#fb7185", "#fda4af"};
     if (id == "neon")    return {"neon",    "Neon",    0x22D3EEu, "#22d3ee", "#c084fc"};
+    if (id == "frost")   return {"frost",   "Frost",   0x7DD3FCu, "#7dd3fc", "#bae6fd"};
+    if (id == "violet")  return {"violet",  "Violet",  0xA855F7u, "#a855f7", "#c084fc"};
     return {"cyan", "Cyan", 0x38BDF8u, "#38bdf8", "#7dd3fc"};
 }
 
@@ -295,19 +297,67 @@ TabHoverStatusInfo DescribeTabHoverStatus(bool is_active, bool is_discarded, boo
 
 std::string NormalizeStartBgPreset(std::string_view raw_id) {
     const std::string id = ToLowerAscii(Trim(raw_id));
-    if (id == "indigo" || id == "emerald" || id == "crimson" || id == "obsidian" || id == "winter") return id;
-    return "slate";
+    if (id == "slate" || id == "indigo" || id == "emerald" || id == "crimson" ||
+        id == "obsidian" || id == "winter" || id == "aurora" || id == "sakura" || id == "forest") {
+        return id;
+    }
+    return "winter";
 }
 
 
 StartBgPreset GetStartBgPreset(std::string_view id) {
     const std::string norm = NormalizeStartBgPreset(id);
+    if (norm == "slate") return {"slate", "Frosted Slate", 0x111826u, 0x000000u, 0.16f};
     if (norm == "indigo") return {"indigo", "Midnight Indigo", 0x0F132Au, 0x6366F1u, 0.22f};
     if (norm == "emerald") return {"emerald", "Aurora Emerald", 0x0B1B1Au, 0x10B981u, 0.20f};
     if (norm == "crimson") return {"crimson", "Crimson Dusk", 0x1D1119u, 0xF43F5Eu, 0.19f};
     if (norm == "obsidian") return {"obsidian", "Obsidian OLED", 0x06080Du, 0x000000u, 0.10f};
-    if (norm == "winter") return {"winter", "Winter Snow", 0x0B1526u, 0x7DD3FCu, 0.24f};
-    return {"slate", "Frosted Slate", 0x111826u, 0x000000u, 0.16f};
+    if (norm == "aurora") return {"aurora", "Northern Aurora", 0x091821u, 0x2DD4BFu, 0.24f};
+    if (norm == "sakura") return {"sakura", "Midnight Sakura", 0x1A101Eu, 0xF472B6u, 0.21f};
+    if (norm == "forest") return {"forest", "Nordic Pine", 0x0A1713u, 0x34D399u, 0.20f};
+    return {"winter", "Winter Snow", 0x0B1526u, 0x7DD3FCu, 0.24f};
+}
+
+std::string NormalizeSnowIntensity(std::string_view raw_id) {
+    const std::string id = ToLowerAscii(Trim(raw_id));
+    if (id == "gentle" || id == "heavy") return id;
+    return "normal";
+}
+
+size_t ResolveSnowParticleCount(std::string_view intensity) noexcept {
+    if (intensity == "gentle") return 28;
+    if (intensity == "heavy") return 84;
+    return kStartSnowParticleCount;
+}
+
+std::string NormalizeStartCardStyle(std::string_view raw_id) {
+    const std::string id = ToLowerAscii(Trim(raw_id));
+    if (id == "solid" || id == "outline") return id;
+    return "glass";
+}
+
+std::string NormalizeChromeCornerStyle(std::string_view raw_id) {
+    const std::string id = ToLowerAscii(Trim(raw_id));
+    if (id == "sharp" || id == "pill") return id;
+    return "rounded";
+}
+
+float ResolveChromeCornerRadius(std::string_view corner_style, float base_px, float height_px, float scale) noexcept {
+    const float s = std::clamp(scale, 1.0f, 3.0f);
+    const float max_r = std::max<float>(0.0f, height_px * 0.5f);
+    if (corner_style == "sharp") {
+        return std::min<float>(max_r, std::min<float>(base_px, 3.0f) * s);
+    }
+    if (corner_style == "pill") {
+        return max_r;
+    }
+    return std::min<float>(max_r, base_px * s);
+}
+
+std::string NormalizeStartHeaderStyle(std::string_view raw_id) {
+    const std::string id = ToLowerAscii(Trim(raw_id));
+    if (id == "greeting" || id == "hidden") return id;
+    return "logo";
 }
 
 bool IsStartBgSnowEnabled(std::string_view preset_id) noexcept {

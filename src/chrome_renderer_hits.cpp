@@ -567,8 +567,9 @@ void ChromeRenderer::RebuildHitRegions(const ChromeRenderState& state) {
         const int bot_h = lay.bottom_h;
         const float area_h = std::max<float>(240.0f, static_cast<float>(h - top_y - bot_h));
         const float vp_w = std::max<float>(320.0f, static_cast<float>(w - left_w_px));
-        const int ql_n = state.quick_links ? std::min<int>(kMaxStartQuickLinks, static_cast<int>(state.quick_links->size())) : 0;
-        const bool show_add = (ql_n < kMaxStartQuickLinks);
+        const int ql_n = (state.show_start_quick_links && state.quick_links)
+            ? std::min<int>(kMaxStartQuickLinks, static_cast<int>(state.quick_links->size())) : 0;
+        const bool show_add = state.show_start_quick_links && (ql_n < kMaxStartQuickLinks);
         const auto sg = ComputeStartPageGridLayout(vp_w, area_h, ql_n, show_add, s, state.start_grid_cols);
         const int cols = sg.cols;
         const float left_x = static_cast<float>(left_w_px) + sg.left_x;

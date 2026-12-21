@@ -94,7 +94,7 @@ std::string SharedBridgeScript(const UiPageSnapshot& snap) {
            std::string(R"JS(function send(action,value=''){if(window.chrome&&window.chrome.webview){window.chrome.webview.postMessage(action+'|'+value);}}
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function escJsAttr(s){return esc(String(s==null?'':s).split('\\').join('\\\\').split("'").join("\\'").split('\r').join('\\r').split('\n').join('\\n'));}
-const ACCENTS={cyan:['#38bdf8','#7dd3fc'],neon:['#22d3ee','#c084fc'],indigo:['#818cf8','#a5b4fc'],emerald:['#34d399','#6ee7b7'],amber:['#fbbf24','#fde68a'],rose:['#fb7185','#fda4af']};
+const ACCENTS={cyan:['#38bdf8','#7dd3fc'],frost:['#7dd3fc','#bae6fd'],neon:['#22d3ee','#c084fc'],indigo:['#818cf8','#a5b4fc'],violet:['#a855f7','#c084fc'],emerald:['#34d399','#6ee7b7'],amber:['#fbbf24','#fde68a'],rose:['#fb7185','#fda4af']};
 function applyAccent(){const a=ACCENTS[STATE.accent_color]||ACCENTS.cyan;document.documentElement.style.setProperty('--accent',a[0]);document.documentElement.style.setProperty('--accent-hover',a[1]);}
 applyAccent();
 window.__bbUpdate=function(next){STATE=next;applyAccent();if(typeof render==='function')render();};)JS") +
@@ -328,6 +328,7 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
       << "<div class='set-pane' data-pane='appearance'>"
       << "<section class='card'><h2>Theme &amp; Layout</h2>"
       << "<div class='row set-row'><div><div class='row-title'>Accent Color</div><div class='row-desc'>Tabs, focus ring, menu, and internal pages</div></div><div id='accent-pills' class='pills'></div></div>"
+      << "<div class='row set-row'><div><div class='row-title'>Tab &amp; Chrome Corner Style</div><div class='row-desc'>Adjust corner roundness across tabs, URL bar, and Start Page cards</div></div><div id='corner-style-pills' class='pills'></div></div>"
       << "<div class='row set-row'><div><div class='row-title'>Compact Mode</div><div class='row-desc'>Ultra-slim tab strip, nav bar, bookmarks bar, and vertical rail</div></div><label class='switch'><input id='chk-compact' type='checkbox' onchange=\"send('toggle_compact_mode',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
       << "<div class='row set-row'><div><div class='row-title'>Vertical Tabs Sidebar (Ctrl+Shift+Y)</div><div class='row-desc'>Single-row top bar with a collapsible left tab rail</div></div><label class='switch'><input id='chk-vtabs' type='checkbox' onchange=\"send('toggle_vertical_tabs',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
       << "<div class='row set-row'><div><div class='row-title'>Show Bookmarks Bar (Ctrl+Shift+B)</div><div class='row-desc'>Compact bookmarks strip below the address bar</div></div><label class='switch'><input id='chk-bmbar' type='checkbox' onchange=\"send('toggle_bmbar',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
@@ -338,6 +339,11 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
       << "<div class='row set-row'><div><div class='row-title'>Start Page Background</div><div class='row-desc'>Frosted backdrop and radial glow preset</div></div><div id='startbg-pills' class='pills'></div></div>"
       << "<div class='row set-row'><div><div class='row-title'>Start Page Custom Wallpaper</div><div class='row-desc' id='wp-desc'>None (using frosted color preset)</div></div><div class='actions'><button class='btn primary' onclick=\"send('pick_start_wallpaper')\">Choose Image...</button><button class='btn' id='btn-clear-wp' onclick=\"send('clear_start_wallpaper')\">Clear</button></div></div>"
       << "<div class='row set-row'><div><div class='row-title'>Wallpaper Dimmer</div><div class='row-desc'>Dark overlay strength over custom wallpapers for crisp shortcut text</div></div><div id='wp-dim-pills' class='pills'></div></div>"
+      << "<div class='row set-row'><div><div class='row-title'>Snowfall Intensity (Winter Snow)</div><div class='row-desc'>Controls snowflake density on the Start Page when Winter Snow is active</div></div><div id='snow-int-pills' class='pills'></div></div>"
+      << "<div class='row set-row'><div><div class='row-title'>Start Page Card Style</div><div class='row-desc'>Switch search bar and shortcut cards between frosted glass, solid, or minimal outline</div></div><div id='card-style-pills' class='pills'></div></div>"
+      << "<div class='row set-row'><div><div class='row-title'>Start Page Brand Header</div><div class='row-desc'>Display the BrowseBai logo, a time-of-day greeting, or hide the header</div></div><div id='header-style-pills' class='pills'></div></div>"
+      << "<div class='row set-row'><div><div class='row-title'>Show Start Page Clock</div><div class='row-desc'>Display the frosted date and time pill in the top-right corner</div></div><label class='switch'><input id='chk-start-clock' type='checkbox' onchange=\"send('toggle_start_clock',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
+      << "<div class='row set-row'><div><div class='row-title'>Show Quick Links Grid</div><div class='row-desc'>Display shortcut cards below the Start Page search bar</div></div><label class='switch'><input id='chk-start-ql' type='checkbox' onchange=\"send('toggle_start_ql',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
       << "<div class='row set-row'><div><div class='row-title'>Shortcut Grid Density</div><div class='row-desc'>Columns per row on the native Start Page (up to 16 shortcuts)</div></div><div id='grid-cols-pills' class='pills'></div></div>"
       << "</section>"
       << "<section class='card'><h2>Page Zoom</h2>"
@@ -359,38 +365,22 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
       << "<div id='never-sleep-list' class='list'></div>"
       << "</section></div>"
 
-      // 4. PRIVACY & SHIELD
+      // 4. PRIVACY
       << "<div class='set-pane' data-pane='privacy'>"
-      << "<section class='card'><h2>Privacy &amp; Protection</h2>"
-      << "<div class='row set-row'><div><div class='row-title'>Built-in Ad &amp; Tracker Shield</div><div class='row-desc'>Blocks third-party ad and telemetry requests natively</div></div><label class='switch'><input id='chk-shield' type='checkbox' onchange=\"send('toggle_shield',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
-      << "<div class='row set-row'><div><div class='row-title'>Cosmetic Ad Element Hiding</div><div class='row-desc'>Collapses empty ad frames and sponsored banners on supported sites</div></div><label class='switch'><input id='chk-cosmetic' type='checkbox' onchange=\"send('toggle_cosmetic',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
-      << "<div class='row set-row'><div><div class='row-title'>Strip URL Tracking Parameters</div><div class='row-desc'>Automatically removes utm_*, fbclid, gclid, and si tags on navigation</div></div><label class='switch'><input id='chk-strip-track' type='checkbox' onchange=\"send('toggle_strip_tracking',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
-      << "<div class='row set-row'><div><div class='row-title'>Tracking Prevention</div><div class='row-desc'>Native Chromium tracker blocking level</div></div><div id='track-pills' class='pills'></div></div>"
-      << "<div class='row set-row'><div><div class='row-title'>Clear Cache &amp; Cookies on Exit</div><div class='row-desc'>Wipes site cookies, cache, and storage on close</div></div><label class='switch'><input id='chk-clear-exit' type='checkbox' onchange=\"send('toggle_clear_exit',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
-      << "<div class='row set-row'><div><div class='row-title'>Clear Browsing Data Now</div><div class='row-desc'>Clears cookies, cache, DOM storage, and download history</div></div><button class='btn danger' onclick=\"send('clear_data_now')\">Clear Data</button></div>"
+      << "<section class='card'><h2>Privacy</h2>"
+      << "<div class='row set-row'><div><div class='row-title'>Clear Cache &amp; Cookies on Exit</div><div class='row-desc'>Wipes site cookies, cache, and storage automatically when BrowseBai closes</div></div><label class='switch'><input id='chk-clear-exit' type='checkbox' onchange=\"send('toggle_clear_exit',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
       << "</section>"
       << "<section class='card'><h2>Social Seen Blocker (Instagram, Facebook &amp; Messenger)</h2>"
       << "<div class='row set-row'><div><div class='row-title'>Hide Story Seen</div><div class='row-desc'>Blocks story view receipts on Instagram and Facebook stories</div></div><label class='switch'><input id='chk-seen-stories' type='checkbox' onchange=\"send('toggle_seen_stories',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
-      << "<div class='row set-row'><div><div class='row-title'>Hide Message Read Receipts</div><div class='row-desc'>Blocks DM &amp; Messenger Seen receipts (GraphQL, MQTT &amp; SharedWorker)</div></div><label class='switch'><input id='chk-seen-msgs' type='checkbox' onchange=\"send('toggle_seen_messages',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
+      << "<div class='row set-row'><div><div class='row-title'>Hide Message Read Receipts</div><div class='row-desc'>Blocks DM &amp; Messenger Seen receipts without blocking outgoing messages</div></div><label class='switch'><input id='chk-seen-msgs' type='checkbox' onchange=\"send('toggle_seen_messages',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
       << "<div class='row set-row'><div><div class='row-title'>Hide Typing Indicator</div><div class='row-desc'>Stops sending the &quot;is typing...&quot; signal while writing replies</div></div><label class='switch'><input id='chk-seen-typing' type='checkbox' onchange=\"send('toggle_seen_typing',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
       << "</section>"
-      << "<section class='card'><h2>Ad Shield Rules &amp; Custom Blocklist</h2>"
-      << "<div class='row set-row' style='flex-direction:column;align-items:stretch;gap:6px'><div class='row-title'>Add Custom Blocked Domain</div>"
-      << "<div class='input-row'><input id='custom-block-in' type='text' placeholder='e.g. ads.example.com or tracker.net' onkeydown=\"if(event.key==='Enter'&&this.value.trim()){send('add_custom_block',this.value.trim());this.value='';}\">"
-      << "<button class='btn primary' onclick=\"const el=document.getElementById('custom-block-in');if(el&&el.value.trim()){send('add_custom_block',el.value.trim());el.value='';}\">Block Domain</button></div>"
-      << "<div id='custom-block-list' style='margin-top:4px'></div></div>"
-      << "<div class='row set-row' style='flex-direction:column;align-items:stretch;gap:6px'><div class='row-title'>Paused Sites (Shield Whitelist)</div><div id='whitelist-list'></div></div>"
-      << "</section>"
-      << "<section class='card'><h2>Site Permissions</h2><div id='perm-list'></div></section>"
       << "</div>"
 
       // 5. DOWNLOADS
       << "<div class='set-pane' data-pane='downloads'>"
-      << "<section class='card'><h2>Downloads &amp; IDM Handoff</h2>"
+      << "<section class='card'><h2>Downloads</h2>"
       << "<div class='row set-row'><div><div class='row-title'>Download Folder</div><div class='row-desc' id='dl-dir-desc'>Windows Default Downloads folder</div></div><div class='actions'><button class='btn primary' onclick=\"send('pick_download_dir')\">Choose Folder...</button><button class='btn' id='btn-reset-dldir' onclick=\"send('reset_download_dir')\">Reset</button></div></div>"
-      << "<div class='row set-row'><div><div class='row-title'>Auto-Handoff Downloads to IDM</div><div class='row-desc'>Route downloads to Internet Download Manager when installed</div></div><label class='switch'><input id='chk-idm' type='checkbox' onchange=\"send('toggle_idm',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
-      << "<div class='row set-row'><div><div class='row-title'>IDM Minimum File Size</div><div class='row-desc'>Keep small files inside BrowseBai and hand off larger ones</div></div><div id='idm-size-pills' class='pills'></div></div>"
-      << "<div class='row set-row' style='flex-direction:column;align-items:stretch;gap:6px'><div class='row-title'>IDM File Types (comma-separated)</div><div class='actions'><input id='inp-idm-exts' class='inp' placeholder='zip,rar,7z,exe,msi,iso,mp4,mkv,pdf' onkeydown=\"if(event.key==='Enter')send('set_idm_exts',this.value)\"><button class='btn primary' onclick=\"send('set_idm_exts',document.getElementById('inp-idm-exts').value)\">Save Types</button></div></div>"
       << "</section></div>"
 
       // 6. SYSTEM & UPDATES
@@ -412,13 +402,15 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
       << R"JS(<script>
 const ENGINES=[['google','Google'],['duckduckgo','DuckDuckGo'],['brave','Brave Search'],['bing','Bing'],['startpage','Startpage'],['custom','Custom']];
 const MEM_MODES=[['balanced','Balanced'],['ultralight','Ultra-Light']];
-const START_BGS=[['slate','Slate'],['winter','Winter Snow'],['indigo','Indigo'],['emerald','Emerald'],['crimson','Crimson'],['obsidian','OLED']];
-const IDM_SIZES=[[0,'All'],[5,'5 MB'],[10,'10 MB'],[25,'25 MB'],[50,'50 MB']];
+const START_BGS=[['winter','Winter Snow'],['aurora','Aurora'],['sakura','Sakura'],['forest','Pine'],['slate','Slate'],['indigo','Indigo'],['emerald','Emerald'],['crimson','Crimson'],['obsidian','OLED']];
+const SNOW_INTS=[['gentle','Gentle'],['normal','Normal'],['heavy','Blizzard']];
+const CARD_STYLES=[['glass','Glass'],['solid','Solid'],['outline','Outline']];
+const CORNER_STYLES=[['sharp','Sharp'],['rounded','Rounded'],['pill','Pill']];
+const HEADER_STYLES=[['logo','Logo'],['greeting','Greeting'],['hidden','Hidden']];
 const ZOOM_OPTS=[80,90,100,110,125,150];
 const RAM_OPTS=[[5,'5m'],[10,'10m'],[30,'30m'],[0,'Off']];
 const DISCARD_OPTS=[[15,'15m'],[30,'30m'],[60,'60m'],[0,'Off']];
-const TRACK_OPTS=[[0,'Off'],[1,'Basic'],[2,'Balanced'],[3,'Strict']];
-const ACCENT_OPTS=[['cyan','Cyan','#38bdf8'],['neon','Neon','#22d3ee'],['indigo','Indigo','#818cf8'],['emerald','Emerald','#34d399'],['amber','Amber','#fbbf24'],['rose','Rose','#fb7185']];
+const ACCENT_OPTS=[['cyan','Cyan','#38bdf8'],['frost','Frost','#7dd3fc'],['neon','Neon','#22d3ee'],['indigo','Indigo','#818cf8'],['violet','Violet','#a855f7'],['emerald','Emerald','#34d399'],['amber','Amber','#fbbf24'],['rose','Rose','#fb7185']];
 let ACTIVE_CAT='general';
 let LAST_CAT_SEQ=0;
 
@@ -485,22 +477,12 @@ function render(){
   }
   const rEl=document.getElementById('ram-live-desc');
   if(rEl) rEl.textContent=`Total RAM: ${STATE.total_ram_mb||0} MB  ·  ${activeTabs} active  ·  ${STATE.suspended_tabs||0} sleeping  ·  ${STATE.discarded_tabs||0} hard-discarded`;
-  document.getElementById('track-pills').innerHTML=TRACK_OPTS.map(([lvl,lbl])=>`<button class="pill ${STATE.tracking_prevention_level===lvl?'active':''}" onclick="send('set_tracking','${lvl}')">${lbl}</button>`).join('');
-  document.getElementById('chk-shield').checked=!!STATE.ad_shield_enabled;
-  const cosEl=document.getElementById('chk-cosmetic'); if(cosEl) cosEl.checked=!!STATE.cosmetic_hiding_enabled;
-  const stEl=document.getElementById('chk-strip-track'); if(stEl) stEl.checked=!!STATE.strip_tracking_params;
   const ssEl=document.getElementById('chk-seen-stories'); if(ssEl) ssEl.checked=!!STATE.seen_block_stories;
   const smEl=document.getElementById('chk-seen-msgs'); if(smEl) smEl.checked=!!STATE.seen_block_messages;
   const styEl=document.getElementById('chk-seen-typing'); if(styEl) styEl.checked=!!STATE.seen_block_typing;
   const cseEl=document.getElementById('inp-custom-se'); if(cseEl && document.activeElement!==cseEl) cseEl.value=STATE.custom_search_url||'';
   const nsEl=document.getElementById('never-sleep-list');
   if(nsEl){const ns=STATE.never_sleep_sites||[];nsEl.innerHTML=ns.length?ns.map(d=>`<div class='row'><div class='row-main'><div class='row-title'>${esc(d)}</div><div class='row-desc'>Never suspended or RAM-trimmed</div></div><button class='btn danger' onclick="send('remove_never_sleep','${escJsAttr(d)}')">Remove</button></div>`).join(''):`<div class='empty'>No protected sites yet.</div>`;}
-  const cbl=STATE.custom_ad_domains||[];
-  const cblEl=document.getElementById('custom-block-list');
-  if(cblEl) cblEl.innerHTML=cbl.length?cbl.map(d=>`<div class='list-item' style='margin-bottom:5px'><div class='list-main'><div class='list-title'>${esc(d)}</div></div><button class='btn danger' onclick="send('remove_custom_block','${escJsAttr(d)}')">Remove</button></div>`).join(''):'<div class="sub">No custom blocked domains yet.</div>';
-  const wl=STATE.shield_whitelist||[];
-  const wlEl=document.getElementById('whitelist-list');
-  if(wlEl) wlEl.innerHTML=wl.length?wl.map(h=>`<div class='list-item' style='margin-bottom:5px'><div class='list-main'><div class='list-title'>${esc(h)}</div></div><button class='btn' onclick="send('unwhitelist_site','${escJsAttr(h)}')">Resume Shield</button></div>`).join(''):'<div class="sub">No paused sites. Shield is active on all websites.</div>';
   document.getElementById('chk-darkweb').checked=!!STATE.prefer_dark_web;
   document.getElementById('chk-restore').checked=!!STATE.restore_session;
   document.getElementById('accent-pills').innerHTML=ACCENT_OPTS.map(([id,lbl,hex])=>`<button class="pill ${STATE.accent_color===id?'active':''}" onclick="send('set_accent','${id}')"><span style="display:inline-block;width:8px;height:8px;border-radius:999px;background:${hex};margin-right:5px;vertical-align:middle"></span>${lbl}</button>`).join('');
@@ -508,7 +490,13 @@ function render(){
   const cmpEl=document.getElementById('chk-compact'); if(cmpEl) cmpEl.checked=!!STATE.compact_mode;
   const sndEl=document.getElementById('chk-sounds'); if(sndEl) sndEl.checked=!!STATE.ui_sounds_enabled;
   const vtEl=document.getElementById('chk-vtabs'); if(vtEl) vtEl.checked=!!STATE.vertical_tabs_enabled;
-  const bgEl=document.getElementById('startbg-pills'); if(bgEl) bgEl.innerHTML=START_BGS.map(([id,lbl])=>`<button class="pill ${(STATE.start_bg_preset||'slate')===id?'active':''}" onclick="send('set_start_bg','${id}')">${lbl}</button>`).join('');
+  const bgEl=document.getElementById('startbg-pills'); if(bgEl) bgEl.innerHTML=START_BGS.map(([id,lbl])=>`<button class="pill ${(STATE.start_bg_preset||'winter')===id?'active':''}" onclick="send('set_start_bg','${id}')">${lbl}</button>`).join('');
+  const snEl=document.getElementById('snow-int-pills'); if(snEl) snEl.innerHTML=SNOW_INTS.map(([id,lbl])=>`<button class="pill ${(STATE.snow_intensity||'normal')===id?'active':''}" onclick="send('set_snow_intensity','${id}')">${lbl}</button>`).join('');
+  const csEl=document.getElementById('card-style-pills'); if(csEl) csEl.innerHTML=CARD_STYLES.map(([id,lbl])=>`<button class="pill ${(STATE.start_card_style||'glass')===id?'active':''}" onclick="send('set_start_card_style','${id}')">${lbl}</button>`).join('');
+  const cnEl=document.getElementById('corner-style-pills'); if(cnEl) cnEl.innerHTML=CORNER_STYLES.map(([id,lbl])=>`<button class="pill ${(STATE.chrome_corner_style||'rounded')===id?'active':''}" onclick="send('set_chrome_corner_style','${id}')">${lbl}</button>`).join('');
+  const hsEl=document.getElementById('header-style-pills'); if(hsEl) hsEl.innerHTML=HEADER_STYLES.map(([id,lbl])=>`<button class="pill ${(STATE.start_header_style||'logo')===id?'active':''}" onclick="send('set_start_header_style','${id}')">${lbl}</button>`).join('');
+  const scEl=document.getElementById('chk-start-clock'); if(scEl) scEl.checked=(STATE.show_start_clock!==false);
+  const sqlEl=document.getElementById('chk-start-ql'); if(sqlEl) sqlEl.checked=(STATE.show_start_quick_links!==false);
   const dimEl=document.getElementById('wp-dim-pills'); if(dimEl) dimEl.innerHTML=[['light','Light'],['medium','Medium'],['deep','Deep']].map(([id,lbl])=>`<button class="pill ${(STATE.start_wallpaper_dim||'medium')===id?'active':''}" onclick="send('set_wallpaper_dim','${id}')">${lbl}</button>`).join('');
   const gcEl=document.getElementById('grid-cols-pills'); if(gcEl) gcEl.innerHTML=[[4,'4 Columns'],[5,'5 Columns']].map(([n,lbl])=>`<button class="pill ${(STATE.start_grid_cols||4)===n?'active':''}" onclick="send('set_start_grid_cols','${n}')">${lbl}</button>`).join('');
   const wpDesc=document.getElementById('wp-desc');
@@ -526,8 +514,6 @@ function render(){
     if(rtBtn) rtBtn.style.display=miss.length?'inline-block':'none';
     rtList.innerHTML=deps.map(d=>`<div class='row set-row' style='padding:6px 0'><div><div class='row-title'>${esc(d.name)} <span class='badge ${d.installed?'ok':'warn'}'>${d.installed?'Installed':'Missing'}</span></div><div class='row-desc'>${esc(d.detail)}</div></div>${(!d.installed&&d.can_install)?`<button class='btn primary' onclick="send('install_runtime_dep','${escJsAttr(d.id)}')">Install</button>`:''}</div>`).join('');
   }
-  const iszEl=document.getElementById('idm-size-pills'); if(iszEl) iszEl.innerHTML=IDM_SIZES.map(([mb,lbl])=>`<button class="pill ${(STATE.idm_min_size_mb??5)===mb?'active':''}" onclick="send('set_idm_min_mb','${mb}')">${lbl}</button>`).join('');
-  const ieEl=document.getElementById('inp-idm-exts'); if(ieEl && document.activeElement!==ieEl) ieEl.value=STATE.idm_extensions||'';
   const dzEl=document.getElementById('def-zoom-pills'); if(dzEl) dzEl.innerHTML=ZOOM_OPTS.map(p=>`<button class="pill ${(STATE.default_zoom_pct||100)===p?'active':''}" onclick="send('set_default_zoom','${p}')">${p}%</button>`).join('');
   const szEl=document.getElementById('site-zoom-list'); if(szEl){const sz=STATE.site_zooms||[]; szEl.innerHTML=sz.length?sz.map(z=>`<div class='row' style='padding:5px 0'><div><div class='row-title'>${esc(z.host)}</div><div class='row-desc'>Saved at ${z.pct}%</div></div><button class='btn' onclick="send('clear_site_zoom','${escJsAttr(z.host)}')">Reset</button></div>`).join(''):`<div class='row-desc'>No custom per-site zoom overrides saved yet.</div>`;}
   const dbBadge=document.getElementById('def-br-badge');
@@ -543,14 +529,11 @@ function render(){
   document.getElementById('chk-autodetect').checked=!!STATE.auto_detect_extensions;
   document.getElementById('chk-autoupd').checked=!!STATE.auto_install_updates;
   document.getElementById('chk-clear-exit').checked=!!STATE.clear_on_exit;
-  document.getElementById('chk-idm').checked=!!STATE.external_downloader_handoff;
   document.getElementById('ver-title').textContent=`BrowseBai v${STATE.app_version} • GitHub SHA-256 Auto-Updater`;
   document.getElementById('upd-status').textContent=STATE.update_status||'Click Check for Updates to query github.com/leebayouk/BrowseBai';
   document.getElementById('btn-install-upd').style.display=(STATE.update_available&&!STATE.update_in_progress)?'inline-block':'none';
   const pw=document.getElementById('upd-prog-wrap');
   if(STATE.update_in_progress){pw.style.display='block';document.getElementById('upd-prog-fill').style.width=(STATE.update_percent||0)+'%';}else{pw.style.display='none';}
-  const perms=STATE.permissions||[];
-  document.getElementById('perm-list').innerHTML=perms.length?perms.map(p=>`<div class='list-item' style='margin-bottom:6px'><div class='list-main'><div class='list-title'>${esc(p.host)} <span class='badge ${p.allow?'ok':'muted'}'>${esc(p.kind)}: ${p.allow?'Allowed':'Blocked'}</span></div></div><button class='btn danger' onclick="send('revoke_perm','${escJsAttr(p.key)}')">Revoke</button></div>`).join(''):'<div class="sub">No saved site permissions yet.</div>';
   const sq=document.getElementById('set-q');
   if(sq && sq.value.trim()) applySettingsFilter();
 }
@@ -705,23 +688,22 @@ std::string BuildDownloadsPage(const UiPageSnapshot& snap) {
       << "<main class='container'>"
       << "<div class='page-head'><div><h1>Downloads</h1><div class='sub' id='dl-sub'>Active and completed downloads this session</div></div>"
       << "<div class='actions'><button class='btn' onclick=\"send('pick_download_dir')\">Download Folder...</button>"
-      << "<button class='btn' onclick=\"send('toggle_idm',STATE.external_downloader_handoff?'0':'1')\" id='idm-btn'></button></div></div>"
+      << "</div></div>"
       << "<div id='list'></div></main>"
       << SharedBridgeScript(snap)
       << R"JS(<script>
 function fmt(b){if(!b||b<=0)return '0 B';const u=['B','KB','MB','GB'];let i=0,v=b;while(v>=1024&&i<3){v/=1024;i++;}return (i?v.toFixed(1):v)+' '+u[i];}
 function render(){
-  document.getElementById('idm-btn').textContent='IDM Auto-Handoff: '+(STATE.external_downloader_handoff?'ON':'OFF');
   const sub=document.getElementById('dl-sub');
   if(sub) sub.textContent=STATE.custom_download_dir?('Saving to: '+STATE.custom_download_dir):'Saving to Windows Default Downloads folder';
   const dls=[...(STATE.downloads||[])].reverse();
   const el=document.getElementById('list');
   if(!dls.length){el.innerHTML='<div class="empty">No downloads yet this session.</div>';return;}
   el.innerHTML=dls.map(d=>{
-    const pct=d.status==='completed'||d.status==='handed_off'?100:(d.total_bytes>0?Math.min(100,Math.round(d.bytes_received*100/d.total_bytes)):0);
+    const pct=d.status==='completed'?100:(d.total_bytes>0?Math.min(100,Math.round(d.bytes_received*100/d.total_bytes)):0);
     const spd=d.speed_text?(' &bull; '+d.speed_text):'';
     const eta=d.eta_text?(' &bull; '+d.eta_text):'';
-    const meta=d.status==='completed'?`Completed (${fmt(d.bytes_received)})`:d.status==='handed_off'?'Sent to IDM':d.status==='interrupted'?`Interrupted (${fmt(d.bytes_received)})`:d.status==='paused'?`Paused (${fmt(d.bytes_received)})`:`${fmt(d.bytes_received)}${d.total_bytes>0?' / '+fmt(d.total_bytes):''}${spd}${eta}`;
+    const meta=d.status==='completed'?`Completed (${fmt(d.bytes_received)})`:d.status==='interrupted'?`Interrupted (${fmt(d.bytes_received)})`:d.status==='paused'?`Paused (${fmt(d.bytes_received)})`:`${fmt(d.bytes_received)}${d.total_bytes>0?' / '+fmt(d.total_bytes):''}${spd}${eta}`;
     return `<div class="list-item"><div class="list-main"><div class="list-title">${esc(d.filename)}</div><div class="list-url">${meta} &bull; ${esc(d.url)}</div><div class="prog ${d.status==='completed'?'done':''}"><div style="width:${pct}%"></div></div></div><div class="actions">${d.status==='completed'?`<button class="btn primary" onclick="send('dl_open','${d.id}')">Open</button>`:''}${d.status==='in_progress'||d.status==='paused'?`<button class="btn" onclick="send('dl_pause','${d.id}')">${d.status==='paused'?'Resume':'Pause'}</button>`:''}${d.status==='interrupted'?`<button class="btn primary" onclick="send('dl_retry','${d.id}')">Retry</button>`:''}<button class="btn" onclick="send('dl_folder','${d.id}')">Folder</button><button class="btn danger" onclick="send('dl_dismiss','${d.id}')">Remove</button></div></div>`;
   }).join('');
 }
@@ -761,6 +743,12 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
     j.append(",\"accent_color\":"); append_str(snap.accent_color);
     j.append(",\"memory_mode\":"); append_str(snap.memory_mode);
     j.append(",\"start_bg_preset\":"); append_str(snap.start_bg_preset);
+    j.append(",\"snow_intensity\":"); append_str(NormalizeSnowIntensity(snap.snow_intensity));
+    j.append(",\"start_card_style\":"); append_str(NormalizeStartCardStyle(snap.start_card_style));
+    j.append(",\"chrome_corner_style\":"); append_str(NormalizeChromeCornerStyle(snap.chrome_corner_style));
+    j.append(",\"start_header_style\":"); append_str(NormalizeStartHeaderStyle(snap.start_header_style));
+    j.append(",\"show_start_clock\":"); append_bool(snap.show_start_clock);
+    j.append(",\"show_start_quick_links\":"); append_bool(snap.show_start_quick_links);
     j.append(",\"start_wallpaper_path\":"); append_str(snap.start_wallpaper_path);
     j.append(",\"start_grid_cols\":"); append_i64(NormalizeStartGridCols(snap.start_grid_cols));
     j.append(",\"start_wallpaper_dim\":"); append_str(NormalizeWallpaperDim(snap.start_wallpaper_dim));
@@ -814,25 +802,18 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
     j.push_back(']');
     j.append(",\"idle_suspend_minutes\":"); append_u64(snap.idle_suspend_minutes);
     j.append(",\"hard_discard_minutes\":"); append_u64(snap.hard_discard_minutes);
-    j.append(",\"tracking_prevention_level\":"); append_i64(snap.tracking_prevention_level);
     j.append(",\"prefer_dark_web\":"); append_bool(snap.prefer_dark_web);
     j.append(",\"restore_session\":"); append_bool(snap.restore_session);
     j.append(",\"clear_on_exit\":"); append_bool(snap.clear_on_exit);
-    j.append(",\"external_downloader_handoff\":"); append_bool(snap.external_downloader_handoff);
-    j.append(",\"idm_min_size_mb\":"); append_i64(snap.idm_min_size_mb);
-    j.append(",\"idm_extensions\":"); append_str(snap.idm_extensions);
     j.append(",\"auto_detect_extensions\":"); append_bool(snap.auto_detect_extensions);
     j.append(",\"show_bookmarks_bar\":"); append_bool(snap.show_bookmarks_bar);
     j.append(",\"ui_sounds_enabled\":"); append_bool(snap.ui_sounds_enabled);
     j.append(",\"vertical_tabs_enabled\":"); append_bool(snap.vertical_tabs_enabled);
     j.append(",\"compact_mode\":"); append_bool(snap.compact_mode);
     j.append(",\"auto_install_updates\":"); append_bool(snap.auto_install_updates);
-    j.append(",\"ad_shield_enabled\":"); append_bool(snap.ad_shield_enabled);
-    j.append(",\"strip_tracking_params\":"); append_bool(snap.strip_tracking_params);
     j.append(",\"seen_block_stories\":"); append_bool(snap.seen_block_stories);
     j.append(",\"seen_block_messages\":"); append_bool(snap.seen_block_messages);
     j.append(",\"seen_block_typing\":"); append_bool(snap.seen_block_typing);
-    j.append(",\"cosmetic_hiding_enabled\":"); append_bool(snap.cosmetic_hiding_enabled);
     j.append(",\"open_tabs\":"); append_u64(snap.open_tabs);
     j.append(",\"suspended_tabs\":"); append_u64(snap.suspended_tabs);
     j.append(",\"discarded_tabs\":"); append_u64(snap.discarded_tabs);
@@ -917,7 +898,6 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
     j.append(",\"active_title\":"); append_str(snap.active_title);
     j.append(",\"active_url\":"); append_str(snap.active_url);
     j.append(",\"active_host\":"); append_str(snap.active_host);
-    j.append(",\"active_site_shield_enabled\":"); append_bool(snap.active_site_shield_enabled);
     j.append(",\"active_site_dark_mode\":"); append_bool(snap.active_site_dark_mode);
     j.append(",\"active_site_copy_unlock\":"); append_bool(snap.active_site_copy_unlock);
     j.append(",\"active_site_protected\":"); append_bool(snap.active_site_protected);
@@ -932,13 +912,6 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
         j.push_back('}');
     }
     j.push_back(']');
-    j.append(",\"active_blocked_domains\":[");
-    for (size_t i = 0; i < snap.active_blocked_domains.size(); ++i) {
-        if (i) j.push_back(',');
-        append_str(snap.active_blocked_domains[i]);
-    }
-    j.push_back(']');
-    j.append(",\"active_blocked_count\":"); append_i64(snap.active_blocked_count);
     j.append(",\"media_tabs\":[");
     for (size_t i = 0; i < snap.media_tabs.size(); ++i) {
         if (i) j.push_back(',');
@@ -949,16 +922,6 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
         j.append(",\"audible\":"); append_bool(m.audible);
         j.append(",\"muted\":"); append_bool(m.muted);
         j.push_back('}');
-    }
-    j.append("],\"shield_whitelist\":[");
-    for (size_t i = 0; i < snap.shield_whitelist.size(); ++i) {
-        if (i) j.push_back(',');
-        append_str(snap.shield_whitelist[i]);
-    }
-    j.append("],\"custom_ad_domains\":[");
-    for (size_t i = 0; i < snap.custom_ad_domains.size(); ++i) {
-        if (i) j.push_back(',');
-        append_str(snap.custom_ad_domains[i]);
     }
     j.append("]}");
     return j;
@@ -1148,7 +1111,7 @@ function render(){
       const pct=d.total_bytes>0?Math.min(100,Math.round(d.bytes_received*100/d.total_bytes)):(d.status==='completed'?100:0);
       const spd=d.speed_text?(' · '+d.speed_text):'';
       const eta=d.eta_text?(' · '+d.eta_text):'';
-      const lbl=d.status==='completed'?'Done':d.status==='handed_off'?'IDM':d.status==='interrupted'?'Failed':d.status==='paused'?'Paused':'';
+      const lbl=d.status==='completed'?'Done':d.status==='interrupted'?'Failed':d.status==='paused'?'Paused':'';
       const sub=act?(fmtB(d.bytes_received)+(d.total_bytes>0?' / '+fmtB(d.total_bytes):'')+spd+eta):(lbl+(d.total_bytes>0?' · '+fmtB(d.total_bytes):''));
       return `<div class='row'><div class='row-main' onclick="send('dl_open','${d.id}')"><div class='row-t'>${esc(d.filename)}</div><div class='row-sub'>${esc(sub)}</div>`
         +(act?`<div class='bar'><div style='width:${pct}%'></div></div>`:'')+`</div>`
@@ -1166,20 +1129,14 @@ function render(){
       +`<div class='ft'><button class='ft-link' onclick="send('open_internal','browsebai://downloads')">All Downloads &rarr;</button></div>`;
   } else if(KIND==='shield'){
     const host=STATE.active_host||'Internal Page';
-    const siteOn=!!STATE.active_site_shield_enabled;
-    const globOn=!!STATE.ad_shield_enabled;
-    const cosOn=!!STATE.cosmetic_hiding_enabled;
     const isMeta=/(^|\.)(instagram\.com|facebook\.com|messenger\.com|fb\.com)$/i.test(host);
     const metaRows=isMeta?(`<div class='row'><div class='row-main'><div class='row-t'>Hide Story Seen</div><div class='row-sub'>Instagram &amp; Facebook stories</div></div><button class='btn ${STATE.seen_block_stories?'pri':''}' onclick="send('toggle_seen_stories','${STATE.seen_block_stories?'0':'1'}')">${STATE.seen_block_stories?'On':'Off'}</button></div>`+`<div class='row'><div class='row-main'><div class='row-t'>Hide Read Receipts</div><div class='row-sub'>DMs &amp; Messenger Seen blocker</div></div><button class='btn ${STATE.seen_block_messages?'pri':''}' onclick="send('toggle_seen_messages','${STATE.seen_block_messages?'0':'1'}')">${STATE.seen_block_messages?'On':'Off'}</button></div>`+`<div class='row'><div class='row-main'><div class='row-t'>Hide Typing Indicator</div><div class='row-sub'>Block &quot;is typing...&quot; signals</div></div><button class='btn ${STATE.seen_block_typing?'pri':''}' onclick="send('toggle_seen_typing','${STATE.seen_block_typing?'0':'1'}')">${STATE.seen_block_typing?'On':'Off'}</button></div>`):'';
-    app.innerHTML=`<div class='hd'><div class='hd-title'>Shield <span class='cnt'>${siteOn?'On':'Paused'}</span></div>`
-      +`<button class='hd-act ${globOn?'on':''}' onclick="send('toggle_shield','${globOn?'0':'1'}')">Global: ${globOn?'On':'Off'}</button></div>`
-      +`<div class='stat-grid'><div class='stat'><div class='stat-v'>${STATE.active_blocked_count||0}</div><div class='stat-l'>Blocked on tab</div></div>`
-      +`<div class='stat'><div class='stat-v'>${STATE.total_ram_mb||0} MB</div><div class='stat-l'>Browser RAM</div></div></div>`
-      +`<div class='hero'><div class='hero-info'><div class='hero-t'>${esc(host)}</div><div class='hero-u'>${siteOn?'Blocking ads &amp; trackers':'Paused for this site'}</div></div>`
-      +`<button class='btn ${siteOn?'dg':'pri'}' onclick="send('toggle_site_shield')">${siteOn?'Pause':'Resume'}</button></div>`
-      +`<div class='list'>${metaRows}<div class='row'><div class='row-main'><div class='row-t'>Cosmetic Hiding</div></div><button class='btn ${cosOn?'pri':''}' onclick="send('toggle_cosmetic','${cosOn?'0':'1'}')">${cosOn?'On':'Off'}</button></div>`
-      +`<div class='row'><div class='row-main'><div class='row-t'>Native Dark Mode</div></div><button class='btn ${STATE.active_site_dark_mode?'pri':''}' onclick="send('toggle_site_dark')">${STATE.active_site_dark_mode?'On':'Off'}</button></div>`+`<div class='row'><div class='row-main'><div class='row-t'>Copy &amp; Paste Unlock</div><div class='row-sub'>Bypass right-click, select &amp; paste blocks</div></div><button class='btn ${STATE.active_site_copy_unlock?'pri':''}' onclick="send('toggle_site_copy_unlock')">${STATE.active_site_copy_unlock?'Unlocked':'Off'}</button></div>`+`<div class='row'><div class='row-main'><div class='row-t'>Keep Awake (RAM Guard)</div><div class='row-sub'>Never sleep or trim this site</div></div><button class='btn ${STATE.active_site_protected?'pri':''}' onclick="send('toggle_site_never_sleep')">${STATE.active_site_protected?'Protected':'Auto'}</button></div>`
-      +(STATE.active_blocked_domains||[]).slice(0,6).map(d=>`<div class='row'><div class='row-main'><div class='row-t'>${esc(d)}</div></div><button class='btn' onclick="send('add_custom_block','${escJsAttr(d)}')">Block</button></div>`).join('')
+    app.innerHTML=`<div class='hd'><div class='hd-title'>Site Controls</div><span class='cnt'>${STATE.total_ram_mb||0} MB RAM</span></div>`
+      +`<div class='hero'><div class='hero-info'><div class='hero-t'>${esc(host)}</div><div class='hero-u'>${isMeta?'Social Seen Blocker &amp; site tools':'Per-site appearance &amp; RAM controls'}</div></div></div>`
+      +`<div class='list'>${metaRows}`
+      +`<div class='row'><div class='row-main'><div class='row-t'>Native Dark Mode</div></div><button class='btn ${STATE.active_site_dark_mode?'pri':''}' onclick="send('toggle_site_dark')">${STATE.active_site_dark_mode?'On':'Off'}</button></div>`
+      +`<div class='row'><div class='row-main'><div class='row-t'>Copy &amp; Paste Unlock</div><div class='row-sub'>Bypass right-click, select &amp; paste blocks</div></div><button class='btn ${STATE.active_site_copy_unlock?'pri':''}' onclick="send('toggle_site_copy_unlock')">${STATE.active_site_copy_unlock?'Unlocked':'Off'}</button></div>`
+      +`<div class='row'><div class='row-main'><div class='row-t'>Keep Awake (RAM Guard)</div><div class='row-sub'>Never sleep or trim this site</div></div><button class='btn ${STATE.active_site_protected?'pri':''}' onclick="send('toggle_site_never_sleep')">${STATE.active_site_protected?'Protected':'Auto'}</button></div>`
       +`</div><div class='ft'><button class='ft-link' onclick="send('clear_site_data')">Clear Site Data &amp; Reload</button>`
       +`<button class='ft-link' onclick="send('open_internal','browsebai://settings')">Settings &rarr;</button></div>`;
   } else if(KIND==='media'){

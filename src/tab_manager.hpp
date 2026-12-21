@@ -35,7 +35,6 @@ enum class DownloadStatus {
     Paused,
     Completed,
     Interrupted,
-    HandedOff,
 };
 
 struct DownloadItem {
@@ -113,11 +112,9 @@ struct BrowserTab {
     bool is_internal_page = false;
     bool is_native_start = false;
     bool ad_filter_attached = false;
-    bool shield_bypassed = false;
     bool find_events_wired = false;
     bool dark_css_injected = false;
     bool copy_unlock_injected = false;
-    bool cosmetic_css_injected = false;
     bool snapshot_dirty = false;
     RECT last_bounds{};
     bool has_last_bounds = false;
@@ -131,16 +128,11 @@ struct BrowserTab {
     bool is_navigating = false;
     uint64_t suppress_zoom_until_ms = 0;
     uint64_t last_active_ms = 0;
-    int blocked_count = 0;
-    std::vector<std::string> blocked_domains;
     std::string cached_page_host;
-    std::wstring cosmetic_script_id;
     std::wstring helper_script_id;
-    std::string last_stripped_url;
     bool favicon_pending = false;
     int auto_refresh_sec = 0;
     uint64_t next_refresh_ms = 0;
-    uint64_t last_block_ui_ms = 0;
     std::wstring group_name;
     uint32_t group_color = 0;
     TabFavicon favicon{};
@@ -226,20 +218,15 @@ public:
     size_t CloseDuplicateTabs();
 
     // Native Ad Shield
-    bool IsActiveSiteShieldEnabled() const;
     bool IsActiveSiteDarkModeEnabled() const;
     void ToggleActiveSiteDarkMode();
     bool IsActiveSiteCopyUnlockEnabled() const;
     bool ToggleActiveSiteCopyUnlock();
-    int ActiveTabBlockedCount() const;
-    std::vector<std::string> ActiveTabBlockedDomains() const;
     void ClearActiveSiteData(std::function<void(bool ok)> on_done = nullptr);
     void SetTabAutoRefresh(int index, int seconds);
     bool HasAutoRefreshTabs() const;
     void TickAutoRefresh();
-    void ToggleActiveSiteShield();
     void SyncMetaSeenBlockerToTabs();
-    void SyncCosmeticHidingToTabs();
     bool IsTabProtectedFromSleep(const BrowserTab* tab) const;
     bool IsActiveSiteProtected() const;
     bool ToggleSiteProtectedForTab(int index);
@@ -341,7 +328,6 @@ private:
     void NavigateTabToCurrentUrl(BrowserTab* tab);
     void AttachWebViewToTab(int tab_id);
     void ConfigureAttachedController(int tab_id, ICoreWebView2Controller* controller, bool skip_initial_navigate = false, bool already_preconfigured = false);
-    ICoreWebView2WebResourceResponse* GetOrCreateBlockedResponse();
     ICoreWebView2WebResourceResponse* GetOrCreateSeenOkResponse();
     void WireResourceShieldEvents(BrowserTab& tab, int tab_id);
     void WireContextMenuEvents(BrowserTab& tab);
@@ -449,7 +435,6 @@ private:
     bool m_envInitializing = false;
     Microsoft::WRL::ComPtr<ICoreWebView2Controller> m_pooledCtrl;
     Microsoft::WRL::ComPtr<ICoreWebView2> m_pooledWebView;
-    Microsoft::WRL::ComPtr<ICoreWebView2WebResourceResponse> m_cachedBlockedResp;
     Microsoft::WRL::ComPtr<ICoreWebView2WebResourceResponse> m_cachedSeenOkResp;
     uint64_t m_pooledAtMs = 0;
     bool m_pooledPreconfigured = false;

@@ -10,6 +10,12 @@ UiPageSnapshot BrowserWindow::BuildSnapshot() const {
     s.accent_color = m_config.accent_color;
     s.memory_mode = NormalizeMemoryMode(m_config.memory_mode);
     s.start_bg_preset = NormalizeStartBgPreset(m_config.start_bg_preset);
+    s.snow_intensity = NormalizeSnowIntensity(m_config.snow_intensity);
+    s.start_card_style = NormalizeStartCardStyle(m_config.start_card_style);
+    s.chrome_corner_style = NormalizeChromeCornerStyle(m_config.chrome_corner_style);
+    s.start_header_style = NormalizeStartHeaderStyle(m_config.start_header_style);
+    s.show_start_clock = m_config.show_start_clock;
+    s.show_start_quick_links = m_config.show_start_quick_links;
     s.start_wallpaper_path = WideToUtf8(m_config.start_wallpaper_path);
     s.start_grid_cols = NormalizeStartGridCols(m_config.start_grid_cols);
     s.start_wallpaper_dim = NormalizeWallpaperDim(m_config.start_wallpaper_dim);
@@ -17,27 +23,20 @@ UiPageSnapshot BrowserWindow::BuildSnapshot() const {
     s.runtime_deps = m_runtimeReport.items;
     s.idle_suspend_minutes = m_config.idle_suspend_minutes;
     s.hard_discard_minutes = m_config.hard_discard_minutes;
-    s.tracking_prevention_level = m_config.tracking_prevention_level;
     s.prefer_dark_web = m_config.prefer_dark_web;
     s.restore_session = m_config.restore_session;
     s.clear_on_exit = m_config.clear_on_exit;
-    s.external_downloader_handoff = m_config.external_downloader_handoff;
-    s.idm_min_size_mb = m_config.idm_min_size_mb;
     s.default_zoom = ClampDefaultZoom(m_config.default_zoom);
     for (const auto& [zh, zf] : m_config.zoom_by_host) {
         s.site_zooms.push_back({zh, zf});
     }
     std::sort(s.site_zooms.begin(), s.site_zooms.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
-    s.idm_extensions = NormalizeIdmExtensions(m_config.idm_extensions);
     s.auto_detect_extensions = m_config.auto_detect_extensions;
     s.show_bookmarks_bar = m_config.show_bookmarks_bar;
     s.ui_sounds_enabled = m_config.ui_sounds_enabled;
     s.vertical_tabs_enabled = m_config.vertical_tabs_enabled;
     s.compact_mode = m_config.compact_mode;
     s.auto_install_updates = m_config.auto_install_updates;
-    s.ad_shield_enabled = m_config.ad_shield_enabled;
-    s.cosmetic_hiding_enabled = m_config.cosmetic_hiding_enabled;
-    s.strip_tracking_params = m_config.strip_tracking_params;
     s.seen_block_stories = m_config.seen_block_stories;
     s.seen_block_messages = m_config.seen_block_messages;
     s.seen_block_typing = m_config.seen_block_typing;
@@ -109,7 +108,6 @@ UiPageSnapshot BrowserWindow::BuildSnapshot() const {
             if (d->status == DownloadStatus::Paused) st = "paused";
             else if (d->status == DownloadStatus::Completed) st = "completed";
             else if (d->status == DownloadStatus::Interrupted) st = "interrupted";
-            else if (d->status == DownloadStatus::HandedOff) st = "handed_off";
             s.downloads.push_back({d->id, WideToUtf8(d->filename), WideToUtf8(d->url),
                                    d->bytes_received, d->total_bytes, st, d->speed_bps, d->eta_seconds});
         }
@@ -134,12 +132,9 @@ UiPageSnapshot BrowserWindow::BuildSnapshot() const {
         s.active_title = WideToUtf8(tab->title);
         s.active_url = WideToUtf8(tab->url);
         s.active_host = ExtractHost(s.active_url);
-        s.active_site_shield_enabled = m_tabs->IsActiveSiteShieldEnabled();
         s.active_site_dark_mode = m_tabs->IsActiveSiteDarkModeEnabled();
         s.active_site_copy_unlock = m_tabs->IsActiveSiteCopyUnlockEnabled();
         s.active_site_protected = m_tabs->IsActiveSiteProtected();
-        s.active_blocked_domains = m_tabs->ActiveTabBlockedDomains();
-        s.active_blocked_count = m_tabs->ActiveTabBlockedCount();
     }
     if (m_tabs) {
         for (int i = 0; i < static_cast<int>(m_tabs->Tabs().size()); ++i) {
@@ -149,12 +144,8 @@ UiPageSnapshot BrowserWindow::BuildSnapshot() const {
             }
         }
     }
-    s.shield_whitelist.assign(m_config.shield_whitelist.begin(), m_config.shield_whitelist.end());
-    std::sort(s.shield_whitelist.begin(), s.shield_whitelist.end());
-    s.custom_ad_domains.assign(m_config.custom_ad_domains.begin(), m_config.custom_ad_domains.end());
     s.never_sleep_sites.assign(m_config.never_sleep_sites.begin(), m_config.never_sleep_sites.end());
     std::sort(s.never_sleep_sites.begin(), s.never_sleep_sites.end());
-    std::sort(s.custom_ad_domains.begin(), s.custom_ad_domains.end());
     return s;
 }
 
@@ -299,13 +290,6 @@ void BrowserWindow::HandleInternalUiAction(const std::string& action, const std:
         m_tabs->PushSnapshotToInternalTabs();
         return;
     }
-    if (action == "toggle_strip_tracking") {
-        m_config.strip_tracking_params = (value == "1" || value == "true");
-        ScheduleConfigSave();
-        m_bannerNotice = m_config.strip_tracking_params ? L"Automatic URL tracking parameter stripping enabled." : L"URL tracking parameter stripping disabled.";
-        m_tabs->PushSnapshotToInternalTabs();
-        return;
-    }
     if (action == "toggle_seen_stories") {
         m_config.seen_block_stories = (value == "1" || value == "true");
         m_sounds.Play(UiSoundKind::Click);
@@ -387,13 +371,6 @@ void BrowserWindow::HandleInternalUiAction(const std::string& action, const std:
         m_tabs->PushSnapshotToInternalTabs();
         return;
     }
-    if (action == "set_tracking") {
-        try { m_config.tracking_prevention_level = NormalizeTrackingLevel(std::stoi(value)); } catch (...) {}
-        ScheduleConfigSave();
-        m_tabs->ApplyProfilePreferences();
-        m_tabs->PushSnapshotToInternalTabs();
-        return;
-    }
     if (action == "set_memory_mode") {
         m_config.memory_mode = NormalizeMemoryMode(value);
         ScheduleConfigSave();
@@ -417,42 +394,6 @@ void BrowserWindow::HandleInternalUiAction(const std::string& action, const std:
             ? (L"Discarded " + std::to_wstring(n) + L" background tab(s) and trimmed host RAM.")
             : L"No eligible background tabs to discard; trimmed host RAM.";
         ShowToast(m_bannerNotice);
-        InvalidateAllChrome();
-        m_tabs->PushSnapshotToInternalTabs();
-        return;
-    }
-    if (action == "add_custom_block") {
-        const std::string dom = NormalizeBlockDomain(value);
-        if (!dom.empty()) {
-            m_config.custom_ad_domains.insert(dom);
-            ScheduleConfigSave();
-            m_bannerNotice = L"Added custom blocked domain: " + Utf8ToWide(dom);
-        } else {
-            m_bannerNotice = L"Enter a valid domain name (for example: ads.example.com).";
-        }
-        m_tabs->PushSnapshotToInternalTabs();
-        return;
-    }
-    if (action == "remove_custom_block") {
-        const std::string dom = NormalizeBlockDomain(value);
-        if (!dom.empty()) {
-            m_config.custom_ad_domains.erase(dom);
-            ScheduleConfigSave();
-            m_bannerNotice = L"Removed custom blocked domain: " + Utf8ToWide(dom);
-        }
-        m_tabs->PushSnapshotToInternalTabs();
-        return;
-    }
-    if (action == "unwhitelist_site") {
-        const std::string host = ToLowerAscii(Trim(value));
-        if (!host.empty()) {
-            m_config.shield_whitelist.erase(host);
-            m_tabs->SyncAdShieldFilters();
-            m_tabs->SyncCosmeticHidingToTabs();
-            ScheduleConfigSave();
-            m_bannerNotice = L"Resumed Ad Shield on: " + Utf8ToWide(host);
-        }
-        LayoutControls();
         InvalidateAllChrome();
         m_tabs->PushSnapshotToInternalTabs();
         return;
@@ -561,20 +502,6 @@ void BrowserWindow::HandleInternalUiAction(const std::string& action, const std:
         m_tabs->PushSnapshotToInternalTabs();
         return;
     }
-    if (action == "toggle_site_shield") {
-        m_tabs->ToggleActiveSiteShield();
-        LayoutControls();
-        InvalidateAllChrome();
-        m_tabs->PushSnapshotToInternalTabs();
-        return;
-    }
-    if (action == "toggle_cosmetic") {
-        m_config.cosmetic_hiding_enabled = (value == "1");
-        m_tabs->SyncCosmeticHidingToTabs();
-        ScheduleConfigSave();
-        m_tabs->PushSnapshotToInternalTabs();
-        return;
-    }
     if (action == "jump_tab") {
         try { m_tabs->ActivateTab(std::stoi(value)); } catch (...) {}
         LayoutControls();
@@ -583,16 +510,6 @@ void BrowserWindow::HandleInternalUiAction(const std::string& action, const std:
     }
     if (action == "toggle_tab_mute") {
         try { m_tabs->ToggleTabMute(std::stoi(value)); } catch (...) {}
-        InvalidateAllChrome();
-        m_tabs->PushSnapshotToInternalTabs();
-        return;
-    }
-    if (action == "toggle_shield") {
-        m_config.ad_shield_enabled = (value == "1");
-        m_tabs->SyncAdShieldFilters();
-        m_tabs->SyncCosmeticHidingToTabs();
-        ScheduleConfigSave();
-        LayoutControls();
         InvalidateAllChrome();
         m_tabs->PushSnapshotToInternalTabs();
         return;
@@ -636,25 +553,6 @@ void BrowserWindow::HandleInternalUiAction(const std::string& action, const std:
     }
     if (action == "toggle_clear_exit") {
         m_config.clear_on_exit = (value == "1");
-        ScheduleConfigSave();
-        m_tabs->PushSnapshotToInternalTabs();
-        return;
-    }
-    if (action == "set_idm_min_mb") {
-        try { m_config.idm_min_size_mb = std::clamp(std::stoi(value), 0, 1024); } catch (...) {}
-        ScheduleConfigSave();
-        m_tabs->PushSnapshotToInternalTabs();
-        return;
-    }
-    if (action == "set_idm_exts") {
-        m_config.idm_extensions = NormalizeIdmExtensions(value);
-        ScheduleConfigSave();
-        m_bannerNotice = L"Updated IDM file types.";
-        m_tabs->PushSnapshotToInternalTabs();
-        return;
-    }
-    if (action == "toggle_idm") {
-        m_config.external_downloader_handoff = (value == "1");
         ScheduleConfigSave();
         m_tabs->PushSnapshotToInternalTabs();
         return;
@@ -767,6 +665,55 @@ void BrowserWindow::HandleInternalUiAction(const std::string& action, const std:
         m_sounds.Play(UiSoundKind::Click);
         ScheduleConfigSave();
         UpdateStartSnowTimer();
+        InvalidateAllChrome();
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "set_snow_intensity") {
+        m_config.snow_intensity = NormalizeSnowIntensity(value);
+        m_sounds.Play(UiSoundKind::Click);
+        ScheduleConfigSave();
+        InvalidateAllChrome();
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "set_start_card_style") {
+        m_config.start_card_style = NormalizeStartCardStyle(value);
+        m_sounds.Play(UiSoundKind::Click);
+        ScheduleConfigSave();
+        InvalidateAllChrome();
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "set_chrome_corner_style") {
+        m_config.chrome_corner_style = NormalizeChromeCornerStyle(value);
+        m_sounds.Play(UiSoundKind::Click);
+        ScheduleConfigSave();
+        InvalidateAllChrome();
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "set_start_header_style") {
+        m_config.start_header_style = NormalizeStartHeaderStyle(value);
+        m_sounds.Play(UiSoundKind::Click);
+        ScheduleConfigSave();
+        InvalidateAllChrome();
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "toggle_start_clock") {
+        m_config.show_start_clock = (value == "1" || value == "true");
+        m_sounds.Play(UiSoundKind::Click);
+        ScheduleConfigSave();
+        InvalidateAllChrome();
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "toggle_start_ql") {
+        m_config.show_start_quick_links = (value == "1" || value == "true");
+        m_sounds.Play(UiSoundKind::Click);
+        ScheduleConfigSave();
+        LayoutControls();
         InvalidateAllChrome();
         m_tabs->PushSnapshotToInternalTabs();
         return;

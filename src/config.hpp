@@ -1,5 +1,5 @@
 #pragma once
-// bb-internal-rev: 363-leebayouk
+// bb-internal-rev: 364-leebayouk
 
 #include <cstdint>
 #include <filesystem>
@@ -35,21 +35,14 @@ struct SavedDownloadItem {
 struct AppConfig {
     uint64_t idle_suspend_minutes = 10; // 0 = off
     uint64_t hard_discard_minutes = 30; // 0 = off (Stage 2 full controller close)
-    int tracking_prevention_level = 2;  // 0=Off, 1=Basic, 2=Balanced, 3=Strict
     bool prefer_dark_web = true;
     bool restore_session = false;
     bool clear_on_exit = false;
-    bool external_downloader_handoff = false;
-    int idm_min_size_mb = 5;
-    std::string idm_extensions = "zip,rar,7z,exe,msi,iso,mp4,mkv,pdf,bin,tar,gz";
     bool auto_detect_extensions = true;
     bool quick_links_customized = false;
     bool never_sleep_customized = false;
     bool show_bookmarks_bar = false;
     bool auto_install_updates = true;
-    bool ad_shield_enabled = true;
-    bool cosmetic_hiding_enabled = true;
-    bool strip_tracking_params = true;
     bool seen_block_stories = false;
     bool seen_block_messages = false;
     bool seen_block_typing = false;
@@ -61,7 +54,13 @@ struct AppConfig {
     std::string custom_search_url;
     std::string accent_color = "cyan";
     std::string memory_mode = "balanced";
-    std::string start_bg_preset = "slate";
+    std::string start_bg_preset = "winter";
+    std::string snow_intensity = "normal";
+    std::string start_card_style = "glass";
+    std::string chrome_corner_style = "rounded";
+    std::string start_header_style = "logo";
+    bool show_start_clock = true;
+    bool show_start_quick_links = true;
     std::wstring start_wallpaper_path;
     int start_grid_cols = 4;
     std::string start_wallpaper_dim = "medium";
@@ -69,9 +68,7 @@ struct AppConfig {
     std::string last_update_attempt_tag;
     std::wstring home_url = L"browsebai://newtab";
     std::unordered_set<std::string> dismissed_extensions;
-    std::unordered_set<std::string> shield_whitelist;
     std::unordered_set<std::string> never_sleep_sites;
-    std::unordered_set<std::string> custom_ad_domains;
     std::unordered_set<std::string> dark_mode_sites;
     std::unordered_set<std::string> copy_unlock_sites;
     std::unordered_map<std::string, bool> site_permissions;
