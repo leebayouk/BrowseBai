@@ -1067,9 +1067,8 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                     InvalidateTabStrip();
                 }
             } else if (wp == kStartSnowTimerId) {
-                const bool is_winter = IsStartBgSnowEnabled(m_config.start_bg_preset);
                 const bool on_start = (m_tabs && m_tabs->IsActiveTabNativeStart() && !m_tabs->HasSplitView());
-                if (!ShouldAnimateStartSnow(is_winter, on_start, m_isMinimized, m_isFullscreen)) {
+                if (!ShouldAnimateStartBgEffect(on_start, m_isMinimized, m_isFullscreen)) {
                     KillTimer(m_hwnd, kStartSnowTimerId);
                     m_snowTimerActive = false;
                 } else {
@@ -1077,7 +1076,7 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                     const float dt = static_cast<float>(std::clamp(now_s - m_lastSnowAnimSec, 0.001, 0.05));
                     m_lastSnowAnimSec = now_s;
                     m_snowElapsedSec += dt;
-                    m_renderer.StepStartSnow(dt, m_snowElapsedSec, m_config.snow_intensity);
+                    m_renderer.StepStartSnow(dt, m_snowElapsedSec, m_config.start_bg_preset, m_config.snow_intensity);
                     InvalidateStartPageArea();
                 }
             } else if (wp == kAutoRefreshTimerId) {
@@ -1159,7 +1158,7 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                 FlushConfigSave(true);
                 if (m_config.clear_on_exit && !m_clearingBeforeExit && AllOtherWindowsClosed(this)) {
                     m_clearingBeforeExit = true;
-                    m_tabs->ClearBrowsingDataNow([alive = m_alive, hwnd = m_hwnd](bool) {
+                    m_tabs->ClearCacheAndCookiesOnExit([alive = m_alive, hwnd = m_hwnd](bool) {
                         if (alive->load(std::memory_order_acquire) && IsWindow(hwnd)) {
                             DestroyWindow(hwnd);
                         }

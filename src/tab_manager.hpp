@@ -294,6 +294,7 @@ public:
     // Session & Privacy
     void SaveSessionTabs();
     void ClearBrowsingDataNow(std::function<void(bool ok)> on_done);
+    void ClearCacheAndCookiesOnExit(std::function<void(bool ok)> on_done);
 
     // Extensions
     void InstallExtensionFromFolder(const std::filesystem::path& folder_path,

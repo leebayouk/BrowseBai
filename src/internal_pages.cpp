@@ -339,7 +339,7 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
       << "<div class='row set-row'><div><div class='row-title'>Start Page Background</div><div class='row-desc'>Frosted backdrop and radial glow preset</div></div><div id='startbg-pills' class='pills'></div></div>"
       << "<div class='row set-row'><div><div class='row-title'>Start Page Custom Wallpaper</div><div class='row-desc' id='wp-desc'>None (using frosted color preset)</div></div><div class='actions'><button class='btn primary' onclick=\"send('pick_start_wallpaper')\">Choose Image...</button><button class='btn' id='btn-clear-wp' onclick=\"send('clear_start_wallpaper')\">Clear</button></div></div>"
       << "<div class='row set-row'><div><div class='row-title'>Wallpaper Dimmer</div><div class='row-desc'>Dark overlay strength over custom wallpapers for crisp shortcut text</div></div><div id='wp-dim-pills' class='pills'></div></div>"
-      << "<div class='row set-row'><div><div class='row-title'>Snowfall Intensity (Winter Snow)</div><div class='row-desc'>Controls snowflake density on the Start Page when Winter Snow is active</div></div><div id='snow-int-pills' class='pills'></div></div>"
+      << "<div class='row set-row'><div><div class='row-title'>Ambient Effect Intensity</div><div class='row-desc'>Controls particle density for Start Page background effects (Snow, Sakura, Aurora, Fireflies, Stars, Embers)</div></div><div id='snow-int-pills' class='pills'></div></div>"
       << "<div class='row set-row'><div><div class='row-title'>Start Page Card Style</div><div class='row-desc'>Switch search bar and shortcut cards between frosted glass, solid, or minimal outline</div></div><div id='card-style-pills' class='pills'></div></div>"
       << "<div class='row set-row'><div><div class='row-title'>Start Page Brand Header</div><div class='row-desc'>Display the BrowseBai logo, a time-of-day greeting, or hide the header</div></div><div id='header-style-pills' class='pills'></div></div>"
       << "<div class='row set-row'><div><div class='row-title'>Show Start Page Clock</div><div class='row-desc'>Display the frosted date and time pill in the top-right corner</div></div><label class='switch'><input id='chk-start-clock' type='checkbox' onchange=\"send('toggle_start_clock',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
@@ -368,7 +368,7 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
       // 4. PRIVACY
       << "<div class='set-pane' data-pane='privacy'>"
       << "<section class='card'><h2>Privacy</h2>"
-      << "<div class='row set-row'><div><div class='row-title'>Clear Cache &amp; Cookies on Exit</div><div class='row-desc'>Wipes site cookies, cache, and storage automatically when BrowseBai closes</div></div><label class='switch'><input id='chk-clear-exit' type='checkbox' onchange=\"send('toggle_clear_exit',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
+      << "<div class='row set-row'><div><div class='row-title'>Clear Cache &amp; Cookies on Exit</div><div class='row-desc'>Clears only disk cache and cookies on close (keeps history, saved passwords, downloads, and site storage intact)</div></div><label class='switch'><input id='chk-clear-exit' type='checkbox' onchange=\"send('toggle_clear_exit',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
       << "</section>"
       << "<section class='card'><h2>Social Seen Blocker (Instagram, Facebook &amp; Messenger)</h2>"
       << "<div class='row set-row'><div><div class='row-title'>Hide Story Seen</div><div class='row-desc'>Blocks story view receipts on Instagram and Facebook stories</div></div><label class='switch'><input id='chk-seen-stories' type='checkbox' onchange=\"send('toggle_seen_stories',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
@@ -403,7 +403,7 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
 const ENGINES=[['google','Google'],['duckduckgo','DuckDuckGo'],['brave','Brave Search'],['bing','Bing'],['startpage','Startpage'],['custom','Custom']];
 const MEM_MODES=[['balanced','Balanced'],['ultralight','Ultra-Light']];
 const START_BGS=[['winter','Winter Snow'],['aurora','Aurora'],['sakura','Sakura'],['forest','Pine'],['slate','Slate'],['indigo','Indigo'],['emerald','Emerald'],['crimson','Crimson'],['obsidian','OLED']];
-const SNOW_INTS=[['gentle','Gentle'],['normal','Normal'],['heavy','Blizzard']];
+const SNOW_INTS=[['gentle','Gentle'],['normal','Normal'],['heavy','Rich']];
 const CARD_STYLES=[['glass','Glass'],['solid','Solid'],['outline','Outline']];
 const CORNER_STYLES=[['sharp','Sharp'],['rounded','Rounded'],['pill','Pill']];
 const HEADER_STYLES=[['logo','Logo'],['greeting','Greeting'],['hidden','Hidden']];
@@ -901,6 +901,9 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
     j.append(",\"active_site_dark_mode\":"); append_bool(snap.active_site_dark_mode);
     j.append(",\"active_site_copy_unlock\":"); append_bool(snap.active_site_copy_unlock);
     j.append(",\"active_site_protected\":"); append_bool(snap.active_site_protected);
+    j.append(",\"split_view_active\":"); append_bool(snap.split_view_active);
+    j.append(",\"active_zoom_pct\":"); append_i64(snap.active_zoom_pct);
+    j.append(",\"active_auto_refresh_sec\":"); append_i64(snap.active_auto_refresh_sec);
     j.append(",\"default_browser_registered\":"); append_bool(snap.default_browser_registered);
     j.append(",\"is_default_browser\":"); append_bool(snap.is_default_browser);
     j.append(",\"default_zoom_pct\":"); append_i64(static_cast<int64_t>(std::lround(ClampDefaultZoom(snap.default_zoom) * 100.0)));
@@ -1024,6 +1027,13 @@ body{background:var(--bg);color:var(--tx);width:100%;overflow-x:hidden;user-sele
 .hero-info{min-width:0;flex:1}.hero-t{font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .hero-u{font-size:10.5px;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
 .stat-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:6px 8px 0}
+.qstrip{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding:6px 8px 0}
+.qstrip .btn{text-align:center;padding:5px 4px;font-size:11px}
+.blk-card{margin:6px 8px 0;background:var(--card);border:1px solid var(--bd);border-radius:7px;padding:6px 8px}
+.blk-hd{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:5px}
+.blk-hd .row-t{font-size:11.5px}
+.pill-row{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
+.pill-row .btn{text-align:center;padding:4px 4px;font-size:11px}
 .stat{background:var(--card);border:1px solid var(--bd);border-radius:7px;padding:6px 9px}
 .stat-v{font-size:15px;font-weight:700;color:var(--ac)}.stat-l{font-size:10.5px;color:var(--mu);margin-top:1px}
 .btn{background:var(--card2);color:var(--tx);border:1px solid var(--bd);border-radius:6px;padding:3px 8px;font-size:11px;font-weight:600;cursor:pointer;white-space:nowrap}
@@ -1128,15 +1138,32 @@ function render(){
       +`<div class='list'>${rows}</div>`
       +`<div class='ft'><button class='ft-link' onclick="send('open_internal','browsebai://downloads')">All Downloads &rarr;</button></div>`;
   } else if(KIND==='shield'){
-    const host=STATE.active_host||'Internal Page';
-    const isMeta=/(^|\.)(instagram\.com|facebook\.com|messenger\.com|fb\.com)$/i.test(host);
-    const metaRows=isMeta?(`<div class='row'><div class='row-main'><div class='row-t'>Hide Story Seen</div><div class='row-sub'>Instagram &amp; Facebook stories</div></div><button class='btn ${STATE.seen_block_stories?'pri':''}' onclick="send('toggle_seen_stories','${STATE.seen_block_stories?'0':'1'}')">${STATE.seen_block_stories?'On':'Off'}</button></div>`+`<div class='row'><div class='row-main'><div class='row-t'>Hide Read Receipts</div><div class='row-sub'>DMs &amp; Messenger Seen blocker</div></div><button class='btn ${STATE.seen_block_messages?'pri':''}' onclick="send('toggle_seen_messages','${STATE.seen_block_messages?'0':'1'}')">${STATE.seen_block_messages?'On':'Off'}</button></div>`+`<div class='row'><div class='row-main'><div class='row-t'>Hide Typing Indicator</div><div class='row-sub'>Block &quot;is typing...&quot; signals</div></div><button class='btn ${STATE.seen_block_typing?'pri':''}' onclick="send('toggle_seen_typing','${STATE.seen_block_typing?'0':'1'}')">${STATE.seen_block_typing?'On':'Off'}</button></div>`):'';
-    app.innerHTML=`<div class='hd'><div class='hd-title'>Site Controls</div><span class='cnt'>${STATE.total_ram_mb||0} MB RAM</span></div>`
-      +`<div class='hero'><div class='hero-info'><div class='hero-t'>${esc(host)}</div><div class='hero-u'>${isMeta?'Social Seen Blocker &amp; site tools':'Per-site appearance &amp; RAM controls'}</div></div></div>`
-      +`<div class='list'>${metaRows}`
+    const host=STATE.active_host||'Start Page';
+    const sSt=!!STATE.seen_block_stories,sMs=!!STATE.seen_block_messages,sTy=!!STATE.seen_block_typing;
+    const seenAny=sSt||sMs||sTy,seenAll=sSt&&sMs&&sTy;
+    const zPct=STATE.active_zoom_pct||100;
+    const refSec=STATE.active_auto_refresh_sec||0;
+    const refBtns=[[0,'Off'],[30,'30s'],[60,'1m'],[300,'5m']].map(([sec,lbl])=>`<button class='btn ${refSec===sec?'pri':''}' onclick="send('set_active_refresh','${sec}')">${lbl}</button>`).join('');
+    app.innerHTML=`<div class='hd'><div class='hd-title'>Tools <span class='cnt'>${seenAny?'Blocker On':'Ready'}</span></div><span class='cnt'>${STATE.total_ram_mb||0} MB RAM</span></div>`
+      +`<div class='qstrip'>`
+      +`<button class='btn' title='Find in page (Ctrl+F)' onclick="send('open_find_bar')">Find</button>`
+      +`<button class='btn ${STATE.split_view_active?'pri':''}' title='Toggle Split View' onclick="send('toggle_split_view')">Split</button>`
+      +`<button class='btn' title='Picture-in-Picture video' onclick="send('trigger_pip')">PiP</button>`
+      +`<button class='btn' title='Print or Save PDF (Ctrl+P)' onclick="send('print_page')">Print</button>`
+      +`</div>`
+      +`<div class='hero'><div class='hero-info'><div class='hero-t'>${esc(host)}</div><div class='hero-u'>Strip trackers &amp; copy clean URL</div></div><button class='btn' onclick="send('copy_clean_link')">Copy Clean</button></div>`
+      +`<div class='blk-card'><div class='blk-hd'><div class='row-t'>Social Seen Blocker (FB / IG)</div><button class='btn ${seenAll?'pri':''}' onclick="send('toggle_seen_all','${seenAll?'0':'1'}')">${seenAll?'All Off':'All On'}</button></div>`
+      +`<div class='pill-row'>`
+      +`<button class='btn ${sSt?'pri':''}' title='Hide Story Seen' onclick="send('toggle_seen_stories','${sSt?'0':'1'}')">Stories</button>`
+      +`<button class='btn ${sMs?'pri':''}' title='Hide Read Receipts' onclick="send('toggle_seen_messages','${sMs?'0':'1'}')">Seen</button>`
+      +`<button class='btn ${sTy?'pri':''}' title='Hide Typing Indicator' onclick="send('toggle_seen_typing','${sTy?'0':'1'}')">Typing</button>`
+      +`</div></div>`
+      +`<div class='list'>`
+      +`<div class='row'><div class='row-main'><div class='row-t'>Page Zoom</div></div><div class='row-acts'><button class='btn' onclick="send('zoom_out')">&minus;</button><button class='btn' onclick="send('zoom_reset')">${zPct}%</button><button class='btn' onclick="send('zoom_in')">+</button></div></div>`
+      +`<div class='row'><div class='row-main'><div class='row-t'>Auto-Refresh</div></div><div class='row-acts'>${refBtns}</div></div>`
       +`<div class='row'><div class='row-main'><div class='row-t'>Native Dark Mode</div></div><button class='btn ${STATE.active_site_dark_mode?'pri':''}' onclick="send('toggle_site_dark')">${STATE.active_site_dark_mode?'On':'Off'}</button></div>`
-      +`<div class='row'><div class='row-main'><div class='row-t'>Copy &amp; Paste Unlock</div><div class='row-sub'>Bypass right-click, select &amp; paste blocks</div></div><button class='btn ${STATE.active_site_copy_unlock?'pri':''}' onclick="send('toggle_site_copy_unlock')">${STATE.active_site_copy_unlock?'Unlocked':'Off'}</button></div>`
-      +`<div class='row'><div class='row-main'><div class='row-t'>Keep Awake (RAM Guard)</div><div class='row-sub'>Never sleep or trim this site</div></div><button class='btn ${STATE.active_site_protected?'pri':''}' onclick="send('toggle_site_never_sleep')">${STATE.active_site_protected?'Protected':'Auto'}</button></div>`
+      +`<div class='row'><div class='row-main'><div class='row-t'>Copy &amp; Paste Unlock</div></div><button class='btn ${STATE.active_site_copy_unlock?'pri':''}' onclick="send('toggle_site_copy_unlock')">${STATE.active_site_copy_unlock?'Unlocked':'Off'}</button></div>`
+      +`<div class='row'><div class='row-main'><div class='row-t'>Keep Awake (RAM Guard)</div></div><button class='btn ${STATE.active_site_protected?'pri':''}' onclick="send('toggle_site_never_sleep')">${STATE.active_site_protected?'Protected':'Auto'}</button></div>`
       +`</div><div class='ft'><button class='ft-link' onclick="send('clear_site_data')">Clear Site Data &amp; Reload</button>`
       +`<button class='ft-link' onclick="send('open_internal','browsebai://settings')">Settings &rarr;</button></div>`;
   } else if(KIND==='media'){

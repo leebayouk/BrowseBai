@@ -409,6 +409,27 @@ size_t TabManager::CloseDuplicateTabs() {
     return closed;
 }
 
+void TabManager::ClearCacheAndCookiesOnExit(std::function<void(bool ok)> on_done) {
+    auto profile2 = GetActiveProfile2();
+    if (!profile2) {
+        if (on_done) on_done(false);
+        return;
+    }
+    // Strictly clear ONLY disk cache & cookies on exit (preserves history, saved passwords, downloads & DOM storage)
+    const auto kinds = static_cast<COREWEBVIEW2_BROWSING_DATA_KINDS>(
+        COREWEBVIEW2_BROWSING_DATA_KINDS_DISK_CACHE |
+        COREWEBVIEW2_BROWSING_DATA_KINDS_COOKIES);
+    auto alive = m_alive;
+    profile2->ClearBrowsingData(
+        kinds,
+        Callback<ICoreWebView2ClearBrowsingDataCompletedHandler>(
+            [alive, on_done](HRESULT err) -> HRESULT {
+                if (!alive->load(std::memory_order_acquire)) return S_OK;
+                if (on_done) on_done(SUCCEEDED(err));
+                return S_OK;
+            }).Get());
+}
+
 void TabManager::ClearBrowsingDataNow(std::function<void(bool ok)> on_done) {
     auto profile2 = GetActiveProfile2();
     if (!profile2) {

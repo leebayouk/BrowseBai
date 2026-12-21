@@ -479,7 +479,7 @@ void RunCoreLogicSuites() {
     snap.discarded_tabs = 2;
     const std::string fly_sh = BuildToolbarFlyoutHtml("shield", snap);
     assert(fly_sh.find("let KIND='shield';") != std::string::npos);
-    assert(fly_sh.find("Site Controls") != std::string::npos);
+    assert(fly_sh.find("Tools <span") != std::string::npos);
     const std::string fly_hi = BuildToolbarFlyoutHtml("history", snap);
     assert(fly_hi.find("let KIND='history';") != std::string::npos);
     assert(fly_hi.find("Search recent history") != std::string::npos);

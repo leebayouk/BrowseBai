@@ -380,6 +380,34 @@ bool ShouldAnimateStartSnow(bool is_winter_preset, bool show_native_start,
     return is_winter_preset && show_native_start && !is_minimized && !is_fullscreen;
 }
 
+StartBgEffectKind ResolveStartBgEffect(std::string_view preset_id) noexcept {
+    auto eq_ci = [&](std::string_view target) noexcept {
+        size_t s = 0, e = preset_id.size();
+        while (s < e && (preset_id[s] == ' ' || preset_id[s] == '\t')) ++s;
+        while (e > s && (preset_id[e - 1] == ' ' || preset_id[e - 1] == '\t')) --e;
+        if (e - s != target.size()) return false;
+        for (size_t i = 0; i < target.size(); ++i) {
+            char c = preset_id[s + i];
+            if (c >= 'A' && c <= 'Z') c = static_cast<char>(c + ('a' - 'A'));
+            if (c != target[i]) return false;
+        }
+        return true;
+    };
+    if (eq_ci("sakura"))   return StartBgEffectKind::Sakura;
+    if (eq_ci("aurora"))   return StartBgEffectKind::Aurora;
+    if (eq_ci("forest"))   return StartBgEffectKind::Fireflies;
+    if (eq_ci("slate"))    return StartBgEffectKind::Bokeh;
+    if (eq_ci("indigo"))   return StartBgEffectKind::Starfield;
+    if (eq_ci("emerald"))  return StartBgEffectKind::EmeraldMotes;
+    if (eq_ci("crimson"))  return StartBgEffectKind::Embers;
+    if (eq_ci("obsidian")) return StartBgEffectKind::OledDust;
+    return StartBgEffectKind::Snow;
+}
+
+bool ShouldAnimateStartBgEffect(bool show_native_start, bool is_minimized, bool is_fullscreen) noexcept {
+    return show_native_start && !is_minimized && !is_fullscreen;
+}
+
 
 bool MatchesTabFilter(std::string_view title, std::string_view url, std::string_view query) {
     const std::string q = ToLowerAscii(Trim(query));
@@ -1146,6 +1174,70 @@ void StepSnowParticles(std::vector<SnowParticle>& particles, float dt_sec, float
         }
         if (p.x < -0.03f) p.x += 1.06f;
         else if (p.x > 1.03f) p.x -= 1.06f;
+    }
+}
+
+
+void StepStartAmbientParticles(std::vector<SnowParticle>& particles, StartBgEffectKind kind,
+                               float dt_sec, float elapsed_sec) noexcept {
+    const float dt = std::clamp(dt_sec, 0.0f, 0.05f);
+    if (dt <= 0.0f || particles.empty()) return;
+    if (kind == StartBgEffectKind::Snow) {
+        StepSnowParticles(particles, dt, elapsed_sec);
+        return;
+    }
+    if (kind == StartBgEffectKind::Sakura) {
+        // Gentle diagonal breeze + fluttering horizontal sway for falling cherry blossom petals
+        const float wind = 0.016f + 0.009f * std::sin(elapsed_sec * 0.35f);
+        for (auto& p : particles) {
+            p.y += (p.fall_speed * 0.78f) * dt;
+            const float flutter = std::sin(elapsed_sec * (p.drift_freq * 1.45f) + p.phase) * (p.drift_amp * 1.65f);
+            p.x += (wind + flutter) * dt;
+            if (p.y > 1.04f) {
+                p.y = -0.04f;
+                p.x = std::fmod(p.x + 0.293f, 1.0f);
+                if (p.x < 0.0f) p.x += 1.0f;
+            }
+            if (p.x < -0.04f) p.x += 1.08f;
+            else if (p.x > 1.04f) p.x -= 1.08f;
+        }
+        return;
+    }
+    if (kind == StartBgEffectKind::Embers || kind == StartBgEffectKind::EmeraldMotes || kind == StartBgEffectKind::Aurora) {
+        // Soft upward-drifting glowing motes / embers
+        const float speed_mul = (kind == StartBgEffectKind::Embers) ? 0.68f : 0.42f;
+        for (auto& p : particles) {
+            p.y -= (p.fall_speed * speed_mul) * dt;
+            const float sway = std::sin(elapsed_sec * p.drift_freq + p.phase) * (p.drift_amp * 1.15f);
+            p.x += sway * dt;
+            if (p.y < -0.04f) {
+                p.y = 1.04f;
+                p.x = std::fmod(p.x + 0.417f, 1.0f);
+                if (p.x < 0.0f) p.x += 1.0f;
+            }
+            if (p.x < -0.04f) p.x += 1.08f;
+            else if (p.x > 1.04f) p.x -= 1.08f;
+        }
+        return;
+    }
+    if (kind == StartBgEffectKind::Fireflies || kind == StartBgEffectKind::Bokeh) {
+        // Slow organic wandering drift for forest fireflies & frosted slate bokeh orbs
+        const float mul = (kind == StartBgEffectKind::Bokeh) ? 0.20f : 0.35f;
+        for (auto& p : particles) {
+            p.x += std::cos(elapsed_sec * (p.drift_freq * 0.55f) + p.phase) * (p.drift_amp * mul * 2.2f) * dt;
+            p.y += std::sin(elapsed_sec * (p.drift_freq * 0.45f) + p.phase * 1.7f) * (p.fall_speed * mul) * dt;
+            if (p.x < -0.05f) p.x += 1.10f;
+            else if (p.x > 1.05f) p.x -= 1.10f;
+            if (p.y < -0.05f) p.y += 1.10f;
+            else if (p.y > 1.05f) p.y -= 1.10f;
+        }
+        return;
+    }
+    // Starfield & OledDust: ultra-slow celestial drift
+    const float drift = (kind == StartBgEffectKind::OledDust) ? 0.0025f : 0.0045f;
+    for (auto& p : particles) {
+        p.x += drift * (0.4f + 0.35f * static_cast<float>(p.layer)) * dt;
+        if (p.x > 1.02f) p.x -= 1.04f;
     }
 }
 

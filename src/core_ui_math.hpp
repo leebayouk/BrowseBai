@@ -102,5 +102,18 @@ struct SnowParticle {
 inline constexpr size_t kStartSnowParticleCount = 52;
 void InitSnowParticles(std::vector<SnowParticle>& out, size_t count = kStartSnowParticleCount);
 void StepSnowParticles(std::vector<SnowParticle>& particles, float dt_sec, float elapsed_sec) noexcept;
+enum class StartBgEffectKind : uint8_t {
+    Snow = 0,
+    Sakura,
+    Aurora,
+    Fireflies,
+    Bokeh,
+    Starfield,
+    EmeraldMotes,
+    Embers,
+    OledDust,
+};
+void StepStartAmbientParticles(std::vector<SnowParticle>& particles, StartBgEffectKind kind,
+                               float dt_sec, float elapsed_sec) noexcept;
 
 } // namespace browsebai

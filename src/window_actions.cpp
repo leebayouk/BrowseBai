@@ -135,6 +135,9 @@ UiPageSnapshot BrowserWindow::BuildSnapshot() const {
         s.active_site_dark_mode = m_tabs->IsActiveSiteDarkModeEnabled();
         s.active_site_copy_unlock = m_tabs->IsActiveSiteCopyUnlockEnabled();
         s.active_site_protected = m_tabs->IsActiveSiteProtected();
+        s.split_view_active = m_tabs->HasSplitView();
+        s.active_zoom_pct = static_cast<int>(std::lround(m_tabs->ActiveZoomFactor() * 100.0));
+        s.active_auto_refresh_sec = t->auto_refresh_sec;
     }
     if (m_tabs) {
         for (int i = 0; i < static_cast<int>(m_tabs->Tabs().size()); ++i) {
@@ -491,6 +494,83 @@ void BrowserWindow::HandleInternalUiAction(const std::string& action, const std:
         m_tabs->ToggleActiveSiteDarkMode();
         m_sounds.Play(UiSoundKind::Click);
         ScheduleConfigSave();
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "open_find_bar") {
+        OpenFindBar();
+        return;
+    }
+    if (action == "toggle_split_view") {
+        m_tabs->ToggleSplitViewWithTab(m_tabs->ActiveIndex());
+        LayoutControls();
+        InvalidateAllChrome();
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "trigger_pip") {
+        m_sounds.Play(UiSoundKind::Click);
+        m_tabs->TriggerActivePictureInPicture();
+        return;
+    }
+    if (action == "print_page") {
+        m_sounds.Play(UiSoundKind::Click);
+        m_tabs->ShowPrintDialog();
+        return;
+    }
+    if (action == "copy_clean_link") {
+        const BrowserTab* tab = m_tabs->ActiveTab();
+        if (tab && !tab->is_internal_page && !tab->is_native_start && !tab->url.empty()) {
+            const std::string cleaned = StripTrackingParams(WideToUtf8(tab->url));
+            CopyTextToClipboard(m_hwnd, Utf8ToWide(cleaned));
+            m_sounds.Play(UiSoundKind::Click);
+            ShowToast(L"Copied clean link to clipboard.");
+        } else {
+            ShowToast(L"No web link to copy on this tab.");
+        }
+        return;
+    }
+    if (action == "toggle_seen_all") {
+        const bool on = (value == "1" || value == "true");
+        m_config.seen_block_stories = on;
+        m_config.seen_block_messages = on;
+        m_config.seen_block_typing = on;
+        m_sounds.Play(UiSoundKind::Click);
+        ScheduleConfigSave();
+        m_tabs->SyncMetaSeenBlockerToTabs();
+        InvalidateAllChrome();
+        ShowToast(on ? L"Social Seen Blocker enabled (Stories, Seen & Typing)." : L"Social Seen Blocker disabled.");
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "zoom_out") {
+        m_tabs->AdjustZoom(-0.10);
+        LayoutControls();
+        InvalidateAllChrome();
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "zoom_reset") {
+        m_tabs->ResetZoom();
+        LayoutControls();
+        InvalidateAllChrome();
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "zoom_in") {
+        m_tabs->AdjustZoom(0.10);
+        LayoutControls();
+        InvalidateAllChrome();
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "set_active_refresh") {
+        int sec = 0;
+        try { sec = std::clamp(std::stoi(value), 0, 3600); } catch (...) {}
+        m_tabs->SetTabAutoRefresh(m_tabs->ActiveIndex(), sec);
+        UpdateAutoRefreshTimer();
+        m_sounds.Play(UiSoundKind::Click);
+        ShowToast(sec == 0 ? L"Auto-Refresh disabled." : (sec < 60 ? (L"Auto-Refresh set to " + std::to_wstring(sec) + L" sec.") : (L"Auto-Refresh set to " + std::to_wstring(sec / 60) + L" min.")));
         m_tabs->PushSnapshotToInternalTabs();
         return;
     }

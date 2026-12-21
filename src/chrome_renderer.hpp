@@ -232,7 +232,7 @@ public:
     void PruneTab(int tab_id);
     void PruneExtensionIcon(const std::wstring& ext_id);
     bool StepTabAnimations(const ChromeRenderState& state, float dt_sec = 0.016f);
-    void StepStartSnow(float dt_sec, float elapsed_sec, std::string_view intensity);
+    void StepStartSnow(float dt_sec, float elapsed_sec, std::string_view preset_id, std::string_view intensity);
     void ResetStartSnow();
     void RebuildHitRegions(const ChromeRenderState& state);
     HitRegion HitTestPoint(float px, float py) const;
@@ -363,6 +363,7 @@ private:
     size_t m_cachedExtBannerCount = 0;
     std::wstring m_cachedExtBannerW;
     std::vector<SnowParticle> m_startSnowParticles;
+    float m_startEffectElapsedSec = 0.0f;
     struct TextLayoutKey {
         std::wstring text;
         int wb = 0;

@@ -2,6 +2,34 @@
 
 All notable changes to BrowseBai are documented here.
 
+## v3.6.6
+- Upgraded **Tools Flyout** (`src/internal_pages.hpp/.cpp`, `src/window_actions.cpp`, `src/tab_manager_flyouts.cpp`):
+  - Added a compact **4-button Quick Strip** at the top (**Find**, **Split**, **PiP**, **Print / PDF**).
+  - Added a **Copy Clean** button inside the host bar to strip tracking parameters and copy the active URL in one click.
+  - Compacted the **Social Seen Blocker (FB / IG)** into a dedicated card with a **Master All On / All Off** switch (`toggle_seen_all`) and a horizontal 3-pill row (**Stories**, **Seen**, **Typing**).
+  - Added inline **Page Zoom** (`-` / `%` reset / `+`) and **Tab Auto-Refresh** (`Off` / `30s` / `1m` / `5m`) controls alongside **Native Dark Mode**, **Copy & Paste Unlock**, and **Keep Awake (RAM Guard)**.
+  - Fixed toolbar flyout auto-close for `open_find_bar`, `toggle_split_view`, `trigger_pip`, `print_page`, and `copy_clean_link` inside `OpenToolbarFlyout()`, and raised flyout max-height to 436dp so all tools fit cleanly without scrolling.
+- Expanded pure-logic C++20 unit tests to 293 suites (all existing tests preserved intact).
+
+## v3.6.5
+- Revised **Toolbar Shield Icon -> Tools Icon** (`src/chrome_renderer_tabs.cpp`, `src/chrome_renderer_hits.cpp`, `src/internal_pages.cpp`, `src/window_actions.cpp`, `src/tab_manager_flyouts.cpp`):
+  - Replaced the shield icon with a crisp native Direct2D 3-slider **Tools** icon (tooltip: `Tools & Social Seen Blocker`).
+  - Clicking **Tools** always exposes the native **FB / IG / Messenger Seen Blocker** toggles (`Hide Story Seen`, `Hide Read Receipts`, `Hide Typing Indicator`) alongside **Native Dark Mode**, **Copy & Paste Unlock**, **Keep Awake (RAM Guard)**, **Find**, **Split View**, and **Clear Site Data & Reload**.
+- Added **Per-Preset Ambient Start Page UI Effects for All 9 Presets** (`src/core_logic.hpp`, `src/core_ui_math.hpp/.cpp`, `src/chrome_renderer_start.cpp`, `src/browser_window.cpp`, `src/window_input.cpp`):
+  - **Winter Snow:** falling 3-layer snowflakes with frost halos.
+  - **Midnight Sakura:** falling, gently fluttering cherry blossom petals.
+  - **Northern Aurora:** shimmering vertical aurora light curtains + rising cyan stardust.
+  - **Nordic Pine:** drifting warm glowing forest fireflies.
+  - **Frosted Slate:** slow-drifting translucent glass bokeh orbs.
+  - **Midnight Indigo:** twinkling night starfield with 4-point star glints.
+  - **Aurora Emerald:** rising bioluminescent emerald mist motes.
+  - **Crimson Dusk:** rising warm crimson/amber embers.
+  - **Obsidian OLED:** ultra-subtle slow-breathing micro-stardust.
+  - Strictly gated to the Start Page only (`ShouldAnimateStartBgEffect()`) with zero CPU/GPU cost on web tabs, Split View, fullscreen, or minimize.
+- Refined **Clear Cache & Cookies on Exit** (`src/tab_manager.hpp`, `src/tab_manager_downloads.cpp`, `src/window_input.cpp`):
+  - Added `ClearCacheAndCookiesOnExit()` using strictly `COREWEBVIEW2_BROWSING_DATA_KINDS_DISK_CACHE | COREWEBVIEW2_BROWSING_DATA_KINDS_COOKIES` so exiting never wipes browsing history, saved passwords, downloads, autofill, or site DOM storage.
+- Expanded pure-logic C++20 unit tests to 289 suites (all existing tests preserved intact).
+
 ## v3.6.4
 - Fixed **Facebook Messenger Social Seen Blocker** (`src/tab_manager_events.cpp`, `src/core_logic.hpp`, `src/core_shield.cpp`):
   - Fixed outgoing Facebook/Messenger messages failing to send when **Hide Message Read Receipts** was toggled ON by removing the `MessagePort.prototype.postMessage` hook and adding a strict Send-Safe Allowlist (`IsMetaMessageSendPayload` / `ShouldDropMetaSeenPayload`) that never drops frames carrying send-message tasks (`label:"46"`, `29`, `30`, `otid`, `send_message`, `broadcast/text`).

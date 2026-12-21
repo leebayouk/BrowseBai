@@ -195,12 +195,13 @@ ID2D1Bitmap* ChromeRenderer::GetOrLoadStartWallpaper(std::wstring_view path) {
     return nullptr;
 }
 
-void ChromeRenderer::StepStartSnow(float dt_sec, float elapsed_sec, std::string_view intensity) {
+void ChromeRenderer::StepStartSnow(float dt_sec, float elapsed_sec, std::string_view preset_id, std::string_view intensity) {
+    m_startEffectElapsedSec = elapsed_sec;
     const size_t target_n = ResolveSnowParticleCount(intensity);
     if (m_startSnowParticles.size() != target_n) {
         InitSnowParticles(m_startSnowParticles, target_n);
     }
-    StepSnowParticles(m_startSnowParticles, dt_sec, elapsed_sec);
+    StepStartAmbientParticles(m_startSnowParticles, ResolveStartBgEffect(preset_id), dt_sec, elapsed_sec);
 }
 
 void ChromeRenderer::ResetStartSnow() {
@@ -269,29 +270,153 @@ void ChromeRenderer::DrawStartPage(const ChromeRenderState& state, int left_w, i
         m_rt->FillRectangle(D2D1::RectF(0.0f, 0.0f, swf, shf), m_brStartGlow.Get());
     }
 
-    // Winter Snow Theme (Start Page ONLY): 3-layer GPU snow falling behind logo, search pill & cards
-    if (IsStartBgSnowEnabled(state.start_bg_preset) && m_brDynamic) {
-        const size_t target_snow = ResolveSnowParticleCount(state.snow_intensity);
-        if (m_startSnowParticles.size() != target_snow) {
-            InitSnowParticles(m_startSnowParticles, target_snow);
+    // Per-Preset Ambient Start Page UI Effects (Start Page ONLY, zero overhead on web tabs)
+    if (m_brDynamic) {
+        const StartBgEffectKind eff = ResolveStartBgEffect(state.start_bg_preset);
+        const size_t target_n = ResolveSnowParticleCount(state.snow_intensity);
+        if (m_startSnowParticles.size() != target_n) {
+            InitSnowParticles(m_startSnowParticles, target_n);
         }
-        m_brDynamic->SetColor(D2D1::ColorF(0xBAE6FDu, 0.14f));
-        m_rt->FillRectangle(D2D1::RectF(0.0f, 0.0f, swf, 1.5f * s), m_brDynamic.Get());
+        const float t_sec = m_startEffectElapsedSec;
 
-        for (const auto& fl : m_startSnowParticles) {
-            const float fx = fl.x * swf;
-            const float fy = fl.y * shf;
-            const float r = fl.radius_px * s;
-            if (fl.layer == 2) {
-                m_brDynamic->SetColor(D2D1::ColorF(0xBAE6FDu, fl.alpha * 0.24f));
-                m_rt->FillEllipse(D2D1::Ellipse({fx, fy}, r * 2.15f, r * 2.15f), m_brDynamic.Get());
-                m_brDynamic->SetColor(D2D1::ColorF(0xF8FAFCu, fl.alpha));
+        if (eff == StartBgEffectKind::Snow) {
+            m_brDynamic->SetColor(D2D1::ColorF(0xBAE6FDu, 0.14f));
+            m_rt->FillRectangle(D2D1::RectF(0.0f, 0.0f, swf, 1.5f * s), m_brDynamic.Get());
+            for (const auto& fl : m_startSnowParticles) {
+                const float fx = fl.x * swf;
+                const float fy = fl.y * shf;
+                const float r = fl.radius_px * s;
+                if (fl.layer == 2) {
+                    m_brDynamic->SetColor(D2D1::ColorF(0xBAE6FDu, fl.alpha * 0.24f));
+                    m_rt->FillEllipse(D2D1::Ellipse({fx, fy}, r * 2.15f, r * 2.15f), m_brDynamic.Get());
+                    m_brDynamic->SetColor(D2D1::ColorF(0xF8FAFCu, fl.alpha));
+                    m_rt->FillEllipse(D2D1::Ellipse({fx, fy}, r, r), m_brDynamic.Get());
+                } else {
+                    m_brDynamic->SetColor(D2D1::ColorF(fl.layer == 1 ? 0xE0F2FEu : 0xBAE6FDu, fl.alpha));
+                    m_rt->FillEllipse(D2D1::Ellipse({fx, fy}, r, r), m_brDynamic.Get());
+                }
+            }
+        } else if (eff == StartBgEffectKind::Sakura) {
+            // Falling, fluttering cherry blossom petals
+            m_brDynamic->SetColor(D2D1::ColorF(0xF9A8D4u, 0.13f));
+            m_rt->FillRectangle(D2D1::RectF(0.0f, 0.0f, swf, 1.5f * s), m_brDynamic.Get());
+            D2D1_MATRIX_3X2_F base_xf{};
+            m_rt->GetTransform(&base_xf);
+            for (const auto& fl : m_startSnowParticles) {
+                const float fx = fl.x * swf;
+                const float fy = fl.y * shf;
+                const float rx = (fl.radius_px * 1.95f) * s;
+                const float ry = (fl.radius_px * 0.92f) * s;
+                const float angle_deg = 22.0f * std::sin(t_sec * (fl.drift_freq * 1.8f) + fl.phase) + fl.phase * 18.0f;
+                const uint32_t col = (fl.layer == 2) ? 0xFBCFE8u : (fl.layer == 1 ? 0xF9A8D4u : 0xF472B6u);
+                m_rt->SetTransform(D2D1::Matrix3x2F::Rotation(angle_deg, D2D1::Point2F(fx, fy)) * base_xf);
+                if (fl.layer == 2) {
+                    m_brDynamic->SetColor(D2D1::ColorF(0xF472B6u, fl.alpha * 0.22f));
+                    m_rt->FillEllipse(D2D1::Ellipse({fx, fy}, rx * 1.45f, ry * 1.65f), m_brDynamic.Get());
+                }
+                m_brDynamic->SetColor(D2D1::ColorF(col, fl.alpha * 0.88f));
+                m_rt->FillEllipse(D2D1::Ellipse({fx, fy}, rx, ry), m_brDynamic.Get());
+            }
+            m_rt->SetTransform(base_xf);
+        } else if (eff == StartBgEffectKind::Aurora) {
+            // Shimmering vertical aurora curtains + rising cyan stardust
+            for (int b = 0; b < 5; ++b) {
+                const float bf = static_cast<float>(b);
+                const float bx = swf * (0.12f + 0.19f * bf + 0.045f * std::sin(t_sec * (0.26f + 0.05f * bf) + bf * 1.4f));
+                const float bw = swf * (0.11f + 0.03f * std::cos(t_sec * 0.35f + bf));
+                const float bh = shf * (0.42f + 0.10f * std::sin(t_sec * 0.30f + bf * 2.1f));
+                const uint32_t col = (b % 2 == 0) ? 0x2DD4BFu : 0x38BDF8u;
+                const float ba = 0.045f + 0.025f * (0.5f + 0.5f * std::sin(t_sec * 0.5f + bf * 1.3f));
+                m_brDynamic->SetColor(D2D1::ColorF(col, ba));
+                m_rt->FillEllipse(D2D1::Ellipse({bx, bh * 0.28f}, bw, bh * 0.65f), m_brDynamic.Get());
+            }
+            for (const auto& fl : m_startSnowParticles) {
+                const float fx = fl.x * swf;
+                const float fy = fl.y * shf;
+                const float r = (fl.radius_px * 0.82f) * s;
+                const float pulse = 0.60f + 0.40f * std::sin(t_sec * 1.4f + fl.phase);
+                m_brDynamic->SetColor(D2D1::ColorF(fl.layer == 2 ? 0x99F6E4u : 0x5EEAD4u, fl.alpha * 0.58f * pulse));
                 m_rt->FillEllipse(D2D1::Ellipse({fx, fy}, r, r), m_brDynamic.Get());
-            } else if (fl.layer == 1) {
-                m_brDynamic->SetColor(D2D1::ColorF(0xE0F2FEu, fl.alpha));
+            }
+        } else if (eff == StartBgEffectKind::Fireflies) {
+            // Warm glowing Nordic Pine forest fireflies
+            for (const auto& fl : m_startSnowParticles) {
+                const float fx = fl.x * swf;
+                const float fy = fl.y * shf;
+                const float pulse = 0.30f + 0.70f * (0.5f + 0.5f * std::sin(t_sec * (1.2f + fl.drift_freq) + fl.phase));
+                const float r = (fl.radius_px * 0.95f) * s;
+                const uint32_t halo_col = (fl.layer == 2) ? 0xBEF264u : 0x34D399u;
+                m_brDynamic->SetColor(D2D1::ColorF(halo_col, fl.alpha * 0.24f * pulse));
+                m_rt->FillEllipse(D2D1::Ellipse({fx, fy}, r * 3.1f, r * 3.1f), m_brDynamic.Get());
+                m_brDynamic->SetColor(D2D1::ColorF(0xECFCCBu, fl.alpha * 0.85f * pulse));
                 m_rt->FillEllipse(D2D1::Ellipse({fx, fy}, r, r), m_brDynamic.Get());
-            } else {
-                m_brDynamic->SetColor(D2D1::ColorF(0xBAE6FDu, fl.alpha));
+            }
+        } else if (eff == StartBgEffectKind::Bokeh) {
+            // Subtle frosted slate glass bokeh orbs (draw every 2nd particle as soft large orb)
+            for (size_t idx = 0; idx < m_startSnowParticles.size(); idx += 2) {
+                const auto& fl = m_startSnowParticles[idx];
+                const float fx = fl.x * swf;
+                const float fy = fl.y * shf;
+                const float r = (8.0f + fl.radius_px * 5.5f) * s;
+                const float pulse = 0.75f + 0.25f * std::sin(t_sec * 0.6f + fl.phase);
+                m_brDynamic->SetColor(D2D1::ColorF(fl.layer == 2 ? 0x94A3B8u : 0x64748Bu, 0.055f * pulse));
+                m_rt->FillEllipse(D2D1::Ellipse({fx, fy}, r, r), m_brDynamic.Get());
+                m_brDynamic->SetColor(D2D1::ColorF(0xCBD5E1u, 0.075f * pulse));
+                m_rt->DrawEllipse(D2D1::Ellipse({fx, fy}, r, r), m_brDynamic.Get(), 0.9f * s);
+            }
+        } else if (eff == StartBgEffectKind::Starfield) {
+            // Twinkling midnight indigo starfield with cross glints on bright stars
+            for (const auto& fl : m_startSnowParticles) {
+                const float fx = fl.x * swf;
+                const float fy = fl.y * shf;
+                const float tw = 0.35f + 0.65f * (0.5f + 0.5f * std::sin(t_sec * (1.8f + fl.drift_freq) + fl.phase));
+                const float r = (fl.radius_px * 0.72f) * s;
+                m_brDynamic->SetColor(D2D1::ColorF(fl.layer == 2 ? 0xE0E7FFu : 0xA5B4FCu, fl.alpha * tw));
+                m_rt->FillEllipse(D2D1::Ellipse({fx, fy}, r, r), m_brDynamic.Get());
+                if (fl.layer == 2) {
+                    const float arm = r * 2.8f;
+                    m_brDynamic->SetColor(D2D1::ColorF(0xC7D2FEu, fl.alpha * 0.45f * tw));
+                    m_rt->DrawLine({fx - arm, fy}, {fx + arm, fy}, m_brDynamic.Get(), 0.9f * s);
+                    m_rt->DrawLine({fx, fy - arm}, {fx, fy + arm}, m_brDynamic.Get(), 0.9f * s);
+                }
+            }
+        } else if (eff == StartBgEffectKind::EmeraldMotes) {
+            // Rising bioluminescent emerald mist motes
+            for (const auto& fl : m_startSnowParticles) {
+                const float fx = fl.x * swf;
+                const float fy = fl.y * shf;
+                const float r = (fl.radius_px * 0.90f) * s;
+                const float pulse = 0.65f + 0.35f * std::sin(t_sec * 1.1f + fl.phase);
+                if (fl.layer >= 1) {
+                    m_brDynamic->SetColor(D2D1::ColorF(0x10B981u, fl.alpha * 0.22f * pulse));
+                    m_rt->FillEllipse(D2D1::Ellipse({fx, fy}, r * 2.5f, r * 2.5f), m_brDynamic.Get());
+                }
+                m_brDynamic->SetColor(D2D1::ColorF(0x6EE7B7u, fl.alpha * 0.80f * pulse));
+                m_rt->FillEllipse(D2D1::Ellipse({fx, fy}, r, r), m_brDynamic.Get());
+            }
+        } else if (eff == StartBgEffectKind::Embers) {
+            // Rising warm crimson & amber hearth embers
+            for (const auto& fl : m_startSnowParticles) {
+                const float fx = fl.x * swf;
+                const float fy = fl.y * shf;
+                const float r = (fl.radius_px * 0.88f) * s;
+                const float flicker = 0.55f + 0.45f * std::sin(t_sec * (2.2f + fl.drift_freq) + fl.phase);
+                const uint32_t core = (fl.layer == 2) ? 0xFDE68Au : (fl.layer == 1 ? 0xFB7185u : 0xF43F5Eu);
+                if (fl.layer >= 1) {
+                    m_brDynamic->SetColor(D2D1::ColorF(0xF43F5Eu, fl.alpha * 0.26f * flicker));
+                    m_rt->FillEllipse(D2D1::Ellipse({fx, fy}, r * 2.4f, r * 2.4f), m_brDynamic.Get());
+                }
+                m_brDynamic->SetColor(D2D1::ColorF(core, fl.alpha * 0.86f * flicker));
+                m_rt->FillEllipse(D2D1::Ellipse({fx, fy}, r, r), m_brDynamic.Get());
+            }
+        } else {
+            // Obsidian OLED: ultra-subtle slow-breathing micro-stardust preserving true deep black
+            for (const auto& fl : m_startSnowParticles) {
+                const float fx = fl.x * swf;
+                const float fy = fl.y * shf;
+                const float r = (fl.radius_px * 0.55f) * s;
+                const float breath = 0.25f + 0.75f * (0.5f + 0.5f * std::sin(t_sec * 0.9f + fl.phase));
+                m_brDynamic->SetColor(D2D1::ColorF(0x94A3B8u, fl.alpha * 0.30f * breath));
                 m_rt->FillEllipse(D2D1::Ellipse({fx, fy}, r, r), m_brDynamic.Get());
             }
         }

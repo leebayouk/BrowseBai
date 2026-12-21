@@ -789,7 +789,7 @@ const wchar_t* ChromeRenderer::TooltipForHit(HitKind kind) const {
         case HitKind::Forward: return L"Forward (Alt+Right)";
         case HitKind::Reload: return L"Reload / Stop (F5)";
         case HitKind::Home: return L"Start Page";
-        case HitKind::ShieldToggle: return L"BrowseBai Ad & Tracker Shield (Click to toggle for this site)";
+        case HitKind::ShieldToggle: return L"Tools & Social Seen Blocker";
         case HitKind::TabGroupPill: return L"Tab Group (Click to collapse / expand)";
         case HitKind::SplitDivider: return L"Drag to resize Split View";
         case HitKind::StartSearch: return L"Search or enter URL (Ctrl+L)";

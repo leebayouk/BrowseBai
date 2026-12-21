@@ -838,9 +838,8 @@ void BrowserWindow::UpdateLoadingTimer() {
 
 void BrowserWindow::UpdateStartSnowTimer() {
     if (!m_hwnd) return;
-    const bool is_winter = IsStartBgSnowEnabled(m_config.start_bg_preset);
     const bool on_start = (m_tabs && m_tabs->IsActiveTabNativeStart() && !m_tabs->HasSplitView());
-    const bool want = ShouldAnimateStartSnow(is_winter, on_start, m_isMinimized, m_isFullscreen);
+    const bool want = ShouldAnimateStartBgEffect(on_start, m_isMinimized, m_isFullscreen);
     if (want && !m_snowTimerActive) {
         m_lastSnowAnimSec = QueryNowSec();
         const UINT ms = static_cast<UINT>(ComputeAnimTimerIntervalMs(m_monitorHz, false));
@@ -849,9 +848,6 @@ void BrowserWindow::UpdateStartSnowTimer() {
     } else if (!want && m_snowTimerActive) {
         KillTimer(m_hwnd, kStartSnowTimerId);
         m_snowTimerActive = false;
-    }
-    if (!is_winter) {
-        m_renderer.ResetStartSnow();
     }
 }
 

@@ -85,7 +85,7 @@ struct UiProcessEntry {
 };
 
 struct UiPageSnapshot {
-    std::string app_version = "3.6.4";
+    std::string app_version = "3.6.6";
     std::string search_engine = "google";
     std::string custom_search_url;
     std::string accent_color = "cyan";
@@ -148,6 +148,9 @@ struct UiPageSnapshot {
     bool active_site_dark_mode = false;
     bool active_site_copy_unlock = false;
     bool active_site_protected = false;
+    bool split_view_active = false;
+    int active_zoom_pct = 100;
+    int active_auto_refresh_sec = 0;
     bool default_browser_registered = false;
     bool is_default_browser = false;
     double default_zoom = 1.0;

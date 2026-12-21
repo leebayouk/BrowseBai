@@ -343,10 +343,6 @@ void ChromeRenderer::TrimCaches() {
     if (m_faviconCache.size() > 128) m_faviconCache.clear();
     if (m_extIconCache.size() > 64) m_extIconCache.clear();
     if (m_qlIconCache.size() > 64) m_qlIconCache.clear();
-    if (m_lastStartBgPreset != "winter") {
-        m_startSnowParticles.clear();
-        m_startSnowParticles.shrink_to_fit();
-    }
 }
 
 void ChromeRenderer::ReleaseResources() {

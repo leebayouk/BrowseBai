@@ -315,7 +315,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.6.4\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.6.6\"") != std::string::npos);
     }
 
     // 245. v3.5.8: NormalizeShellLaunchTarget preserves web/internal URLs and converts local Windows paths to file:/// URIs
@@ -459,7 +459,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.6.4\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.6.6\"") != std::string::npos);
     }
 
     // 259. v3.6.0: NormalizeMemoryMode routes ultralight preset consistently for renderer cap
@@ -547,7 +547,7 @@ void RunV351OptimizationSuites() {
         s.seen_block_messages = true;
         s.seen_block_typing = false;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.6.4\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.6.6\"") != std::string::npos);
         assert(j.find("\"seen_block_stories\":true") != std::string::npos);
         assert(j.find("\"seen_block_messages\":true") != std::string::npos);
         assert(j.find("\"seen_block_typing\":false") != std::string::npos);
@@ -617,7 +617,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.6.4\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.6.6\"") != std::string::npos);
     }
 
     // 275. v3.6.3: NormalizeStartBgPreset & GetStartBgPreset support Winter Snow preset cleanly
@@ -691,7 +691,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.6.4\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.6.6\"") != std::string::npos);
     }
 
     // 281. v3.6.4: IsMetaMessageSendPayload detects Messenger Lightspeed label 46/29/30, otid, and IG/FB send endpoints
@@ -807,12 +807,135 @@ void RunV351OptimizationSuites() {
         s.show_start_clock = false;
         s.show_start_quick_links = false;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.6.4\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.6.6\"") != std::string::npos);
         assert(j.find("\"snow_intensity\":\"heavy\"") != std::string::npos);
         assert(j.find("\"start_card_style\":\"outline\"") != std::string::npos);
         assert(j.find("\"chrome_corner_style\":\"pill\"") != std::string::npos);
         assert(j.find("\"start_header_style\":\"greeting\"") != std::string::npos);
         assert(j.find("\"show_start_clock\":false") != std::string::npos);
         assert(j.find("\"show_start_quick_links\":false") != std::string::npos);
+    }
+
+    // 291. v3.6.5: ResolveStartBgEffect maps all 9 Start Page presets to distinct ambient effects
+    {
+        assert(ResolveStartBgEffect("winter") == StartBgEffectKind::Snow);
+        assert(ResolveStartBgEffect("sakura") == StartBgEffectKind::Sakura);
+        assert(ResolveStartBgEffect("SAKURA") == StartBgEffectKind::Sakura);
+        assert(ResolveStartBgEffect("aurora") == StartBgEffectKind::Aurora);
+        assert(ResolveStartBgEffect("forest") == StartBgEffectKind::Fireflies);
+        assert(ResolveStartBgEffect("slate") == StartBgEffectKind::Bokeh);
+        assert(ResolveStartBgEffect("indigo") == StartBgEffectKind::Starfield);
+        assert(ResolveStartBgEffect("emerald") == StartBgEffectKind::EmeraldMotes);
+        assert(ResolveStartBgEffect("crimson") == StartBgEffectKind::Embers);
+        assert(ResolveStartBgEffect("obsidian") == StartBgEffectKind::OledDust);
+        assert(ResolveStartBgEffect("unknown") == StartBgEffectKind::Snow);
+    }
+
+    // 292. v3.6.5: ShouldAnimateStartBgEffect gates ambient animations strictly to Start Page only
+    {
+        assert(ShouldAnimateStartBgEffect(true, false, false));
+        assert(!ShouldAnimateStartBgEffect(false, false, false));
+        assert(!ShouldAnimateStartBgEffect(true, true, false));
+        assert(!ShouldAnimateStartBgEffect(true, false, true));
+    }
+
+    // 293. v3.6.5: StepStartAmbientParticles simulates all 9 preset effect kinds cleanly within bounds
+    {
+        const StartBgEffectKind all_kinds[] = {
+            StartBgEffectKind::Snow, StartBgEffectKind::Sakura, StartBgEffectKind::Aurora,
+            StartBgEffectKind::Fireflies, StartBgEffectKind::Bokeh, StartBgEffectKind::Starfield,
+            StartBgEffectKind::EmeraldMotes, StartBgEffectKind::Embers, StartBgEffectKind::OledDust,
+        };
+        for (auto kind : all_kinds) {
+            std::vector<SnowParticle> pts;
+            InitSnowParticles(pts, 18);
+            for (int f = 0; f < 180; ++f) {
+                StepStartAmbientParticles(pts, kind, 0.033f, static_cast<float>(f) * 0.033f);
+            }
+            for (const auto& p : pts) {
+                assert(p.x >= -0.06f && p.x <= 1.06f);
+                assert(p.y >= -0.06f && p.y <= 1.06f);
+            }
+        }
+    }
+
+    // 294. v3.6.5: Tools flyout always exposes FB/IG/Messenger Seen Blocker + page tools (Find, Split, Dark Mode, Copy Unlock)
+    {
+        UiPageSnapshot s;
+        s.active_host = "github.com";
+        const std::string fly = BuildToolbarFlyoutHtml("shield", s);
+        assert(fly.find("Tools <span") != std::string::npos);
+        assert(fly.find("toggle_seen_stories") != std::string::npos);
+        assert(fly.find("toggle_seen_messages") != std::string::npos);
+        assert(fly.find("toggle_seen_typing") != std::string::npos);
+        assert(fly.find("toggle_site_dark") != std::string::npos);
+        assert(fly.find("toggle_site_copy_unlock") != std::string::npos);
+        assert(fly.find("open_find_bar") != std::string::npos);
+        assert(fly.find("toggle_split_view") != std::string::npos);
+    }
+
+    // 295. v3.6.5: Settings Privacy text clarifies cache & cookies only on exit (keeps history/passwords/storage)
+    {
+        UiPageSnapshot s;
+        const std::string html = BuildInternalPageHtml("browsebai://settings", s);
+        assert(html.find("Clears only disk cache and cookies on close") != std::string::npos);
+        assert(html.find("Ambient Effect Intensity") != std::string::npos);
+    }
+
+    // 296. v3.6.5: SerializeSnapshotJson reflects v3.6.5 cleanly
+    {
+        UiPageSnapshot s;
+        const std::string j = SerializeSnapshotJson(s);
+        assert(j.find("\"app_version\":\"3.6.6\"") != std::string::npos);
+    }
+
+    // 297. v3.6.6: Tools flyout renders 4-button Quick Strip (Find, Split, PiP, Print) and Copy Clean Link
+    {
+        UiPageSnapshot s;
+        s.active_host = "www.youtube.com";
+        s.split_view_active = true;
+        const std::string fly = BuildToolbarFlyoutHtml("shield", s);
+        assert(fly.find("qstrip") != std::string::npos);
+        assert(fly.find("open_find_bar") != std::string::npos);
+        assert(fly.find("toggle_split_view") != std::string::npos);
+        assert(fly.find("trigger_pip") != std::string::npos);
+        assert(fly.find("print_page") != std::string::npos);
+        assert(fly.find("copy_clean_link") != std::string::npos);
+    }
+
+    // 298. v3.6.6: Tools flyout renders Master Seen-Blocker switch & compact 3-pill bar (Stories, Seen, Typing)
+    {
+        UiPageSnapshot s;
+        const std::string fly = BuildToolbarFlyoutHtml("shield", s);
+        assert(fly.find("blk-card") != std::string::npos);
+        assert(fly.find("toggle_seen_all") != std::string::npos);
+        assert(fly.find("toggle_seen_stories") != std::string::npos);
+        assert(fly.find("toggle_seen_messages") != std::string::npos);
+        assert(fly.find("toggle_seen_typing") != std::string::npos);
+    }
+
+    // 299. v3.6.6: Tools flyout renders Per-Site Zoom controls and Tab Auto-Refresh presets
+    {
+        UiPageSnapshot s;
+        s.active_zoom_pct = 125;
+        s.active_auto_refresh_sec = 60;
+        const std::string fly = BuildToolbarFlyoutHtml("shield", s);
+        assert(fly.find("zoom_out") != std::string::npos);
+        assert(fly.find("zoom_reset") != std::string::npos);
+        assert(fly.find("zoom_in") != std::string::npos);
+        assert(fly.find("set_active_refresh") != std::string::npos);
+    }
+
+    // 300. v3.6.6: SerializeSnapshotJson includes v3.6.6, split_view_active, active_zoom_pct, and active_auto_refresh_sec
+    {
+        UiPageSnapshot s;
+        s.split_view_active = true;
+        s.active_zoom_pct = 125;
+        s.active_auto_refresh_sec = 30;
+        const std::string j = SerializeSnapshotJson(s);
+        assert(j.find("\"app_version\":\"3.6.6\"") != std::string::npos);
+        assert(j.find("\"split_view_active\":true") != std::string::npos);
+        assert(j.find("\"active_zoom_pct\":125") != std::string::npos);
+        assert(j.find("\"active_auto_refresh_sec\":30") != std::string::npos);
     }
 }

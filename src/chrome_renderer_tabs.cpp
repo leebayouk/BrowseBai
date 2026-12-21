@@ -33,23 +33,27 @@ void ChromeRenderer::DrawShieldBadge(const D2D1_RECT_F& r, bool enabled, bool ho
     if (hovered) {
         m_rt->FillRoundedRectangle(D2D1::RoundedRect(r, 6.0f * s, 6.0f * s), m_brTabActive.Get());
     }
-    const float sx = (r.left + r.right) * 0.5f;
+    const float cx = (r.left + r.right) * 0.5f;
     const float cy = (r.top + r.bottom) * 0.5f;
-    ID2D1Brush* fg = enabled ? m_brOk.Get() : m_brMuted.Get();
+    ID2D1Brush* track_br = hovered ? m_brText.Get() : m_brMuted.Get();
+    ID2D1Brush* knob_br = enabled ? m_brAccent.Get() : (hovered ? m_brText.Get() : m_brMuted.Get());
     ID2D1StrokeStyle* st = m_roundStroke.Get();
+    const float x1 = cx - 5.0f * s;
+    const float x2 = cx + 5.0f * s;
+    const float y_top = cy - 3.6f * s;
+    const float y_mid = cy;
+    const float y_bot = cy + 3.6f * s;
+    const float lw = 1.35f * s;
+    const float kr = 1.65f * s;
 
-    m_rt->DrawLine({sx, cy - 5.2f * s}, {sx + 4.5f * s, cy - 3.0f * s}, fg, 1.35f * s, st);
-    m_rt->DrawLine({sx + 4.5f * s, cy - 3.0f * s}, {sx + 3.8f * s, cy + 1.5f * s}, fg, 1.35f * s, st);
-    m_rt->DrawLine({sx + 3.8f * s, cy + 1.5f * s}, {sx, cy + 5.2f * s}, fg, 1.35f * s, st);
-    m_rt->DrawLine({sx, cy + 5.2f * s}, {sx - 3.8f * s, cy + 1.5f * s}, fg, 1.35f * s, st);
-    m_rt->DrawLine({sx - 3.8f * s, cy + 1.5f * s}, {sx - 4.5f * s, cy - 3.0f * s}, fg, 1.35f * s, st);
-    m_rt->DrawLine({sx - 4.5f * s, cy - 3.0f * s}, {sx, cy - 5.2f * s}, fg, 1.35f * s, st);
-    if (!enabled) {
-        m_rt->DrawLine({sx - 4.2f * s, cy - 4.2f * s}, {sx + 4.2f * s, cy + 4.2f * s}, m_brDanger.Get(), 1.4f * s, st);
-    } else {
-        m_rt->DrawLine({sx - 1.7f * s, cy + 0.1f * s}, {sx - 0.3f * s, cy + 1.7f * s}, fg, 1.25f * s, st);
-        m_rt->DrawLine({sx - 0.3f * s, cy + 1.7f * s}, {sx + 2.1f * s, cy - 1.4f * s}, fg, 1.25f * s, st);
-    }
+    // Crisp 3-slider Tools icon
+    m_rt->DrawLine({x1, y_top}, {x2, y_top}, track_br, lw, st);
+    m_rt->DrawLine({x1, y_mid}, {x2, y_mid}, track_br, lw, st);
+    m_rt->DrawLine({x1, y_bot}, {x2, y_bot}, track_br, lw, st);
+
+    m_rt->FillEllipse(D2D1::Ellipse({cx - 1.8f * s, y_top}, kr, kr), knob_br);
+    m_rt->FillEllipse(D2D1::Ellipse({cx + 2.1f * s, y_mid}, kr, kr), knob_br);
+    m_rt->FillEllipse(D2D1::Ellipse({cx - 1.2f * s, y_bot}, kr, kr), knob_br);
 }
 
 void ChromeRenderer::DrawGlyph(HitKind kind, const D2D1_RECT_F& r, ID2D1Brush* brush, bool state_flag) {
