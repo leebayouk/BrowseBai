@@ -266,6 +266,9 @@ struct StartBgPreset {
 
 std::string NormalizeStartBgPreset(std::string_view raw_id);
 StartBgPreset GetStartBgPreset(std::string_view id);
+bool IsStartBgSnowEnabled(std::string_view preset_id) noexcept;
+bool ShouldAnimateStartSnow(bool is_winter_preset, bool show_native_start,
+                            bool is_minimized, bool is_fullscreen) noexcept;
 
 
 

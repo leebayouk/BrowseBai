@@ -248,6 +248,10 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                         KillTimer(m_hwnd, kLoadAnimTimerId);
                         m_loadTimerActive = false;
                     }
+                    if (m_snowTimerActive) {
+                        KillTimer(m_hwnd, kStartSnowTimerId);
+                        m_snowTimerActive = false;
+                    }
                     SetDragTimerPrecision(false);
                     if (m_tabAnimActive) {
                         KillTimer(m_hwnd, kTabAnimTimerId);
@@ -297,6 +301,7 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                 }
                 RefreshCachedRamMb();
                 UpdateLoadingTimer();
+                UpdateStartSnowTimer();
             }
             LayoutControls();
             RepositionFindBar();
@@ -726,6 +731,7 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
             } else if (!m_config.vertical_tabs_enabled && hit.kind == HitKind::None &&
                        my < (m_config.compact_mode ? 30.0f : 34.0f) * m_renderer.Metrics().scale) {
                 m_tabs->CreateTab(m_config.home_url, true, false);
+                FocusNewTabSearch();
             }
             return 0;
         }
@@ -737,6 +743,7 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
             const float dbl_tab_h = (m_config.compact_mode ? 30.0f : 34.0f) * m_renderer.Metrics().scale;
             if (!m_config.vertical_tabs_enabled && py < dbl_tab_h && m_renderer.HitTestPoint(px, py).kind == HitKind::None) {
                 m_tabs->CreateTab(m_config.home_url, true, false);
+                FocusNewTabSearch();
             }
             return 0;
         }
@@ -1059,6 +1066,20 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                 } else {
                     InvalidateTabStrip();
                 }
+            } else if (wp == kStartSnowTimerId) {
+                const bool is_winter = IsStartBgSnowEnabled(m_config.start_bg_preset);
+                const bool on_start = (m_tabs && m_tabs->IsActiveTabNativeStart() && !m_tabs->HasSplitView());
+                if (!ShouldAnimateStartSnow(is_winter, on_start, m_isMinimized, m_isFullscreen)) {
+                    KillTimer(m_hwnd, kStartSnowTimerId);
+                    m_snowTimerActive = false;
+                } else {
+                    const double now_s = QueryNowSec();
+                    const float dt = static_cast<float>(std::clamp(now_s - m_lastSnowAnimSec, 0.001, 0.05));
+                    m_lastSnowAnimSec = now_s;
+                    m_snowElapsedSec += dt;
+                    m_renderer.StepStartSnow(dt, m_snowElapsedSec);
+                    InvalidateStartPageArea();
+                }
             } else if (wp == kAutoRefreshTimerId) {
                 if (m_tabs && m_tabs->HasAutoRefreshTabs()) {
                     m_tabs->TickAutoRefresh();
@@ -1157,6 +1178,7 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
             KillTimer(m_hwnd, kHoverWakeTimerId);
             KillTimer(m_hwnd, kConfigSaveTimerId);
             if (m_loadTimerActive) KillTimer(m_hwnd, kLoadAnimTimerId);
+            if (m_snowTimerActive) KillTimer(m_hwnd, kStartSnowTimerId);
             SetDragTimerPrecision(false);
             if (m_tabAnimActive) KillTimer(m_hwnd, kTabAnimTimerId);
             if (m_autoRefreshTimerActive) KillTimer(m_hwnd, kAutoRefreshTimerId);

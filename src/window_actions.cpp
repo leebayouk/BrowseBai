@@ -766,6 +766,7 @@ void BrowserWindow::HandleInternalUiAction(const std::string& action, const std:
         m_config.start_bg_preset = NormalizeStartBgPreset(value);
         m_sounds.Play(UiSoundKind::Click);
         ScheduleConfigSave();
+        UpdateStartSnowTimer();
         InvalidateAllChrome();
         m_tabs->PushSnapshotToInternalTabs();
         return;

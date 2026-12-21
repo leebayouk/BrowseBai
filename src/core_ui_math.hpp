@@ -87,4 +87,20 @@ ModalRectPx ComputeFindBarRect(int owner_client_w, int top_chrome_h,
                                int work_l, int work_t, int work_r, int work_b,
                                float scale);
 
+struct SnowParticle {
+    float x = 0.0f;
+    float y = 0.0f;
+    float radius_px = 2.0f;
+    float fall_speed = 0.08f;
+    float drift_amp = 0.015f;
+    float drift_freq = 1.0f;
+    float phase = 0.0f;
+    float alpha = 0.6f;
+    uint8_t layer = 1;
+};
+
+inline constexpr size_t kStartSnowParticleCount = 52;
+void InitSnowParticles(std::vector<SnowParticle>& out, size_t count = kStartSnowParticleCount);
+void StepSnowParticles(std::vector<SnowParticle>& particles, float dt_sec, float elapsed_sec) noexcept;
+
 } // namespace browsebai

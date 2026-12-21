@@ -140,6 +140,7 @@ bool BrowserWindow::Create(HINSTANCE hInst, const std::wstring& startup_url, boo
             }
             UpdateLoadingTimer();
             UpdateAutoRefreshTimer();
+            UpdateStartSnowTimer();
             const int cur_tid = (m_tabs->ActiveTab()) ? m_tabs->ActiveTab()->id : -1;
             if (m_findBar.IsVisible() && cur_tid != m_lastFindTabId) {
                 CloseFindBar();
@@ -193,6 +194,7 @@ bool BrowserWindow::Create(HINSTANCE hInst, const std::wstring& startup_url, boo
     if (m_tabs && m_tabs->IsActiveTabNativeStart()) {
         FocusNewTabSearch();
     }
+    UpdateStartSnowTimer();
 
     GlobalBgWorker().Enqueue([]() {
         SyncNativeMessagingHostsToEdge();
@@ -828,6 +830,39 @@ void BrowserWindow::UpdateLoadingTimer() {
     }
 }
 
+void BrowserWindow::UpdateStartSnowTimer() {
+    if (!m_hwnd) return;
+    const bool is_winter = IsStartBgSnowEnabled(m_config.start_bg_preset);
+    const bool on_start = (m_tabs && m_tabs->IsActiveTabNativeStart() && !m_tabs->HasSplitView());
+    const bool want = ShouldAnimateStartSnow(is_winter, on_start, m_isMinimized, m_isFullscreen);
+    if (want && !m_snowTimerActive) {
+        m_lastSnowAnimSec = QueryNowSec();
+        const UINT ms = static_cast<UINT>(ComputeAnimTimerIntervalMs(m_monitorHz, false));
+        SetTimer(m_hwnd, kStartSnowTimerId, ms, nullptr);
+        m_snowTimerActive = true;
+    } else if (!want && m_snowTimerActive) {
+        KillTimer(m_hwnd, kStartSnowTimerId);
+        m_snowTimerActive = false;
+    }
+    if (!is_winter) {
+        m_renderer.ResetStartSnow();
+    }
+}
+
+void BrowserWindow::InvalidateStartPageArea() {
+    if (!m_hwnd || m_isFullscreen || m_isMinimized) return;
+    RECT rc{};
+    GetClientRect(m_hwnd, &rc);
+    const int left_w = static_cast<int>(std::lround(m_sidebarAnimW));
+    const int top_h = m_renderer.TopChromeTotalHeight(false, m_config.show_bookmarks_bar, HasUpdateBanner(),
+                                                      HasPermissionBanner(), HasExtensionPromptBar(),
+                                                      m_config.vertical_tabs_enabled, m_config.compact_mode);
+    RECT start_rc{left_w, top_h, rc.right, rc.bottom};
+    if (start_rc.right > start_rc.left && start_rc.bottom > start_rc.top) {
+        InvalidateRect(m_hwnd, &start_rc, FALSE);
+    }
+}
+
 void BrowserWindow::UpdateAutoRefreshTimer() {
     if (!m_hwnd) return;
     const bool need = (m_tabs && m_tabs->HasAutoRefreshTabs());
@@ -1425,6 +1460,7 @@ void BrowserWindow::SetFullscreenMode(bool fullscreen) {
     }
 
     LayoutControls();
+    UpdateStartSnowTimer();
     InvalidateAllChrome();
 }
 

@@ -343,6 +343,10 @@ void ChromeRenderer::TrimCaches() {
     if (m_faviconCache.size() > 128) m_faviconCache.clear();
     if (m_extIconCache.size() > 64) m_extIconCache.clear();
     if (m_qlIconCache.size() > 64) m_qlIconCache.clear();
+    if (m_lastStartBgPreset != "winter") {
+        m_startSnowParticles.clear();
+        m_startSnowParticles.shrink_to_fit();
+    }
 }
 
 void ChromeRenderer::ReleaseResources() {
@@ -868,11 +872,13 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state, const R
         return;
     }
 
-    // Fallback GDI DC strip path
-    PaintStripCached(paint_dc, m_topStrip, 0, w, top_h, draw_top);
+    // Fallback GDI DC strip path (dirty-rect culled so snow ticks never repaint top bar or sidebar)
+    if (ShouldPaintRegion(0, 0, w, top_h, dirty_ptr)) {
+        PaintStripCached(paint_dc, m_topStrip, 0, w, top_h, draw_top);
+    }
     if (left_w <= 0) {
         m_leftStrip.Release();
-    } else {
+    } else if (ShouldPaintRegion(0, rail_top_y, left_w, rail_top_y + rail_h, dirty_ptr)) {
         PaintStripCached(paint_dc, m_leftStrip, rail_top_y, left_w, rail_h, draw_left);
     }
     if (!state.show_native_start) {

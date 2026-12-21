@@ -412,7 +412,7 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
       << R"JS(<script>
 const ENGINES=[['google','Google'],['duckduckgo','DuckDuckGo'],['brave','Brave Search'],['bing','Bing'],['startpage','Startpage'],['custom','Custom']];
 const MEM_MODES=[['balanced','Balanced'],['ultralight','Ultra-Light']];
-const START_BGS=[['slate','Slate'],['indigo','Indigo'],['emerald','Emerald'],['crimson','Crimson'],['obsidian','OLED']];
+const START_BGS=[['slate','Slate'],['winter','Winter Snow'],['indigo','Indigo'],['emerald','Emerald'],['crimson','Crimson'],['obsidian','OLED']];
 const IDM_SIZES=[[0,'All'],[5,'5 MB'],[10,'10 MB'],[25,'25 MB'],[50,'50 MB']];
 const ZOOM_OPTS=[80,90,100,110,125,150];
 const RAM_OPTS=[[5,'5m'],[10,'10m'],[30,'30m'],[0,'Off']];

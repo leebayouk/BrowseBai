@@ -295,7 +295,7 @@ TabHoverStatusInfo DescribeTabHoverStatus(bool is_active, bool is_discarded, boo
 
 std::string NormalizeStartBgPreset(std::string_view raw_id) {
     const std::string id = ToLowerAscii(Trim(raw_id));
-    if (id == "indigo" || id == "emerald" || id == "crimson" || id == "obsidian") return id;
+    if (id == "indigo" || id == "emerald" || id == "crimson" || id == "obsidian" || id == "winter") return id;
     return "slate";
 }
 
@@ -306,7 +306,28 @@ StartBgPreset GetStartBgPreset(std::string_view id) {
     if (norm == "emerald") return {"emerald", "Aurora Emerald", 0x0B1B1Au, 0x10B981u, 0.20f};
     if (norm == "crimson") return {"crimson", "Crimson Dusk", 0x1D1119u, 0xF43F5Eu, 0.19f};
     if (norm == "obsidian") return {"obsidian", "Obsidian OLED", 0x06080Du, 0x000000u, 0.10f};
+    if (norm == "winter") return {"winter", "Winter Snow", 0x0B1526u, 0x7DD3FCu, 0.24f};
     return {"slate", "Frosted Slate", 0x111826u, 0x000000u, 0.16f};
+}
+
+bool IsStartBgSnowEnabled(std::string_view preset_id) noexcept {
+    if (preset_id.size() < 6) return false;
+    size_t s = 0, e = preset_id.size();
+    while (s < e && (preset_id[s] == ' ' || preset_id[s] == '\t')) ++s;
+    while (e > s && (preset_id[e - 1] == ' ' || preset_id[e - 1] == '\t')) --e;
+    if (e - s != 6) return false;
+    static constexpr char kWinter[7] = "winter";
+    for (size_t i = 0; i < 6; ++i) {
+        char c = preset_id[s + i];
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c + ('a' - 'A'));
+        if (c != kWinter[i]) return false;
+    }
+    return true;
+}
+
+bool ShouldAnimateStartSnow(bool is_winter_preset, bool show_native_start,
+                            bool is_minimized, bool is_fullscreen) noexcept {
+    return is_winter_preset && show_native_start && !is_minimized && !is_fullscreen;
 }
 
 
@@ -1014,6 +1035,68 @@ ModalRectPx ComputeFindBarRect(int owner_client_w, int top_chrome_h,
     left = std::clamp(left, work_l + 6, max_l);
     top = std::clamp(top, work_t + 6, max_t);
     return {left, top, bar_w, bar_h};
+}
+
+
+void InitSnowParticles(std::vector<SnowParticle>& out, size_t count) {
+    out.clear();
+    if (count == 0) return;
+    out.reserve(count);
+    uint32_t rng = 0x51A9F32Du;
+    auto next_u01 = [&rng]() noexcept -> float {
+        rng = rng * 1664525u + 1013904223u;
+        return static_cast<float>((rng >> 8) & 0x00FFFFFFu) / 16777216.0f;
+    };
+    static constexpr float kTwoPi = 6.2831853f;
+    for (size_t i = 0; i < count; ++i) {
+        SnowParticle p;
+        const float strata = (static_cast<float>(i) + 0.5f) / static_cast<float>(count);
+        p.x = std::fmod(strata + next_u01() * 0.13f, 1.0f);
+        p.y = next_u01();
+        const float depth = next_u01();
+        if (depth < 0.42f) {
+            p.layer = 0;
+            p.radius_px = 1.05f + next_u01() * 0.65f;
+            p.fall_speed = 0.036f + next_u01() * 0.024f;
+            p.drift_amp = 0.006f + next_u01() * 0.006f;
+            p.drift_freq = 0.55f + next_u01() * 0.45f;
+            p.alpha = 0.24f + next_u01() * 0.18f;
+        } else if (depth < 0.80f) {
+            p.layer = 1;
+            p.radius_px = 1.75f + next_u01() * 0.85f;
+            p.fall_speed = 0.062f + next_u01() * 0.034f;
+            p.drift_amp = 0.011f + next_u01() * 0.009f;
+            p.drift_freq = 0.75f + next_u01() * 0.55f;
+            p.alpha = 0.44f + next_u01() * 0.22f;
+        } else {
+            p.layer = 2;
+            p.radius_px = 2.60f + next_u01() * 0.90f;
+            p.fall_speed = 0.096f + next_u01() * 0.040f;
+            p.drift_amp = 0.015f + next_u01() * 0.011f;
+            p.drift_freq = 0.90f + next_u01() * 0.60f;
+            p.alpha = 0.64f + next_u01() * 0.22f;
+        }
+        p.phase = next_u01() * kTwoPi;
+        out.push_back(p);
+    }
+}
+
+void StepSnowParticles(std::vector<SnowParticle>& particles, float dt_sec, float elapsed_sec) noexcept {
+    const float dt = std::clamp(dt_sec, 0.0f, 0.05f);
+    if (dt <= 0.0f || particles.empty()) return;
+    const float wind = 0.008f + 0.006f * std::sin(elapsed_sec * 0.28f);
+    for (auto& p : particles) {
+        p.y += p.fall_speed * dt;
+        const float sway = std::sin(elapsed_sec * p.drift_freq + p.phase) * p.drift_amp;
+        p.x += (wind + sway) * dt;
+        if (p.y > 1.03f) {
+            p.y = -0.03f;
+            p.x = std::fmod(p.x + 0.371f, 1.0f);
+            if (p.x < 0.0f) p.x += 1.0f;
+        }
+        if (p.x < -0.03f) p.x += 1.06f;
+        else if (p.x > 1.03f) p.x -= 1.06f;
+    }
 }
 
 } // namespace browsebai

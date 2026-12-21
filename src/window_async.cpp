@@ -225,6 +225,41 @@ void BrowserWindow::HandleRightClickContextMenu(int px, int py) {
                     else if (cmd == 14 && !t->group_name.empty()) { m_tabs->ToggleGroupCollapse(t->group_name); LayoutControls(); InvalidateAllChrome(); }
                     else if (cmd == 15) { m_tabs->ClearTabGroup(tidx); LayoutControls(); InvalidateAllChrome(); }
                 });
+                return;
+            }
+            if (hit.kind == HitKind::None && m_tabs->IsActiveTabNativeStart() && !m_tabs->HasSplitView()) {
+                const int top_h = m_renderer.TopChromeTotalHeight(false, m_config.show_bookmarks_bar, HasUpdateBanner(),
+                                                                  HasPermissionBanner(), HasExtensionPromptBar(),
+                                                                  m_config.vertical_tabs_enabled, m_config.compact_mode);
+                const int left_w = static_cast<int>(std::lround(m_sidebarAnimW));
+                if (py >= top_h && px >= left_w) {
+                    const bool winter_on = IsStartBgSnowEnabled(m_config.start_bg_preset);
+                    std::vector<DarkContextMenuItem> items = {
+                        {1, L"Winter Snow Theme", L"Start Page", false, winter_on, false, false},
+                        {0, L"", L"", true, false, false, false},
+                        {2, L"Choose Custom Wallpaper...", L"", false, false, false, false},
+                        {3, L"Customize Start Page...", L"", false, false, false, false},
+                    };
+                    m_ctxMenu.Show(m_hInst, m_hwnd, pt.x, pt.y, false, sc, acc, std::move(items), [this](int cmd) {
+                        if (!m_tabs) return;
+                        if (cmd == 1) {
+                            const bool turn_on = !IsStartBgSnowEnabled(m_config.start_bg_preset);
+                            m_config.start_bg_preset = turn_on ? "winter" : "slate";
+                            m_sounds.Play(UiSoundKind::Click);
+                            ScheduleConfigSave();
+                            UpdateStartSnowTimer();
+                            InvalidateAllChrome();
+                            ShowToast(turn_on ? L"Winter Snow theme enabled on Start Page." : L"Switched Start Page back to Slate.");
+                            m_tabs->PushSnapshotToInternalTabs();
+                        } else if (cmd == 2) {
+                            HandleInternalUiAction("pick_start_wallpaper", "");
+                        } else if (cmd == 3) {
+                            m_settingsCatTarget = "appearance";
+                            ++m_settingsCatSeq;
+                            m_tabs->OpenOrFocusInternalTab(kSettingsUrlW);
+                        }
+                    });
+                }
             }
             }
 

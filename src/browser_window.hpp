@@ -55,6 +55,7 @@ constexpr UINT_PTR kSuggestTimerId = 5;
 constexpr UINT_PTR kAutoRefreshTimerId = 6;
 constexpr UINT_PTR kMruCtrlTimerId = 7;
 constexpr UINT_PTR kHoverWakeTimerId = 8;
+constexpr UINT_PTR kStartSnowTimerId = 9;
 constexpr int kUrlEditId = 2001;
 constexpr int kVertFilterEditId = 2004;
 constexpr int kStartSearchEditId = 2005;
@@ -257,6 +258,10 @@ private:
 
     void UpdateLoadingTimer();
 
+    void UpdateStartSnowTimer();
+
+    void InvalidateStartPageArea();
+
     void UpdateAutoRefreshTimer();
 
     void CreateChildControls();
@@ -390,6 +395,9 @@ private:
     bool m_lastAudibleVisible = false;
     size_t m_lastTabCount = 0;
     bool m_loadTimerActive = false;
+    bool m_snowTimerActive = false;
+    double m_lastSnowAnimSec = 0.0;
+    float m_snowElapsedSec = 0.0f;
     bool m_suppressAutoChange = false;
     bool m_urlSelectAllOnMouseUp = false;
     bool m_isDraggingTab = false;

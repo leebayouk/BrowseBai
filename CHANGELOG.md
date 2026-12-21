@@ -2,6 +2,17 @@
 
 All notable changes to BrowseBai are documented here.
 
+## v3.6.3
+- Added **Winter Snow Theme (Startup / Start Page Only)**:
+  - New `winter` (**Winter Snow**) Start Page background preset (`0x0B1526` deep winter sky + `0x7DD3FC` icy aurora glow) with a 3-depth-layer GPU Direct2D snowfall animation (`52` soft/mid/near snowflakes with gentle wind sway, near-layer frost halos, and a subtle icy top hairline) rendered strictly behind the Start Page logo, search pill, and quick links.
+  - Zero-overhead gating (`ShouldAnimateStartSnow()`): runs on a dedicated refresh-aware timer (`kStartSnowTimerId`) **only** while the native Start Page is visible (automatically pauses on web tabs, Split View, fullscreen, minimize, or other presets) and uses targeted `InvalidateStartPageArea()` dirty-rect invalidation so the top tab strip and vertical rail are never repainted during snowfall.
+  - Accessible via **Settings -> Appearance -> Start Page Background -> Winter Snow** or by right-clicking any empty area on the Start Page -> **Winter Snow Theme**.
+- Bug Fixes & Optimizations:
+  - Fixed empty horizontal tab-strip middle-click and double-click new-tab creation (`src/window_input.cpp`) to call `FocusNewTabSearch()` consistently with `+` and `Ctrl+T`.
+  - Added dirty-rect region culling (`ShouldPaintRegion()`) to the fallback GDI DC strip paint path in `ChromeRenderer::Paint()` (`src/chrome_renderer.cpp`) so Start Page animations skip repainting top chrome and sidebar strips on fallback GPUs too.
+  - Released snow particle buffers in `ChromeRenderer::TrimCaches()` when another Start Page preset is active.
+- Expanded pure-logic C++20 unit tests to 276 suites (all existing tests preserved intact).
+
 ## v3.6.2
 - Bug Fixes & Stability:
   - Fixed recycled WebView2 controller script accumulation (`src/tab_manager.hpp/.cpp`, `src/tab_manager_events.cpp`): `AddScriptToExecuteOnDocumentCreated` IDs (`cosmetic_script_id`, `helper_script_id`) are now captured and removed in `UnregisterTabTokens()` whenever a tab closes or recycles into `m_pooledCtrl`, preventing duplicate script registration and stale settings on reused tabs.

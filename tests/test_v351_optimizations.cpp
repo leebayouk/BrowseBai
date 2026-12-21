@@ -320,7 +320,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.6.2\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.6.3\"") != std::string::npos);
     }
 
     // 245. v3.5.8: NormalizeShellLaunchTarget preserves web/internal URLs and converts local Windows paths to file:/// URIs
@@ -464,7 +464,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.6.2\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.6.3\"") != std::string::npos);
     }
 
     // 259. v3.6.0: NormalizeMemoryMode routes ultralight preset consistently for renderer cap
@@ -552,7 +552,7 @@ void RunV351OptimizationSuites() {
         s.seen_block_messages = true;
         s.seen_block_typing = false;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.6.2\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.6.3\"") != std::string::npos);
         assert(j.find("\"seen_block_stories\":true") != std::string::npos);
         assert(j.find("\"seen_block_messages\":true") != std::string::npos);
         assert(j.find("\"seen_block_typing\":false") != std::string::npos);
@@ -622,6 +622,80 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.6.2\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.6.3\"") != std::string::npos);
+    }
+
+    // 275. v3.6.3: NormalizeStartBgPreset & GetStartBgPreset support Winter Snow preset cleanly
+    {
+        assert(NormalizeStartBgPreset("winter") == "winter");
+        assert(NormalizeStartBgPreset("  WINTER  ") == "winter");
+        const auto wp = GetStartBgPreset("winter");
+        assert(std::string_view(wp.id) == "winter");
+        assert(wp.bg_rgb == 0x0B1526u);
+        assert(wp.glow_rgb == 0x7DD3FCu);
+        assert(IsStartBgSnowEnabled("winter"));
+        assert(IsStartBgSnowEnabled(" WINTER "));
+        assert(!IsStartBgSnowEnabled("slate"));
+        assert(!IsStartBgSnowEnabled("winter2"));
+    }
+
+    // 276. v3.6.3: ShouldAnimateStartSnow strictly gates snow animation to Start Page only
+    {
+        assert(ShouldAnimateStartSnow(true, true, false, false));
+        assert(!ShouldAnimateStartSnow(false, true, false, false));
+        assert(!ShouldAnimateStartSnow(true, false, false, false));
+        assert(!ShouldAnimateStartSnow(true, true, true, false));
+        assert(!ShouldAnimateStartSnow(true, true, false, true));
+    }
+
+    // 277. v3.6.3: InitSnowParticles distributes 52 layered snowflakes evenly across normalized viewport
+    {
+        std::vector<SnowParticle> flakes;
+        InitSnowParticles(flakes, kStartSnowParticleCount);
+        assert(flakes.size() == kStartSnowParticleCount);
+        bool has_far = false, has_mid = false, has_near = false;
+        for (const auto& f : flakes) {
+            assert(f.x >= 0.0f && f.x <= 1.0f);
+            assert(f.y >= 0.0f && f.y <= 1.0f);
+            assert(f.radius_px >= 1.0f && f.radius_px <= 4.0f);
+            assert(f.fall_speed > 0.02f && f.fall_speed < 0.20f);
+            assert(f.alpha > 0.1f && f.alpha <= 1.0f);
+            if (f.layer == 0) has_far = true;
+            else if (f.layer == 1) has_mid = true;
+            else if (f.layer == 2) has_near = true;
+        }
+        assert(has_far && has_mid && has_near);
+    }
+
+    // 278. v3.6.3: StepSnowParticles advances flakes downward with wrap-around and clamps large dt spikes
+    {
+        std::vector<SnowParticle> flakes;
+        InitSnowParticles(flakes, 16);
+        const float y0 = flakes[0].y;
+        StepSnowParticles(flakes, 0.016f, 1.0f);
+        assert(flakes[0].y != y0);
+        for (int i = 0; i < 600; ++i) {
+            StepSnowParticles(flakes, 0.033f, static_cast<float>(i) * 0.033f);
+        }
+        for (const auto& f : flakes) {
+            assert(f.y >= -0.04f && f.y <= 1.04f);
+            assert(f.x >= -0.04f && f.x <= 1.04f);
+        }
+    }
+
+    // 279. v3.6.3: Settings HTML exposes Winter Snow preset pill
+    {
+        UiPageSnapshot s;
+        s.start_bg_preset = "winter";
+        const std::string html = BuildInternalPageHtml("browsebai://settings", s);
+        assert(html.find("['winter','Winter Snow']") != std::string::npos);
+        assert(SerializeSnapshotJson(s).find("\"start_bg_preset\":\"winter\"") != std::string::npos);
+    }
+
+    // 280. v3.6.3: SerializeSnapshotJson reflects v3.6.3 cleanly
+    {
+        UiPageSnapshot s;
+        const std::string j = SerializeSnapshotJson(s);
+        assert(j.find("\"app_version\":\"3.6.3\"") != std::string::npos);
     }
 }

@@ -195,6 +195,17 @@ ID2D1Bitmap* ChromeRenderer::GetOrLoadStartWallpaper(std::wstring_view path) {
     return nullptr;
 }
 
+void ChromeRenderer::StepStartSnow(float dt_sec, float elapsed_sec) {
+    if (m_startSnowParticles.empty()) {
+        InitSnowParticles(m_startSnowParticles, kStartSnowParticleCount);
+    }
+    StepSnowParticles(m_startSnowParticles, dt_sec, elapsed_sec);
+}
+
+void ChromeRenderer::ResetStartSnow() {
+    m_startSnowParticles.clear();
+}
+
 void ChromeRenderer::DrawStartPage(const ChromeRenderState& state, int left_w, int top_h, int start_w, int start_h) {
     const float s = m_metrics.scale;
     const float swf = static_cast<float>(start_w);
@@ -254,6 +265,33 @@ void ChromeRenderer::DrawStartPage(const ChromeRenderState& state, int left_w, i
         m_brStartGlow->SetRadiusX(390.0f * s);
         m_brStartGlow->SetRadiusY(200.0f * s);
         m_rt->FillRectangle(D2D1::RectF(0.0f, 0.0f, swf, shf), m_brStartGlow.Get());
+    }
+
+    // Winter Snow Theme (Start Page ONLY): 3-layer GPU snow falling behind logo, search pill & cards
+    if (IsStartBgSnowEnabled(state.start_bg_preset) && m_brDynamic) {
+        if (m_startSnowParticles.empty()) {
+            InitSnowParticles(m_startSnowParticles, kStartSnowParticleCount);
+        }
+        m_brDynamic->SetColor(D2D1::ColorF(0xBAE6FDu, 0.14f));
+        m_rt->FillRectangle(D2D1::RectF(0.0f, 0.0f, swf, 1.5f * s), m_brDynamic.Get());
+
+        for (const auto& fl : m_startSnowParticles) {
+            const float fx = fl.x * swf;
+            const float fy = fl.y * shf;
+            const float r = fl.radius_px * s;
+            if (fl.layer == 2) {
+                m_brDynamic->SetColor(D2D1::ColorF(0xBAE6FDu, fl.alpha * 0.24f));
+                m_rt->FillEllipse(D2D1::Ellipse({fx, fy}, r * 2.15f, r * 2.15f), m_brDynamic.Get());
+                m_brDynamic->SetColor(D2D1::ColorF(0xF8FAFCu, fl.alpha));
+                m_rt->FillEllipse(D2D1::Ellipse({fx, fy}, r, r), m_brDynamic.Get());
+            } else if (fl.layer == 1) {
+                m_brDynamic->SetColor(D2D1::ColorF(0xE0F2FEu, fl.alpha));
+                m_rt->FillEllipse(D2D1::Ellipse({fx, fy}, r, r), m_brDynamic.Get());
+            } else {
+                m_brDynamic->SetColor(D2D1::ColorF(0xBAE6FDu, fl.alpha));
+                m_rt->FillEllipse(D2D1::Ellipse({fx, fy}, r, r), m_brDynamic.Get());
+            }
+        }
     }
 
     // Subtle top-right frosted date & time capsule
