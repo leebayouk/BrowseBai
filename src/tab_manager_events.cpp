@@ -1060,7 +1060,7 @@ void TabManager::WireNavigationEvents(BrowserTab& tab, int tab_id) {
 
             tab.webview->add_NavigationStarting(
                 Callback<ICoreWebView2NavigationStartingEventHandler>(
-                    [this, alive, tab_id](ICoreWebView2* sender, ICoreWebView2NavigationStartingEventArgs* args) -> HRESULT {
+                    [this, alive, tab_id](ICoreWebView2*, ICoreWebView2NavigationStartingEventArgs* args) -> HRESULT {
                         if (!alive->load(std::memory_order_acquire)) return S_OK;
                         BrowserTab* t = FindTabById(tab_id);
                         if (!t) return S_OK;

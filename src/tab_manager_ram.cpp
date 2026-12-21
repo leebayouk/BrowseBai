@@ -48,10 +48,6 @@ void TabManager::CheckIdleSuspension() {
             tab->is_discarded = true;
             tab->dark_css_injected = false;
             tab->copy_unlock_injected = false;
-            tab->blocked_domains.clear();
-            tab->blocked_domains.shrink_to_fit();
-            tab->last_stripped_url.clear();
-            tab->last_stripped_url.shrink_to_fit();
             if (m_onTabClosed) m_onTabClosed(tab->id);
             NotifyChanged(false);
             PushSnapshotToInternalTabs();
@@ -154,10 +150,6 @@ size_t TabManager::DiscardAllBackgroundTabs() {
         tab->is_discarded = true;
         tab->dark_css_injected = false;
         tab->copy_unlock_injected = false;
-        tab->blocked_domains.clear();
-        tab->blocked_domains.shrink_to_fit();
-        tab->last_stripped_url.clear();
-        tab->last_stripped_url.shrink_to_fit();
         if (m_onTabClosed) m_onTabClosed(tab->id);
         ++count;
     }
@@ -372,11 +364,6 @@ void TabManager::TickAutoRefresh() {
             tab->webview->Reload();
         }
     }
-}
-
-int TabManager::ActiveTabBlockedCount() const {
-    const auto* tab = ActiveTab();
-    return tab ? tab->blocked_count : 0;
 }
 
 bool TabManager::HasSplitView() const {

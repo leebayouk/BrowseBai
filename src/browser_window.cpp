@@ -547,7 +547,7 @@ ChromeRenderState BrowserWindow::BuildRenderState() const {
         }
         st.active_site_has_permissions = m_cachedSiteHasPerms;
     }
-    st.blocked_count = m_tabs ? 0 : 0;
+    st.blocked_count = 0;
     st.has_split_view = (m_tabs && m_tabs->HasSplitView());
     st.split_divider_x = m_tabs ? m_tabs->SplitDividerX() : 0;
     st.show_native_start = (m_tabs && m_tabs->IsActiveTabNativeStart() && !st.has_split_view);
