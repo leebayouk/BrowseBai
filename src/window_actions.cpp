@@ -137,7 +137,7 @@ UiPageSnapshot BrowserWindow::BuildSnapshot() const {
         s.active_site_protected = m_tabs->IsActiveSiteProtected();
         s.split_view_active = m_tabs->HasSplitView();
         s.active_zoom_pct = static_cast<int>(std::lround(m_tabs->ActiveZoomFactor() * 100.0));
-        s.active_auto_refresh_sec = t->auto_refresh_sec;
+        s.active_auto_refresh_sec = tab->auto_refresh_sec;
     }
     if (m_tabs) {
         for (int i = 0; i < static_cast<int>(m_tabs->Tabs().size()); ++i) {
