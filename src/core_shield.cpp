@@ -209,8 +209,46 @@ bool ShouldTrimRuntimeHistory(size_t current_size, size_t max_entries) noexcept 
     return max_entries > 0 && current_size > max_entries;
 }
 
-bool ShouldPrewarmPooledController(bool env_ready, bool has_pooled, bool is_ultralight, bool on_native_start) noexcept {
-    return env_ready && !has_pooled && !is_ultralight && on_native_start;
+bool ShouldPrewarmPooledController(bool env_ready, bool has_pooled, bool is_ultralight, bool on_native_start, bool boost_mode) noexcept {
+    if (!env_ready || has_pooled) return false;
+    if (boost_mode) return true;
+    return !is_ultralight && on_native_start;
+}
+
+uint32_t ComputeHoverWakeDelayMs(bool boost_mode) noexcept {
+    return boost_mode ? 80u : 110u;
+}
+
+std::string ExtractPreconnectOrigin(std::string_view url) {
+    const std::string s = Trim(url);
+    const std::string low = ToLowerAscii(s);
+    size_t scheme_len = 0;
+    if (low.starts_with("https://")) scheme_len = 8;
+    else if (low.starts_with("http://")) scheme_len = 7;
+    else return {};
+    size_t end = scheme_len;
+    while (end < s.size() && s[end] != '/' && s[end] != '?' && s[end] != '#') ++end;
+    if (end <= scheme_len) return {};
+    std::string origin = low.substr(0, end);
+    for (size_t i = scheme_len; i < origin.size(); ++i) {
+        const unsigned char c = static_cast<unsigned char>(origin[i]);
+        if (c <= 0x20u || c == 0x7Fu || c == '@') return {};
+    }
+    return origin;
+}
+
+bool ShouldTriggerSpaAutoTranslate(std::string_view prev_url, std::string_view next_url) noexcept {
+    auto strip_qh = [](std::string_view u) noexcept {
+        const size_t q = u.find_first_of("?#");
+        return (q == std::string_view::npos) ? u : u.substr(0, q);
+    };
+    const std::string_view a = strip_qh(prev_url);
+    const std::string_view b = strip_qh(next_url);
+    return !b.empty() && a != b;
+}
+
+bool ShouldReplaceTabWithCrashPage(bool is_main_render_exited) noexcept {
+    return is_main_render_exited;
 }
 
 bool ShouldPushSnapshotToTab(bool is_internal_page, bool is_active_or_split) noexcept {

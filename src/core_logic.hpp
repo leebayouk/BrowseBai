@@ -407,7 +407,11 @@ inline constexpr size_t kMaxRuntimeHistoryItems = 500;
 
 size_t ExtractAsciiHostFromWide(std::wstring_view url, char* out_buf, size_t out_cap) noexcept;
 bool ShouldTrimRuntimeHistory(size_t current_size, size_t max_entries = kMaxRuntimeHistoryItems) noexcept;
-bool ShouldPrewarmPooledController(bool env_ready, bool has_pooled, bool is_ultralight, bool on_native_start) noexcept;
+bool ShouldPrewarmPooledController(bool env_ready, bool has_pooled, bool is_ultralight, bool on_native_start, bool boost_mode = false) noexcept;
+uint32_t ComputeHoverWakeDelayMs(bool boost_mode) noexcept;
+std::string ExtractPreconnectOrigin(std::string_view url);
+bool ShouldTriggerSpaAutoTranslate(std::string_view prev_url, std::string_view next_url) noexcept;
+bool ShouldReplaceTabWithCrashPage(bool is_main_render_exited) noexcept;
 bool ShouldPushSnapshotToTab(bool is_internal_page, bool is_active_or_split) noexcept;
 bool ShouldHoverWakeTab(bool is_suspended, bool is_discarded, bool is_active, bool is_native_start) noexcept;
 bool ShouldSkipRectUpdate(int l1, int t1, int r1, int b1, int l2, int t2, int r2, int b2, bool has_prev) noexcept;

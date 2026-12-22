@@ -1,5 +1,5 @@
 #pragma once
-// bb-internal-rev: 368-leebayouk
+// bb-internal-rev: 369-leebayouk
 
 #include <cstdint>
 #include <filesystem>
@@ -47,6 +47,7 @@ struct AppConfig {
     bool seen_block_messages = false;
     bool seen_block_typing = false;
     bool auto_translate_english = false;
+    bool boost_mode = false;
     bool ui_sounds_enabled = true;
     bool vertical_tabs_enabled = false;
     bool sidebar_collapsed = false;

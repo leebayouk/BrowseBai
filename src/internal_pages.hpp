@@ -85,7 +85,7 @@ struct UiProcessEntry {
 };
 
 struct UiPageSnapshot {
-    std::string app_version = "3.6.8";
+    std::string app_version = "3.6.9";
     std::string search_engine = "google";
     std::string custom_search_url;
     std::string accent_color = "cyan";
@@ -117,6 +117,7 @@ struct UiPageSnapshot {
     bool seen_block_messages = false;
     bool seen_block_typing = false;
     bool auto_translate_english = false;
+    bool boost_mode = false;
     size_t open_tabs = 1;
     size_t suspended_tabs = 0;
     size_t discarded_tabs = 0;

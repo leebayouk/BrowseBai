@@ -544,6 +544,12 @@ bool BrowserWindow::HandleAsyncAppMessage(UINT msg, WPARAM wp, LPARAM lp, LRESUL
             return true;
         }
 
+        case WM_APP_RAM_READY: {
+            m_cachedRamMb = static_cast<uint64_t>(wp);
+            out_res = 0;
+            return true;
+        }
+
         case WM_APP_RUNTIME_RESULT: {
             std::unique_ptr<RuntimeCheckResultPayload> p(reinterpret_cast<RuntimeCheckResultPayload*>(lp));
             m_runtimeOpInProgress = false;

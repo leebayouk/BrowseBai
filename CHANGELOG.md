@@ -2,6 +2,24 @@
 
 All notable changes to BrowseBai are documented here.
 
+## v3.6.9
+- Fixed **Tabs Unexpectedly Refreshing on Switch & Stability Bugs**:
+  - Removed immediate `COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW` demotion on every tab switch in `TabManager::ActivateTab()` (`src/tab_manager.cpp`) so recent background tabs stay intact instead of being purged/reloaded by Chromium under memory pressure.
+  - Restricted `ProcessFailed` full-tab crash recovery (`src/tab_manager_events.cpp`, `ShouldReplaceTabWithCrashPage()`) strictly to main renderer exits (`COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED`) so crashed subframes/ad iframes or brief JS stalls no longer wipe out open tabs.
+  - Removed forced `ForceReloadWebTabs()` on routine startup extension wake (`src/browser_window.cpp`) so already-open web tabs do not randomly reload right after launch.
+  - Guarded `m_splitTabId` inside both async `TrySuspend` callbacks (`src/tab_manager_ram.cpp`) so a visible split-pane tab cannot be marked suspended mid-flight.
+  - Scoped SPA `SourceChanged` Auto-Translate re-runs (`ShouldTriggerSpaAutoTranslate()`) to actual path/host changes, ignoring query-only and hash-only URL updates.
+- Added **CPU Core Scheduling, Memory-Latency & Navigation Optimizations**:
+  - Tagged `BackgroundWorker` threads (`src/bg_worker.hpp`) with `THREAD_PRIORITY_BELOW_NORMAL` and Windows `ThreadPowerThrottling` EcoQoS so favicon decoding, translation fetches, RAM queries, and extension scans stay off foreground performance cores.
+  - Explicitly opted the foreground host process (`SetHostEcoQoS(false)`) and active WebView2 `BROWSER`, `GPU`, and `RENDERER` processes out of Windows Efficiency Mode (`ApplyBackgroundEcoQoS(false)`).
+  - Offloaded periodic Job Object RAM scans to `RefreshCachedRamMbAsync()` (`WM_APP_RAM_READY`) on `GlobalBgWorker()` to eliminate synchronous UI-thread stalls.
+  - Removed active-session `TrimHostWorkingSet()` calls on tab close (`browser_window.cpp`, `window_input.cpp`) so hot Direct2D textures, fonts, and tab buffers stay resident in RAM while actively browsing.
+  - Added **URL-Bar Autocomplete Preconnect** (`ExtractPreconnectOrigin()`, `TabManager::PreconnectOrigin()`) to warm DNS/TLS for the top suggested origin before pressing Enter.
+  - Accelerated sleeping-tab hover wake (`ComputeHoverWakeDelayMs()`: `110ms` standard / `80ms` in Boost Mode) and immediately bumped woken tabs to `COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL`.
+- Added **Boost Mode Toggle** (`boost_mode` in `config.ini`, **Tools** flyout, and **Settings -> Performance & RAM Guard**):
+  - Locks BrowseBai and active WebView2 processes to HighQoS, maintains a warm pooled WebView2 controller even while browsing web tabs (`ShouldPrewarmPooledController(..., boost_mode)`), skips minimize working-set trims, and uses the faster 80ms hover-wake.
+- Expanded pure-logic C++20 unit tests to 309 suites (all 301 existing suites preserved intact).
+
 ## v3.6.8
 - Fixed **Page Translation on GitHub & Mixed-Language Websites** (e.g. repositories with non-English READMEs):
   - Switched WinHTTP translation requests (`FetchGoogleTranslateToEnglish()`) from `GET` to `POST` (`application/x-www-form-urlencoded`, `BuildGoogleTranslatePostBody()`) with a shared WinHTTP session, eliminating HTTP 414 URI Too Long failures on CJK/Cyrillic text and speeding up multi-batch translations.

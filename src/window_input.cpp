@@ -287,8 +287,10 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                     m_renderer.TrimCaches();
                     TrimSharedGpuMemory();
                     if (m_tabs) m_tabs->SetWindowMinimized(true);
-                    SetHostEcoQoS(true);
-                    TrimHostWorkingSet();
+                    if (!m_config.boost_mode) {
+                        SetHostEcoQoS(true);
+                        TrimHostWorkingSet();
+                    }
                 }
                 return 0;
             }
@@ -299,7 +301,7 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                 if (!m_config.start_wallpaper_path.empty() && m_renderer.NeedsStartWallpaperDecode(m_config.start_wallpaper_path)) {
                     StartWallpaperDecodeAsync();
                 }
-                RefreshCachedRamMb();
+                RefreshCachedRamMbAsync();
                 UpdateLoadingTimer();
                 UpdateStartSnowTimer();
             }
@@ -620,7 +622,7 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                     m_tabHoverCard.Show(m_hInst, m_hwnd, pt.x, pt.y, m_renderer.Metrics().scale, acc_rgb, card);
                     if (ShouldHoverWakeTab(t->is_suspended, t->is_discarded, hit.index == m_tabs->ActiveIndex(), t->is_native_start)) {
                         m_hoverWakeTabId = t->id;
-                        SetTimer(m_hwnd, kHoverWakeTimerId, 150, nullptr);
+                        SetTimer(m_hwnd, kHoverWakeTimerId, ComputeHoverWakeDelayMs(m_config.boost_mode), nullptr);
                     } else if (m_hoverWakeTabId != -1) {
                         KillTimer(m_hwnd, kHoverWakeTimerId);
                         m_hoverWakeTabId = -1;
@@ -715,7 +717,6 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
             const auto hit = m_renderer.HitTestPoint(mx, my);
             if (hit.kind == HitKind::Tab || hit.kind == HitKind::TabClose || hit.kind == HitKind::TabMute) {
                 m_tabs->CloseTab(hit.index);
-                TrimHostWorkingSet();
             } else if (hit.kind == HitKind::NewTab) {
                 m_tabs->ReopenClosedTab();
             } else if (hit.kind == HitKind::BookmarkBarItem && hit.index >= 0 &&
@@ -970,7 +971,7 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
             if (wp == kSuspendTimerId && m_tabs) {
                 m_tabs->CheckIdleSuspension();
                 if (!m_isMinimized) {
-                    m_cachedRamMb = static_cast<uint64_t>(std::max<int64_t>(0, QueryCombinedJobRamBytes() / (1024LL * 1024LL)));
+                    RefreshCachedRamMbAsync();
                 }
             } else if (wp == kLoadAnimTimerId) {
                 const double now_s = QueryNowSec();

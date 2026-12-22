@@ -41,6 +41,7 @@ UiPageSnapshot BrowserWindow::BuildSnapshot() const {
     s.seen_block_messages = m_config.seen_block_messages;
     s.seen_block_typing = m_config.seen_block_typing;
     s.auto_translate_english = m_config.auto_translate_english;
+    s.boost_mode = m_config.boost_mode;
     s.open_tabs = m_tabs ? m_tabs->Tabs().size() : 0;
     s.suspended_tabs = m_tabs ? m_tabs->SuspendedTabCount() : 0;
     s.discarded_tabs = m_tabs ? m_tabs->DiscardedTabCount() : 0;
@@ -535,6 +536,16 @@ void BrowserWindow::HandleInternalUiAction(const std::string& action, const std:
         m_sounds.Play(UiSoundKind::Click);
         m_tabs->TranslateActiveTabToEnglish();
         ShowToast(L"Translating page to English (click again to restore)...");
+        return;
+    }
+    if (action == "toggle_boost_mode") {
+        m_config.boost_mode = (value == "1" || value == "true");
+        m_sounds.Play(UiSoundKind::Click);
+        ScheduleConfigSave();
+        SetHostEcoQoS(false);
+        m_tabs->ApplyBoostMode();
+        ShowToast(m_config.boost_mode ? L"Boost Mode enabled (HighQoS & fast prewarm)." : L"Boost Mode disabled.");
+        m_tabs->PushSnapshotToInternalTabs();
         return;
     }
     if (action == "toggle_auto_translate") {

@@ -78,6 +78,7 @@ constexpr UINT WM_APP_WALLPAPER_READY = WM_APP + 22;
 constexpr UINT WM_APP_SOUNDS_READY = WM_APP + 23;
 constexpr UINT WM_APP_EXT_FOLDERS_SYNC = WM_APP + 24;
 constexpr UINT WM_APP_TRANSLATE_RESULT = WM_APP + 25;
+constexpr UINT WM_APP_RAM_READY = WM_APP + 26;
 
 struct TranslateResultPayload {
     int tab_id = 0;
@@ -304,6 +305,7 @@ private:
 
 
     void RefreshCachedRamMb();
+    void RefreshCachedRamMbAsync();
 
     void StartRuntimeScanAsync(bool announce, bool open_system_tab);
 
@@ -390,6 +392,8 @@ private:
     int m_savedExtsRestoring = 0;
     bool m_extensionsWokenOnStartup = false;
     mutable uint64_t m_cachedRamMb = 0;
+    std::string m_lastPreconnectOrigin;
+    uint64_t m_lastPreconnectMs = 0;
     bool m_updateInProgress = false;
     int m_updatePercent = 0;
     float m_updateAnimPercent = 0.0f;

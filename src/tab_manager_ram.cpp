@@ -64,7 +64,7 @@ void TabManager::CheckIdleSuspension() {
                 [this, alive, tid](HRESULT err, BOOL is_successful) -> HRESULT {
                     if (!alive->load(std::memory_order_acquire)) return S_OK;
                     if (SUCCEEDED(err) && is_successful) {
-                        if (BrowserTab* t = FindTabById(tid); t && ActiveTab() != t) {
+                        if (BrowserTab* t = FindTabById(tid); t && ActiveTab() != t && t->id != m_splitTabId) {
                             t->is_suspended = true;
                             NotifyChanged(false);
                             PushSnapshotToInternalTabs();
@@ -95,8 +95,13 @@ void TabManager::ApplyBackgroundEcoQoS(bool enable_eco) {
         if (FAILED(infos->GetValueAtIndex(i, &info)) || !info) continue;
         COREWEBVIEW2_PROCESS_KIND kind{};
         INT32 pid = 0;
-        if (SUCCEEDED(info->get_Kind(&kind)) && kind == COREWEBVIEW2_PROCESS_KIND_RENDERER &&
-            SUCCEEDED(info->get_ProcessId(&pid)) && pid > 0) {
+        if (FAILED(info->get_Kind(&kind)) || FAILED(info->get_ProcessId(&pid)) || pid <= 0) continue;
+        const bool target_proc = enable_eco
+            ? (kind == COREWEBVIEW2_PROCESS_KIND_RENDERER)
+            : (kind == COREWEBVIEW2_PROCESS_KIND_RENDERER ||
+               kind == COREWEBVIEW2_PROCESS_KIND_BROWSER ||
+               kind == COREWEBVIEW2_PROCESS_KIND_GPU);
+        if (target_proc) {
             HANDLE hp = OpenProcess(PROCESS_SET_INFORMATION, FALSE, static_cast<DWORD>(pid));
             if (hp) {
                 SetProcessInformation(hp, ProcessPowerThrottling, &pts, sizeof(pts));
@@ -109,8 +114,15 @@ void TabManager::ApplyBackgroundEcoQoS(bool enable_eco) {
 #endif
 }
 
+void TabManager::ApplyBoostMode() {
+    ApplyBackgroundEcoQoS(false);
+    if (m_config.boost_mode) {
+        PrewarmPooledController();
+    }
+}
+
 void TabManager::SetWindowMinimized(bool minimized) {
-    ApplyBackgroundEcoQoS(minimized);
+    ApplyBackgroundEcoQoS(minimized && !m_config.boost_mode);
     if (minimized) {
         CloseLinkPreviewModal();
         DestroyPooledFlyout();
@@ -577,7 +589,7 @@ bool TabManager::SleepTab(int index) {
             [this, alive, tid](HRESULT err, BOOL ok) -> HRESULT {
                 if (!alive->load(std::memory_order_acquire)) return S_OK;
                 if (SUCCEEDED(err) && ok) {
-                    if (BrowserTab* t = FindTabById(tid); t && ActiveTab() != t) {
+                    if (BrowserTab* t = FindTabById(tid); t && ActiveTab() != t && t->id != m_splitTabId) {
                         t->is_suspended = true;
                         NotifyChanged(false);
                         PushSnapshotToInternalTabs();
@@ -851,6 +863,10 @@ bool TabManager::PreResumeTabById(int tab_id) {
     const bool is_active = (ActiveTab() == t) || (m_splitTabId != -1 && t->id == m_splitTabId);
     if (!ShouldHoverWakeTab(t->is_suspended, t->is_discarded, is_active, t->is_native_start)) {
         return false;
+    }
+    ComPtr<ICoreWebView2_19> wv19;
+    if (SUCCEEDED(t->webview.As(&wv19)) && wv19) {
+        wv19->put_MemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL);
     }
     ComPtr<ICoreWebView2_3> wv3;
     if (SUCCEEDED(t->webview.As(&wv3)) && wv3 && SUCCEEDED(wv3->Resume())) {

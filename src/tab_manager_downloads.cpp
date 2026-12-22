@@ -971,6 +971,40 @@ void TabManager::TranslateActiveTabToEnglish() {
     tab->webview->ExecuteScript(L"window.__bbTrToggle&&window.__bbTrToggle();", nullptr);
 }
 
+void TabManager::PreconnectOrigin(const std::string& origin) {
+    if (origin.empty()) return;
+    BrowserTab* tab = ActiveTab();
+    if (tab && tab->webview && !tab->is_internal_page && !tab->is_native_start && !tab->is_suspended) {
+        const std::string js = "(() => { try { const o = " + JsonQuoteString(origin) +
+                               "; if (!document.head || document.querySelector('link[rel=preconnect][href=\"'+o+'\"]')) return;"
+                               " const l = document.createElement('link'); l.rel = 'preconnect'; l.href = o; l.crossOrigin = '';"
+                               " document.head.appendChild(l); } catch {} })();";
+        tab->webview->ExecuteScript(Utf8ToWide(js).c_str(), nullptr);
+        return;
+    }
+    const std::string host = ExtractHost(origin);
+    if (host.empty()) return;
+    const bool is_https = origin.starts_with("https://");
+    GlobalBgWorker().Enqueue([host, is_https]() {
+        static HINTERNET s_preSess = WinHttpOpen(
+            L"BrowseBai/3.6", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+        if (!s_preSess) return;
+        WinHttpSetTimeouts(s_preSess, 1500, 1500, 1500, 1500);
+        HINTERNET hc = WinHttpConnect(s_preSess, Utf8ToWide(host).c_str(),
+                                      is_https ? INTERNET_DEFAULT_HTTPS_PORT : INTERNET_DEFAULT_HTTP_PORT, 0);
+        if (!hc) return;
+        HINTERNET hr = WinHttpOpenRequest(hc, L"HEAD", L"/", nullptr, WINHTTP_NO_REFERER,
+                                          WINHTTP_DEFAULT_ACCEPT_TYPES, is_https ? WINHTTP_FLAG_SECURE : 0);
+        if (hr) {
+            if (WinHttpSendRequest(hr, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0)) {
+                WinHttpReceiveResponse(hr, nullptr);
+            }
+            WinHttpCloseHandle(hr);
+        }
+        WinHttpCloseHandle(hc);
+    });
+}
+
 void TabManager::SyncAutoTranslateToTabs() {
     const std::wstring js = m_config.auto_translate_english
         ? L"(() => { window.__bbTrAuto = true; if (window.__bbTrRun) window.__bbTrRun(false); })();"

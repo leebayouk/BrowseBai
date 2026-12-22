@@ -145,7 +145,8 @@ bool BrowserWindow::Create(HINSTANCE hInst, const std::wstring& startup_url, boo
             }
             UpdateLoadingTimer();
             UpdateAutoRefreshTimer();
-            UpdateStartSnowTimer();
+            SetHostEcoQoS(false);
+    UpdateStartSnowTimer();
             const int cur_tid = (m_tabs->ActiveTab()) ? m_tabs->ActiveTab()->id : -1;
             if (m_findBar.IsVisible() && cur_tid != m_lastFindTabId) {
                 CloseFindBar();
@@ -177,7 +178,6 @@ bool BrowserWindow::Create(HINSTANCE hInst, const std::wstring& startup_url, boo
         },
         [this](int closed_tab_id) {
             m_renderer.PruneTab(closed_tab_id);
-            TrimHostWorkingSet();
         },
         [this]() {
             ScheduleConfigSave();
@@ -1039,6 +1039,15 @@ void BrowserWindow::RenderAutocompleteList() {
     const int width = (edit_rc.right - edit_rc.left) + static_cast<int>((is_start_box ? 50.0f : 30.0f) * s);
     const uint32_t acc_rgb = GetAccentPalette(m_config.accent_color).rgb;
 
+    if (!rows.empty() && m_tabs) {
+        const std::string origin = ExtractPreconnectOrigin(WideToUtf8(rows[0].url));
+        const uint64_t now_pc = GetTickCount64();
+        if (!origin.empty() && (origin != m_lastPreconnectOrigin || (now_pc - m_lastPreconnectMs) > 15000ULL)) {
+            m_lastPreconnectOrigin = origin;
+            m_lastPreconnectMs = now_pc;
+            m_tabs->PreconnectOrigin(origin);
+        }
+    }
     m_autoPopup.Show(m_hInst, m_hwnd, left_x, top_y, width, s, acc_rgb, std::move(rows),
                      [this](int idx) { AcceptAutocompleteAt(idx); });
 }
@@ -1257,11 +1266,8 @@ void BrowserWindow::RefreshExtensionsAndMaybeDetect(bool run_detector) {
             const bool has_enabled_ext = std::any_of(m_cachedExtensions.begin(), m_cachedExtensions.end(),
                 [](const ExtensionInfo& e) { return e.enabled; });
             if (has_enabled_ext) {
-                m_tabs->WakeEnabledExtensions([this, alive](int woke_count) {
-                    if (!alive->load(std::memory_order_acquire) || !m_tabs) return;
-                    if (woke_count > 0) {
-                        m_tabs->ForceReloadWebTabs();
-                    }
+                m_tabs->WakeEnabledExtensions([alive](int) {
+                    if (!alive->load(std::memory_order_acquire)) return;
                 });
             } else {
                 m_tabs->MarkExtensionsStartupComplete();
@@ -1322,6 +1328,19 @@ void BrowserWindow::DisableDetectedAt(size_t idx) {
 
 void BrowserWindow::RefreshCachedRamMb() {
     m_cachedRamMb = static_cast<uint64_t>(std::max<int64_t>(0, QueryCombinedJobRamBytes() / (1024LL * 1024LL)));
+}
+
+void BrowserWindow::RefreshCachedRamMbAsync() {
+    if (!m_hwnd) return;
+    auto alive = m_alive;
+    HWND hwnd = m_hwnd;
+    GlobalBgWorker().Enqueue([alive, hwnd]() {
+        if (!alive->load(std::memory_order_acquire)) return;
+        const uint64_t mb = static_cast<uint64_t>(std::max<int64_t>(0, QueryCombinedJobRamBytes() / (1024LL * 1024LL)));
+        if (alive->load(std::memory_order_acquire) && IsWindow(hwnd)) {
+            PostMessageW(hwnd, WM_APP_RAM_READY, static_cast<WPARAM>(mb), 0);
+        }
+    });
 }
 
 void BrowserWindow::StartRuntimeScanAsync(bool announce, bool open_system_tab) {

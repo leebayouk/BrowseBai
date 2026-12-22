@@ -189,6 +189,8 @@ public:
     void CheckIdleSuspension();
     void SetWindowMinimized(bool minimized);
     void ApplyBackgroundEcoQoS(bool enable_eco);
+    void ApplyBoostMode();
+    void PreconnectOrigin(const std::string& origin);
     size_t DiscardAllBackgroundTabs();
     void FlushDirtyConfig();
     void PushSnapshotToInternalTabs(bool force = true);

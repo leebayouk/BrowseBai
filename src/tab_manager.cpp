@@ -469,6 +469,7 @@ void TabManager::EnsureEnvironmentInitialized() {
                 OpenExtensionPopup(p.hInst, p.anchor_x, p.anchor_y, p.ext_id, p.ext_name, p.ext_enabled, p.url, p.dpi_scale);
             }
         }
+        ApplyBackgroundEcoQoS(false);
         PrewarmPooledController();
     };
 
@@ -704,12 +705,6 @@ void TabManager::ActivateTab(int index) {
                 if (SUCCEEDED(tab->webview.As(&wv19)) && wv19) {
                     wv19->put_MemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL);
                 }
-            }
-        } else if (tab->webview && !tab->is_suspended && !IsTabProtectedFromSleep(tab.get())) {
-            // Instant RAM Guard: immediately drop background tabs to LOW memory target
-            ComPtr<ICoreWebView2_19> wv19;
-            if (SUCCEEDED(tab->webview.As(&wv19)) && wv19) {
-                wv19->put_MemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW);
             }
         }
     }
@@ -954,7 +949,7 @@ void TabManager::EvictStalePooledController(bool force) {
 void TabManager::PrewarmPooledController() {
     const bool is_ultralight = (NormalizeMemoryMode(m_config.memory_mode) == "ultralight");
     if (!ShouldPrewarmPooledController(m_envReady && m_env != nullptr, m_pooledCtrl != nullptr,
-                                       is_ultralight, IsActiveTabNativeStart())) {
+                                       is_ultralight, IsActiveTabNativeStart(), m_config.boost_mode)) {
         return;
     }
     auto alive = m_alive;

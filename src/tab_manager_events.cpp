@@ -93,6 +93,7 @@ void TabManager::AttachWebViewToTab(int tab_id) {
         m_pooledAtMs = 0;
         m_pooledPreconfigured = false;
         ConfigureAttachedController(tab_id, reused.Get(), false, preconf);
+        if (m_config.boost_mode) PrewarmPooledController();
         return;
     }
 
@@ -572,9 +573,7 @@ void TabManager::WireTabLifecycleEvents(BrowserTab& tab, int tab_id) {
                             HandleBrowserProcessCrash();
                             return S_OK;
                         }
-                        if (kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED ||
-                            kind == COREWEBVIEW2_PROCESS_FAILED_KIND_FRAME_RENDER_PROCESS_EXITED ||
-                            kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE) {
+                        if (ShouldReplaceTabWithCrashPage(kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED)) {
                             if (BrowserTab* t = FindTabById(tab_id); t && t->webview) {
                                 const std::string_view acc_hex = GetAccentPalette(m_config.accent_color).hex;
                                 const std::string html = BuildCrashRecoveryHtml(WideToUtf8(t->title), WideToUtf8(t->url), acc_hex);
@@ -1406,8 +1405,10 @@ void TabManager::WireNavigationEvents(BrowserTab& tab, int tab_id) {
                             std::wstring next_url(src_raw);
                             CoTaskMemFree(src_raw);
                             if (!next_url.empty() && next_url != L"about:blank" && next_url != t->url) {
+                                const std::string prev_u8 = WideToUtf8(t->url);
                                 t->url = std::move(next_url);
-                                const std::string next_host = ExtractHost(WideToUtf8(t->url));
+                                const std::string next_u8 = WideToUtf8(t->url);
+                                const std::string next_host = ExtractHost(next_u8);
                                 const bool host_changed = (next_host != t->cached_page_host);
                                 t->cached_page_host = next_host;
                                 if (host_changed) {
@@ -1415,7 +1416,7 @@ void TabManager::WireNavigationEvents(BrowserTab& tab, int tab_id) {
                                     ApplySiteDarkMode(*t);
                                     ApplySiteCopyUnlock(*t);
                                 }
-                                if (m_config.auto_translate_english && sender) {
+                                if (m_config.auto_translate_english && sender && ShouldTriggerSpaAutoTranslate(prev_u8, next_u8)) {
                                     sender->ExecuteScript(L"(() => { window.__bbTrAuto = true; setTimeout(() => { if (window.__bbTrRun) window.__bbTrRun(false); }, 650); })();", nullptr);
                                 }
                                 BOOL cb = FALSE, cf = FALSE;

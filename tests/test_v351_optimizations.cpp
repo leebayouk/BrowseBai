@@ -315,7 +315,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.6.8\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.6.9\"") != std::string::npos);
     }
 
     // 245. v3.5.8: NormalizeShellLaunchTarget preserves web/internal URLs and converts local Windows paths to file:/// URIs
@@ -459,7 +459,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.6.8\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.6.9\"") != std::string::npos);
     }
 
     // 259. v3.6.0: NormalizeMemoryMode routes ultralight preset consistently for renderer cap
@@ -547,7 +547,7 @@ void RunV351OptimizationSuites() {
         s.seen_block_messages = true;
         s.seen_block_typing = false;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.6.8\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.6.9\"") != std::string::npos);
         assert(j.find("\"seen_block_stories\":true") != std::string::npos);
         assert(j.find("\"seen_block_messages\":true") != std::string::npos);
         assert(j.find("\"seen_block_typing\":false") != std::string::npos);
@@ -617,7 +617,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.6.8\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.6.9\"") != std::string::npos);
     }
 
     // 275. v3.6.3: NormalizeStartBgPreset & GetStartBgPreset support Winter Snow preset cleanly
@@ -691,7 +691,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.6.8\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.6.9\"") != std::string::npos);
     }
 
     // 281. v3.6.4: IsMetaMessageSendPayload detects Messenger Lightspeed label 46/29/30, otid, and IG/FB send endpoints
@@ -807,7 +807,7 @@ void RunV351OptimizationSuites() {
         s.show_start_clock = false;
         s.show_start_quick_links = false;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.6.8\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.6.9\"") != std::string::npos);
         assert(j.find("\"snow_intensity\":\"heavy\"") != std::string::npos);
         assert(j.find("\"start_card_style\":\"outline\"") != std::string::npos);
         assert(j.find("\"chrome_corner_style\":\"pill\"") != std::string::npos);
@@ -887,7 +887,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.6.8\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.6.9\"") != std::string::npos);
     }
 
     // 297. v3.6.6: Tools flyout renders 4-button Quick Strip (Find, Split, PiP, Print) and Copy Clean Link
@@ -934,7 +934,7 @@ void RunV351OptimizationSuites() {
         s.active_zoom_pct = 125;
         s.active_auto_refresh_sec = 30;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.6.8\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.6.9\"") != std::string::npos);
         assert(j.find("\"split_view_active\":true") != std::string::npos);
         assert(j.find("\"active_zoom_pct\":125") != std::string::npos);
         assert(j.find("\"active_auto_refresh_sec\":30") != std::string::npos);
@@ -996,7 +996,7 @@ void RunV351OptimizationSuites() {
         UiPageSnapshot s;
         s.auto_translate_english = true;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.6.8\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.6.9\"") != std::string::npos);
         assert(j.find("\"auto_translate_english\":true") != std::string::npos);
     }
 
@@ -1015,5 +1015,77 @@ void RunV351OptimizationSuites() {
         const std::string tr = ParseGoogleTranslateGtxJson(resp, &lang);
         assert(tr == "[[0]] Silver Palace Interactive Map\n[[1]] Interactive map guide");
         assert(lang == "zh-cn");
+    }
+
+    // 309. v3.6.9: ShouldPrewarmPooledController keeps warm pool ready on web tabs when Boost Mode is active
+    {
+        assert(ShouldPrewarmPooledController(true, false, false, true, false));
+        assert(!ShouldPrewarmPooledController(true, false, false, false, false));
+        assert(!ShouldPrewarmPooledController(true, false, true, true, false));
+        assert(ShouldPrewarmPooledController(true, false, false, false, true));
+        assert(ShouldPrewarmPooledController(true, false, true, false, true));
+        assert(!ShouldPrewarmPooledController(true, true, false, true, true));
+        assert(!ShouldPrewarmPooledController(false, false, false, true, true));
+    }
+
+    // 310. v3.6.9: ComputeHoverWakeDelayMs accelerates sleeping tab wake (110ms standard, 80ms Boost Mode)
+    {
+        assert(ComputeHoverWakeDelayMs(false) == 110u);
+        assert(ComputeHoverWakeDelayMs(true) == 80u);
+        assert(ComputeHoverWakeDelayMs(true) < ComputeHoverWakeDelayMs(false));
+    }
+
+    // 311. v3.6.9: ExtractPreconnectOrigin extracts clean http/https origins and rejects internal/malformed URLs
+    {
+        assert(ExtractPreconnectOrigin("https://GitHub.COM/Ovolsan/Silver-Palace-Interactive-Map?tab=1") == "https://github.com");
+        assert(ExtractPreconnectOrigin("http://localhost:8080/docs#top") == "http://localhost:8080");
+        assert(ExtractPreconnectOrigin("  HTTPS://YouTube.com/watch?v=123  ") == "https://youtube.com");
+        assert(ExtractPreconnectOrigin("browsebai://settings").empty());
+        assert(ExtractPreconnectOrigin("javascript:alert(1)").empty());
+        assert(ExtractPreconnectOrigin("https://user@evil.com/path").empty());
+        assert(ExtractPreconnectOrigin("").empty());
+    }
+
+    // 312. v3.6.9: ShouldTriggerSpaAutoTranslate ignores query-only and hash-only SPA URL changes
+    {
+        assert(ShouldTriggerSpaAutoTranslate("https://github.com/a/b", "https://github.com/a/c"));
+        assert(ShouldTriggerSpaAutoTranslate("https://example.com/en/home", "https://other.com/ja/home"));
+        assert(!ShouldTriggerSpaAutoTranslate("https://youtube.com/watch?v=1&t=10", "https://youtube.com/watch?v=1&t=20"));
+        assert(!ShouldTriggerSpaAutoTranslate("https://github.com/a/b#readme", "https://github.com/a/b#install"));
+        assert(!ShouldTriggerSpaAutoTranslate("https://github.com/a/b", ""));
+    }
+
+    // 313. v3.6.9: ShouldReplaceTabWithCrashPage only replaces whole tab on main renderer exit
+    {
+        assert(ShouldReplaceTabWithCrashPage(true));
+        assert(!ShouldReplaceTabWithCrashPage(false));
+    }
+
+    // 314. v3.6.9: Settings Performance & Tools flyout expose Boost Mode toggle cleanly
+    {
+        UiPageSnapshot s;
+        s.boost_mode = true;
+        const std::string st = BuildInternalPageHtml("browsebai://settings", s);
+        assert(st.find("toggle_boost_mode") != std::string::npos);
+        assert(st.find("Boost Mode (HighQoS") != std::string::npos);
+
+        const std::string fly = BuildToolbarFlyoutHtml("shield", s);
+        assert(fly.find("toggle_boost_mode") != std::string::npos);
+        assert(fly.find("Boost Mode (HighQoS)") != std::string::npos);
+    }
+
+    // 315. v3.6.9: SerializeSnapshotJson includes v3.6.9 and boost_mode boolean
+    {
+        UiPageSnapshot s;
+        s.boost_mode = true;
+        const std::string j = SerializeSnapshotJson(s);
+        assert(j.find("\"app_version\":\"3.6.9\"") != std::string::npos);
+        assert(j.find("\"boost_mode\":true") != std::string::npos);
+    }
+
+    // 316. v3.6.9: ShouldPrewarmPooledController default 4-arg call stays backward compatible
+    {
+        assert(ShouldPrewarmPooledController(true, false, false, true));
+        assert(!ShouldPrewarmPooledController(true, false, false, false));
     }
 }

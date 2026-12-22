@@ -10,6 +10,10 @@
 #include <vector>
 
 #ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
 #include <objbase.h>
 #endif
 
@@ -65,6 +69,17 @@ public:
 private:
     void RunLoop() {
 #ifdef _WIN32
+        // Keep background workers off foreground performance cores so UI & rendering stay responsive
+        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+#ifdef THREAD_POWER_THROTTLING_EXECUTION_SPEED
+        {
+            THREAD_POWER_THROTTLING_STATE tpts{};
+            tpts.Version = THREAD_POWER_THROTTLING_CURRENT_VERSION;
+            tpts.ControlMask = THREAD_POWER_THROTTLING_EXECUTION_SPEED;
+            tpts.StateMask = THREAD_POWER_THROTTLING_EXECUTION_SPEED;
+            SetThreadInformation(GetCurrentThread(), ThreadPowerThrottling, &tpts, sizeof(tpts));
+        }
+#endif
         bool com_ok = false;
         if (m_initCom) {
             const HRESULT hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);

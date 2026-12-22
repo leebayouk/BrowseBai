@@ -356,6 +356,7 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
       << "<section class='card'><h2>Performance &amp; RAM Guard</h2>"
       << "<div class='ram-strip' id='ram-cards'></div>"
       << "<div class='row set-row'><div><div class='row-title'>Live Memory &amp; Tab State</div><div class='row-desc' id='ram-live-desc'>Calculating live RAM usage...</div></div><div class='actions'><button class='btn' onclick=\"send('nav','browsebai://tasks')\">Task Manager</button><button class='btn danger' onclick=\"send('discard_all_bg')\">Discard All Background</button></div></div>"
+      << "<div class='row set-row'><div><div class='row-title'>Boost Mode (HighQoS &amp; Fast Prewarm)</div><div class='row-desc'>Locks BrowseBai &amp; active WebView2 processes to HighQoS, keeps a warm tab pool, and speeds up tab hover-wake</div></div><label class='switch'><input id='chk-boost' type='checkbox' onchange=\"send('toggle_boost_mode',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
       << "<div class='row set-row'><div><div class='row-title'>Memory Mode</div><div class='row-desc'>Balanced keeps a fast pool; Ultra-Light closes idle controllers immediately</div></div><div id='mem-mode-pills' class='pills'></div></div>"
       << "<div class='row set-row'><div><div class='row-title'>Auto-Suspend Idle Background Tabs</div><div class='row-desc'>Stage 1: pauses scripts via TrySuspend while preserving scroll state</div></div><div id='ram-pills' class='pills'></div></div>"
       << "<div class='row set-row'><div><div class='row-title'>Hard Discard Sleeping Tabs</div><div class='row-desc'>Stage 2: closes long-sleeping background WebViews to reclaim 100% renderer RAM</div></div><div id='discard-pills' class='pills'></div></div>"
@@ -480,6 +481,7 @@ function render(){
   const ssEl=document.getElementById('chk-seen-stories'); if(ssEl) ssEl.checked=!!STATE.seen_block_stories;
   const smEl=document.getElementById('chk-seen-msgs'); if(smEl) smEl.checked=!!STATE.seen_block_messages;
   const styEl=document.getElementById('chk-seen-typing'); if(styEl) styEl.checked=!!STATE.seen_block_typing;
+  const bstEl=document.getElementById('chk-boost'); if(bstEl) bstEl.checked=!!STATE.boost_mode;
   const cseEl=document.getElementById('inp-custom-se'); if(cseEl && document.activeElement!==cseEl) cseEl.value=STATE.custom_search_url||'';
   const nsEl=document.getElementById('never-sleep-list');
   if(nsEl){const ns=STATE.never_sleep_sites||[];nsEl.innerHTML=ns.length?ns.map(d=>`<div class='row'><div class='row-main'><div class='row-title'>${esc(d)}</div><div class='row-desc'>Never suspended or RAM-trimmed</div></div><button class='btn danger' onclick="send('remove_never_sleep','${escJsAttr(d)}')">Remove</button></div>`).join(''):`<div class='empty'>No protected sites yet.</div>`;}
@@ -815,6 +817,7 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
     j.append(",\"seen_block_messages\":"); append_bool(snap.seen_block_messages);
     j.append(",\"seen_block_typing\":"); append_bool(snap.seen_block_typing);
     j.append(",\"auto_translate_english\":"); append_bool(snap.auto_translate_english);
+    j.append(",\"boost_mode\":"); append_bool(snap.boost_mode);
     j.append(",\"open_tabs\":"); append_u64(snap.open_tabs);
     j.append(",\"suspended_tabs\":"); append_u64(snap.suspended_tabs);
     j.append(",\"discarded_tabs\":"); append_u64(snap.discarded_tabs);
@@ -1165,6 +1168,7 @@ function render(){
       +`<div class='row'><div class='row-main'><div class='row-t'>Translate to English</div></div><div class='row-acts'><button class='btn' title='Translate or restore current page' onclick="send('translate_active_tab')">Translate</button><button class='btn ${STATE.auto_translate_english?'pri':''}' title='Auto-translate non-English sites to English' onclick="send('toggle_auto_translate','${STATE.auto_translate_english?'0':'1'}')">Auto: ${STATE.auto_translate_english?'On':'Off'}</button></div></div>`
       +`<div class='row'><div class='row-main'><div class='row-t'>Native Dark Mode</div></div><button class='btn ${STATE.active_site_dark_mode?'pri':''}' onclick="send('toggle_site_dark')">${STATE.active_site_dark_mode?'On':'Off'}</button></div>`
       +`<div class='row'><div class='row-main'><div class='row-t'>Copy &amp; Paste Unlock</div></div><button class='btn ${STATE.active_site_copy_unlock?'pri':''}' onclick="send('toggle_site_copy_unlock')">${STATE.active_site_copy_unlock?'Unlocked':'Off'}</button></div>`
+      +`<div class='row'><div class='row-main'><div class='row-t'>Boost Mode (HighQoS)</div></div><button class='btn ${STATE.boost_mode?'pri':''}' onclick="send('toggle_boost_mode','${STATE.boost_mode?'0':'1'}')">${STATE.boost_mode?'Boosted':'Off'}</button></div>`
       +`<div class='row'><div class='row-main'><div class='row-t'>Keep Awake (RAM Guard)</div></div><button class='btn ${STATE.active_site_protected?'pri':''}' onclick="send('toggle_site_never_sleep')">${STATE.active_site_protected?'Protected':'Auto'}</button></div>`
       +`</div><div class='ft'><button class='ft-link' onclick="send('clear_site_data')">Clear Site Data &amp; Reload</button>`
       +`<button class='ft-link' onclick="send('open_internal','browsebai://settings')">Settings &rarr;</button></div>`;
