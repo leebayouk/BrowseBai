@@ -2,6 +2,14 @@
 
 All notable changes to BrowseBai are documented here.
 
+## v3.6.8
+- Fixed **Page Translation on GitHub & Mixed-Language Websites** (e.g. repositories with non-English READMEs):
+  - Switched WinHTTP translation requests (`FetchGoogleTranslateToEnglish()`) from `GET` to `POST` (`application/x-www-form-urlencoded`, `BuildGoogleTranslatePostBody()`) with a shared WinHTTP session, eliminating HTTP 414 URI Too Long failures on CJK/Cyrillic text and speeding up multi-batch translations.
+  - Replaced invisible `⁣` batch separators with numbered `[[0]]`, `[[1]]` markers and a tolerant ID-keyed parser so batches are never silently discarded if Google Translate normalizes whitespace.
+  - Prioritized primary content containers (`article.markdown-body`, `.markdown-body`, `article`, `main`, `[role="main"]`) before navigation/sidebar chrome, raised the node/batch caps (`1600` nodes / `48` batches), skipped hidden elements, and filtered out pure-English UI boilerplate on mixed-language pages.
+  - Fixed `pageNeedsTranslation()` so `<html lang="en">` and English navbars on GitHub no longer prevent non-English READMEs from auto-translating, and wired Auto-Translate into SPA `SourceChanged` navigations (GitHub Turbo).
+- Expanded pure-logic C++20 unit tests to 301 suites.
+
 ## v3.6.7
 - Added **Auto-Translate Website Pages to English** inside the **Tools** flyout (`src/core_logic.hpp`, `src/core_shield.cpp`, `src/config.hpp/.cpp`, `src/tab_manager.hpp`, `src/tab_manager_downloads.cpp`, `src/tab_manager_events.cpp`, `src/browser_window.hpp/.cpp`, `src/window_async.cpp`, `src/window_actions.cpp`, `src/internal_pages.hpp/.cpp`):
   - Added a **Translate to English** row in the Tools flyout with both a one-click **Translate** button (translates or restores the current page) and a persistent **Auto: On / Off** toggle (`auto_translate_en` in `config.ini`).

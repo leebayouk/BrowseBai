@@ -315,7 +315,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.6.7\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.6.8\"") != std::string::npos);
     }
 
     // 245. v3.5.8: NormalizeShellLaunchTarget preserves web/internal URLs and converts local Windows paths to file:/// URIs
@@ -459,7 +459,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.6.7\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.6.8\"") != std::string::npos);
     }
 
     // 259. v3.6.0: NormalizeMemoryMode routes ultralight preset consistently for renderer cap
@@ -547,7 +547,7 @@ void RunV351OptimizationSuites() {
         s.seen_block_messages = true;
         s.seen_block_typing = false;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.6.7\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.6.8\"") != std::string::npos);
         assert(j.find("\"seen_block_stories\":true") != std::string::npos);
         assert(j.find("\"seen_block_messages\":true") != std::string::npos);
         assert(j.find("\"seen_block_typing\":false") != std::string::npos);
@@ -617,7 +617,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.6.7\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.6.8\"") != std::string::npos);
     }
 
     // 275. v3.6.3: NormalizeStartBgPreset & GetStartBgPreset support Winter Snow preset cleanly
@@ -691,7 +691,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.6.7\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.6.8\"") != std::string::npos);
     }
 
     // 281. v3.6.4: IsMetaMessageSendPayload detects Messenger Lightspeed label 46/29/30, otid, and IG/FB send endpoints
@@ -807,7 +807,7 @@ void RunV351OptimizationSuites() {
         s.show_start_clock = false;
         s.show_start_quick_links = false;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.6.7\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.6.8\"") != std::string::npos);
         assert(j.find("\"snow_intensity\":\"heavy\"") != std::string::npos);
         assert(j.find("\"start_card_style\":\"outline\"") != std::string::npos);
         assert(j.find("\"chrome_corner_style\":\"pill\"") != std::string::npos);
@@ -887,7 +887,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.6.7\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.6.8\"") != std::string::npos);
     }
 
     // 297. v3.6.6: Tools flyout renders 4-button Quick Strip (Find, Split, PiP, Print) and Copy Clean Link
@@ -934,7 +934,7 @@ void RunV351OptimizationSuites() {
         s.active_zoom_pct = 125;
         s.active_auto_refresh_sec = 30;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.6.7\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.6.8\"") != std::string::npos);
         assert(j.find("\"split_view_active\":true") != std::string::npos);
         assert(j.find("\"active_zoom_pct\":125") != std::string::npos);
         assert(j.find("\"active_auto_refresh_sec\":30") != std::string::npos);
@@ -996,7 +996,24 @@ void RunV351OptimizationSuites() {
         UiPageSnapshot s;
         s.auto_translate_english = true;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.6.7\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.6.8\"") != std::string::npos);
         assert(j.find("\"auto_translate_english\":true") != std::string::npos);
+    }
+
+    // 307. v3.6.8: BuildGoogleTranslatePostBody encodes CJK/Cyrillic/markers cleanly for POST (no GET 414 limit)
+    {
+        const std::string body = BuildGoogleTranslatePostBody("[[0]] 银宫互动地图\n[[1]] Карта");
+        assert(body.starts_with("q=%5B%5B0%5D%5D%20"));
+        assert(body.find("%0A%5B%5B1%5D%5D%20") != std::string::npos);
+        assert(BuildGoogleTranslateGtxPath("hi") == "/translate_a/single?client=gtx&sl=auto&tl=en&dt=t&ie=UTF-8&oe=UTF-8&q=hi");
+    }
+
+    // 308. v3.6.8: ParseGoogleTranslateGtxJson preserves [[0]]/[[1]] numbered segment markers cleanly
+    {
+        const std::string resp = "[[[\"[[0]] Silver Palace Interactive Map\\n\",\"[[0]] 银宫互动地图\\n\",null,null,1],[\"[[1]] Interactive map guide\",\"[[1]] 互动地图指南\",null,null,1]],null,\"zh-CN\"]";
+        std::string lang;
+        const std::string tr = ParseGoogleTranslateGtxJson(resp, &lang);
+        assert(tr == "[[0]] Silver Palace Interactive Map\n[[1]] Interactive map guide");
+        assert(lang == "zh-cn");
     }
 }

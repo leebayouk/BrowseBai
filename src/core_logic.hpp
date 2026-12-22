@@ -444,6 +444,7 @@ struct TranslateChunkRequest {
 
 TranslateChunkRequest ParseTranslateChunkMessage(std::string_view msg, std::string_view expected_nonce);
 std::string BuildGoogleTranslateGtxPath(std::string_view utf8_text);
+std::string BuildGoogleTranslatePostBody(std::string_view utf8_text);
 std::string ParseGoogleTranslateGtxJson(std::string_view json, std::string* detected_lang_out = nullptr);
 std::string JsonQuoteString(std::string_view utf8);
 

@@ -597,10 +597,10 @@ TranslateChunkRequest ParseTranslateChunkMessage(std::string_view msg, std::stri
     return out;
 }
 
-std::string BuildGoogleTranslateGtxPath(std::string_view utf8_text) {
+std::string BuildGoogleTranslatePostBody(std::string_view utf8_text) {
     static constexpr char kHex[] = "0123456789ABCDEF";
-    std::string out = "/translate_a/single?client=gtx&sl=auto&tl=en&dt=t&ie=UTF-8&oe=UTF-8&q=";
-    out.reserve(out.size() + utf8_text.size() * 2);
+    std::string out = "q=";
+    out.reserve(2 + utf8_text.size() * 2);
     for (unsigned char c : utf8_text) {
         if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
             c == '-' || c == '_' || c == '.' || c == '~') {
@@ -612,6 +612,11 @@ std::string BuildGoogleTranslateGtxPath(std::string_view utf8_text) {
         }
     }
     return out;
+}
+
+std::string BuildGoogleTranslateGtxPath(std::string_view utf8_text) {
+    return "/translate_a/single?client=gtx&sl=auto&tl=en&dt=t&ie=UTF-8&oe=UTF-8&" +
+           BuildGoogleTranslatePostBody(utf8_text);
 }
 
 std::string ParseGoogleTranslateGtxJson(std::string_view json, std::string* detected_lang_out) {

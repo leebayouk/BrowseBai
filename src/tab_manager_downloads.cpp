@@ -899,24 +899,34 @@ bool FetchGoogleTranslateToEnglish(const std::string& utf8_text, std::string& ou
     out_translated.clear();
     out_lang.clear();
     if (utf8_text.empty()) return false;
-    const std::wstring path = Utf8ToWide(BuildGoogleTranslateGtxPath(utf8_text));
-    HINTERNET hSess = WinHttpOpen(
-        L"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36",
-        WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
-    if (!hSess) {
-        hSess = WinHttpOpen(L"BrowseBai/3.6", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
-    }
-    if (!hSess) return false;
-    WinHttpSetTimeouts(hSess, 5000, 5000, 8000, 12000);
-    HINTERNET hConn = WinHttpConnect(hSess, L"translate.googleapis.com", INTERNET_DEFAULT_HTTPS_PORT, 0);
-    if (!hConn) { WinHttpCloseHandle(hSess); return false; }
-    HINTERNET hReq = WinHttpOpenRequest(hConn, L"GET", path.c_str(), nullptr,
-                                        WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
-    if (!hReq) { WinHttpCloseHandle(hConn); WinHttpCloseHandle(hSess); return false; }
 
+    static HINTERNET s_trSess = []() -> HINTERNET {
+        HINTERNET h = WinHttpOpen(
+            L"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36",
+            WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+        if (!h) {
+            h = WinHttpOpen(L"BrowseBai/3.6", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+        }
+        if (h) WinHttpSetTimeouts(h, 5000, 5000, 8000, 15000);
+        return h;
+    }();
+    if (!s_trSess) return false;
+
+    const std::string post_body = BuildGoogleTranslatePostBody(utf8_text);
+    HINTERNET hConn = WinHttpConnect(s_trSess, L"translate.googleapis.com", INTERNET_DEFAULT_HTTPS_PORT, 0);
+    if (!hConn) return false;
+    static constexpr const wchar_t* kPostPath = L"/translate_a/single?client=gtx&sl=auto&tl=en&dt=t&ie=UTF-8&oe=UTF-8";
+    HINTERNET hReq = WinHttpOpenRequest(hConn, L"POST", kPostPath, nullptr,
+                                        WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
+    if (!hReq) { WinHttpCloseHandle(hConn); return false; }
+
+    static constexpr const wchar_t* kHeaders =
+        L"Content-Type: application/x-www-form-urlencoded; charset=UTF-8\r\nAccept: application/json\r\n";
     bool ok = false;
-    if (WinHttpSendRequest(hReq, L"Accept: application/json\r\n", static_cast<DWORD>(-1L),
-                           WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
+    if (WinHttpSendRequest(hReq, kHeaders, static_cast<DWORD>(-1L),
+                           const_cast<char*>(post_body.data()),
+                           static_cast<DWORD>(post_body.size()),
+                           static_cast<DWORD>(post_body.size()), 0) &&
         WinHttpReceiveResponse(hReq, nullptr)) {
         DWORD status = 0;
         DWORD sz = sizeof(status);
@@ -943,7 +953,6 @@ bool FetchGoogleTranslateToEnglish(const std::string& utf8_text, std::string& ou
     }
     WinHttpCloseHandle(hReq);
     WinHttpCloseHandle(hConn);
-    WinHttpCloseHandle(hSess);
     return ok;
 }
 

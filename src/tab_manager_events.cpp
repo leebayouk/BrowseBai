@@ -1070,43 +1070,83 @@ void TabManager::WireNavigationEvents(BrowserTab& tab, int tab_id) {
   window.__bbTrAuto = )JS" + std::wstring(m_config.auto_translate_english ? L"true" : L"false") + LR"JS(;
   if (!window.__bbTrInstalled) {
     window.__bbTrInstalled = true;
-    const SEP = '\n\u2063\n';
     const SKIP = new Set(['SCRIPT','STYLE','NOSCRIPT','CODE','PRE','TEXTAREA','INPUT','SELECT','OPTION','SVG','MATH','CANVAS','IFRAME']);
     const origMap = new WeakMap();
     const translatedNodes = [];
     const pending = new Map();
     let nextId = 1, active = false, translated = false;
-    const isLikelyEnglish = () => {
+    const hasNonLatin = (s) => /[\u0400-\u052F\u0590-\u06FF\u0900-\u097F\u0E00-\u0E7F\u1100-\u11FF\u3040-\u30FF\u3130-\u318F\u3400-\u4DBF\u4E00-\u9FFF\uAC00-\uD7AF]/.test(s);
+    const hasAccentOrExtLatin = (s) => /[\u00C0-\u024F\u1E00-\u1EFF]/.test(s);
+    const isLikelyEnglishNode = (s) => {
+      if (hasNonLatin(s) || hasAccentOrExtLatin(s)) return false;
+      const w = s.trim();
+      if (w.length <= 2) return true;
+      return /^[A-Za-z0-9\s.,:;!?'"()\[\]{}\-_\/\\@#$%^&*+=<>|~`]+$/.test(w);
+    };
+    const getContentSample = () => {
+      const mainEl = document.querySelector('article.markdown-body, .markdown-body, article, main, [role="main"]');
+      const mainTxt = mainEl ? (mainEl.innerText || '').slice(0, 3000) : '';
+      const bodyTxt = document.body ? (document.body.innerText || '').slice(0, 2000) : '';
+      return mainTxt.length >= 40 ? mainTxt : (mainTxt + ' ' + bodyTxt);
+    };
+    const pageNeedsTranslation = () => {
+      const sample = getContentSample();
+      if (sample.trim().length < 12) return false;
+      if (hasNonLatin(sample)) return true;
       const lang = (document.documentElement.lang || '').toLowerCase();
-      if (lang && !lang.startsWith('en')) return false;
-      const txt = (document.body ? document.body.innerText : '').slice(0, 1200);
-      if (txt.length < 30) return true;
-      let ascii = 0, letters = 0;
-      for (let i = 0; i < txt.length; ++i) {
-        const c = txt.charCodeAt(i);
-        if ((c >= 65 && c <= 90) || (c >= 97 && c <= 122)) { ++ascii; ++letters; }
-        else if (c >= 192) { ++letters; }
+      if (lang && !lang.startsWith('en')) return true;
+      let nonAscii = 0, letters = 0;
+      for (let i = 0; i < sample.length; ++i) {
+        const c = sample.charCodeAt(i);
+        if ((c >= 65 && c <= 90) || (c >= 97 && c <= 122)) { ++letters; }
+        else if (c >= 192) { ++nonAscii; ++letters; }
       }
-      if (letters > 20 && (ascii / letters) < 0.85) return false;
-      if (lang.startsWith('en')) return true;
-      return /\b(the|and|for|with|that|this|from|have|your|about|more)\b/i.test(txt);
+      if (letters > 20 && (nonAscii / letters) >= 0.06) return true;
+      if (!lang.startsWith('en') && !/\b(the|and|for|with|that|this|from|have|your|about|more)\b/i.test(sample)) return true;
+      return false;
+    };
+    const isVisibleEl = (el) => {
+      if (!el || el === document.body) return true;
+      if (el.hidden || el.getAttribute('aria-hidden') === 'true') return false;
+      if (el.offsetParent === null) {
+        try { const st = getComputedStyle(el); if (st.display === 'none' || st.visibility === 'hidden') return false; } catch {}
+      }
+      return true;
+    };
+    const collectFromRoot = (root, out, seenSet, maxNodes) => {
+      if (!root) return;
+      const tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+      let n;
+      while ((n = tw.nextNode()) && out.length < maxNodes) {
+        if (seenSet.has(n)) continue;
+        const v = n.nodeValue;
+        if (!v) continue;
+        const tr = v.trim();
+        if (tr.length < 2 || /^[\d\s.,:%$€£¥+\-\/()\[\]#@!?•·]+$/.test(tr)) continue;
+        let p = n.parentElement, skip = false;
+        while (p && p !== document.body) {
+          if (SKIP.has(p.tagName) || p.isContentEditable || p.getAttribute('translate') === 'no' ||
+              (p.classList && p.classList.contains('notranslate')) || !isVisibleEl(p)) {
+            skip = true; break;
+          }
+          p = p.parentElement;
+        }
+        if (!skip) { seenSet.add(n); out.push(n); }
+      }
     };
     const collectNodes = () => {
       if (!document.body) return [];
       const out = [];
-      const tw = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null);
-      let n;
-      while ((n = tw.nextNode()) && out.length < 480) {
-        const v = n.nodeValue;
-        if (!v) continue;
-        const tr = v.trim();
-        if (tr.length < 2 || /^[\d\s.,:%$€£¥+\-\/()\[\]#@!?]+$/.test(tr)) continue;
-        let p = n.parentElement, skip = false;
-        while (p && p !== document.body) {
-          if (SKIP.has(p.tagName) || p.isContentEditable || p.getAttribute('translate') === 'no' || (p.classList && p.classList.contains('notranslate'))) { skip = true; break; }
-          p = p.parentElement;
-        }
-        if (!skip) out.push(n);
+      const seenSet = new Set();
+      // Prioritize primary content (e.g. GitHub README / article / main) before navbar/sidebar chrome
+      const roots = document.querySelectorAll('article.markdown-body, .markdown-body, article, main, [role="main"]');
+      for (let i = 0; i < roots.length; ++i) collectFromRoot(roots[i], out, seenSet, 1600);
+      collectFromRoot(document.body, out, seenSet, 1600);
+      // On mixed-language pages (like GitHub with English UI + non-Latin README), translate non-Latin nodes first
+      const hasMixedNonLatin = out.some(n => hasNonLatin(n.nodeValue || ''));
+      if (hasMixedNonLatin) {
+        const nonLatinOnly = out.filter(n => !isLikelyEnglishNode(n.nodeValue || ''));
+        if (nonLatinOnly.length > 0) return nonLatinOnly;
       }
       return out;
     };
@@ -1115,19 +1155,40 @@ void TabManager::WireNavigationEvents(BrowserTab& tab, int tab_id) {
       pending.delete(rid);
       if (pending.size === 0) active = false;
       if (!ok || !nodes || !text) return;
-      let parts = text.split(SEP);
-      if (parts.length !== nodes.length) parts = text.split(/\n\s*\u2063\s*\n/);
-      if (parts.length !== nodes.length && nodes.length === 1) parts = [text];
-      if (parts.length !== nodes.length) return;
-      for (let i = 0; i < nodes.length; ++i) {
-        const node = nodes[i], rep = parts[i];
-        if (!node || !node.parentNode || !rep) continue;
+      const applyAt = (idx, rep) => {
+        if (idx < 0 || idx >= nodes.length || !rep) return;
+        const node = nodes[idx];
+        const clean = rep.trim();
+        if (!node || !node.parentNode || !clean) return;
         if (!origMap.has(node)) { origMap.set(node, node.nodeValue); translatedNodes.push(node); }
         const orig = node.nodeValue || '';
         const lead = orig.match(/^\s*/)[0], trail = orig.match(/\s*$/)[0];
-        node.nodeValue = lead + rep.trim() + trail;
+        node.nodeValue = lead + clean + trail;
+        translated = true;
+      };
+      if (nodes.length === 1) {
+        applyAt(0, text.replace(/^\s*\[\s*\[\s*0\s*\]\s*\]\s*/, ''));
+        return;
       }
-      translated = true;
+      // Tolerant ID-keyed extraction for [[0]], [[1]], ... markers (survives spaces/line-merges from Google Translate)
+      const re = /\[\s*\[\s*(\d+)\s*\]\s*\]/g;
+      const hits = [];
+      let m;
+      while ((m = re.exec(text)) !== null) {
+        hits.push({id: parseInt(m[1], 10), start: m.index, end: re.lastIndex});
+      }
+      if (hits.length > 0) {
+        for (let i = 0; i < hits.length; ++i) {
+          const sliceEnd = (i + 1 < hits.length) ? hits[i + 1].start : text.length;
+          applyAt(hits[i].id, text.slice(hits[i].end, sliceEnd));
+        }
+        return;
+      }
+      // Fallback: newline split if markers were stripped
+      const lines = text.split('\n').filter(x => x.trim().length > 0);
+      if (lines.length === nodes.length) {
+        for (let i = 0; i < nodes.length; ++i) applyAt(i, lines[i]);
+      }
     };
     window.__bbTrRestore = () => {
       pending.clear(); active = false;
@@ -1140,26 +1201,36 @@ void TabManager::WireNavigationEvents(BrowserTab& tab, int tab_id) {
     };
     window.__bbTrRun = (manual) => {
       if (active || !(window.chrome && window.chrome.webview)) return;
-      if (!manual && (!window.__bbTrAuto || isLikelyEnglish())) return;
+      if (!manual && (!window.__bbTrAuto || !pageNeedsTranslation())) return;
       const nodes = collectNodes();
       if (!nodes.length) return;
       active = true;
-      let batch = [], batchLen = 0, sent = 0;
-      const flush = () => {
-        if (!batch.length || sent >= 16) return;
-        const rid = nextId++;
-        const payload = batch.map(n => n.nodeValue.trim()).join(SEP);
-        pending.set(rid, batch.slice());
-        window.chrome.webview.postMessage('__bb_tr:' + NONCE + '|' + rid + '|' + payload);
-        batch = []; batchLen = 0; ++sent;
+      const batches = [];
+      let cur = [], curLen = 0;
+      const pushCur = () => {
+        if (!cur.length || batches.length >= 48) return;
+        batches.push(cur);
+        cur = []; curLen = 0;
       };
       for (let i = 0; i < nodes.length; ++i) {
         const t = nodes[i].nodeValue.trim();
-        if (batchLen + t.length + 3 > 1100 && batch.length) flush();
-        if (t.length <= 1100) { batch.push(nodes[i]); batchLen += t.length + 3; }
+        if (curLen + t.length + 10 > 950 && cur.length) pushCur();
+        if (t.length <= 950) { cur.push(nodes[i]); curLen += t.length + 10; }
       }
-      flush();
-      if (pending.size === 0) active = false;
+      pushCur();
+      if (!batches.length) { active = false; return; }
+      batches.forEach((b, bIdx) => {
+        const rid = nextId++;
+        const payload = (b.length === 1)
+          ? b[0].nodeValue.trim()
+          : b.map((n, idx) => '[[' + idx + ']] ' + n.nodeValue.trim()).join('\n');
+        pending.set(rid, b);
+        setTimeout(() => {
+          if (pending.has(rid) && window.chrome && window.chrome.webview) {
+            window.chrome.webview.postMessage('__bb_tr:' + NONCE + '|' + rid + '|' + payload);
+          }
+        }, bIdx * 45);
+      });
     };
     window.__bbTrToggle = () => {
       if (translated) { window.__bbTrRestore(); } else { window.__bbTrRun(true); }
@@ -1343,6 +1414,9 @@ void TabManager::WireNavigationEvents(BrowserTab& tab, int tab_id) {
                                     SyncAdShieldForTab(*t);
                                     ApplySiteDarkMode(*t);
                                     ApplySiteCopyUnlock(*t);
+                                }
+                                if (m_config.auto_translate_english && sender) {
+                                    sender->ExecuteScript(L"(() => { window.__bbTrAuto = true; setTimeout(() => { if (window.__bbTrRun) window.__bbTrRun(false); }, 650); })();", nullptr);
                                 }
                                 BOOL cb = FALSE, cf = FALSE;
                                 sender->get_CanGoBack(&cb);
