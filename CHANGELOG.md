@@ -2,6 +2,19 @@
 
 All notable changes to BrowseBai are documented here.
 
+## v3.7.0
+- Bug Fixes & UI Polish:
+  - Fixed stale toolbar tooltip on the **Tools** icon (`src/window_input.cpp`) so it displays `Tools & Social Seen Blocker` instead of `Shield: Active/Paused`, and renamed the Settings sidebar category from `Privacy & Shield` to `Privacy` (`src/internal_pages.cpp`).
+  - Fixed SPA page translation state getting stuck after navigating on single-page apps like GitHub (`src/tab_manager_events.cpp`): added `window.__bbTrReset()` on SPA path/host changes and a 15-second safety timeout guard on `active` batches.
+  - Fixed custom port handling in Start Page URL-bar preconnect (`src/core_logic.hpp`, `src/core_shield.cpp`, `src/tab_manager_downloads.cpp`): added `ParseOriginHostPort()` so local/custom ports like `http://localhost:8080` preconnect to port `8080` instead of `80`.
+  - Fixed Tools flyout vertical clipping (`src/tab_manager_flyouts.cpp`, `src/internal_pages.cpp`) by raising flyout `max_h` to `536dp` and `.list` `max-height` to `348px`.
+  - Paused Start Page ambient animations whenever BrowseBai loses window focus (`WM_ACTIVATE` / `m_isWindowActive`, `ShouldAnimateStartBgEffect()`) so zero GPU work runs behind games or other apps.
+- Performance & Cleanup:
+  - Added **Off** option to **Ambient Effect Intensity** (`Off` / `Gentle` / `Normal` / `Rich`) so Start Page effects can be disabled completely (`0` particles, timer stopped).
+  - Applied HighQoS (`ApplyBackgroundEcoQoS(false)`) whenever new WebView2 tab controllers attach while **Boost Mode** is enabled (`src/tab_manager_events.cpp`).
+  - Cleaned up dead UI code (`m_lastBlockedBadge`, `blk_pos`, `ChromeRenderState::blocked_count`, and orphaned `revoke_perm` action handler).
+- Expanded pure-logic C++20 unit tests to 315 suites (all 309 existing suites preserved intact).
+
 ## v3.6.9
 - Fixed **Tabs Unexpectedly Refreshing on Switch & Stability Bugs**:
   - Removed immediate `COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW` demotion on every tab switch in `TabManager::ActivateTab()` (`src/tab_manager.cpp`) so recent background tabs stay intact instead of being purged/reloaded by Chromium under memory pressure.

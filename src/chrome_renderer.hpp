@@ -148,7 +148,6 @@ struct ChromeRenderState {
     UrlSecurityKind url_security = UrlSecurityKind::Internal;
     bool shield_enabled = true;
     bool active_site_has_permissions = false;
-    int blocked_count = 0;
     bool has_split_view = false;
     int split_divider_x = 0;
     bool show_native_start = false;

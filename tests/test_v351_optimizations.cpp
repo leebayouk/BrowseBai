@@ -315,7 +315,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.6.9\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.7.0\"") != std::string::npos);
     }
 
     // 245. v3.5.8: NormalizeShellLaunchTarget preserves web/internal URLs and converts local Windows paths to file:/// URIs
@@ -459,7 +459,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.6.9\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.7.0\"") != std::string::npos);
     }
 
     // 259. v3.6.0: NormalizeMemoryMode routes ultralight preset consistently for renderer cap
@@ -547,7 +547,7 @@ void RunV351OptimizationSuites() {
         s.seen_block_messages = true;
         s.seen_block_typing = false;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.6.9\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.7.0\"") != std::string::npos);
         assert(j.find("\"seen_block_stories\":true") != std::string::npos);
         assert(j.find("\"seen_block_messages\":true") != std::string::npos);
         assert(j.find("\"seen_block_typing\":false") != std::string::npos);
@@ -617,7 +617,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.6.9\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.7.0\"") != std::string::npos);
     }
 
     // 275. v3.6.3: NormalizeStartBgPreset & GetStartBgPreset support Winter Snow preset cleanly
@@ -691,7 +691,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.6.9\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.7.0\"") != std::string::npos);
     }
 
     // 281. v3.6.4: IsMetaMessageSendPayload detects Messenger Lightspeed label 46/29/30, otid, and IG/FB send endpoints
@@ -807,7 +807,7 @@ void RunV351OptimizationSuites() {
         s.show_start_clock = false;
         s.show_start_quick_links = false;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.6.9\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.7.0\"") != std::string::npos);
         assert(j.find("\"snow_intensity\":\"heavy\"") != std::string::npos);
         assert(j.find("\"start_card_style\":\"outline\"") != std::string::npos);
         assert(j.find("\"chrome_corner_style\":\"pill\"") != std::string::npos);
@@ -887,7 +887,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.6.9\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.7.0\"") != std::string::npos);
     }
 
     // 297. v3.6.6: Tools flyout renders 4-button Quick Strip (Find, Split, PiP, Print) and Copy Clean Link
@@ -934,7 +934,7 @@ void RunV351OptimizationSuites() {
         s.active_zoom_pct = 125;
         s.active_auto_refresh_sec = 30;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.6.9\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.7.0\"") != std::string::npos);
         assert(j.find("\"split_view_active\":true") != std::string::npos);
         assert(j.find("\"active_zoom_pct\":125") != std::string::npos);
         assert(j.find("\"active_auto_refresh_sec\":30") != std::string::npos);
@@ -996,7 +996,7 @@ void RunV351OptimizationSuites() {
         UiPageSnapshot s;
         s.auto_translate_english = true;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.6.9\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.7.0\"") != std::string::npos);
         assert(j.find("\"auto_translate_english\":true") != std::string::npos);
     }
 
@@ -1079,7 +1079,7 @@ void RunV351OptimizationSuites() {
         UiPageSnapshot s;
         s.boost_mode = true;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.6.9\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.7.0\"") != std::string::npos);
         assert(j.find("\"boost_mode\":true") != std::string::npos);
     }
 
@@ -1087,5 +1087,62 @@ void RunV351OptimizationSuites() {
     {
         assert(ShouldPrewarmPooledController(true, false, false, true));
         assert(!ShouldPrewarmPooledController(true, false, false, false));
+    }
+
+    // 317. v3.7.0: ParseOriginHostPort extracts host, custom port, IPv6, and default 80/443 cleanly
+    {
+        const auto p1 = ParseOriginHostPort("https://github.com");
+        assert(p1.host == "github.com" && p1.port == 443 && p1.is_https);
+        const auto p2 = ParseOriginHostPort("http://localhost:8080/api");
+        assert(p2.host == "localhost" && p2.port == 8080 && !p2.is_https);
+        const auto p3 = ParseOriginHostPort("https://[::1]:8443");
+        assert(p3.host == "::1" && p3.port == 8443 && p3.is_https);
+        assert(ParseOriginHostPort("http://localhost:99999").host.empty());
+        assert(ParseOriginHostPort("http://localhost:0").host.empty());
+        assert(ParseOriginHostPort("browsebai://settings").host.empty());
+    }
+
+    // 318. v3.7.0: NormalizeSnowIntensity & ResolveSnowParticleCount support Off (0 particles) cleanly
+    {
+        assert(NormalizeSnowIntensity("off") == "off");
+        assert(NormalizeSnowIntensity(" OFF ") == "off");
+        assert(ResolveSnowParticleCount("off") == 0);
+        assert(ResolveSnowParticleCount("gentle") == 28);
+        assert(ResolveSnowParticleCount("normal") == 52);
+        assert(ResolveSnowParticleCount("heavy") == 84);
+    }
+
+    // 319. v3.7.0: ShouldAnimateStartBgEffect pauses when unfocused or when Ambient Effect is Off
+    {
+        assert(ShouldAnimateStartBgEffect(true, false, false, true, true));
+        assert(!ShouldAnimateStartBgEffect(true, false, false, false, true));
+        assert(!ShouldAnimateStartBgEffect(true, false, false, true, false));
+        assert(!ShouldAnimateStartBgEffect(true, true, false, true, true));
+        assert(!ShouldAnimateStartBgEffect(false, false, false, true, true));
+    }
+
+    // 320. v3.7.0: Settings exposes Off option for Ambient Effect Intensity and clean Privacy sidebar label
+    {
+        UiPageSnapshot s;
+        s.snow_intensity = "off";
+        const std::string html = BuildInternalPageHtml("browsebai://settings", s);
+        assert(html.find("['off','Off']") != std::string::npos);
+        assert(html.find("<span>Privacy</span>") != std::string::npos);
+        assert(html.find("Privacy &amp; Shield") == std::string::npos);
+        assert(SerializeSnapshotJson(s).find("\"snow_intensity\":\"off\"") != std::string::npos);
+    }
+
+    // 321. v3.7.0: Tools flyout raises .list max-height so all rows fit cleanly without clipping
+    {
+        UiPageSnapshot s;
+        const std::string fly = BuildToolbarFlyoutHtml("shield", s);
+        assert(fly.find("max-height:348px") != std::string::npos);
+    }
+
+    // 322. v3.7.0: SerializeSnapshotJson reflects v3.7.0 cleanly
+    {
+        UiPageSnapshot s;
+        const std::string j = SerializeSnapshotJson(s);
+        assert(j.find("\"app_version\":\"3.7.0\"") != std::string::npos);
     }
 }

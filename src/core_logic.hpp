@@ -267,7 +267,8 @@ bool IsStartBgSnowEnabled(std::string_view preset_id) noexcept;
 bool ShouldAnimateStartSnow(bool is_winter_preset, bool show_native_start,
                             bool is_minimized, bool is_fullscreen) noexcept;
 StartBgEffectKind ResolveStartBgEffect(std::string_view preset_id) noexcept;
-bool ShouldAnimateStartBgEffect(bool show_native_start, bool is_minimized, bool is_fullscreen) noexcept;
+bool ShouldAnimateStartBgEffect(bool show_native_start, bool is_minimized, bool is_fullscreen,
+                                bool is_window_active = true, bool effect_enabled = true) noexcept;
 std::string NormalizeSnowIntensity(std::string_view raw_id);
 size_t ResolveSnowParticleCount(std::string_view intensity) noexcept;
 std::string NormalizeStartCardStyle(std::string_view raw_id);
@@ -410,6 +411,12 @@ bool ShouldTrimRuntimeHistory(size_t current_size, size_t max_entries = kMaxRunt
 bool ShouldPrewarmPooledController(bool env_ready, bool has_pooled, bool is_ultralight, bool on_native_start, bool boost_mode = false) noexcept;
 uint32_t ComputeHoverWakeDelayMs(bool boost_mode) noexcept;
 std::string ExtractPreconnectOrigin(std::string_view url);
+struct OriginHostPort {
+    std::string host;
+    uint16_t port = 0;
+    bool is_https = false;
+};
+OriginHostPort ParseOriginHostPort(std::string_view origin);
 bool ShouldTriggerSpaAutoTranslate(std::string_view prev_url, std::string_view next_url) noexcept;
 bool ShouldReplaceTabWithCrashPage(bool is_main_render_exited) noexcept;
 bool ShouldPushSnapshotToTab(bool is_internal_page, bool is_active_or_split) noexcept;

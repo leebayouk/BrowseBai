@@ -603,7 +603,6 @@ ChromeLayoutResult ChromeRenderer::ComputeLayout(const ChromeRenderState& state,
     in.has_download_bar = false;
     in.show_zoom_pill = state.show_zoom_pill;
     in.shield_enabled = state.shield_enabled;
-    in.blocked_count = state.blocked_count;
     in.pinned_ext_count = state.pinned_extensions ? state.pinned_extensions->size() : 0;
     in.edit_text_height_px = edit_h_px;
     return ComputeChromeLayout(in);

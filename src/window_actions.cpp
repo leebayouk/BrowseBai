@@ -780,6 +780,7 @@ void BrowserWindow::HandleInternalUiAction(const std::string& action, const std:
         m_config.snow_intensity = NormalizeSnowIntensity(value);
         m_sounds.Play(UiSoundKind::Click);
         ScheduleConfigSave();
+        UpdateStartSnowTimer();
         InvalidateAllChrome();
         m_tabs->PushSnapshotToInternalTabs();
         return;
@@ -847,12 +848,6 @@ void BrowserWindow::HandleInternalUiAction(const std::string& action, const std:
     }
     if (action == "toggle_autoupdate") {
         m_config.auto_install_updates = (value == "1");
-        ScheduleConfigSave();
-        m_tabs->PushSnapshotToInternalTabs();
-        return;
-    }
-    if (action == "revoke_perm") {
-        m_config.site_permissions.erase(value);
         ScheduleConfigSave();
         m_tabs->PushSnapshotToInternalTabs();
         return;

@@ -260,6 +260,9 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
             if (!skip_initial_navigate) {
                 NavigateTabToCurrentUrl(tab);
             }
+            if (m_config.boost_mode) {
+                ApplyBackgroundEcoQoS(false);
+            }
 
     if (!m_profileNotified) {
         m_profileNotified = true;
@@ -1073,7 +1076,7 @@ void TabManager::WireNavigationEvents(BrowserTab& tab, int tab_id) {
     const origMap = new WeakMap();
     const translatedNodes = [];
     const pending = new Map();
-    let nextId = 1, active = false, translated = false;
+    let nextId = 1, active = false, translated = false, runTimer = 0;
     const hasNonLatin = (s) => /[\u0400-\u052F\u0590-\u06FF\u0900-\u097F\u0E00-\u0E7F\u1100-\u11FF\u3040-\u30FF\u3130-\u318F\u3400-\u4DBF\u4E00-\u9FFF\uAC00-\uD7AF]/.test(s);
     const hasAccentOrExtLatin = (s) => /[\u00C0-\u024F\u1E00-\u1EFF]/.test(s);
     const isLikelyEnglishNode = (s) => {
@@ -1152,7 +1155,7 @@ void TabManager::WireNavigationEvents(BrowserTab& tab, int tab_id) {
     window.__bbTrApply = (rid, ok, text) => {
       const nodes = pending.get(rid);
       pending.delete(rid);
-      if (pending.size === 0) active = false;
+      if (pending.size === 0) { active = false; if (runTimer) { clearTimeout(runTimer); runTimer = 0; } }
       if (!ok || !nodes || !text) return;
       const applyAt = (idx, rep) => {
         if (idx < 0 || idx >= nodes.length || !rep) return;
@@ -1189,8 +1192,13 @@ void TabManager::WireNavigationEvents(BrowserTab& tab, int tab_id) {
         for (let i = 0; i < nodes.length; ++i) applyAt(i, lines[i]);
       }
     };
+    window.__bbTrReset = () => {
+      pending.clear(); active = false; translated = false; translatedNodes.length = 0;
+      if (runTimer) { clearTimeout(runTimer); runTimer = 0; }
+    };
     window.__bbTrRestore = () => {
       pending.clear(); active = false;
+      if (runTimer) { clearTimeout(runTimer); runTimer = 0; }
       for (let i = 0; i < translatedNodes.length; ++i) {
         const n = translatedNodes[i];
         if (n && origMap.has(n)) n.nodeValue = origMap.get(n);
@@ -1218,6 +1226,8 @@ void TabManager::WireNavigationEvents(BrowserTab& tab, int tab_id) {
       }
       pushCur();
       if (!batches.length) { active = false; return; }
+      if (runTimer) clearTimeout(runTimer);
+      runTimer = setTimeout(() => { pending.clear(); active = false; runTimer = 0; }, 15000);
       batches.forEach((b, bIdx) => {
         const rid = nextId++;
         const payload = (b.length === 1)
@@ -1416,8 +1426,12 @@ void TabManager::WireNavigationEvents(BrowserTab& tab, int tab_id) {
                                     ApplySiteDarkMode(*t);
                                     ApplySiteCopyUnlock(*t);
                                 }
-                                if (m_config.auto_translate_english && sender && ShouldTriggerSpaAutoTranslate(prev_u8, next_u8)) {
-                                    sender->ExecuteScript(L"(() => { window.__bbTrAuto = true; setTimeout(() => { if (window.__bbTrRun) window.__bbTrRun(false); }, 650); })();", nullptr);
+                                if (sender && ShouldTriggerSpaAutoTranslate(prev_u8, next_u8)) {
+                                    if (m_config.auto_translate_english) {
+                                        sender->ExecuteScript(L"(() => { if (window.__bbTrReset) window.__bbTrReset(); window.__bbTrAuto = true; setTimeout(() => { if (window.__bbTrRun) window.__bbTrRun(false); }, 650); })();", nullptr);
+                                    } else {
+                                        sender->ExecuteScript(L"(() => { if (window.__bbTrReset) window.__bbTrReset(); })();", nullptr);
+                                    }
                                 }
                                 BOOL cb = FALSE, cf = FALSE;
                                 sender->get_CanGoBack(&cb);

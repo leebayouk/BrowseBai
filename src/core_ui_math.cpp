@@ -320,11 +320,12 @@ StartBgPreset GetStartBgPreset(std::string_view id) {
 
 std::string NormalizeSnowIntensity(std::string_view raw_id) {
     const std::string id = ToLowerAscii(Trim(raw_id));
-    if (id == "gentle" || id == "heavy") return id;
+    if (id == "off" || id == "gentle" || id == "heavy") return id;
     return "normal";
 }
 
 size_t ResolveSnowParticleCount(std::string_view intensity) noexcept {
+    if (intensity == "off") return 0;
     if (intensity == "gentle") return 28;
     if (intensity == "heavy") return 84;
     return kStartSnowParticleCount;
@@ -404,8 +405,9 @@ StartBgEffectKind ResolveStartBgEffect(std::string_view preset_id) noexcept {
     return StartBgEffectKind::Snow;
 }
 
-bool ShouldAnimateStartBgEffect(bool show_native_start, bool is_minimized, bool is_fullscreen) noexcept {
-    return show_native_start && !is_minimized && !is_fullscreen;
+bool ShouldAnimateStartBgEffect(bool show_native_start, bool is_minimized, bool is_fullscreen,
+                                bool is_window_active, bool effect_enabled) noexcept {
+    return show_native_start && !is_minimized && !is_fullscreen && is_window_active && effect_enabled;
 }
 
 

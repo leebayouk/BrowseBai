@@ -982,19 +982,21 @@ void TabManager::PreconnectOrigin(const std::string& origin) {
         tab->webview->ExecuteScript(Utf8ToWide(js).c_str(), nullptr);
         return;
     }
-    const std::string host = ExtractHost(origin);
-    if (host.empty()) return;
-    const bool is_https = origin.starts_with("https://");
-    GlobalBgWorker().Enqueue([host, is_https]() {
-        static HINTERNET s_preSess = WinHttpOpen(
-            L"BrowseBai/3.6", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    const OriginHostPort hp = ParseOriginHostPort(origin);
+    if (hp.host.empty() || hp.port == 0) return;
+    GlobalBgWorker().Enqueue([hp]() {
+        static HINTERNET s_preSess = []() -> HINTERNET {
+            HINTERNET h = WinHttpOpen(
+                L"BrowseBai/3.7", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+            if (h) WinHttpSetTimeouts(h, 1500, 1500, 1500, 1500);
+            return h;
+        }();
         if (!s_preSess) return;
-        WinHttpSetTimeouts(s_preSess, 1500, 1500, 1500, 1500);
-        HINTERNET hc = WinHttpConnect(s_preSess, Utf8ToWide(host).c_str(),
-                                      is_https ? INTERNET_DEFAULT_HTTPS_PORT : INTERNET_DEFAULT_HTTP_PORT, 0);
+        HINTERNET hc = WinHttpConnect(s_preSess, Utf8ToWide(hp.host).c_str(),
+                                      static_cast<INTERNET_PORT>(hp.port), 0);
         if (!hc) return;
         HINTERNET hr = WinHttpOpenRequest(hc, L"HEAD", L"/", nullptr, WINHTTP_NO_REFERER,
-                                          WINHTTP_DEFAULT_ACCEPT_TYPES, is_https ? WINHTTP_FLAG_SECURE : 0);
+                                          WINHTTP_DEFAULT_ACCEPT_TYPES, hp.is_https ? WINHTTP_FLAG_SECURE : 0);
         if (hr) {
             if (WinHttpSendRequest(hr, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0)) {
                 WinHttpReceiveResponse(hr, nullptr);

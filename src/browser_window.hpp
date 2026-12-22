@@ -384,6 +384,7 @@ private:
     bool m_trackingMouse = false;
     bool m_isFullscreen = false;
     bool m_isMinimized = false;
+    bool m_isWindowActive = true;
     bool m_clearingBeforeExit = false;
     bool m_updateBannerDismissed = false;
     bool m_skipAutoUpdate = false;
@@ -414,7 +415,6 @@ private:
     bool m_urlSelectAllOnMouseUp = false;
     bool m_isDraggingTab = false;
     bool m_isDraggingSplit = false;
-    bool m_lastBlockedBadge = false;
     int m_dragTabIndex = -1;
     float m_dragStartX = 0.0f;
     float m_dragStartY = 0.0f;

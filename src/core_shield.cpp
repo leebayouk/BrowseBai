@@ -237,6 +237,64 @@ std::string ExtractPreconnectOrigin(std::string_view url) {
     return origin;
 }
 
+OriginHostPort ParseOriginHostPort(std::string_view origin) {
+    OriginHostPort out;
+    const std::string s = Trim(origin);
+    const std::string low = ToLowerAscii(s);
+    size_t pos = 0;
+    if (low.starts_with("https://")) {
+        out.is_https = true;
+        out.port = 443;
+        pos = 8;
+    } else if (low.starts_with("http://")) {
+        out.is_https = false;
+        out.port = 80;
+        pos = 7;
+    } else {
+        return out;
+    }
+    size_t end = pos;
+    while (end < low.size() && low[end] != '/' && low[end] != '?' && low[end] != '#') ++end;
+    if (end <= pos) return out;
+    const std::string_view auth(low.data() + pos, end - pos);
+    std::string_view host_sv;
+    std::string_view port_sv;
+    if (auth.front() == '[') {
+        const size_t rb = auth.find(']');
+        if (rb == std::string_view::npos || rb <= 1) return out;
+        host_sv = auth.substr(1, rb - 1);
+        if (rb + 1 < auth.size()) {
+            if (auth[rb + 1] != ':') return out;
+            port_sv = auth.substr(rb + 2);
+        }
+    } else {
+        const size_t colon = auth.rfind(':');
+        if (colon != std::string_view::npos) {
+            host_sv = auth.substr(0, colon);
+            port_sv = auth.substr(colon + 1);
+        } else {
+            host_sv = auth;
+        }
+    }
+    if (host_sv.empty()) return out;
+    for (char c : host_sv) {
+        const unsigned char uc = static_cast<unsigned char>(c);
+        if (uc <= 0x20u || uc == 0x7Fu || uc == '@') return out;
+    }
+    if (!port_sv.empty()) {
+        if (port_sv.size() > 5) return out;
+        uint32_t p = 0;
+        for (char c : port_sv) {
+            if (c < '0' || c > '9') return out;
+            p = p * 10u + static_cast<uint32_t>(c - '0');
+        }
+        if (p == 0u || p > 65535u) return out;
+        out.port = static_cast<uint16_t>(p);
+    }
+    out.host.assign(host_sv.data(), host_sv.size());
+    return out;
+}
+
 bool ShouldTriggerSpaAutoTranslate(std::string_view prev_url, std::string_view next_url) noexcept {
     auto strip_qh = [](std::string_view u) noexcept {
         const size_t q = u.find_first_of("?#");

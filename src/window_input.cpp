@@ -239,6 +239,12 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
             return HTCLIENT;
         }
 
+        case WM_ACTIVATE: {
+            m_isWindowActive = (LOWORD(wp) != WA_INACTIVE);
+            UpdateStartSnowTimer();
+            break;
+        }
+
         case WM_SIZE:
             HideAutocomplete();
             if (wp == SIZE_MINIMIZED) {
@@ -641,8 +647,8 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                     std::wstring tip = m_pinnedBadges[static_cast<size_t>(hit.index)].name + L" (Click to open, Right-click for options)";
                     UpdateTooltipText(tip.c_str());
                     } else if (hit.kind == HitKind::ShieldToggle && m_tabs) {
-                        const std::wstring stip = Utf8ToWide(FormatShieldPillLabel((m_config.seen_block_stories || m_config.seen_block_messages || m_config.seen_block_typing), 0, false));
-                        UpdateTooltipText(stip.c_str());
+                        const bool seen_on = (m_config.seen_block_stories || m_config.seen_block_messages || m_config.seen_block_typing);
+                        UpdateTooltipText(seen_on ? L"Tools & Social Seen Blocker (Active)" : L"Tools & Social Seen Blocker");
                     } else if (hit.kind == HitKind::Downloads && m_tabs && m_tabs->LatestDownload()) {
                         const auto* dl = m_tabs->LatestDownload();
                         if (dl->status == DownloadStatus::InProgress || dl->status == DownloadStatus::Paused) {
@@ -1069,7 +1075,8 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                 }
             } else if (wp == kStartSnowTimerId) {
                 const bool on_start = (m_tabs && m_tabs->IsActiveTabNativeStart() && !m_tabs->HasSplitView());
-                if (!ShouldAnimateStartBgEffect(on_start, m_isMinimized, m_isFullscreen)) {
+                const bool effect_on = (ResolveSnowParticleCount(m_config.snow_intensity) > 0);
+                if (!ShouldAnimateStartBgEffect(on_start, m_isMinimized, m_isFullscreen, m_isWindowActive, effect_on)) {
                     KillTimer(m_hwnd, kStartSnowTimerId);
                     m_snowTimerActive = false;
                 } else {

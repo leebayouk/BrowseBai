@@ -303,7 +303,7 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
       << "<button class='snav active' data-cat='general' onclick=\"selectCat('general')\"><span>General</span><span class='snav-dot'></span></button>"
       << "<button class='snav' data-cat='appearance' onclick=\"selectCat('appearance')\"><span>Appearance</span><span class='snav-dot'></span></button>"
       << "<button class='snav' data-cat='performance' onclick=\"selectCat('performance')\"><span>Performance</span><span class='snav-dot'></span></button>"
-      << "<button class='snav' data-cat='privacy' onclick=\"selectCat('privacy')\"><span>Privacy &amp; Shield</span><span class='snav-dot'></span></button>"
+      << "<button class='snav' data-cat='privacy' onclick=\"selectCat('privacy')\"><span>Privacy</span><span class='snav-dot'></span></button>"
       << "<button class='snav' data-cat='downloads' onclick=\"selectCat('downloads')\"><span>Downloads</span><span class='snav-dot'></span></button>"
       << "<button class='snav' data-cat='system' onclick=\"selectCat('system')\"><span>System &amp; Updates</span><span class='snav-dot'></span></button>"
       << "</aside>"
@@ -404,7 +404,7 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
 const ENGINES=[['google','Google'],['duckduckgo','DuckDuckGo'],['brave','Brave Search'],['bing','Bing'],['startpage','Startpage'],['custom','Custom']];
 const MEM_MODES=[['balanced','Balanced'],['ultralight','Ultra-Light']];
 const START_BGS=[['winter','Winter Snow'],['aurora','Aurora'],['sakura','Sakura'],['forest','Pine'],['slate','Slate'],['indigo','Indigo'],['emerald','Emerald'],['crimson','Crimson'],['obsidian','OLED']];
-const SNOW_INTS=[['gentle','Gentle'],['normal','Normal'],['heavy','Rich']];
+const SNOW_INTS=[['off','Off'],['gentle','Gentle'],['normal','Normal'],['heavy','Rich']];
 const CARD_STYLES=[['glass','Glass'],['solid','Solid'],['outline','Outline']];
 const CORNER_STYLES=[['sharp','Sharp'],['rounded','Rounded'],['pill','Pill']];
 const HEADER_STYLES=[['logo','Logo'],['greeting','Greeting'],['hidden','Hidden']];
@@ -1025,7 +1025,7 @@ body{background:var(--bg);color:var(--tx);width:100%;overflow-x:hidden;user-sele
 .qwrap{padding:6px 8px 0}
 .qbox{width:100%;background:#0f1623;color:var(--tx);border:1px solid var(--bd);border-radius:6px;padding:4px 8px;font-size:11.5px;outline:none}
 .qbox:focus{border-color:var(--ac)}
-.list{flex:1;overflow-y:auto;padding:6px 8px;display:flex;flex-direction:column;gap:4px;max-height:282px}
+.list{flex:1;overflow-y:auto;padding:6px 8px;display:flex;flex-direction:column;gap:4px;max-height:348px}
 .list::-webkit-scrollbar{width:4px}.list::-webkit-scrollbar-thumb{background:#2c3a52;border-radius:99px}
 .hero{margin:6px 8px 0;background:var(--card);border:1px solid var(--bd);border-radius:7px;padding:7px 9px;display:flex;align-items:center;justify-content:space-between;gap:8px}
 .hero-info{min-width:0;flex:1}.hero-t{font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

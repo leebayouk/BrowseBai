@@ -198,6 +198,10 @@ ID2D1Bitmap* ChromeRenderer::GetOrLoadStartWallpaper(std::wstring_view path) {
 void ChromeRenderer::StepStartSnow(float dt_sec, float elapsed_sec, std::string_view preset_id, std::string_view intensity) {
     m_startEffectElapsedSec = elapsed_sec;
     const size_t target_n = ResolveSnowParticleCount(intensity);
+    if (target_n == 0) {
+        m_startSnowParticles.clear();
+        return;
+    }
     if (m_startSnowParticles.size() != target_n) {
         InitSnowParticles(m_startSnowParticles, target_n);
     }
@@ -270,10 +274,12 @@ void ChromeRenderer::DrawStartPage(const ChromeRenderState& state, int left_w, i
         m_rt->FillRectangle(D2D1::RectF(0.0f, 0.0f, swf, shf), m_brStartGlow.Get());
     }
 
-    // Per-Preset Ambient Start Page UI Effects (Start Page ONLY, zero overhead on web tabs)
-    if (m_brDynamic) {
+    // Per-Preset Ambient Start Page UI Effects (Start Page ONLY, skipped cleanly when Intensity is Off)
+    const size_t target_n = ResolveSnowParticleCount(state.snow_intensity);
+    if (target_n == 0) {
+        if (!m_startSnowParticles.empty()) m_startSnowParticles.clear();
+    } else if (m_brDynamic) {
         const StartBgEffectKind eff = ResolveStartBgEffect(state.start_bg_preset);
-        const size_t target_n = ResolveSnowParticleCount(state.snow_intensity);
         if (m_startSnowParticles.size() != target_n) {
             InitSnowParticles(m_startSnowParticles, target_n);
         }

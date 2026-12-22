@@ -122,19 +122,17 @@ bool BrowserWindow::Create(HINSTANCE hInst, const std::wstring& startup_url, boo
             const bool perm_now = (m_tabs->ActivePermissionPrompt() != nullptr);
             const bool aud_now = m_tabs->HasAnyAudibleTab();
             const size_t tab_n = m_tabs->Tabs().size();
-            const bool blk_pos = false;
             const bool zoom_now = ShowZoomPill();
             const bool split_now = m_tabs->HasSplitView();
             const bool native_start_now = m_tabs->IsActiveTabNativeStart();
             if (perm_now != m_lastPermBannerVisible ||
                 aud_now != m_lastAudibleVisible || tab_n != m_lastTabCount ||
-                blk_pos != m_lastBlockedBadge || zoom_now != m_lastShowZoomPill ||
+                zoom_now != m_lastShowZoomPill ||
                 split_now != m_lastSplitViewVisible ||
                 native_start_now != m_lastNativeStartVisible) {
                 m_lastPermBannerVisible = perm_now;
                 m_lastAudibleVisible = aud_now;
                 m_lastTabCount = tab_n;
-                m_lastBlockedBadge = blk_pos;
                 m_lastShowZoomPill = zoom_now;
                 m_lastSplitViewVisible = split_now;
                 m_lastNativeStartVisible = native_start_now;
@@ -552,7 +550,6 @@ ChromeRenderState BrowserWindow::BuildRenderState() const {
         }
         st.active_site_has_permissions = m_cachedSiteHasPerms;
     }
-    st.blocked_count = 0;
     st.has_split_view = (m_tabs && m_tabs->HasSplitView());
     st.split_divider_x = m_tabs ? m_tabs->SplitDividerX() : 0;
     st.show_native_start = (m_tabs && m_tabs->IsActiveTabNativeStart() && !st.has_split_view);
@@ -844,7 +841,8 @@ void BrowserWindow::UpdateLoadingTimer() {
 void BrowserWindow::UpdateStartSnowTimer() {
     if (!m_hwnd) return;
     const bool on_start = (m_tabs && m_tabs->IsActiveTabNativeStart() && !m_tabs->HasSplitView());
-    const bool want = ShouldAnimateStartBgEffect(on_start, m_isMinimized, m_isFullscreen);
+    const bool effect_on = (ResolveSnowParticleCount(m_config.snow_intensity) > 0);
+    const bool want = ShouldAnimateStartBgEffect(on_start, m_isMinimized, m_isFullscreen, m_isWindowActive, effect_on);
     if (want && !m_snowTimerActive) {
         m_lastSnowAnimSec = QueryNowSec();
         const UINT ms = static_cast<UINT>(ComputeAnimTimerIntervalMs(m_monitorHz, false));
@@ -853,6 +851,9 @@ void BrowserWindow::UpdateStartSnowTimer() {
     } else if (!want && m_snowTimerActive) {
         KillTimer(m_hwnd, kStartSnowTimerId);
         m_snowTimerActive = false;
+    }
+    if (!effect_on) {
+        m_renderer.ResetStartSnow();
     }
 }
 
