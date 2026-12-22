@@ -133,7 +133,7 @@ void TabManager::ResizeExtPopupToContent() {
                     const int min_w = static_cast<int>(std::lround((is_flyout ? 296.0f : 330.0f) * sc));
                     const int max_w = static_cast<int>(std::lround((is_flyout ? 316.0f : 460.0f) * sc));
                     const int min_h = static_cast<int>(std::lround((is_flyout ? 96.0f : 240.0f) * sc));
-                    const int max_h = static_cast<int>(std::lround((is_flyout ? 436.0f : 580.0f) * sc));
+                    const int max_h = static_cast<int>(std::lround((is_flyout ? 468.0f : 580.0f) * sc));
                     int pw = std::clamp(static_cast<int>(std::lround(std::stoi(s.substr(0, x)) * sc)) + 2, min_w, max_w);
                     int ph = std::clamp(static_cast<int>(std::lround(std::stoi(s.substr(x + 1)) * sc)) + 2, min_h, max_h);
                     POINT anchor{m_extPopupAnchorX, m_extPopupAnchorY};
@@ -351,7 +351,7 @@ void TabManager::OpenToolbarFlyout(HINSTANCE hInst, int anchor_right_x, int anch
                                          act == "open_ext_popup" || act == "import_bookmarks" ||
                                          act == "jump_tab" || act == "reopen_tab" || act == "pick_download_dir" ||
                                          act == "open_find_bar" || act == "toggle_split_view" ||
-                                         act == "trigger_pip" || act == "print_page" || act == "copy_clean_link");
+                                         act == "trigger_pip" || act == "print_page" || act == "copy_clean_link" || act == "translate_active_tab");
                                     if (should_close) {
                                         CloseExtensionPopup();
                                     }
@@ -549,7 +549,7 @@ void TabManager::OpenExtensionPopup(HINSTANCE hInst, int anchor_right_x, int anc
                                          act == "open_ext_popup" || act == "import_bookmarks" ||
                                          act == "jump_tab" || act == "reopen_tab" ||
                                          act == "open_find_bar" || act == "toggle_split_view" ||
-                                         act == "trigger_pip" || act == "print_page" || act == "copy_clean_link");
+                                         act == "trigger_pip" || act == "print_page" || act == "copy_clean_link" || act == "translate_active_tab");
                                     if (should_close) {
                                         CloseExtensionPopup();
                                     }

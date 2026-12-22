@@ -77,6 +77,14 @@ constexpr UINT WM_APP_BM_ICONS_READY = WM_APP + 21;
 constexpr UINT WM_APP_WALLPAPER_READY = WM_APP + 22;
 constexpr UINT WM_APP_SOUNDS_READY = WM_APP + 23;
 constexpr UINT WM_APP_EXT_FOLDERS_SYNC = WM_APP + 24;
+constexpr UINT WM_APP_TRANSLATE_RESULT = WM_APP + 25;
+
+struct TranslateResultPayload {
+    int tab_id = 0;
+    int req_id = 0;
+    std::string translated;
+    bool ok = false;
+};
 
 struct DecodedTabFaviconPayload {
     int tab_id = 0;

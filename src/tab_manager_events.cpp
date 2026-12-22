@@ -19,6 +19,8 @@ using Microsoft::WRL::ComPtr;
 
 namespace browsebai {
 
+bool FetchGoogleTranslateToEnglish(const std::string& utf8_text, std::string& out_translated, std::string& out_lang);
+
 namespace {
 
 void CopyTextToClipboard(HWND owner, const std::wstring& text) {
@@ -609,6 +611,26 @@ void TabManager::WireTabLifecycleEvents(BrowserTab& tab, int tab_id) {
                             return S_OK;
                         }
 
+                        // Authenticated Auto-Translate to English chunk request from top-frame page script
+                        if (!t->is_internal_page && msg.starts_with("__bb_tr:")) {
+                            const auto treq = ParseTranslateChunkMessage(msg, m_previewNonce);
+                            if (treq.valid && m_onTranslateReady) {
+                                auto cb = m_onTranslateReady;
+                                const int rid = treq.req_id;
+                                std::string src_text = treq.text;
+                                GlobalBgWorker().Enqueue([alive, tab_id, rid, src_text = std::move(src_text), cb = std::move(cb)]() {
+                                    if (!alive->load(std::memory_order_acquire)) return;
+                                    std::string translated;
+                                    std::string lang;
+                                    const bool ok = FetchGoogleTranslateToEnglish(src_text, translated, lang);
+                                    if (alive->load(std::memory_order_acquire)) {
+                                        cb(tab_id, rid, std::move(translated), ok);
+                                    }
+                                });
+                            }
+                            return S_OK;
+                        }
+
                         // Authenticated "+ Add to BrowseBai" button from Edge Add-ons / Chrome Web Store detail pages
                         if (!t->is_internal_page) {
                             const auto sreq = ParseStoreInstallMessage(msg, m_previewNonce);
@@ -1045,6 +1067,104 @@ void TabManager::WireNavigationEvents(BrowserTab& tab, int tab_id) {
       };
     }
   }
+  window.__bbTrAuto = )JS" + std::wstring(m_config.auto_translate_english ? L"true" : L"false") + LR"JS(;
+  if (!window.__bbTrInstalled) {
+    window.__bbTrInstalled = true;
+    const SEP = '\n\u2063\n';
+    const SKIP = new Set(['SCRIPT','STYLE','NOSCRIPT','CODE','PRE','TEXTAREA','INPUT','SELECT','OPTION','SVG','MATH','CANVAS','IFRAME']);
+    const origMap = new WeakMap();
+    const translatedNodes = [];
+    const pending = new Map();
+    let nextId = 1, active = false, translated = false;
+    const isLikelyEnglish = () => {
+      const lang = (document.documentElement.lang || '').toLowerCase();
+      if (lang && !lang.startsWith('en')) return false;
+      const txt = (document.body ? document.body.innerText : '').slice(0, 1200);
+      if (txt.length < 30) return true;
+      let ascii = 0, letters = 0;
+      for (let i = 0; i < txt.length; ++i) {
+        const c = txt.charCodeAt(i);
+        if ((c >= 65 && c <= 90) || (c >= 97 && c <= 122)) { ++ascii; ++letters; }
+        else if (c >= 192) { ++letters; }
+      }
+      if (letters > 20 && (ascii / letters) < 0.85) return false;
+      if (lang.startsWith('en')) return true;
+      return /\b(the|and|for|with|that|this|from|have|your|about|more)\b/i.test(txt);
+    };
+    const collectNodes = () => {
+      if (!document.body) return [];
+      const out = [];
+      const tw = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null);
+      let n;
+      while ((n = tw.nextNode()) && out.length < 480) {
+        const v = n.nodeValue;
+        if (!v) continue;
+        const tr = v.trim();
+        if (tr.length < 2 || /^[\d\s.,:%$€£¥+\-\/()\[\]#@!?]+$/.test(tr)) continue;
+        let p = n.parentElement, skip = false;
+        while (p && p !== document.body) {
+          if (SKIP.has(p.tagName) || p.isContentEditable || p.getAttribute('translate') === 'no' || (p.classList && p.classList.contains('notranslate'))) { skip = true; break; }
+          p = p.parentElement;
+        }
+        if (!skip) out.push(n);
+      }
+      return out;
+    };
+    window.__bbTrApply = (rid, ok, text) => {
+      const nodes = pending.get(rid);
+      pending.delete(rid);
+      if (pending.size === 0) active = false;
+      if (!ok || !nodes || !text) return;
+      let parts = text.split(SEP);
+      if (parts.length !== nodes.length) parts = text.split(/\n\s*\u2063\s*\n/);
+      if (parts.length !== nodes.length && nodes.length === 1) parts = [text];
+      if (parts.length !== nodes.length) return;
+      for (let i = 0; i < nodes.length; ++i) {
+        const node = nodes[i], rep = parts[i];
+        if (!node || !node.parentNode || !rep) continue;
+        if (!origMap.has(node)) { origMap.set(node, node.nodeValue); translatedNodes.push(node); }
+        const orig = node.nodeValue || '';
+        const lead = orig.match(/^\s*/)[0], trail = orig.match(/\s*$/)[0];
+        node.nodeValue = lead + rep.trim() + trail;
+      }
+      translated = true;
+    };
+    window.__bbTrRestore = () => {
+      pending.clear(); active = false;
+      for (let i = 0; i < translatedNodes.length; ++i) {
+        const n = translatedNodes[i];
+        if (n && origMap.has(n)) n.nodeValue = origMap.get(n);
+      }
+      translatedNodes.length = 0;
+      translated = false;
+    };
+    window.__bbTrRun = (manual) => {
+      if (active || !(window.chrome && window.chrome.webview)) return;
+      if (!manual && (!window.__bbTrAuto || isLikelyEnglish())) return;
+      const nodes = collectNodes();
+      if (!nodes.length) return;
+      active = true;
+      let batch = [], batchLen = 0, sent = 0;
+      const flush = () => {
+        if (!batch.length || sent >= 16) return;
+        const rid = nextId++;
+        const payload = batch.map(n => n.nodeValue.trim()).join(SEP);
+        pending.set(rid, batch.slice());
+        window.chrome.webview.postMessage('__bb_tr:' + NONCE + '|' + rid + '|' + payload);
+        batch = []; batchLen = 0; ++sent;
+      };
+      for (let i = 0; i < nodes.length; ++i) {
+        const t = nodes[i].nodeValue.trim();
+        if (batchLen + t.length + 3 > 1100 && batch.length) flush();
+        if (t.length <= 1100) { batch.push(nodes[i]); batchLen += t.length + 3; }
+      }
+      flush();
+      if (pending.size === 0) active = false;
+    };
+    window.__bbTrToggle = () => {
+      if (translated) { window.__bbTrRestore(); } else { window.__bbTrRun(true); }
+    };
+  }
 })();)JS";
                 tab.webview->AddScriptToExecuteOnDocumentCreated(
                     helper_script.c_str(),
@@ -1169,6 +1289,9 @@ void TabManager::WireNavigationEvents(BrowserTab& tab, int tab_id) {
                         if (!t->is_internal_page) {
                             ApplySiteDarkMode(*t);
                             ApplySiteCopyUnlock(*t);
+                            if (m_config.auto_translate_english && t->webview) {
+                                t->webview->ExecuteScript(L"(() => { window.__bbTrAuto = true; setTimeout(() => { if (window.__bbTrRun) window.__bbTrRun(false); }, 450); })();", nullptr);
+                            }
                             if (IsMetaSocialHost(t->cached_page_host) && t->webview) {
                                 SyncAdShieldForTab(*t);
                                 const std::wstring seen_sync =

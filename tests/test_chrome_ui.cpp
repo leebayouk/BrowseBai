@@ -57,9 +57,9 @@ void RunChromeUiSuites() {
     // 104. v2.5.0: Version string bumped to 2.5.0 in UiPageSnapshot & Settings page
     {
         UiPageSnapshot s250;
-        assert(s250.app_version == "3.6.6");
+        assert(s250.app_version == "3.6.7");
         const std::string j250 = SerializeSnapshotJson(s250);
-        assert(j250.find("\"app_version\":\"3.6.6\"") != std::string::npos);
+        assert(j250.find("\"app_version\":\"3.6.7\"") != std::string::npos);
     }
 
     // 106. v2.5.0: All 6 toolbar flyouts still emit clean escJsAttr & render()

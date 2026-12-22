@@ -436,4 +436,15 @@ bool IsMetaMessageSendPayload(std::string_view payload) noexcept;
 bool ShouldDropMetaSeenPayload(std::string_view url, std::string_view payload, bool is_ws,
                                bool block_stories, bool block_messages, bool block_typing) noexcept;
 
+struct TranslateChunkRequest {
+    bool valid = false;
+    int req_id = 0;
+    std::string text;
+};
+
+TranslateChunkRequest ParseTranslateChunkMessage(std::string_view msg, std::string_view expected_nonce);
+std::string BuildGoogleTranslateGtxPath(std::string_view utf8_text);
+std::string ParseGoogleTranslateGtxJson(std::string_view json, std::string* detected_lang_out = nullptr);
+std::string JsonQuoteString(std::string_view utf8);
+
 } // namespace browsebai

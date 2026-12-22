@@ -368,7 +368,7 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
       // 4. PRIVACY
       << "<div class='set-pane' data-pane='privacy'>"
       << "<section class='card'><h2>Privacy</h2>"
-      << "<div class='row set-row'><div><div class='row-title'>Clear Cache &amp; Cookies on Exit</div><div class='row-desc'>Clears only disk cache and cookies on close (keeps history, saved passwords, downloads, and site storage intact)</div></div><label class='switch'><input id='chk-clear-exit' type='checkbox' onchange=\"send('toggle_clear_exit',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
+      << "<div class='row set-row'><div><div class='row-title'>Clear Cache on Exit</div><div class='row-desc'>Clears only disk cache automatically on close (keeps cookies, logins, history, saved passwords, downloads, and site storage intact)</div></div><label class='switch'><input id='chk-clear-exit' type='checkbox' onchange=\"send('toggle_clear_exit',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
       << "</section>"
       << "<section class='card'><h2>Social Seen Blocker (Instagram, Facebook &amp; Messenger)</h2>"
       << "<div class='row set-row'><div><div class='row-title'>Hide Story Seen</div><div class='row-desc'>Blocks story view receipts on Instagram and Facebook stories</div></div><label class='switch'><input id='chk-seen-stories' type='checkbox' onchange=\"send('toggle_seen_stories',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
@@ -814,6 +814,7 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
     j.append(",\"seen_block_stories\":"); append_bool(snap.seen_block_stories);
     j.append(",\"seen_block_messages\":"); append_bool(snap.seen_block_messages);
     j.append(",\"seen_block_typing\":"); append_bool(snap.seen_block_typing);
+    j.append(",\"auto_translate_english\":"); append_bool(snap.auto_translate_english);
     j.append(",\"open_tabs\":"); append_u64(snap.open_tabs);
     j.append(",\"suspended_tabs\":"); append_u64(snap.suspended_tabs);
     j.append(",\"discarded_tabs\":"); append_u64(snap.discarded_tabs);
@@ -1161,6 +1162,7 @@ function render(){
       +`<div class='list'>`
       +`<div class='row'><div class='row-main'><div class='row-t'>Page Zoom</div></div><div class='row-acts'><button class='btn' onclick="send('zoom_out')">&minus;</button><button class='btn' onclick="send('zoom_reset')">${zPct}%</button><button class='btn' onclick="send('zoom_in')">+</button></div></div>`
       +`<div class='row'><div class='row-main'><div class='row-t'>Auto-Refresh</div></div><div class='row-acts'>${refBtns}</div></div>`
+      +`<div class='row'><div class='row-main'><div class='row-t'>Translate to English</div></div><div class='row-acts'><button class='btn' title='Translate or restore current page' onclick="send('translate_active_tab')">Translate</button><button class='btn ${STATE.auto_translate_english?'pri':''}' title='Auto-translate non-English sites to English' onclick="send('toggle_auto_translate','${STATE.auto_translate_english?'0':'1'}')">Auto: ${STATE.auto_translate_english?'On':'Off'}</button></div></div>`
       +`<div class='row'><div class='row-main'><div class='row-t'>Native Dark Mode</div></div><button class='btn ${STATE.active_site_dark_mode?'pri':''}' onclick="send('toggle_site_dark')">${STATE.active_site_dark_mode?'On':'Off'}</button></div>`
       +`<div class='row'><div class='row-main'><div class='row-t'>Copy &amp; Paste Unlock</div></div><button class='btn ${STATE.active_site_copy_unlock?'pri':''}' onclick="send('toggle_site_copy_unlock')">${STATE.active_site_copy_unlock?'Unlocked':'Off'}</button></div>`
       +`<div class='row'><div class='row-main'><div class='row-t'>Keep Awake (RAM Guard)</div></div><button class='btn ${STATE.active_site_protected?'pri':''}' onclick="send('toggle_site_never_sleep')">${STATE.active_site_protected?'Protected':'Auto'}</button></div>`

@@ -535,6 +535,15 @@ bool BrowserWindow::HandleAsyncAppMessage(UINT msg, WPARAM wp, LPARAM lp, LRESUL
             return true;
         }
 
+        case WM_APP_TRANSLATE_RESULT: {
+            std::unique_ptr<TranslateResultPayload> tr(reinterpret_cast<TranslateResultPayload*>(lp));
+            if (tr && m_tabs) {
+                m_tabs->DeliverTranslationResult(tr->tab_id, tr->req_id, tr->translated, tr->ok);
+            }
+            out_res = 0;
+            return true;
+        }
+
         case WM_APP_RUNTIME_RESULT: {
             std::unique_ptr<RuntimeCheckResultPayload> p(reinterpret_cast<RuntimeCheckResultPayload*>(lp));
             m_runtimeOpInProgress = false;

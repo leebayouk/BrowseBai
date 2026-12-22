@@ -315,7 +315,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.6.6\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.6.7\"") != std::string::npos);
     }
 
     // 245. v3.5.8: NormalizeShellLaunchTarget preserves web/internal URLs and converts local Windows paths to file:/// URIs
@@ -459,7 +459,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.6.6\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.6.7\"") != std::string::npos);
     }
 
     // 259. v3.6.0: NormalizeMemoryMode routes ultralight preset consistently for renderer cap
@@ -547,7 +547,7 @@ void RunV351OptimizationSuites() {
         s.seen_block_messages = true;
         s.seen_block_typing = false;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.6.6\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.6.7\"") != std::string::npos);
         assert(j.find("\"seen_block_stories\":true") != std::string::npos);
         assert(j.find("\"seen_block_messages\":true") != std::string::npos);
         assert(j.find("\"seen_block_typing\":false") != std::string::npos);
@@ -617,7 +617,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.6.6\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.6.7\"") != std::string::npos);
     }
 
     // 275. v3.6.3: NormalizeStartBgPreset & GetStartBgPreset support Winter Snow preset cleanly
@@ -691,7 +691,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.6.6\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.6.7\"") != std::string::npos);
     }
 
     // 281. v3.6.4: IsMetaMessageSendPayload detects Messenger Lightspeed label 46/29/30, otid, and IG/FB send endpoints
@@ -807,7 +807,7 @@ void RunV351OptimizationSuites() {
         s.show_start_clock = false;
         s.show_start_quick_links = false;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.6.6\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.6.7\"") != std::string::npos);
         assert(j.find("\"snow_intensity\":\"heavy\"") != std::string::npos);
         assert(j.find("\"start_card_style\":\"outline\"") != std::string::npos);
         assert(j.find("\"chrome_corner_style\":\"pill\"") != std::string::npos);
@@ -878,7 +878,8 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string html = BuildInternalPageHtml("browsebai://settings", s);
-        assert(html.find("Clears only disk cache and cookies on close") != std::string::npos);
+        assert(html.find("Clear Cache on Exit") != std::string::npos);
+        assert(html.find("Clears only disk cache automatically on close") != std::string::npos);
         assert(html.find("Ambient Effect Intensity") != std::string::npos);
     }
 
@@ -886,7 +887,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.6.6\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.6.7\"") != std::string::npos);
     }
 
     // 297. v3.6.6: Tools flyout renders 4-button Quick Strip (Find, Split, PiP, Print) and Copy Clean Link
@@ -933,9 +934,69 @@ void RunV351OptimizationSuites() {
         s.active_zoom_pct = 125;
         s.active_auto_refresh_sec = 30;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.6.6\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.6.7\"") != std::string::npos);
         assert(j.find("\"split_view_active\":true") != std::string::npos);
         assert(j.find("\"active_zoom_pct\":125") != std::string::npos);
         assert(j.find("\"active_auto_refresh_sec\":30") != std::string::npos);
+    }
+
+    // 301. v3.6.7: ParseTranslateChunkMessage validates session nonce, numeric req_id, and bounded text
+    {
+        const auto ok = ParseTranslateChunkMessage("__bb_tr:deadbeef|42|こんにちは世界", "deadbeef");
+        assert(ok.valid && ok.req_id == 42 && ok.text == "こんにちは世界");
+        assert(!ParseTranslateChunkMessage("__bb_tr:wrong|42|hola", "deadbeef").valid);
+        assert(!ParseTranslateChunkMessage("__bb_tr:deadbeef|abc|hola", "deadbeef").valid);
+        assert(!ParseTranslateChunkMessage("__bb_tr:deadbeef|1|", "deadbeef").valid);
+        assert(!ParseTranslateChunkMessage("__bb_tr:deadbeef|1|hi", "").valid);
+    }
+
+    // 302. v3.6.7: BuildGoogleTranslateGtxPath percent-encodes UTF-8 safely for WinHTTP requests
+    {
+        const std::string p = BuildGoogleTranslateGtxPath("Hola mundo & café!");
+        assert(p.starts_with("/translate_a/single?client=gtx&sl=auto&tl=en&dt=t&ie=UTF-8&oe=UTF-8&q="));
+        assert(p.find("Hola%20mundo%20%26%20caf%C3%A9%21") != std::string::npos);
+    }
+
+    // 303. v3.6.7: ParseGoogleTranslateGtxJson joins translated segments, unescapes unicode/escapes, and extracts source lang
+    {
+        const std::string sample = "[[[\"Hello world\\n\",\"こんにちは世界\\n\",null,null,1],[\"How are you?\",\"お元気ですか？\",null,null,1]],null,\"ja\"]";
+        std::string lang;
+        const std::string tr = ParseGoogleTranslateGtxJson(sample, &lang);
+        assert(tr == "Hello world\nHow are you?");
+        assert(lang == "ja");
+
+        const std::string uni = "[[[\"Caf\\u00e9 \\\"A\\\"\",\"\",null,null,1]],null,\"fr\"]";
+        std::string lang2;
+        assert(ParseGoogleTranslateGtxJson(uni, &lang2) == "Café \"A\"");
+        assert(lang2 == "fr");
+        assert(ParseGoogleTranslateGtxJson("not-json", nullptr).empty());
+    }
+
+    // 304. v3.6.7: JsonQuoteString escapes quotes, backslashes, and control characters cleanly
+    {
+        assert(JsonQuoteString("Hi \"Bob\"\n\\ok") == "\"Hi \\\"Bob\\\"\\n\\\\ok\"");
+    }
+
+    // 305. v3.6.7: Tools flyout renders Translate to English (Translate + Auto toggle) & Settings shows cache-only exit
+    {
+        UiPageSnapshot s;
+        s.auto_translate_english = true;
+        const std::string fly = BuildToolbarFlyoutHtml("shield", s);
+        assert(fly.find("Translate to English") != std::string::npos);
+        assert(fly.find("translate_active_tab") != std::string::npos);
+        assert(fly.find("toggle_auto_translate") != std::string::npos);
+
+        const std::string st = BuildInternalPageHtml("browsebai://settings", s);
+        assert(st.find("Clear Cache on Exit") != std::string::npos);
+        assert(st.find("Clear Cache &amp; Cookies on Exit") == std::string::npos);
+    }
+
+    // 306. v3.6.7: SerializeSnapshotJson includes v3.6.7 and auto_translate_english
+    {
+        UiPageSnapshot s;
+        s.auto_translate_english = true;
+        const std::string j = SerializeSnapshotJson(s);
+        assert(j.find("\"app_version\":\"3.6.7\"") != std::string::npos);
+        assert(j.find("\"auto_translate_english\":true") != std::string::npos);
     }
 }

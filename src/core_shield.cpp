@@ -574,4 +574,228 @@ bool ShouldDropMetaSeenPayload(std::string_view url, std::string_view payload, b
     return false;
 }
 
+
+TranslateChunkRequest ParseTranslateChunkMessage(std::string_view msg, std::string_view expected_nonce) {
+    TranslateChunkRequest out;
+    if (expected_nonce.empty()) return out;
+    const std::string pfx = "__bb_tr:" + std::string(expected_nonce) + "|";
+    if (!msg.starts_with(pfx)) return out;
+    const std::string_view body = msg.substr(pfx.size());
+    const size_t sep = body.find('|');
+    if (sep == std::string_view::npos || sep == 0 || sep > 9) return out;
+    int rid = 0;
+    for (size_t i = 0; i < sep; ++i) {
+        const char c = body[i];
+        if (c < '0' || c > '9') return out;
+        rid = rid * 10 + (c - '0');
+    }
+    const std::string_view txt = body.substr(sep + 1);
+    if (txt.empty() || txt.size() > 6000) return out;
+    out.valid = true;
+    out.req_id = rid;
+    out.text.assign(txt.data(), txt.size());
+    return out;
+}
+
+std::string BuildGoogleTranslateGtxPath(std::string_view utf8_text) {
+    static constexpr char kHex[] = "0123456789ABCDEF";
+    std::string out = "/translate_a/single?client=gtx&sl=auto&tl=en&dt=t&ie=UTF-8&oe=UTF-8&q=";
+    out.reserve(out.size() + utf8_text.size() * 2);
+    for (unsigned char c : utf8_text) {
+        if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+            c == '-' || c == '_' || c == '.' || c == '~') {
+            out.push_back(static_cast<char>(c));
+        } else {
+            out.push_back('%');
+            out.push_back(kHex[(c >> 4) & 0x0Fu]);
+            out.push_back(kHex[c & 0x0Fu]);
+        }
+    }
+    return out;
+}
+
+std::string ParseGoogleTranslateGtxJson(std::string_view json, std::string* detected_lang_out) {
+    if (detected_lang_out) detected_lang_out->clear();
+    auto skip_ws = [&](size_t& p) {
+        while (p < json.size() && (json[p] == ' ' || json[p] == '\t' || json[p] == '\r' || json[p] == '\n')) ++p;
+    };
+    auto append_utf8_cp = [](std::string& dst, uint32_t cp) {
+        if (cp <= 0x7Fu) {
+            dst.push_back(static_cast<char>(cp));
+        } else if (cp <= 0x7FFu) {
+            dst.push_back(static_cast<char>(0xC0u | (cp >> 6)));
+            dst.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
+        } else if (cp <= 0xFFFFu) {
+            dst.push_back(static_cast<char>(0xE0u | (cp >> 12)));
+            dst.push_back(static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu)));
+            dst.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
+        } else if (cp <= 0x10FFFFu) {
+            dst.push_back(static_cast<char>(0xF0u | (cp >> 18)));
+            dst.push_back(static_cast<char>(0x80u | ((cp >> 12) & 0x3Fu)));
+            dst.push_back(static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu)));
+            dst.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
+        }
+    };
+    auto parse_hex4 = [&](size_t p, uint32_t& val) -> bool {
+        if (p + 4 > json.size()) return false;
+        val = 0;
+        for (size_t i = 0; i < 4; ++i) {
+            char c = json[p + i];
+            uint32_t d = 0;
+            if (c >= '0' && c <= '9') d = static_cast<uint32_t>(c - '0');
+            else if (c >= 'a' && c <= 'f') d = static_cast<uint32_t>(10 + c - 'a');
+            else if (c >= 'A' && c <= 'F') d = static_cast<uint32_t>(10 + c - 'A');
+            else return false;
+            val = (val << 4) | d;
+        }
+        return true;
+    };
+    auto parse_json_str = [&](size_t& p, std::string& out) -> bool {
+        skip_ws(p);
+        if (p >= json.size() || json[p] != '"') return false;
+        ++p;
+        while (p < json.size()) {
+            const char c = json[p++];
+            if (c == '"') return true;
+            if (c == '\\' && p < json.size()) {
+                const char e = json[p++];
+                switch (e) {
+                    case '"': out.push_back('"'); break;
+                    case '\\': out.push_back('\\'); break;
+                    case '/': out.push_back('/'); break;
+                    case 'b': out.push_back('\b'); break;
+                    case 'f': out.push_back('\f'); break;
+                    case 'n': out.push_back('\n'); break;
+                    case 'r': out.push_back('\r'); break;
+                    case 't': out.push_back('\t'); break;
+                    case 'u': {
+                        uint32_t cp = 0;
+                        if (parse_hex4(p, cp)) {
+                            p += 4;
+                            if (cp >= 0xD800u && cp <= 0xDBFFu && p + 6 <= json.size() &&
+                                json[p] == '\\' && json[p + 1] == 'u') {
+                                uint32_t low = 0;
+                                if (parse_hex4(p + 2, low) && low >= 0xDC00u && low <= 0xDFFFu) {
+                                    p += 6;
+                                    cp = 0x10000u + (((cp - 0xD800u) << 10) | (low - 0xDC00u));
+                                }
+                            }
+                            append_utf8_cp(out, cp);
+                        }
+                        break;
+                    }
+                    default: out.push_back(e); break;
+                }
+            } else {
+                out.push_back(c);
+            }
+        }
+        return false;
+    };
+    auto skip_value = [&](auto&& self, size_t& p) -> void {
+        skip_ws(p);
+        if (p >= json.size()) return;
+        const char c = json[p];
+        if (c == '"') {
+            std::string dummy;
+            parse_json_str(p, dummy);
+            return;
+        }
+        if (c == '[' || c == '{') {
+            const char close_ch = (c == '[') ? ']' : '}';
+            ++p;
+            while (p < json.size()) {
+                skip_ws(p);
+                if (p < json.size() && json[p] == close_ch) { ++p; return; }
+                self(self, p);
+                skip_ws(p);
+                if (p < json.size() && (json[p] == ',' || json[p] == ':')) ++p;
+            }
+            return;
+        }
+        while (p < json.size() && json[p] != ',' && json[p] != ']' && json[p] != '}' &&
+               json[p] != ' ' && json[p] != '\t' && json[p] != '\r' && json[p] != '\n') {
+            ++p;
+        }
+    };
+
+    size_t p = 0;
+    skip_ws(p);
+    if (p >= json.size() || json[p] != '[') return {};
+    ++p;
+    skip_ws(p);
+    if (p >= json.size() || json[p] != '[') return {};
+    ++p;
+
+    std::string result;
+    while (p < json.size()) {
+        skip_ws(p);
+        if (p < json.size() && json[p] == ']') { ++p; break; }
+        if (p < json.size() && json[p] == '[') {
+            ++p;
+            std::string seg;
+            if (parse_json_str(p, seg)) {
+                result.append(seg);
+            }
+            int depth = 1;
+            while (p < json.size() && depth > 0) {
+                if (json[p] == '"') { std::string d; parse_json_str(p, d); continue; }
+                if (json[p] == '[') ++depth;
+                else if (json[p] == ']') --depth;
+                ++p;
+            }
+        } else {
+            skip_value(skip_value, p);
+        }
+        skip_ws(p);
+        if (p < json.size() && json[p] == ',') ++p;
+    }
+
+    if (detected_lang_out) {
+        skip_ws(p);
+        if (p < json.size() && json[p] == ',') {
+            ++p;
+            skip_value(skip_value, p);
+            skip_ws(p);
+            if (p < json.size() && json[p] == ',') {
+                ++p;
+                std::string lang;
+                if (parse_json_str(p, lang)) {
+                    *detected_lang_out = ToLowerAscii(Trim(lang));
+                }
+            }
+        }
+    }
+    return result;
+}
+
+std::string JsonQuoteString(std::string_view utf8) {
+    static constexpr char kHex[] = "0123456789abcdef";
+    std::string out;
+    out.reserve(utf8.size() + 8);
+    out.push_back('"');
+    for (unsigned char c : utf8) {
+        switch (c) {
+            case '"': out.append("\\\""); break;
+            case '\\': out.append("\\\\"); break;
+            case '\b': out.append("\\b"); break;
+            case '\f': out.append("\\f"); break;
+            case '\n': out.append("\\n"); break;
+            case '\r': out.append("\\r"); break;
+            case '\t': out.append("\\t"); break;
+            default:
+                if (c < 0x20u) {
+                    out.append("\\u00");
+                    out.push_back(kHex[(c >> 4) & 0x0Fu]);
+                    out.push_back(kHex[c & 0x0Fu]);
+                } else {
+                    out.push_back(static_cast<char>(c));
+                }
+                break;
+        }
+    }
+    out.push_back('"');
+    return out;
+}
+
 } // namespace browsebai

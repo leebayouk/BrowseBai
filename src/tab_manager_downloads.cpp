@@ -1,8 +1,10 @@
 #include "tab_manager.hpp"
 #include "core_logic.hpp"
+#include "bg_worker.hpp"
 #include "extension_store.hpp"
 #include <dwmapi.h>
 #include <shellapi.h>
+#include <winhttp.h>
 #include <shlwapi.h>
 #include <algorithm>
 #include <cmath>
@@ -409,16 +411,14 @@ size_t TabManager::CloseDuplicateTabs() {
     return closed;
 }
 
-void TabManager::ClearCacheAndCookiesOnExit(std::function<void(bool ok)> on_done) {
+void TabManager::ClearCacheOnExit(std::function<void(bool ok)> on_done) {
     auto profile2 = GetActiveProfile2();
     if (!profile2) {
         if (on_done) on_done(false);
         return;
     }
-    // Strictly clear ONLY disk cache & cookies on exit (preserves history, saved passwords, downloads & DOM storage)
-    const auto kinds = static_cast<COREWEBVIEW2_BROWSING_DATA_KINDS>(
-        COREWEBVIEW2_BROWSING_DATA_KINDS_DISK_CACHE |
-        COREWEBVIEW2_BROWSING_DATA_KINDS_COOKIES);
+    // Strictly clear ONLY disk cache on exit (preserves cookies, active logins, history, saved passwords, downloads & DOM storage)
+    const auto kinds = COREWEBVIEW2_BROWSING_DATA_KINDS_DISK_CACHE;
     auto alive = m_alive;
     profile2->ClearBrowsingData(
         kinds,
@@ -893,5 +893,83 @@ void TabManager::NotifyChanged(bool sync_url_bar) {
 }
 
 
+
+
+bool FetchGoogleTranslateToEnglish(const std::string& utf8_text, std::string& out_translated, std::string& out_lang) {
+    out_translated.clear();
+    out_lang.clear();
+    if (utf8_text.empty()) return false;
+    const std::wstring path = Utf8ToWide(BuildGoogleTranslateGtxPath(utf8_text));
+    HINTERNET hSess = WinHttpOpen(
+        L"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36",
+        WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    if (!hSess) {
+        hSess = WinHttpOpen(L"BrowseBai/3.6", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    }
+    if (!hSess) return false;
+    WinHttpSetTimeouts(hSess, 5000, 5000, 8000, 12000);
+    HINTERNET hConn = WinHttpConnect(hSess, L"translate.googleapis.com", INTERNET_DEFAULT_HTTPS_PORT, 0);
+    if (!hConn) { WinHttpCloseHandle(hSess); return false; }
+    HINTERNET hReq = WinHttpOpenRequest(hConn, L"GET", path.c_str(), nullptr,
+                                        WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
+    if (!hReq) { WinHttpCloseHandle(hConn); WinHttpCloseHandle(hSess); return false; }
+
+    bool ok = false;
+    if (WinHttpSendRequest(hReq, L"Accept: application/json\r\n", static_cast<DWORD>(-1L),
+                           WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
+        WinHttpReceiveResponse(hReq, nullptr)) {
+        DWORD status = 0;
+        DWORD sz = sizeof(status);
+        WinHttpQueryHeaders(hReq, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                            WINHTTP_HEADER_NAME_BY_INDEX, &status, &sz, WINHTTP_NO_HEADER_INDEX);
+        if (status == 200) {
+            std::string body;
+            body.reserve(2048);
+            DWORD avail = 0;
+            while (WinHttpQueryDataAvailable(hReq, &avail) && avail > 0 && body.size() < 262144u) {
+                const DWORD to_read = std::min<DWORD>(avail, 16384u);
+                const size_t prev = body.size();
+                body.resize(prev + to_read);
+                DWORD rd = 0;
+                if (!WinHttpReadData(hReq, body.data() + prev, to_read, &rd) || rd == 0) {
+                    body.resize(prev);
+                    break;
+                }
+                body.resize(prev + rd);
+            }
+            out_translated = ParseGoogleTranslateGtxJson(body, &out_lang);
+            ok = !out_translated.empty();
+        }
+    }
+    WinHttpCloseHandle(hReq);
+    WinHttpCloseHandle(hConn);
+    WinHttpCloseHandle(hSess);
+    return ok;
+}
+
+void TabManager::DeliverTranslationResult(int tab_id, int req_id, const std::string& translated_utf8, bool ok) {
+    BrowserTab* tab = FindTabById(tab_id);
+    if (!tab || !tab->webview || tab->is_internal_page || tab->is_native_start) return;
+    const std::string js_u8 = "window.__bbTrApply&&window.__bbTrApply(" + std::to_string(req_id) + "," +
+                              (ok ? "true" : "false") + "," + JsonQuoteString(translated_utf8) + ");";
+    const std::wstring js_w = Utf8ToWide(js_u8);
+    tab->webview->ExecuteScript(js_w.c_str(), nullptr);
+}
+
+void TabManager::TranslateActiveTabToEnglish() {
+    BrowserTab* tab = ActiveTab();
+    if (!tab || !tab->webview || tab->is_internal_page || tab->is_native_start) return;
+    tab->webview->ExecuteScript(L"window.__bbTrToggle&&window.__bbTrToggle();", nullptr);
+}
+
+void TabManager::SyncAutoTranslateToTabs() {
+    const std::wstring js = m_config.auto_translate_english
+        ? L"(() => { window.__bbTrAuto = true; if (window.__bbTrRun) window.__bbTrRun(false); })();"
+        : L"(() => { window.__bbTrAuto = false; if (window.__bbTrRestore) window.__bbTrRestore(); })();";
+    for (auto& tab : m_tabs) {
+        if (!tab || !tab->webview || tab->is_internal_page || tab->is_native_start || tab->is_suspended || tab->is_discarded) continue;
+        tab->webview->ExecuteScript(js.c_str(), nullptr);
+    }
+}
 
 } // namespace browsebai

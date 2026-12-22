@@ -126,6 +126,8 @@ AppConfig LoadConfig() {
             cfg.seen_block_messages = (line.substr(20) == "1");
         } else if (line.starts_with("seen_block_typing=")) {
             cfg.seen_block_typing = (line.substr(18) == "1");
+        } else if (line.starts_with("auto_translate_en=")) {
+            cfg.auto_translate_english = (line.substr(18) == "1");
         } else if (line.starts_with("ui_sounds=")) {
             cfg.ui_sounds_enabled = (line.substr(10) != "0");
         } else if (line.starts_with("vertical_tabs=")) {
@@ -282,6 +284,7 @@ void SaveConfig(const AppConfig& cfg) {
         out << "seen_block_stories=" << (cfg.seen_block_stories ? "1" : "0") << "\n";
         out << "seen_block_messages=" << (cfg.seen_block_messages ? "1" : "0") << "\n";
         out << "seen_block_typing=" << (cfg.seen_block_typing ? "1" : "0") << "\n";
+        out << "auto_translate_en=" << (cfg.auto_translate_english ? "1" : "0") << "\n";
         out << "ui_sounds=" << (cfg.ui_sounds_enabled ? "1" : "0") << "\n";
         out << "vertical_tabs=" << (cfg.vertical_tabs_enabled ? "1" : "0") << "\n";
         out << "sidebar_collapsed=" << (cfg.sidebar_collapsed ? "1" : "0") << "\n";

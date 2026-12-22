@@ -294,7 +294,11 @@ public:
     // Session & Privacy
     void SaveSessionTabs();
     void ClearBrowsingDataNow(std::function<void(bool ok)> on_done);
-    void ClearCacheAndCookiesOnExit(std::function<void(bool ok)> on_done);
+    void ClearCacheOnExit(std::function<void(bool ok)> on_done);
+    void TranslateActiveTabToEnglish();
+    void SyncAutoTranslateToTabs();
+    void DeliverTranslationResult(int tab_id, int req_id, const std::string& translated_utf8, bool ok);
+    void SetTranslateReadyHandler(std::function<void(int tab_id, int req_id, std::string&& translated, bool ok)> cb) { m_onTranslateReady = std::move(cb); }
 
     // Extensions
     void InstallExtensionFromFolder(const std::filesystem::path& folder_path,
@@ -466,6 +470,7 @@ private:
     std::function<void(int, uint32_t, uint32_t, std::vector<uint8_t>&&)> m_onFaviconReady;
     std::function<void(std::vector<DarkContextMenuItem>, std::function<void(int)>, std::function<void()>)> m_onWebContextMenu;
     std::function<void(int, int)> m_onFindMatches;
+    std::function<void(int, int, std::string&&, bool)> m_onTranslateReady;
 };
 
 } // namespace browsebai

@@ -2,6 +2,15 @@
 
 All notable changes to BrowseBai are documented here.
 
+## v3.6.7
+- Added **Auto-Translate Website Pages to English** inside the **Tools** flyout (`src/core_logic.hpp`, `src/core_shield.cpp`, `src/config.hpp/.cpp`, `src/tab_manager.hpp`, `src/tab_manager_downloads.cpp`, `src/tab_manager_events.cpp`, `src/browser_window.hpp/.cpp`, `src/window_async.cpp`, `src/window_actions.cpp`, `src/internal_pages.hpp/.cpp`):
+  - Added a **Translate to English** row in the Tools flyout with both a one-click **Translate** button (translates or restores the current page) and a persistent **Auto: On / Off** toggle (`auto_translate_en` in `config.ini`).
+  - CSP-safe native architecture: page text nodes are batched via a nonce-authenticated WebMessage bridge (`ParseTranslateChunkMessage()`), translated asynchronously on `GlobalBgWorker()` via WinHTTP (`FetchGoogleTranslateToEnglish()`, `BuildGoogleTranslateGtxPath()`, `ParseGoogleTranslateGtxJson()`), and applied back in-place with original text preserved in a `WeakMap` for instant restore without reload.
+  - Smart English detection skips already-English pages automatically when Auto-Translate is enabled.
+- Removed cookies from **Clear Cache on Exit** (`src/tab_manager.hpp`, `src/tab_manager_downloads.cpp`, `src/window_input.cpp`, `src/internal_pages.cpp`):
+  - Replaced `ClearCacheAndCookiesOnExit()` with `ClearCacheOnExit()` using strictly `COREWEBVIEW2_BROWSING_DATA_KINDS_DISK_CACHE` so exiting BrowseBai clears only disk cache and keeps all cookies, active logins, history, saved passwords, downloads, and site storage intact.
+- Expanded pure-logic C++20 unit tests to 299 suites.
+
 ## v3.6.6
 - Upgraded **Tools Flyout** (`src/internal_pages.hpp/.cpp`, `src/window_actions.cpp`, `src/tab_manager_flyouts.cpp`):
   - Added a compact **4-button Quick Strip** at the top (**Find**, **Split**, **PiP**, **Print / PDF**).

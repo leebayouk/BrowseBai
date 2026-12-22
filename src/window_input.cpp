@@ -1158,7 +1158,7 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                 FlushConfigSave(true);
                 if (m_config.clear_on_exit && !m_clearingBeforeExit && AllOtherWindowsClosed(this)) {
                     m_clearingBeforeExit = true;
-                    m_tabs->ClearCacheAndCookiesOnExit([alive = m_alive, hwnd = m_hwnd](bool) {
+                    m_tabs->ClearCacheOnExit([alive = m_alive, hwnd = m_hwnd](bool) {
                         if (alive->load(std::memory_order_acquire) && IsWindow(hwnd)) {
                             DestroyWindow(hwnd);
                         }

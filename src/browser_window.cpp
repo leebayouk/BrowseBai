@@ -112,6 +112,11 @@ bool BrowserWindow::Create(HINSTANCE hInst, const std::wstring& startup_url, boo
     m_tabs->SetFindMatchesHandler([this](int active_idx, int match_count) {
         m_findBar.UpdateMatches(active_idx, match_count);
     });
+    m_tabs->SetTranslateReadyHandler([alive = m_alive, hwnd = m_hwnd](int tab_id, int req_id, std::string&& translated, bool ok) {
+        if (!alive->load(std::memory_order_acquire)) return;
+        PostOwnedMessage(hwnd, WM_APP_TRANSLATE_RESULT,
+                         std::make_unique<TranslateResultPayload>(TranslateResultPayload{tab_id, req_id, std::move(translated), ok}), alive);
+    });
     m_tabs->Initialize(
         [this](bool sync_url) {
             const bool perm_now = (m_tabs->ActivePermissionPrompt() != nullptr);
