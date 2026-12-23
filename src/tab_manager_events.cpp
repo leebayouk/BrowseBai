@@ -994,21 +994,40 @@ void TabManager::WireNavigationEvents(BrowserTab& tab, int tab_id) {
     window.__bbSeenCfg = window.__bbSeenCfg || {stories:)JS" + std::wstring(m_config.seen_block_stories ? L"true" : L"false") +
                     L",messages:" + std::wstring(m_config.seen_block_messages ? L"true" : L"false") +
                     L",typing:" + std::wstring(m_config.seen_block_typing ? L"true" : L"false") + LR"JS(};
+    const seenActive = () => {
+      const c = window.__bbSeenCfg;
+      return !!(c && (c.stories || c.messages || c.typing));
+    };
+    const isUploadUrl = (u) => /rupload\.|\/\/upload\.|fbcdn\.net|\/upload|upload\.php|file_upload|media_upload|attachment_upload|messenger_file|^blob:/i.test(String(u || ''));
+    const isBinaryOrUploadBody = (d) => {
+      if (!d) return false;
+      if (typeof Blob !== 'undefined' && d instanceof Blob) return true;
+      if (typeof ReadableStream !== 'undefined' && d instanceof ReadableStream) return true;
+      if (d instanceof ArrayBuffer) return d.byteLength > 65536;
+      if (ArrayBuffer.isView(d)) return d.byteLength > 65536;
+      if (typeof FormData !== 'undefined' && d instanceof FormData) {
+        let hasFile = false;
+        d.forEach((v) => { if (typeof Blob !== 'undefined' && v instanceof Blob) hasFile = true; });
+        return hasFile;
+      }
+      return false;
+    };
     const toTxt = (d) => {
-      if (!d) return '';
-      if (typeof d === 'string') return d;
+      if (!d || isBinaryOrUploadBody(d)) return '';
+      if (typeof d === 'string') return d.length > 65536 ? '' : d;
       if (d instanceof URLSearchParams) return d.toString();
       if (typeof FormData !== 'undefined' && d instanceof FormData) {
-        let s = ''; d.forEach((v, k) => { if (typeof v === 'string') s += k + '=' + v + '&'; }); return s;
+        let s = ''; d.forEach((v, k) => { if (typeof v === 'string' && s.length < 32768) s += k + '=' + v + '&'; }); return s;
       }
       if (d instanceof ArrayBuffer) return new TextDecoder('latin1').decode(new Uint8Array(d));
       if (ArrayBuffer.isView(d)) return new TextDecoder('latin1').decode(new Uint8Array(d.buffer, d.byteOffset, d.byteLength));
-      try { return JSON.stringify(d); } catch { return ''; }
+      return '';
     };
-    const isSendPayload = (hay) => /"label"\s*:\s*"(?:46|29|30)"|\\"label\\"\s*:\s*\\"(?:46|29|30)\\"|"otid"|\\"otid\\"|send_message|send_messages|send_text|send_media|send_attachment|broadcast\/(?:text|media|reel|configure)|send_item/.test(hay);
+    const isSendPayload = (hay) => /"label"\s*:\s*"(?:46|29|30)"|\\"label\\"\s*:\s*\\"(?:46|29|30)\\"|"otid"|\\"otid\\"|send_message|send_messages|send_text|send_media|send_attachment|attachment_fbid|attachment_id|media_id|file_id|upload_id|rupload|upload\.php|mercury\/upload|encrypted_file|media_key|decryption_key|broadcast\/(?:text|media|reel|configure)|send_item/.test(hay);
     const shouldDrop = (urlStr, payloadStr, isWs) => {
       const c = window.__bbSeenCfg;
       if (!c || (!c.stories && !c.messages && !c.typing)) return false;
+      if (isUploadUrl(urlStr)) return false;
       const hay = (String(urlStr || '') + ' ' + String(payloadStr || '')).toLowerCase();
       if (isSendPayload(hay)) return false;
       if (c.stories && /polarisstoriesv3seenmutation|storiesupdateseenstatemutation|directstoryseenmutation|stories\/reel\/seen|mark_story_seen|reel_seen/.test(hay)) return true;
@@ -1026,13 +1045,18 @@ void TabManager::WireNavigationEvents(BrowserTab& tab, int tab_id) {
     const origFetch = window.fetch;
     if (typeof origFetch === 'function') {
       window.fetch = function(input, init) {
-        try {
-          const u = typeof input === 'string' ? input : (input && input.url ? input.url : '');
-          const b = init && init.body ? toTxt(init.body) : '';
-          if (shouldDrop(u, b, false)) {
-            return Promise.resolve(new Response('{"status":"ok","data":{}}', {status: 200, headers: {'Content-Type': 'application/json'}}));
-          }
-        } catch {}
+        if (seenActive()) {
+          try {
+            const u = typeof input === 'string' ? input : (input && input.url ? input.url : '');
+            const rawBody = init ? init.body : null;
+            if (!isUploadUrl(u) && !isBinaryOrUploadBody(rawBody)) {
+              const b = rawBody ? toTxt(rawBody) : '';
+              if (shouldDrop(u, b, false)) {
+                return Promise.resolve(new Response('{"status":"ok","data":{}}', {status: 200, headers: {'Content-Type': 'application/json'}}));
+              }
+            }
+          } catch {}
+        }
         return origFetch.apply(this, arguments);
       };
     }
@@ -1040,31 +1064,37 @@ void TabManager::WireNavigationEvents(BrowserTab& tab, int tab_id) {
     const xSend = XMLHttpRequest.prototype.send;
     XMLHttpRequest.prototype.open = function(_m, u) { this.__bbUrl = u || ''; return xOpen.apply(this, arguments); };
     XMLHttpRequest.prototype.send = function(body) {
-      try {
-        if (shouldDrop(this.__bbUrl, toTxt(body), false)) {
-          Object.defineProperty(this, 'readyState', {configurable: true, value: 4});
-          Object.defineProperty(this, 'status', {configurable: true, value: 200});
-          Object.defineProperty(this, 'responseText', {configurable: true, value: '{"status":"ok","data":{}}'});
-          Object.defineProperty(this, 'response', {configurable: true, value: '{"status":"ok","data":{}}'});
-          setTimeout(() => {
-            try { this.dispatchEvent(new Event('readystatechange')); this.dispatchEvent(new Event('load')); this.dispatchEvent(new Event('loadend')); } catch {}
-          }, 0);
-          return;
-        }
-      } catch {}
+      if (seenActive()) {
+        try {
+          if (!isUploadUrl(this.__bbUrl) && !isBinaryOrUploadBody(body) && shouldDrop(this.__bbUrl, toTxt(body), false)) {
+            Object.defineProperty(this, 'readyState', {configurable: true, value: 4});
+            Object.defineProperty(this, 'status', {configurable: true, value: 200});
+            Object.defineProperty(this, 'responseText', {configurable: true, value: '{"status":"ok","data":{}}'});
+            Object.defineProperty(this, 'response', {configurable: true, value: '{"status":"ok","data":{}}'});
+            setTimeout(() => {
+              try { this.dispatchEvent(new Event('readystatechange')); this.dispatchEvent(new Event('load')); this.dispatchEvent(new Event('loadend')); } catch {}
+            }, 0);
+            return;
+          }
+        } catch {}
+      }
       return xSend.apply(this, arguments);
     };
     if (navigator && typeof navigator.sendBeacon === 'function') {
       const origBeacon = navigator.sendBeacon.bind(navigator);
       navigator.sendBeacon = function(u, d) {
-        try { if (shouldDrop(u, toTxt(d), false)) return true; } catch {}
+        if (seenActive()) {
+          try { if (!isUploadUrl(u) && !isBinaryOrUploadBody(d) && shouldDrop(u, toTxt(d), false)) return true; } catch {}
+        }
         return origBeacon(u, d);
       };
     }
     if (typeof WebSocket !== 'undefined' && WebSocket.prototype && WebSocket.prototype.send) {
       const wsSend = WebSocket.prototype.send;
       WebSocket.prototype.send = function(data) {
-        try { if (shouldDrop(this.url || '', toTxt(data), true)) return; } catch {}
+        if (seenActive()) {
+          try { if (!isBinaryOrUploadBody(data) && shouldDrop(this.url || '', toTxt(data), true)) return; } catch {}
+        }
         return wsSend.apply(this, arguments);
       };
     }

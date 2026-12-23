@@ -859,33 +859,53 @@ void TabManager::NavigateTabToCurrentUrl(BrowserTab* tab) {
 
 void TabManager::ApplyAdShieldFilters(BrowserTab& tab, bool enable) {
     if (!tab.webview) return;
-    static constexpr COREWEBVIEW2_WEB_RESOURCE_CONTEXT kAdContexts[] = {
-        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_SCRIPT,
+    // Narrow URL globs for Meta Seen/Typing endpoints ONLY — never wildcard L"*" so
+    // binary/multipart file uploads (rupload.facebook.com, /upload, fbcdn.net) bypass WebResourceRequested IPC completely.
+    static constexpr const wchar_t* kSeenFilterPatterns[] = {
+        L"*://*.instagram.com/*stories/reel/seen*",
+        L"*://*.instagram.com/*mark_story_seen*",
+        L"*://*.instagram.com/*mark_thread_seen*",
+        L"*://*.instagram.com/*send_thread_seen_marker*",
+        L"*://*.instagram.com/*send_typing_indicator*",
+        L"*://*.facebook.com/*change_read_status*",
+        L"*://*.facebook.com/*mark_seen.php*",
+        L"*://*.facebook.com/*delivery_receipts*",
+        L"*://*.facebook.com/*messaging/typ.php*",
+        L"*://*.messenger.com/*change_read_status*",
+        L"*://*.messenger.com/*mark_seen.php*",
+        L"*://*.messenger.com/*delivery_receipts*",
+        L"*://*.messenger.com/*messaging/typ.php*",
+        L"*://*.fb.com/*change_read_status*",
+        L"*://*.fb.com/*delivery_receipts*",
+    };
+    static constexpr COREWEBVIEW2_WEB_RESOURCE_CONTEXT kSeenContexts[] = {
         COREWEBVIEW2_WEB_RESOURCE_CONTEXT_XML_HTTP_REQUEST,
         COREWEBVIEW2_WEB_RESOURCE_CONTEXT_FETCH,
         COREWEBVIEW2_WEB_RESOURCE_CONTEXT_PING,
-        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT,
-        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_OTHER,
     };
     ComPtr<ICoreWebView2_22> wv22;
     const bool has_wv22 = SUCCEEDED(tab.webview.As(&wv22)) && wv22;
     if (enable && !tab.ad_filter_attached) {
-        for (auto ctx : kAdContexts) {
-            if (has_wv22) {
-                wv22->AddWebResourceRequestedFilterWithRequestSourceKinds(
-                    L"*", ctx, COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_DOCUMENT);
-            } else {
-                tab.webview->AddWebResourceRequestedFilter(L"*", ctx);
+        for (const wchar_t* pat : kSeenFilterPatterns) {
+            for (auto ctx : kSeenContexts) {
+                if (has_wv22) {
+                    wv22->AddWebResourceRequestedFilterWithRequestSourceKinds(
+                        pat, ctx, COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_DOCUMENT);
+                } else {
+                    tab.webview->AddWebResourceRequestedFilter(pat, ctx);
+                }
             }
         }
         tab.ad_filter_attached = true;
     } else if (!enable && tab.ad_filter_attached) {
-        for (auto ctx : kAdContexts) {
-            if (has_wv22) {
-                wv22->RemoveWebResourceRequestedFilterWithRequestSourceKinds(
-                    L"*", ctx, COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_DOCUMENT);
-            } else {
-                tab.webview->RemoveWebResourceRequestedFilter(L"*", ctx);
+        for (const wchar_t* pat : kSeenFilterPatterns) {
+            for (auto ctx : kSeenContexts) {
+                if (has_wv22) {
+                    wv22->RemoveWebResourceRequestedFilterWithRequestSourceKinds(
+                        pat, ctx, COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_DOCUMENT);
+                } else {
+                    tab.webview->RemoveWebResourceRequestedFilter(pat, ctx);
+                }
             }
         }
         tab.ad_filter_attached = false;

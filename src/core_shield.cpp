@@ -467,8 +467,31 @@ bool IsMetaSocialHost(std::string_view host) noexcept {
            match_domain("fb.com");
 }
 
+bool IsMetaUploadOrMediaUrl(std::string_view url) noexcept {
+    if (url.empty()) return false;
+    auto low_ch = [](char c) noexcept {
+        return (c >= 'A' && c <= 'Z') ? static_cast<char>(c + ('a' - 'A')) : c;
+    };
+    auto has_ci = [&](std::string_view needle) noexcept {
+        if (needle.empty() || url.size() < needle.size()) return false;
+        for (size_t i = 0; i + needle.size() <= url.size(); ++i) {
+            bool ok = true;
+            for (size_t j = 0; j < needle.size(); ++j) {
+                if (low_ch(url[i + j]) != needle[j]) { ok = false; break; }
+            }
+            if (ok) return true;
+        }
+        return false;
+    };
+    return has_ci("rupload.") || has_ci("//upload.") || has_ci("fbcdn.net") ||
+           has_ci("/upload") || has_ci("upload.php") || has_ci("file_upload") ||
+           has_ci("media_upload") || has_ci("attachment_upload") ||
+           has_ci("messenger_file") || has_ci("blob:");
+}
+
 bool ShouldBlockMetaSeenUrl(std::string_view url, std::string_view page_host,
                             bool block_stories, bool block_messages, bool block_typing) noexcept {
+    if (IsMetaUploadOrMediaUrl(url)) return false;
     if ((!block_stories && !block_messages && !block_typing) || url.empty()) return false;
     auto low_ch = [](char c) noexcept {
         return (c >= 'A' && c <= 'Z') ? static_cast<char>(c + ('a' - 'A')) : c;
@@ -570,7 +593,10 @@ bool ShouldBlockMetaSeenUrlWide(std::wstring_view url, std::string_view page_hos
             return true;
         }
     }
-    if (contains_ci(L"send_messages") || contains_ci(L"send_message") || contains_ci(L"broadcast/text")) {
+    if (contains_ci(L"rupload.") || contains_ci(L"//upload.") || contains_ci(L"fbcdn.net") ||
+        contains_ci(L"/upload") || contains_ci(L"upload.php") || contains_ci(L"file_upload") ||
+        contains_ci(L"media_upload") || contains_ci(L"attachment_upload") ||
+        contains_ci(L"send_messages") || contains_ci(L"send_message") || contains_ci(L"broadcast/text")) {
         return false;
     }
     if (block_messages) {
@@ -619,6 +645,10 @@ bool IsMetaMessageSendPayload(std::string_view payload) noexcept {
            has_ci("\\\"otid\\\"") || has_ci("send_message") ||
            has_ci("send_messages") || has_ci("send_text") ||
            has_ci("send_media") || has_ci("send_attachment") ||
+           has_ci("attachment_fbid") || has_ci("attachment_id") ||
+           has_ci("media_id") || has_ci("file_id") || has_ci("upload_id") ||
+           has_ci("rupload") || has_ci("upload.php") || has_ci("mercury/upload") ||
+           has_ci("encrypted_file") || has_ci("media_key") || has_ci("decryption_key") ||
            has_ci("broadcast/text") || has_ci("broadcast/media") ||
            has_ci("broadcast/reel") || has_ci("broadcast/configure") ||
            has_ci("send_item");
@@ -627,7 +657,7 @@ bool IsMetaMessageSendPayload(std::string_view payload) noexcept {
 bool ShouldDropMetaSeenPayload(std::string_view url, std::string_view payload, bool is_ws,
                                bool block_stories, bool block_messages, bool block_typing) noexcept {
     if (!block_stories && !block_messages && !block_typing) return false;
-    if (IsMetaMessageSendPayload(url) || IsMetaMessageSendPayload(payload)) return false;
+    if (IsMetaUploadOrMediaUrl(url) || IsMetaMessageSendPayload(url) || IsMetaMessageSendPayload(payload)) return false;
 
     std::string hay;
     hay.reserve(url.size() + payload.size() + 1);

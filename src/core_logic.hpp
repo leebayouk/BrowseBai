@@ -443,6 +443,7 @@ bool ShouldBlockMetaSeenUrl(std::string_view url, std::string_view page_host,
                             bool block_stories, bool block_messages, bool block_typing) noexcept;
 bool ShouldBlockMetaSeenUrlWide(std::wstring_view url, std::string_view page_host,
                                 bool block_stories, bool block_messages, bool block_typing) noexcept;
+bool IsMetaUploadOrMediaUrl(std::string_view url) noexcept;
 bool IsMetaMessageSendPayload(std::string_view payload) noexcept;
 bool ShouldDropMetaSeenPayload(std::string_view url, std::string_view payload, bool is_ws,
                                bool block_stories, bool block_messages, bool block_typing) noexcept;

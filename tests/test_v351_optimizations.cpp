@@ -315,7 +315,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.7.0\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.7.1\"") != std::string::npos);
     }
 
     // 245. v3.5.8: NormalizeShellLaunchTarget preserves web/internal URLs and converts local Windows paths to file:/// URIs
@@ -459,7 +459,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.7.0\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.7.1\"") != std::string::npos);
     }
 
     // 259. v3.6.0: NormalizeMemoryMode routes ultralight preset consistently for renderer cap
@@ -547,7 +547,7 @@ void RunV351OptimizationSuites() {
         s.seen_block_messages = true;
         s.seen_block_typing = false;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.7.0\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.7.1\"") != std::string::npos);
         assert(j.find("\"seen_block_stories\":true") != std::string::npos);
         assert(j.find("\"seen_block_messages\":true") != std::string::npos);
         assert(j.find("\"seen_block_typing\":false") != std::string::npos);
@@ -617,7 +617,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.7.0\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.7.1\"") != std::string::npos);
     }
 
     // 275. v3.6.3: NormalizeStartBgPreset & GetStartBgPreset support Winter Snow preset cleanly
@@ -691,7 +691,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.7.0\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.7.1\"") != std::string::npos);
     }
 
     // 281. v3.6.4: IsMetaMessageSendPayload detects Messenger Lightspeed label 46/29/30, otid, and IG/FB send endpoints
@@ -807,7 +807,7 @@ void RunV351OptimizationSuites() {
         s.show_start_clock = false;
         s.show_start_quick_links = false;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.7.0\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.7.1\"") != std::string::npos);
         assert(j.find("\"snow_intensity\":\"heavy\"") != std::string::npos);
         assert(j.find("\"start_card_style\":\"outline\"") != std::string::npos);
         assert(j.find("\"chrome_corner_style\":\"pill\"") != std::string::npos);
@@ -887,7 +887,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.7.0\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.7.1\"") != std::string::npos);
     }
 
     // 297. v3.6.6: Tools flyout renders 4-button Quick Strip (Find, Split, PiP, Print) and Copy Clean Link
@@ -934,7 +934,7 @@ void RunV351OptimizationSuites() {
         s.active_zoom_pct = 125;
         s.active_auto_refresh_sec = 30;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.7.0\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.7.1\"") != std::string::npos);
         assert(j.find("\"split_view_active\":true") != std::string::npos);
         assert(j.find("\"active_zoom_pct\":125") != std::string::npos);
         assert(j.find("\"active_auto_refresh_sec\":30") != std::string::npos);
@@ -996,7 +996,7 @@ void RunV351OptimizationSuites() {
         UiPageSnapshot s;
         s.auto_translate_english = true;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.7.0\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.7.1\"") != std::string::npos);
         assert(j.find("\"auto_translate_english\":true") != std::string::npos);
     }
 
@@ -1079,7 +1079,7 @@ void RunV351OptimizationSuites() {
         UiPageSnapshot s;
         s.boost_mode = true;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.7.0\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.7.1\"") != std::string::npos);
         assert(j.find("\"boost_mode\":true") != std::string::npos);
     }
 
@@ -1143,6 +1143,47 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.7.0\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.7.1\"") != std::string::npos);
+    }
+
+    // 323. v3.7.1: IsMetaUploadOrMediaUrl identifies Facebook/Messenger upload endpoints so they bypass Seen Blocker
+    {
+        assert(IsMetaUploadOrMediaUrl("https://rupload.facebook.com/messenger_file/123456"));
+        assert(IsMetaUploadOrMediaUrl("https://upload.facebook.com/ajax/mercury/upload.php"));
+        assert(IsMetaUploadOrMediaUrl("https://www.facebook.com/ajax/mercury/upload.php?__a=1"));
+        assert(IsMetaUploadOrMediaUrl("https://scontent.xx.fbcdn.net/v/t1.15752-9/file.png"));
+        assert(IsMetaUploadOrMediaUrl("blob:https://www.facebook.com/abc-123"));
+        assert(!IsMetaUploadOrMediaUrl("https://www.facebook.com/ajax/mercury/change_read_status.php"));
+        assert(!IsMetaUploadOrMediaUrl("https://www.messenger.com/ajax/messaging/typ.php"));
+    }
+
+    // 324. v3.7.1: ShouldBlockMetaSeenUrl & ShouldBlockMetaSeenUrlWide never block Facebook file uploads
+    {
+        assert(!ShouldBlockMetaSeenUrl("https://rupload.facebook.com/messenger_file/mark_seen.php", "www.facebook.com", true, true, true));
+        assert(!ShouldBlockMetaSeenUrl("https://www.facebook.com/ajax/mercury/upload.php?delivery_receipts=1", "www.facebook.com", true, true, true));
+        assert(!ShouldBlockMetaSeenUrlWide(L"https://rupload.facebook.com/messenger_file/mark_seen.php", "www.facebook.com", true, true, true));
+        assert(!ShouldBlockMetaSeenUrlWide(L"https://upload.facebook.com/ajax/mercury/upload.php?change_read_status=1", "www.messenger.com", true, true, true));
+    }
+
+    // 325. v3.7.1: IsMetaMessageSendPayload protects file attachment & E2EE media finalization payloads
+    {
+        assert(IsMetaMessageSendPayload("{\"tasks\":[{\"label\":\"21\",\"payload\":\"...\"},{\"payload\":\"{\\\"attachment_fbid\\\":\\\"98765\\\"}\"}]}"));
+        assert(IsMetaMessageSendPayload("{\"payload\":\"{\\\"media_id\\\":\\\"111\\\",\\\"decryption_key\\\":\\\"abc\\\"}\"}"));
+        assert(IsMetaMessageSendPayload("{\"payload\":\"{\\\"file_id\\\":\\\"42\\\",\\\"upload_id\\\":\\\"99\\\"}\"}"));
+        assert(IsMetaMessageSendPayload("{\"payload\":\"{\\\"encrypted_file\\\":true,\\\"media_key\\\":\\\"xyz\\\"}\"}"));
+    }
+
+    // 326. v3.7.1: ShouldDropMetaSeenPayload never drops Messenger attachment/upload frames even when bundled with read receipts
+    {
+        const std::string bundled_file = "{\"tasks\":[{\"label\":\"21\",\"payload\":\"{\\\"last_read_watermark_ts\\\":999}\"},{\"payload\":\"{\\\"attachment_fbid\\\":\\\"555\\\",\\\"media_key\\\":\\\"k\\\"}\"}]}";
+        assert(!ShouldDropMetaSeenPayload("wss://edge-chat.messenger.com/chat", bundled_file, true, true, true, true));
+        assert(!ShouldDropMetaSeenPayload("https://rupload.facebook.com/messenger_file/123", "delivery_receipts", false, true, true, true));
+    }
+
+    // 327. v3.7.1: SerializeSnapshotJson reflects v3.7.1 cleanly
+    {
+        UiPageSnapshot s;
+        const std::string j = SerializeSnapshotJson(s);
+        assert(j.find("\"app_version\":\"3.7.1\"") != std::string::npos);
     }
 }

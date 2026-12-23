@@ -2,6 +2,14 @@
 
 All notable changes to BrowseBai are documented here.
 
+## v3.7.1
+- Fixed **Facebook / Messenger File Upload Incomplete or Corrupted Bug**:
+  - Replaced the wildcard `L"*"` `WebResourceRequested` filter in `TabManager::ApplyAdShieldFilters()` (`src/tab_manager.cpp`) with narrow URL globs scoped strictly to Meta seen/typing endpoints, so `rupload.facebook.com`, `upload.facebook.com`, `/ajax/mercury/upload.php`, and all binary/multipart file uploads completely bypass WebView2 `WebResourceRequested` IPC.
+  - Updated Meta `fetch`, `XMLHttpRequest.prototype.send`, `sendBeacon`, and `WebSocket.prototype.send` hooks (`src/tab_manager_events.cpp`) to return immediately when Seen Blocker is OFF and to bypass binary/upload payloads (`Blob`, `File`, `ReadableStream`, `FormData` with files, `ArrayBuffer`/views greater than 64 KB, and upload URLs) instead of synchronously decoding file bytes into JS strings.
+  - Added `IsMetaUploadOrMediaUrl()` and expanded `IsMetaMessageSendPayload()` (`src/core_logic.hpp`, `src/core_shield.cpp`) to protect file attachment and E2EE upload/finalization frames (`attachment_fbid`, `media_id`, `file_id`, `upload_id`, `encrypted_file`, `media_key`, `decryption_key`).
+  - Updated Copy & Paste Unlock (`src/tab_manager_ram.cpp`) so pasting files or images from the clipboard is never intercepted by `stopImmediatePropagation()`.
+- Expanded pure-logic C++20 unit tests to 320 suites (all 315 existing suites preserved intact).
+
 ## v3.7.0
 - Bug Fixes & UI Polish:
   - Fixed stale toolbar tooltip on the **Tools** icon (`src/window_input.cpp`) so it displays `Tools & Social Seen Blocker` instead of `Shield: Active/Paused`, and renamed the Settings sidebar category from `Privacy & Shield` to `Privacy` (`src/internal_pages.cpp`).

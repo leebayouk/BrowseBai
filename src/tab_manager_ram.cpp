@@ -249,7 +249,7 @@ void TabManager::ApplySiteCopyUnlock(BrowserTab& tab) {
             L"  if (!window.__bbCopyUnlockBound) {"
             L"    window.__bbCopyUnlockBound = true;"
             L"    const evts = ['contextmenu','copy','cut','paste','selectstart','dragstart'];"
-            L"    const stop = (e) => { if (window.__bbCopyUnlockOn) e.stopImmediatePropagation(); };"
+            L"    const stop = (e) => { if (!window.__bbCopyUnlockOn) return; if (e.type === 'paste' && e.clipboardData && e.clipboardData.files && e.clipboardData.files.length > 0) return; e.stopImmediatePropagation(); };"
             L"    for (const ev of evts) {"
             L"      window.addEventListener(ev, stop, true);"
             L"      document.addEventListener(ev, stop, true);"
