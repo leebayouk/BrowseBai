@@ -315,7 +315,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.7.1\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.7.2\"") != std::string::npos);
     }
 
     // 245. v3.5.8: NormalizeShellLaunchTarget preserves web/internal URLs and converts local Windows paths to file:/// URIs
@@ -459,7 +459,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.7.1\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.7.2\"") != std::string::npos);
     }
 
     // 259. v3.6.0: NormalizeMemoryMode routes ultralight preset consistently for renderer cap
@@ -547,7 +547,7 @@ void RunV351OptimizationSuites() {
         s.seen_block_messages = true;
         s.seen_block_typing = false;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.7.1\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.7.2\"") != std::string::npos);
         assert(j.find("\"seen_block_stories\":true") != std::string::npos);
         assert(j.find("\"seen_block_messages\":true") != std::string::npos);
         assert(j.find("\"seen_block_typing\":false") != std::string::npos);
@@ -617,7 +617,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.7.1\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.7.2\"") != std::string::npos);
     }
 
     // 275. v3.6.3: NormalizeStartBgPreset & GetStartBgPreset support Winter Snow preset cleanly
@@ -691,7 +691,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.7.1\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.7.2\"") != std::string::npos);
     }
 
     // 281. v3.6.4: IsMetaMessageSendPayload detects Messenger Lightspeed label 46/29/30, otid, and IG/FB send endpoints
@@ -807,7 +807,7 @@ void RunV351OptimizationSuites() {
         s.show_start_clock = false;
         s.show_start_quick_links = false;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.7.1\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.7.2\"") != std::string::npos);
         assert(j.find("\"snow_intensity\":\"heavy\"") != std::string::npos);
         assert(j.find("\"start_card_style\":\"outline\"") != std::string::npos);
         assert(j.find("\"chrome_corner_style\":\"pill\"") != std::string::npos);
@@ -887,7 +887,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.7.1\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.7.2\"") != std::string::npos);
     }
 
     // 297. v3.6.6: Tools flyout renders 4-button Quick Strip (Find, Split, PiP, Print) and Copy Clean Link
@@ -934,7 +934,7 @@ void RunV351OptimizationSuites() {
         s.active_zoom_pct = 125;
         s.active_auto_refresh_sec = 30;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.7.1\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.7.2\"") != std::string::npos);
         assert(j.find("\"split_view_active\":true") != std::string::npos);
         assert(j.find("\"active_zoom_pct\":125") != std::string::npos);
         assert(j.find("\"active_auto_refresh_sec\":30") != std::string::npos);
@@ -996,7 +996,7 @@ void RunV351OptimizationSuites() {
         UiPageSnapshot s;
         s.auto_translate_english = true;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.7.1\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.7.2\"") != std::string::npos);
         assert(j.find("\"auto_translate_english\":true") != std::string::npos);
     }
 
@@ -1079,7 +1079,7 @@ void RunV351OptimizationSuites() {
         UiPageSnapshot s;
         s.boost_mode = true;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.7.1\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.7.2\"") != std::string::npos);
         assert(j.find("\"boost_mode\":true") != std::string::npos);
     }
 
@@ -1143,7 +1143,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.7.1\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.7.2\"") != std::string::npos);
     }
 
     // 323. v3.7.1: IsMetaUploadOrMediaUrl identifies Facebook/Messenger upload endpoints so they bypass Seen Blocker
@@ -1184,6 +1184,57 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.7.1\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.7.2\"") != std::string::npos);
+    }
+
+    // 328. v3.7.2: ShouldShowDownloadDoneBadge hides historical downloads (completed_at_ms=0) and expires cleanly
+    {
+        assert(!ShouldShowDownloadDoneBadge(0, 10000));
+        assert(ShouldShowDownloadDoneBadge(10000, 10000));
+        assert(ShouldShowDownloadDoneBadge(10000, 14999));
+        assert(!ShouldShowDownloadDoneBadge(10000, 15000));
+        assert(!ShouldShowDownloadDoneBadge(20000, 10000));
+    }
+
+    // 329. v3.7.2: ComputeDownloadDoneFadeAlpha holds full opacity for 80% then smoothly fades to 0
+    {
+        assert(std::abs(ComputeDownloadDoneFadeAlpha(10000, 10000, 5000) - 1.0f) < 0.001f);
+        assert(std::abs(ComputeDownloadDoneFadeAlpha(10000, 14000, 5000) - 1.0f) < 0.001f);
+        const float mid = ComputeDownloadDoneFadeAlpha(10000, 14500, 5000);
+        assert(mid > 0.45f && mid < 0.55f);
+        assert(ComputeDownloadDoneFadeAlpha(10000, 15000, 5000) == 0.0f);
+        assert(ComputeDownloadDoneFadeAlpha(0, 12000, 5000) == 0.0f);
+    }
+
+    // 330. v3.7.2: ShouldAutoHideDownloadFlyout closes only auto-peeked popups when pointer is outside
+    {
+        assert(ShouldAutoHideDownloadFlyout(true, false));
+        assert(!ShouldAutoHideDownloadFlyout(true, true));
+        assert(!ShouldAutoHideDownloadFlyout(false, false));
+        assert(!ShouldAutoHideDownloadFlyout(false, true));
+    }
+
+    // 331. v3.7.2: Download timing constants stay sensible for non-intrusive auto-peek UX
+    {
+        assert(kDownloadAutoPeekStartMs >= 2000ULL && kDownloadAutoPeekStartMs <= 6000ULL);
+        assert(kDownloadAutoPeekDoneMs >= 3000ULL && kDownloadAutoPeekDoneMs <= 8000ULL);
+        assert(kDownloadDoneBadgeMs >= 3000ULL && kDownloadDoneBadgeMs <= 8000ULL);
+    }
+
+    // 332. v3.7.2: Downloads flyout HTML renders Done status and quick open/folder actions cleanly
+    {
+        UiPageSnapshot s;
+        s.downloads.push_back({1, "setup.exe", "https://example.com/setup.exe", 4096, 4096, "completed", 0.0, -1});
+        const std::string fly = BuildToolbarFlyoutHtml("downloads", s);
+        assert(fly.find("let KIND='downloads';") != std::string::npos);
+        assert(fly.find("dl_open") != std::string::npos);
+        assert(fly.find("dl_folder") != std::string::npos);
+    }
+
+    // 333. v3.7.2: SerializeSnapshotJson reflects v3.7.2 cleanly
+    {
+        UiPageSnapshot s;
+        const std::string j = SerializeSnapshotJson(s);
+        assert(j.find("\"app_version\":\"3.7.2\"") != std::string::npos);
     }
 }

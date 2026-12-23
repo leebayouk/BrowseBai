@@ -838,8 +838,10 @@ void TabManager::WireDownloadEvents(BrowserTab& tab) {
                                         if (auto* d = FindDownloadById(dl_id)) {
                                             COREWEBVIEW2_DOWNLOAD_STATE st{};
                                             dop->get_State(&st);
+                                            const DownloadStatus prev_st = d->status;
                                             if (st == COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED) {
                                                 d->status = DownloadStatus::Completed;
+                                                d->completed_at_ms = GetTickCount64();
                                                 d->speed_bps = 0.0;
                                                 d->eta_seconds = -1;
                                                 INT64 rec = 0;
@@ -850,13 +852,21 @@ void TabManager::WireDownloadEvents(BrowserTab& tab) {
                                                 BOOL can_resume = FALSE;
                                                 dop->get_CanResume(&can_resume);
                                                 d->status = can_resume ? DownloadStatus::Paused : DownloadStatus::Interrupted;
+                                                if (d->status == DownloadStatus::Interrupted) d->completed_at_ms = GetTickCount64();
                                                 d->speed_bps = 0.0;
                                                 d->eta_seconds = -1;
                                             } else {
                                                 d->status = DownloadStatus::InProgress;
+                                                d->completed_at_ms = 0;
                                             }
                                             NotifyChanged(false);
                                             PushSnapshotToInternalTabs();
+                                            if (d->status != prev_st && m_onDownloadEvent &&
+                                                (d->status == DownloadStatus::Completed || d->status == DownloadStatus::Interrupted)) {
+                                                const std::wstring fn_copy = d->filename;
+                                                const DownloadStatus new_st = d->status;
+                                                m_onDownloadEvent(dl_id, new_st, fn_copy);
+                                            }
                                         }
                                         return S_OK;
                                     }).Get(), &item->state_token);
@@ -864,6 +874,9 @@ void TabManager::WireDownloadEvents(BrowserTab& tab) {
                             m_downloads.push_back(std::move(item));
                             NotifyChanged(false);
                             PushSnapshotToInternalTabs();
+                            if (m_onDownloadEvent) {
+                                m_onDownloadEvent(dl_id, DownloadStatus::InProgress, fname);
+                            }
                             return S_OK;
                         }).Get(), &tab.tokens.download);
             }

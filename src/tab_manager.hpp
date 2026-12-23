@@ -46,6 +46,7 @@ struct DownloadItem {
     int64_t total_bytes = 0;
     DownloadStatus status = DownloadStatus::InProgress;
     uint64_t last_ui_update_ms = 0;
+    uint64_t completed_at_ms = 0;
     uint64_t speed_sample_ms = 0;
     int64_t speed_sample_bytes = 0;
     double speed_bps = 0.0;
@@ -260,7 +261,8 @@ public:
                             const std::wstring& ext_id, const std::wstring& ext_name,
                             bool ext_enabled, const std::wstring& url, float dpi_scale);
     void OpenToolbarFlyout(HINSTANCE hInst, int anchor_right_x, int anchor_top_y,
-                           const std::string& flyout_kind, float dpi_scale);
+                           const std::string& flyout_kind, float dpi_scale,
+                           bool auto_peek = false, uint64_t auto_hide_ms = 0);
     void NotifyActiveStorePageInstalled(const std::string& ext_id, const std::wstring& ext_name);
     void CloseExtensionPopup();
     void DestroyPooledFlyout();
@@ -301,6 +303,7 @@ public:
     void SyncAutoTranslateToTabs();
     void DeliverTranslationResult(int tab_id, int req_id, const std::string& translated_utf8, bool ok);
     void SetTranslateReadyHandler(std::function<void(int tab_id, int req_id, std::string&& translated, bool ok)> cb) { m_onTranslateReady = std::move(cb); }
+    void SetDownloadEventHandler(std::function<void(int dl_id, DownloadStatus status, const std::wstring& filename)> cb) { m_onDownloadEvent = std::move(cb); }
 
     // Extensions
     void InstallExtensionFromFolder(const std::filesystem::path& folder_path,
@@ -383,6 +386,8 @@ private:
     bool m_extPopupIsFlyout = false;
     bool m_flyoutHidden = false;
     bool m_flyoutLoaded = false;
+    bool m_flyoutAutoPeek = false;
+    uint64_t m_flyoutAutoHideMs = 0;
     uint64_t m_flyoutHiddenAtMs = 0;
     uint64_t m_lastSnapshotPushMs = 0;
     struct PendingExtPopup {
@@ -473,6 +478,7 @@ private:
     std::function<void(std::vector<DarkContextMenuItem>, std::function<void(int)>, std::function<void()>)> m_onWebContextMenu;
     std::function<void(int, int)> m_onFindMatches;
     std::function<void(int, int, std::string&&, bool)> m_onTranslateReady;
+    std::function<void(int, DownloadStatus, const std::wstring&)> m_onDownloadEvent;
 };
 
 } // namespace browsebai

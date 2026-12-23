@@ -117,6 +117,10 @@ bool BrowserWindow::Create(HINSTANCE hInst, const std::wstring& startup_url, boo
         PostOwnedMessage(hwnd, WM_APP_TRANSLATE_RESULT,
                          std::make_unique<TranslateResultPayload>(TranslateResultPayload{tab_id, req_id, std::move(translated), ok}), alive);
     });
+    m_tabs->SetDownloadEventHandler([this, alive = m_alive](int dl_id, DownloadStatus status, const std::wstring& filename) {
+        if (!alive->load(std::memory_order_acquire)) return;
+        HandleDownloadEvent(dl_id, status, filename);
+    });
     m_tabs->Initialize(
         [this](bool sync_url) {
             const bool perm_now = (m_tabs->ActivePermissionPrompt() != nullptr);
@@ -869,6 +873,33 @@ void BrowserWindow::InvalidateStartPageArea() {
     if (start_rc.right > start_rc.left && start_rc.bottom > start_rc.top) {
         InvalidateRect(m_hwnd, &start_rc, FALSE);
     }
+}
+
+void BrowserWindow::PeekDownloadsFlyout(uint64_t auto_hide_ms) {
+    if (!m_hwnd || !m_tabs || m_isMinimized || m_isFullscreen) return;
+    m_renderer.EnsureHitsFresh(BuildRenderState());
+    D2D1_RECT_F dl_rc{};
+    if (!m_renderer.GetHitRect(HitKind::Downloads, dl_rc)) return;
+    POINT anc{static_cast<LONG>(dl_rc.right), static_cast<LONG>(dl_rc.bottom + 4.0f)};
+    ClientToScreen(m_hwnd, &anc);
+    m_tabs->OpenToolbarFlyout(m_hInst, anc.x, anc.y, "downloads", m_renderer.Metrics().scale, true, auto_hide_ms);
+}
+
+void BrowserWindow::HandleDownloadEvent(int, DownloadStatus status, const std::wstring&) {
+    if (!m_hwnd) return;
+    if (status == DownloadStatus::InProgress) {
+        PeekDownloadsFlyout(kDownloadAutoPeekStartMs);
+    } else if (status == DownloadStatus::Completed) {
+        m_sounds.Play(UiSoundKind::Notify);
+        if (!m_isMinimized) {
+            SetTimer(m_hwnd, kDownloadBadgeTimerId, 50, nullptr);
+            m_dlBadgeTimerActive = true;
+        }
+        PeekDownloadsFlyout(kDownloadAutoPeekDoneMs);
+    } else if (status == DownloadStatus::Interrupted) {
+        PeekDownloadsFlyout(kDownloadAutoPeekDoneMs);
+    }
+    InvalidateAllChrome();
 }
 
 void BrowserWindow::UpdateAutoRefreshTimer() {

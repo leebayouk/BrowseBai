@@ -303,6 +303,14 @@ std::string BuildCrashRecoveryHtml(std::string_view title, std::string_view url,
 std::string FormatDownloadSpeed(double bytes_per_sec);
 std::string FormatEtaSeconds(int64_t seconds);
 int64_t ComputeDownloadEtaSeconds(int64_t bytes_received, int64_t total_bytes, double bytes_per_sec);
+inline constexpr uint64_t kDownloadDoneBadgeMs = 5000ULL;
+inline constexpr uint64_t kDownloadAutoPeekStartMs = 3500ULL;
+inline constexpr uint64_t kDownloadAutoPeekDoneMs = 4500ULL;
+bool ShouldShowDownloadDoneBadge(uint64_t completed_at_ms, uint64_t now_ms,
+                                 uint64_t duration_ms = kDownloadDoneBadgeMs) noexcept;
+float ComputeDownloadDoneFadeAlpha(uint64_t completed_at_ms, uint64_t now_ms,
+                                   uint64_t duration_ms = kDownloadDoneBadgeMs) noexcept;
+bool ShouldAutoHideDownloadFlyout(bool is_auto_peek, bool pointer_inside_popup) noexcept;
 
 
 int ComputeActiveIndexAfterClose(int active_index, int closed_index, int new_count);

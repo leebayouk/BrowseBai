@@ -410,6 +410,25 @@ bool ShouldAnimateStartBgEffect(bool show_native_start, bool is_minimized, bool 
     return show_native_start && !is_minimized && !is_fullscreen && is_window_active && effect_enabled;
 }
 
+bool ShouldShowDownloadDoneBadge(uint64_t completed_at_ms, uint64_t now_ms, uint64_t duration_ms) noexcept {
+    if (completed_at_ms == 0 || duration_ms == 0 || now_ms < completed_at_ms) return false;
+    return (now_ms - completed_at_ms) < duration_ms;
+}
+
+float ComputeDownloadDoneFadeAlpha(uint64_t completed_at_ms, uint64_t now_ms, uint64_t duration_ms) noexcept {
+    if (!ShouldShowDownloadDoneBadge(completed_at_ms, now_ms, duration_ms)) return 0.0f;
+    const uint64_t elapsed = now_ms - completed_at_ms;
+    const uint64_t hold_ms = (duration_ms * 4ULL) / 5ULL;
+    if (elapsed <= hold_ms) return 1.0f;
+    const uint64_t fade_span = std::max<uint64_t>(1ULL, duration_ms - hold_ms);
+    const float t = static_cast<float>(elapsed - hold_ms) / static_cast<float>(fade_span);
+    return std::clamp(1.0f - t, 0.0f, 1.0f);
+}
+
+bool ShouldAutoHideDownloadFlyout(bool is_auto_peek, bool pointer_inside_popup) noexcept {
+    return is_auto_peek && !pointer_inside_popup;
+}
+
 
 bool MatchesTabFilter(std::string_view title, std::string_view url, std::string_view query) {
     const std::string q = ToLowerAscii(Trim(query));

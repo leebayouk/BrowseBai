@@ -258,6 +258,10 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                         KillTimer(m_hwnd, kStartSnowTimerId);
                         m_snowTimerActive = false;
                     }
+                    if (m_dlBadgeTimerActive) {
+                        KillTimer(m_hwnd, kDownloadBadgeTimerId);
+                        m_dlBadgeTimerActive = false;
+                    }
                     SetDragTimerPrecision(false);
                     if (m_tabAnimActive) {
                         KillTimer(m_hwnd, kTabAnimTimerId);
@@ -1087,6 +1091,20 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                     m_renderer.StepStartSnow(dt, m_snowElapsedSec, m_config.start_bg_preset, m_config.snow_intensity);
                     InvalidateStartPageArea();
                 }
+            } else if (wp == kDownloadBadgeTimerId) {
+                const auto* dl = m_tabs ? m_tabs->LatestDownload() : nullptr;
+                const bool keep = (dl && dl->status == DownloadStatus::Completed &&
+                                   ShouldShowDownloadDoneBadge(dl->completed_at_ms, GetTickCount64()));
+                if (!keep) {
+                    KillTimer(m_hwnd, kDownloadBadgeTimerId);
+                    m_dlBadgeTimerActive = false;
+                }
+                D2D1_RECT_F dl_rc{};
+                if (m_renderer.GetHitRect(HitKind::Downloads, dl_rc)) {
+                    InvalidateChromeRect(dl_rc, 4);
+                } else {
+                    InvalidateAllChrome();
+                }
             } else if (wp == kAutoRefreshTimerId) {
                 if (m_tabs && m_tabs->HasAutoRefreshTabs()) {
                     m_tabs->TickAutoRefresh();
@@ -1186,6 +1204,7 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
             KillTimer(m_hwnd, kConfigSaveTimerId);
             if (m_loadTimerActive) KillTimer(m_hwnd, kLoadAnimTimerId);
             if (m_snowTimerActive) KillTimer(m_hwnd, kStartSnowTimerId);
+            if (m_dlBadgeTimerActive) KillTimer(m_hwnd, kDownloadBadgeTimerId);
             SetDragTimerPrecision(false);
             if (m_tabAnimActive) KillTimer(m_hwnd, kTabAnimTimerId);
             if (m_autoRefreshTimerActive) KillTimer(m_hwnd, kAutoRefreshTimerId);

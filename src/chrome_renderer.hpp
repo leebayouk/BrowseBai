@@ -235,6 +235,7 @@ public:
     void ResetStartSnow();
     void RebuildHitRegions(const ChromeRenderState& state);
     HitRegion HitTestPoint(float px, float py) const;
+    bool GetHitRect(HitKind kind, D2D1_RECT_F& out_rc) const;
     int TabDropIndexForPoint(const ChromeRenderState& state, float px, float py) const;
     int QuickLinkDropIndexForPoint(const ChromeRenderState& state, float px, float py) const;
     const wchar_t* TooltipForHit(HitKind kind) const;

@@ -629,13 +629,25 @@ void ChromeRenderer::DrawTopChrome(const ChromeRenderState& state, const ChromeL
             if (hreg.kind == HitKind::Downloads && state.tabs && state.tabs->LatestDownload()) {
                 const auto* dl_top = state.tabs->LatestDownload();
                 const bool dl_active = (dl_top->status == DownloadStatus::InProgress || dl_top->status == DownloadStatus::Paused);
-                const bool dl_done = (dl_top->status == DownloadStatus::Completed);
+                const float done_alpha = (dl_top->status == DownloadStatus::Completed)
+                    ? ComputeDownloadDoneFadeAlpha(dl_top->completed_at_ms, GetTickCount64()) : 0.0f;
+                const bool dl_done_vis = (!dl_active && done_alpha > 0.01f);
+                if (dl_done_vis && m_brDynamic) {
+                    const D2D1_ROUNDED_RECT glow_rr = D2D1::RoundedRect(hreg.rect, 6.0f * s, 6.0f * s);
+                    m_brDynamic->SetColor(D2D1::ColorF(0x34D399u, 0.16f * done_alpha));
+                    m_rt->FillRoundedRectangle(glow_rr, m_brDynamic.Get());
+                    m_brDynamic->SetColor(D2D1::ColorF(0x34D399u, 0.72f * done_alpha));
+                    m_rt->DrawRoundedRectangle(glow_rr, m_brDynamic.Get(), 1.1f * s);
+                }
                 D2D1_RECT_F icon_rc = hreg.rect;
                 if (dl_active) {
                     icon_rc.top -= 1.5f * s;
                     icon_rc.bottom -= 1.5f * s;
                 }
-                DrawGlyph(hreg.kind, icon_rc, dl_active ? m_brAccent.Get() : (enabled ? m_brText.Get() : m_brMuted.Get()), flag);
+                ID2D1Brush* dl_brush = dl_active
+                    ? m_brAccent.Get()
+                    : (dl_done_vis ? m_brOk.Get() : (enabled ? m_brText.Get() : m_brMuted.Get()));
+                DrawGlyph(hreg.kind, icon_rc, dl_brush, flag);
                 if (dl_active) {
                     const float frac = ComputeDownloadProgressFraction(dl_top->bytes_received, dl_top->total_bytes, false);
                     const float bx1 = hreg.rect.left + 5.0f * s;
@@ -651,8 +663,16 @@ void ChromeRenderer::DrawTopChrome(const ChromeRenderState& state, const ChromeL
                     m_rt->FillRoundedRectangle(
                         D2D1::RoundedRect(D2D1::RectF(bx1, by1, std::min<float>(bx2, bx1 + fill_w), by2), 1.25f * s, 1.25f * s),
                         dl_top->status == DownloadStatus::Paused ? m_brWarn.Get() : m_brAccent.Get());
-                } else if (dl_done) {
-                    m_rt->FillEllipse(D2D1::Ellipse({hreg.rect.right - 6.0f * s, hreg.rect.top + 6.0f * s}, 2.6f * s, 2.6f * s), m_brOk.Get());
+                } else if (dl_done_vis && m_brDynamic) {
+                    const float bx = hreg.rect.right - 5.5f * s;
+                    const float by = hreg.rect.top + 5.5f * s;
+                    const float br = 4.4f * s;
+                    m_brDynamic->SetColor(D2D1::ColorF(0x10B981u, done_alpha));
+                    m_rt->FillEllipse(D2D1::Ellipse({bx, by}, br, br), m_brDynamic.Get());
+                    m_brDynamic->SetColor(D2D1::ColorF(0x0B1526u, done_alpha));
+                    ID2D1StrokeStyle* st = m_roundStroke.Get();
+                    m_rt->DrawLine({bx - 1.9f * s, by + 0.1f * s}, {bx - 0.4f * s, by + 1.6f * s}, m_brDynamic.Get(), 1.3f * s, st);
+                    m_rt->DrawLine({bx - 0.4f * s, by + 1.6f * s}, {bx + 2.1f * s, by - 1.5f * s}, m_brDynamic.Get(), 1.3f * s, st);
                 }
             } else {
                 DrawGlyph(hreg.kind, hreg.rect, enabled ? m_brText.Get() : m_brMuted.Get(), flag);

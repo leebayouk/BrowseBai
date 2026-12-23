@@ -2,6 +2,13 @@
 
 All notable changes to BrowseBai are documented here.
 
+## v3.7.2
+- Added **Auto-Show & Auto-Disappear Download Notification on the Downloads Button**:
+  - When a file starts downloading, the **Downloads flyout** automatically peeks right beneath the toolbar **Downloads button** (without stealing focus) for `3.5s` so you see it immediately, then tucks away while the live progress bar continues inside the button.
+  - When a download finishes, the **Downloads flyout** peeks again for `4.5s` showing **"Done"** with one-click Open and Open Folder buttons (staying open if your mouse hovers over it, or pinning open if you click the Downloads button), plays the subtle notification chime, and then disappears automatically.
+  - Added a glowing green **checkmark completion badge** directly on the Downloads button (`ChromeRenderer::DrawTopChrome()`, `kDownloadBadgeTimerId`) that holds for 4 seconds and smoothly fades out by 5 seconds (`ComputeDownloadDoneFadeAlpha()`), replacing the permanent static dot that previously stayed visible for old session downloads.
+- Expanded pure-logic C++20 unit tests to 326 suites (all 320 existing suites preserved intact).
+
 ## v3.7.1
 - Fixed **Facebook / Messenger File Upload Incomplete or Corrupted Bug**:
   - Replaced the wildcard `L"*"` `WebResourceRequested` filter in `TabManager::ApplyAdShieldFilters()` (`src/tab_manager.cpp`) with narrow URL globs scoped strictly to Meta seen/typing endpoints, so `rupload.facebook.com`, `upload.facebook.com`, `/ajax/mercury/upload.php`, and all binary/multipart file uploads completely bypass WebView2 `WebResourceRequested` IPC.

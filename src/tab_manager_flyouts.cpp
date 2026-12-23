@@ -69,6 +69,8 @@ void TabManager::DestroyPooledFlyout() {
     m_extPopupIsFlyout = false;
     m_flyoutHidden = false;
     m_flyoutLoaded = false;
+    m_flyoutAutoPeek = false;
+    m_flyoutAutoHideMs = 0;
     m_flyoutHiddenAtMs = 0;
     if (had_popup) NotifyChanged(false);
 }
@@ -82,6 +84,9 @@ void TabManager::CloseExtensionPopup() {
     // Fast path: keep toolbar flyout controller pooled & hidden for <10ms re-open
     if (m_extPopupIsFlyout && m_extPopupHwnd && m_extPopupCtrl && m_flyoutLoaded) {
         if (!m_flyoutHidden) {
+            KillTimer(m_extPopupHwnd, 94);
+            m_flyoutAutoPeek = false;
+            m_flyoutAutoHideMs = 0;
             m_flyoutHidden = true;
             m_flyoutHiddenAtMs = GetTickCount64();
             m_extPopupCtrl->put_IsVisible(FALSE);
@@ -183,16 +188,40 @@ void TabManager::NotifyActiveStorePageInstalled(const std::string& ext_id, const
 }
 
 void TabManager::OpenToolbarFlyout(HINSTANCE hInst, int anchor_right_x, int anchor_top_y,
-                                   const std::string& flyout_kind, float dpi_scale) {
+                                   const std::string& flyout_kind, float dpi_scale,
+                                   bool auto_peek, uint64_t auto_hide_ms) {
     const std::wstring fly_id = L"__flyout:" + Utf8ToWide(flyout_kind);
-    if (IsExtensionPopupOpenFor(fly_id) && !m_flyoutHidden) {
-        CloseExtensionPopup();
-        return;
-    }
-    if (WasPopupClosedRecentlyFor(fly_id, 260)) {
-        m_lastClosedPopupId.clear();
-        m_lastClosedPopupMs = 0;
-        return;
+    if (auto_peek) {
+        if (IsExtensionPopupOpenFor(fly_id) && !m_flyoutHidden) {
+            PushSnapshotToInternalTabs(true);
+            ResizeExtPopupToContent();
+            if (m_flyoutAutoPeek && m_extPopupHwnd && auto_hide_ms > 0) {
+                m_flyoutAutoHideMs = auto_hide_ms;
+                SetTimer(m_extPopupHwnd, 94, static_cast<UINT>(auto_hide_ms), nullptr);
+            }
+            return;
+        }
+        if (m_extPopupHwnd && IsWindowVisible(m_extPopupHwnd) && !m_flyoutHidden) {
+            return;
+        }
+    } else {
+        if (IsExtensionPopupOpenFor(fly_id) && !m_flyoutHidden) {
+            if (m_flyoutAutoPeek && m_extPopupHwnd) {
+                KillTimer(m_extPopupHwnd, 94);
+                m_flyoutAutoPeek = false;
+                m_flyoutAutoHideMs = 0;
+                SetForegroundWindow(m_extPopupHwnd);
+                if (m_extPopupCtrl) m_extPopupCtrl->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+                return;
+            }
+            CloseExtensionPopup();
+            return;
+        }
+        if (WasPopupClosedRecentlyFor(fly_id, 260)) {
+            m_lastClosedPopupId.clear();
+            m_lastClosedPopupMs = 0;
+            return;
+        }
     }
 
     // Fast path: reuse warm pooled toolbar flyout (<10ms open, zero WebView2 creation)
@@ -224,14 +253,22 @@ void TabManager::OpenToolbarFlyout(HINSTANCE hInst, int anchor_right_x, int anch
                 top = std::max<int>(mi.rcWork.top + 8, mi.rcWork.bottom - init_h - 8);
             }
         }
-        SetWindowPos(m_extPopupHwnd, HWND_TOPMOST, left, top, init_w, init_h, SWP_SHOWWINDOW);
+        m_flyoutAutoPeek = auto_peek;
+        m_flyoutAutoHideMs = auto_peek ? auto_hide_ms : 0;
+        KillTimer(m_extPopupHwnd, 94);
+        SetWindowPos(m_extPopupHwnd, HWND_TOPMOST, left, top, init_w, init_h,
+                     auto_peek ? (SWP_SHOWWINDOW | SWP_NOACTIVATE) : SWP_SHOWWINDOW);
         RECT rc{};
         GetClientRect(m_extPopupHwnd, &rc);
         RECT inner{1, 1, std::max<LONG>(2, rc.right - 1), std::max<LONG>(2, rc.bottom - 1)};
         m_extPopupCtrl->put_Bounds(inner);
         m_extPopupCtrl->put_IsVisible(TRUE);
-        SetForegroundWindow(m_extPopupHwnd);
-        m_extPopupCtrl->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+        if (!auto_peek) {
+            SetForegroundWindow(m_extPopupHwnd);
+            m_extPopupCtrl->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+        } else if (auto_hide_ms > 0) {
+            SetTimer(m_extPopupHwnd, 94, static_cast<UINT>(auto_hide_ms), nullptr);
+        }
 
         UiPageSnapshot snap = m_snapshotProvider ? m_snapshotProvider() : UiPageSnapshot{};
         const std::wstring script = L"if(window.__bbSetFlyout){window.__bbSetFlyout('" +
@@ -298,8 +335,14 @@ void TabManager::OpenToolbarFlyout(HINSTANCE hInst, int anchor_right_x, int anch
     DwmSetWindowAttribute(m_extPopupHwnd, 20, &dark, sizeof(dark));
     DWORD corner = 2 /*DWMWCP_ROUND*/;
     DwmSetWindowAttribute(m_extPopupHwnd, 33, &corner, sizeof(corner));
-    ShowWindow(m_extPopupHwnd, SW_SHOW);
-    SetForegroundWindow(m_extPopupHwnd);
+    m_flyoutAutoPeek = auto_peek;
+    m_flyoutAutoHideMs = auto_peek ? auto_hide_ms : 0;
+    ShowWindow(m_extPopupHwnd, auto_peek ? SW_SHOWNOACTIVATE : SW_SHOW);
+    if (!auto_peek) {
+        SetForegroundWindow(m_extPopupHwnd);
+    } else if (auto_hide_ms > 0) {
+        SetTimer(m_extPopupHwnd, 94, static_cast<UINT>(auto_hide_ms), nullptr);
+    }
     NotifyChanged(false);
 
     UiPageSnapshot snap = m_snapshotProvider ? m_snapshotProvider() : UiPageSnapshot{};
@@ -331,7 +374,9 @@ void TabManager::OpenToolbarFlyout(HINSTANCE hInst, int anchor_right_x, int anch
                 RECT inner{1, 1, std::max<LONG>(2, rc.right - 1), std::max<LONG>(2, rc.bottom - 1)};
                 ctrl->put_Bounds(inner);
                 ctrl->put_IsVisible(TRUE);
-                ctrl->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+                if (!m_flyoutAutoPeek) {
+                    ctrl->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+                }
 
                 m_extPopupWebView->add_WebMessageReceived(
                     Callback<ICoreWebView2WebMessageReceivedEventHandler>(
@@ -726,6 +771,20 @@ LRESULT CALLBACK TabManager::ExtPopupWndProc(HWND hwnd, UINT msg, WPARAM wp, LPA
             if (wp == 91) {
                 KillTimer(hwnd, 91);
                 self->ResizeExtPopupToContent();
+                return 0;
+            }
+            if (wp == 94) {
+                KillTimer(hwnd, 94);
+                if (self->m_extPopupHwnd == hwnd && !self->m_flyoutHidden) {
+                    POINT pt{};
+                    RECT wr{};
+                    const bool inside = GetCursorPos(&pt) && GetWindowRect(hwnd, &wr) && PtInRect(&wr, pt);
+                    if (ShouldAutoHideDownloadFlyout(self->m_flyoutAutoPeek, inside)) {
+                        self->CloseExtensionPopup();
+                    } else if (self->m_flyoutAutoPeek) {
+                        SetTimer(hwnd, 94, 900, nullptr);
+                    }
+                }
                 return 0;
             }
             if (wp == 92 || wp == 93) {

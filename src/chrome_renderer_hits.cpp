@@ -640,6 +640,16 @@ void ChromeRenderer::RebuildHitRegions(const ChromeRenderState& state) {
 
 
 
+bool ChromeRenderer::GetHitRect(HitKind kind, D2D1_RECT_F& out_rc) const {
+    for (const auto& h : m_hits) {
+        if (h.kind == kind) {
+            out_rc = h.rect;
+            return true;
+        }
+    }
+    return false;
+}
+
 HitRegion ChromeRenderer::HitTestPoint(float px, float py) const {
     for (const auto& h : m_hits) {
         if (px >= h.rect.left && px <= h.rect.right && py >= h.rect.top && py <= h.rect.bottom) {
