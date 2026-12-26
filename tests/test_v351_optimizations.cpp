@@ -315,7 +315,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.7.2\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.7.7\"") != std::string::npos);
     }
 
     // 245. v3.5.8: NormalizeShellLaunchTarget preserves web/internal URLs and converts local Windows paths to file:/// URIs
@@ -459,7 +459,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.7.2\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.7.7\"") != std::string::npos);
     }
 
     // 259. v3.6.0: NormalizeMemoryMode routes ultralight preset consistently for renderer cap
@@ -547,7 +547,7 @@ void RunV351OptimizationSuites() {
         s.seen_block_messages = true;
         s.seen_block_typing = false;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.7.2\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.7.7\"") != std::string::npos);
         assert(j.find("\"seen_block_stories\":true") != std::string::npos);
         assert(j.find("\"seen_block_messages\":true") != std::string::npos);
         assert(j.find("\"seen_block_typing\":false") != std::string::npos);
@@ -617,7 +617,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.7.2\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.7.7\"") != std::string::npos);
     }
 
     // 275. v3.6.3: NormalizeStartBgPreset & GetStartBgPreset support Winter Snow preset cleanly
@@ -691,7 +691,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.7.2\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.7.7\"") != std::string::npos);
     }
 
     // 281. v3.6.4: IsMetaMessageSendPayload detects Messenger Lightspeed label 46/29/30, otid, and IG/FB send endpoints
@@ -807,7 +807,7 @@ void RunV351OptimizationSuites() {
         s.show_start_clock = false;
         s.show_start_quick_links = false;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.7.2\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.7.7\"") != std::string::npos);
         assert(j.find("\"snow_intensity\":\"heavy\"") != std::string::npos);
         assert(j.find("\"start_card_style\":\"outline\"") != std::string::npos);
         assert(j.find("\"chrome_corner_style\":\"pill\"") != std::string::npos);
@@ -887,7 +887,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.7.2\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.7.7\"") != std::string::npos);
     }
 
     // 297. v3.6.6: Tools flyout renders 4-button Quick Strip (Find, Split, PiP, Print) and Copy Clean Link
@@ -934,7 +934,7 @@ void RunV351OptimizationSuites() {
         s.active_zoom_pct = 125;
         s.active_auto_refresh_sec = 30;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.7.2\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.7.7\"") != std::string::npos);
         assert(j.find("\"split_view_active\":true") != std::string::npos);
         assert(j.find("\"active_zoom_pct\":125") != std::string::npos);
         assert(j.find("\"active_auto_refresh_sec\":30") != std::string::npos);
@@ -982,7 +982,7 @@ void RunV351OptimizationSuites() {
         UiPageSnapshot s;
         s.auto_translate_english = true;
         const std::string fly = BuildToolbarFlyoutHtml("shield", s);
-        assert(fly.find("Translate to English") != std::string::npos);
+        assert(fly.find("set_translate_lang") != std::string::npos);
         assert(fly.find("translate_active_tab") != std::string::npos);
         assert(fly.find("toggle_auto_translate") != std::string::npos);
 
@@ -996,7 +996,7 @@ void RunV351OptimizationSuites() {
         UiPageSnapshot s;
         s.auto_translate_english = true;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.7.2\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.7.7\"") != std::string::npos);
         assert(j.find("\"auto_translate_english\":true") != std::string::npos);
     }
 
@@ -1079,7 +1079,7 @@ void RunV351OptimizationSuites() {
         UiPageSnapshot s;
         s.boost_mode = true;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.7.2\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.7.7\"") != std::string::npos);
         assert(j.find("\"boost_mode\":true") != std::string::npos);
     }
 
@@ -1136,14 +1136,14 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string fly = BuildToolbarFlyoutHtml("shield", s);
-        assert(fly.find("max-height:348px") != std::string::npos);
+        assert(fly.find("max-height:380px") != std::string::npos);
     }
 
     // 322. v3.7.0: SerializeSnapshotJson reflects v3.7.0 cleanly
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.7.2\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.7.7\"") != std::string::npos);
     }
 
     // 323. v3.7.1: IsMetaUploadOrMediaUrl identifies Facebook/Messenger upload endpoints so they bypass Seen Blocker
@@ -1184,7 +1184,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.7.2\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.7.7\"") != std::string::npos);
     }
 
     // 328. v3.7.2: ShouldShowDownloadDoneBadge hides historical downloads (completed_at_ms=0) and expires cleanly
@@ -1235,6 +1235,430 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.7.2\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.7.7\"") != std::string::npos);
+    }
+
+    // 334. v3.7.3: IsYouTubeHost matches YouTube domains strictly without false positives on lookalikes
+    {
+        assert(IsYouTubeHost("youtube.com"));
+        assert(IsYouTubeHost("www.youtube.com"));
+        assert(IsYouTubeHost("m.youtube.com"));
+        assert(IsYouTubeHost("music.youtube.com"));
+        assert(IsYouTubeHost("www.youtube-nocookie.com."));
+        assert(!IsYouTubeHost("notyoutube.com"));
+        assert(!IsYouTubeHost("github.com"));
+        assert(!IsYouTubeHost(""));
+    }
+
+    // 335. v3.7.3: ShouldSanitizeYouTubeApiUrl targets player/next/browse/search JSON only and skips googlevideo streams
+    {
+        assert(ShouldSanitizeYouTubeApiUrl("https://www.youtube.com/youtubei/v1/player?prettyPrint=false"));
+        assert(ShouldSanitizeYouTubeApiUrl("https://www.youtube.com/youtubei/v1/next"));
+        assert(ShouldSanitizeYouTubeApiUrl("https://www.youtube.com/youtubei/v1/browse"));
+        assert(ShouldSanitizeYouTubeApiUrl("https://www.youtube.com/youtubei/v1/search"));
+        assert(!ShouldSanitizeYouTubeApiUrl("https://rr3---sn-abc.googlevideo.com/videoplayback?id=123"));
+        assert(!ShouldSanitizeYouTubeApiUrl("https://www.youtube.com/watch?v=dQw4w9WgXcQ"));
+    }
+
+    // 336. v3.7.3: ShouldHandleNetworkChange debounces rapid Wi-Fi/DHCP interface bursts cleanly
+    {
+        assert(ShouldHandleNetworkChange(5000, 0));
+        assert(!ShouldHandleNetworkChange(6000, 5000, 2500));
+        assert(!ShouldHandleNetworkChange(7499, 5000, 2500));
+        assert(ShouldHandleNetworkChange(7500, 5000, 2500));
+        assert(ShouldHandleNetworkChange(1000, 5000, 2500));
+    }
+
+    // 337. v3.7.3: Tools flyout & Settings Privacy expose YouTube Ad Guard toggle cleanly
+    {
+        UiPageSnapshot s;
+        assert(s.youtube_ad_guard);
+        const std::string fly = BuildToolbarFlyoutHtml("shield", s);
+        assert(fly.find("YouTube Ad Guard") != std::string::npos);
+        assert(fly.find("toggle_yt_ad_guard") != std::string::npos);
+
+        const std::string st = BuildInternalPageHtml("browsebai://settings", s);
+        assert(st.find("YouTube Ad Guard") != std::string::npos);
+        assert(st.find("toggle_yt_ad_guard") != std::string::npos);
+    }
+
+    // 338. v3.7.3: SerializeSnapshotJson includes v3.7.3 and youtube_ad_guard boolean
+    {
+        UiPageSnapshot s;
+        s.youtube_ad_guard = false;
+        const std::string j = SerializeSnapshotJson(s);
+        assert(j.find("\"app_version\":\"3.7.7\"") != std::string::npos);
+        assert(j.find("\"youtube_ad_guard\":false") != std::string::npos);
+    }
+
+    // 339. v3.7.3: Default UiPageSnapshot keeps youtube_ad_guard enabled for out-of-the-box protection
+    {
+        UiPageSnapshot s;
+        assert(SerializeSnapshotJson(s).find("\"youtube_ad_guard\":true") != std::string::npos);
+    }
+
+    // 340. v3.7.4: ResolveSplitPaneUrl returns a live search engine URL for every preset so Split View never opens blank
+    {
+        assert(ResolveSplitPaneUrl("google") == "https://www.google.com/");
+        assert(ResolveSplitPaneUrl("duckduckgo") == "https://duckduckgo.com/");
+        assert(ResolveSplitPaneUrl("brave") == "https://search.brave.com/");
+        assert(ResolveSplitPaneUrl("bing") == "https://www.bing.com/");
+        assert(ResolveSplitPaneUrl("startpage") == "https://www.startpage.com/");
+        assert(ResolveSplitPaneUrl("custom", "https://kagi.com/search?q=%s") == "https://kagi.com/");
+        assert(ResolveSplitPaneUrl("custom", "not-a-url") == "https://www.google.com/");
+        assert(!IsInternalPageUrl(ResolveSplitPaneUrl("google")));
+    }
+
+    // 341. v3.7.4: CanOpenDownloadFile prevents executing incomplete or missing files
+    {
+        assert(CanOpenDownloadFile(true, true, true));
+        assert(!CanOpenDownloadFile(false, true, true));
+        assert(!CanOpenDownloadFile(true, false, true));
+        assert(!CanOpenDownloadFile(true, true, false));
+    }
+
+    // 342. v3.7.4: ResolveSplitPaneUrl handles unknown engine IDs by falling back to Google
+    {
+        assert(ResolveSplitPaneUrl("") == "https://www.google.com/");
+        assert(ResolveSplitPaneUrl("unknown") == "https://www.google.com/");
+    }
+
+    // 343. v3.7.4: ShouldShowDownloadDoneBadge works accurately across minimize/restore delays
+    {
+        assert(ShouldShowDownloadDoneBadge(50000ULL, 52000ULL));
+        assert(!ShouldShowDownloadDoneBadge(50000ULL, 55000ULL));
+    }
+
+    // 344. v3.7.4: SerializeSnapshotJson includes v3.7.4 cleanly
+    {
+        UiPageSnapshot s;
+        const std::string j = SerializeSnapshotJson(s);
+        assert(j.find("\"app_version\":\"3.7.7\"") != std::string::npos);
+    }
+
+    // 345. v3.7.4: ResolveSplitPaneUrl preserves custom port origins cleanly
+    {
+        assert(ResolveSplitPaneUrl("custom", "http://localhost:8888/search?q=%s") == "http://localhost:8888/");
+    }
+
+    // 346. v3.7.5: IsDownloadedBodyComplete rejects empty or truncated HTTP bodies when Content-Length is known
+    {
+        assert(IsDownloadedBodyComplete(1024, 1024));
+        assert(IsDownloadedBodyComplete(512, 0));
+        assert(IsDownloadedBodyComplete(512, -1));
+        assert(!IsDownloadedBodyComplete(0, 0));
+        assert(!IsDownloadedBodyComplete(0, 1024));
+        assert(!IsDownloadedBodyComplete(512, 1024));
+        assert(!IsDownloadedBodyComplete(2048, 1024));
+    }
+
+    // 347. v3.7.5: IsPathUnderDirectory enforces strict path separator boundaries (rejects sibling prefix collisions)
+    {
+        assert(IsPathUnderDirectory("c:\\users\\me\\appdata\\local\\browsebai\\extensions\\abcd", "c:\\users\\me\\appdata\\local\\browsebai\\extensions"));
+        assert(IsPathUnderDirectory("c:/users/me/appdata/local/browsebai/extensions/abcd", "c:\\users\\me\\appdata\\local\\browsebai\\extensions\\"));
+        assert(IsPathUnderDirectory("c:\\ext", "c:\\ext"));
+        assert(!IsPathUnderDirectory("c:\\users\\me\\appdata\\local\\browsebai\\extensionsbackup\\abcd", "c:\\users\\me\\appdata\\local\\browsebai\\extensions"));
+        assert(!IsPathUnderDirectory("c:\\ext2\\foo", "c:\\ext"));
+        assert(!IsPathUnderDirectory("", "c:\\ext"));
+        assert(!IsPathUnderDirectory("c:\\ext", ""));
+    }
+
+    // 348. v3.7.5: IsPathUnderDirectory handles mixed slashes and trailing separators cleanly
+    {
+        assert(IsPathUnderDirectory("c:\\a\\b\\c\\", "c:/a/b"));
+        assert(!IsPathUnderDirectory("c:\\a\\bc", "c:/a/b/"));
+    }
+
+    // 349. v3.7.5: IsDownloadedBodyComplete handles large 64-bit byte counts safely
+    {
+        const size_t ten_mb = 10u * 1024u * 1024u;
+        assert(IsDownloadedBodyComplete(ten_mb, static_cast<int64_t>(ten_mb)));
+        assert(!IsDownloadedBodyComplete(ten_mb - 1u, static_cast<int64_t>(ten_mb)));
+    }
+
+    // 350. v3.7.5: SerializeSnapshotJson includes v3.7.5 cleanly
+    {
+        UiPageSnapshot s;
+        const std::string j = SerializeSnapshotJson(s);
+        assert(j.find("\"app_version\":\"3.7.7\"") != std::string::npos);
+    }
+
+    // 351. v3.7.5: ComputeChromeLayout scales top chrome cleanly across 1.0x and 2.0x DPI
+    {
+        ChromeLayoutInput in1{};
+        in1.width = 1280; in1.height = 800; in1.scale = 1.0f;
+        ChromeLayoutInput in2 = in1;
+        in2.width = 2560; in2.height = 1600; in2.scale = 2.0f;
+        const auto r1 = ComputeChromeLayout(in1);
+        const auto r2 = ComputeChromeLayout(in2);
+        assert(r2.top_total_h == r1.top_total_h * 2);
+    }
+
+    // 352. v3.7.6: ClampIdleMinutes prevents uint64 overflow when converting minutes to ms
+    {
+        assert(ClampIdleMinutes(0) == 0);
+        assert(ClampIdleMinutes(10) == 10);
+        assert(ClampIdleMinutes(43200) == 43200);
+        assert(ClampIdleMinutes(999999999999ULL) == 43200);
+        const uint64_t ms = ClampIdleMinutes(UINT64_MAX) * 60ULL * 1000ULL;
+        assert(ms == 43200ULL * 60ULL * 1000ULL);
+    }
+
+    // 353. v3.7.6: SanitizeConfigValue strips tabs, CR, and LF from URLs and paths cleanly
+    {
+        assert(SanitizeConfigValue("https://example.com/\tfoo\r\nbar") == "https://example.com/ foo  bar");
+        assert(SanitizeConfigValue("C:\\Users\\Me\\Downloads") == "C:\\Users\\Me\\Downloads");
+        assert(SanitizeConfigValue("").empty());
+    }
+
+    // 354. v3.7.6: StripConfigLineEndingAndBom strips UTF-8 BOM on line 1 and trailing CRLF on all lines
+    {
+        assert(StripConfigLineEndingAndBom("\xEF\xBB\xBFsuspend_min=10\r", true) == "suspend_min=10");
+        assert(StripConfigLineEndingAndBom("\xEF\xBB\xBFsuspend_min=10\r", false) == "\xEF\xBB\xBFsuspend_min=10");
+        assert(StripConfigLineEndingAndBom("boost_mode=1\r\n", false) == "boost_mode=1");
+        assert(StripConfigLineEndingAndBom("", true).empty());
+    }
+
+    // 355. v3.7.6: ComputeHoverCardStatusPillWidth reserves space for Protected badge so pills never overlap
+    {
+        const float w_no_prot = ComputeHoverCardStatusPillWidth(268.0f, 12.0f, 1.0f, 30, false);
+        const float w_prot = ComputeHoverCardStatusPillWidth(268.0f, 12.0f, 1.0f, 30, true);
+        assert(w_no_prot <= 268.0f - 24.0f + 0.01f);
+        assert(w_prot <= 268.0f - 24.0f - 74.0f + 0.01f);
+        assert(w_prot < w_no_prot);
+    }
+
+    // 356. v3.7.6: ComputeHoverCardStatusPillWidth scales cleanly at 2.0x DPI
+    {
+        const float w1 = ComputeHoverCardStatusPillWidth(268.0f, 12.0f, 1.0f, 20, true);
+        const float w2 = ComputeHoverCardStatusPillWidth(536.0f, 24.0f, 2.0f, 20, true);
+        assert(std::abs(w2 - w1 * 2.0f) < 0.05f);
+    }
+
+    // 357. v3.7.6: SerializeSnapshotJson includes v3.7.6 cleanly
+    {
+        UiPageSnapshot s;
+        const std::string j = SerializeSnapshotJson(s);
+        assert(j.find("\"app_version\":\"3.7.7\"") != std::string::npos);
+    }
+
+    // 358. v3.7.7: ResolveSearchKeywordUrl resolves bare & @ built-in prefixes and custom keywords
+    {
+        assert(ResolveSearchKeywordUrl("yt lofi beats") == "https://www.youtube.com/results?search_query=lofi+beats");
+        assert(ResolveSearchKeywordUrl("gh webview2") == "https://github.com/search?q=webview2");
+        assert(ResolveSearchKeywordUrl("rd c++20") == "https://www.reddit.com/search/?q=c%2B%2B20");
+        assert(ResolveSearchKeywordUrl("w direct2d") == "https://en.wikipedia.org/wiki/Special:Search?search=direct2d");
+        assert(ResolveSearchKeywordUrl("ddg browsebai") == "https://duckduckgo.com/?q=browsebai");
+        assert(ResolveSearchKeywordUrl("normal search query").empty());
+        const std::vector<SearchKeywordRule> kws = {{"mdn", "https://developer.mozilla.org/en-US/search?q=%s"}};
+        assert(ResolveSearchKeywordUrl("mdn fetch", kws) == "https://developer.mozilla.org/en-US/search?q=fetch");
+        assert(ResolveSearchKeywordUrl("@mdn grid", kws) == "https://developer.mozilla.org/en-US/search?q=grid");
+        assert(NormalizeAddressInputWithCustom("mdn css", "google", "", kws) == "https://developer.mozilla.org/en-US/search?q=css");
+    }
+
+    // 359. v3.7.7: NormalizeSearchKeyword strips @, lowercases, and rejects invalid characters
+    {
+        assert(NormalizeSearchKeyword(" @MDN_1 ") == "mdn_1");
+        assert(NormalizeSearchKeyword("yt!!") == "yt");
+        assert(NormalizeSearchKeyword("   ").empty());
+    }
+
+    // 360. v3.7.7: ClassifyMouseGesture detects cardinal gestures and rejects short or diagonal drags
+    {
+        assert(ClassifyMouseGesture(-60, 5) == "left");
+        assert(ClassifyMouseGesture(60, -8) == "right");
+        assert(ClassifyMouseGesture(6, 55) == "down");
+        assert(ClassifyMouseGesture(-4, -55) == "up");
+        assert(ClassifyMouseGesture(20, 0).empty());
+        assert(ClassifyMouseGesture(50, 45).empty());
+    }
+
+    // 361. v3.7.7: ParseMouseGestureMessage enforces nonce authentication and valid directions
+    {
+        assert(ParseMouseGestureMessage("__bb_gesture:abc123|left", "abc123") == "left");
+        assert(ParseMouseGestureMessage("__bb_gesture:abc123|down", "abc123") == "down");
+        assert(ParseMouseGestureMessage("__bb_gesture:wrong|left", "abc123").empty());
+        assert(ParseMouseGestureMessage("__bb_gesture:abc123|diag", "abc123").empty());
+        assert(ParseMouseGestureMessage("__bb_gesture:abc123|left", "").empty());
+    }
+
+    // 362. v3.7.7: NormalizeTranslateLangCode and BuildGoogleTranslateGtxPath support multiple target languages
+    {
+        assert(NormalizeTranslateLangCode("EN") == "en");
+        assert(NormalizeTranslateLangCode("tl") == "tl");
+        assert(NormalizeTranslateLangCode("zh-cn") == "zh-CN");
+        assert(NormalizeTranslateLangCode("zh-tw") == "zh-TW");
+        assert(NormalizeTranslateLangCode("invalid_lang") == "en");
+        assert(BuildGoogleTranslateGtxPath("Hello", "ja").find("tl=ja") != std::string::npos);
+        assert(BuildGoogleTranslateGtxPath("Hello").find("tl=en") != std::string::npos);
+    }
+
+    // 363. v3.7.7: ClampMediaPlaybackSpeed and ClampVolumeBoostPct keep media controls in safe bounds
+    {
+        assert(ClampMediaPlaybackSpeed(1.5) == 1.5);
+        assert(ClampMediaPlaybackSpeed(0.1) == 1.0);
+        assert(ClampMediaPlaybackSpeed(9.0) == 4.0);
+        assert(ClampVolumeBoostPct(100) == 100);
+        assert(ClampVolumeBoostPct(150) == 150);
+        assert(ClampVolumeBoostPct(50) == 100);
+        assert(ClampVolumeBoostPct(400) == 200);
+    }
+
+    // 364. v3.7.7: SerializeWorkspaceLine and ParseWorkspaceLine round-trip named tab workspaces cleanly
+    {
+        WorkspaceRecord ws{"Dev Stack", {"https://github.com/leebayouk", "https://cppreference.com/", "browsebai://settings"}};
+        const std::string line = SerializeWorkspaceLine(ws);
+        assert(!line.empty());
+        const WorkspaceRecord parsed = ParseWorkspaceLine(line);
+        assert(parsed.name == "Dev Stack");
+        assert(parsed.urls.size() == 2);
+        assert(parsed.urls[0] == "https://github.com/leebayouk");
+        assert(parsed.urls[1] == "https://cppreference.com/");
+        assert(SerializeWorkspaceLine({"Empty", {"browsebai://newtab"}}).empty());
+        assert(ParseWorkspaceLine("NoUrls").name.empty());
+    }
+
+    // 365. v3.7.7: Tools flyout exposes Reader, Screenshot, Save PNG, Save PDF, Speed, Boost, Language Picker, and Save Story
+    {
+        UiPageSnapshot s;
+        s.translate_target_lang = "tl";
+        s.active_media_speed = 1.5;
+        s.active_media_boost_pct = 150;
+        const std::string fly = BuildToolbarFlyoutHtml("shield", s);
+        assert(fly.find("toggle_reader_mode") != std::string::npos);
+        assert(fly.find("copy_screenshot") != std::string::npos);
+        assert(fly.find("save_screenshot") != std::string::npos);
+        assert(fly.find("save_pdf") != std::string::npos);
+        assert(fly.find("set_media_speed") != std::string::npos);
+        assert(fly.find("set_volume_boost") != std::string::npos);
+        assert(fly.find("set_translate_lang") != std::string::npos);
+        assert(fly.find("save_fb_story") != std::string::npos);
+        assert(fly.find("resize_flyout") != std::string::npos);
+    }
+
+    // 366. v3.7.7: Bookmarks flyout exposes Read Later, Workspaces, and Scratchpad Notes sub-tabs
+    {
+        UiPageSnapshot s;
+        s.reading_list.push_back({"Docs", "https://example.com/docs"});
+        s.workspaces.push_back({"Gaming", 3});
+        s.scratchpad_text = "todo: ship v3.7.7";
+        const std::string fly = BuildToolbarFlyoutHtml("bookmarks", s);
+        assert(fly.find("add_read_later") != std::string::npos);
+        assert(fly.find("switch_workspace") != std::string::npos);
+        assert(fly.find("save_scratchpad") != std::string::npos);
+        assert(fly.find("scratchpad_insert_url") != std::string::npos);
+    }
+
+    // 367. v3.7.7: Shortcuts, Notes, and Workspaces cold-open flyout kinds are whitelisted cleanly
+    {
+        UiPageSnapshot s;
+        const std::string fly_sc = BuildToolbarFlyoutHtml("shortcuts", s);
+        assert(fly_sc.find("let KIND='shortcuts';") != std::string::npos);
+        assert(fly_sc.find("Ctrl + /") != std::string::npos);
+        assert(BuildToolbarFlyoutHtml("notes", s).find("let KIND='notes';") != std::string::npos);
+        assert(BuildToolbarFlyoutHtml("workspaces", s).find("let KIND='workspaces';") != std::string::npos);
+    }
+
+    // 368. v3.7.7: Settings General exposes Custom Search Keywords and Mouse Gestures toggle
+    {
+        UiPageSnapshot s;
+        s.search_keywords.push_back({"mdn", "https://developer.mozilla.org/en-US/search?q=%s"});
+        const std::string st = BuildInternalPageHtml("browsebai://settings", s);
+        assert(st.find("add_search_keyword") != std::string::npos);
+        assert(st.find("toggle_mouse_gestures") != std::string::npos);
+    }
+
+    // 369. v3.7.7: SerializeSnapshotJson includes all v3.7.7 fields cleanly
+    {
+        UiPageSnapshot s;
+        s.translate_target_lang = "ja";
+        s.mouse_gestures = false;
+        s.active_media_speed = 1.25;
+        s.active_media_boost_pct = 200;
+        s.scratchpad_text = "hello";
+        s.search_keywords.push_back({"mdn", "https://developer.mozilla.org/en-US/search?q=%s"});
+        s.reading_list.push_back({"Item", "https://example.com/"});
+        s.workspaces.push_back({"Work", 4});
+        const std::string j = SerializeSnapshotJson(s);
+        assert(j.find("\"app_version\":\"3.7.7\"") != std::string::npos);
+        assert(j.find("\"translate_target_lang\":\"ja\"") != std::string::npos);
+        assert(j.find("\"mouse_gestures\":false") != std::string::npos);
+        assert(j.find("\"active_media_speed\":1.25") != std::string::npos);
+        assert(j.find("\"active_media_boost_pct\":200") != std::string::npos);
+        assert(j.find("\"scratchpad_text\":\"hello\"") != std::string::npos);
+        assert(j.find("\"search_keywords\":[{\"keyword\":\"mdn\"") != std::string::npos);
+        assert(j.find("\"reading_list\":[{\"title\":\"Item\"") != std::string::npos);
+        assert(j.find("\"workspaces\":[{\"name\":\"Work\",\"tab_count\":4}]") != std::string::npos);
+    }
+
+    // 370. v3.7.7: IsAllowedFacebookMediaUrl restricts downloads strictly to HTTPS Meta CDN hosts
+    {
+        assert(IsAllowedFacebookMediaUrl("https://video-mnl3-1.xx.fbcdn.net/v/t42.1790-2/story.mp4?oh=abc&oe=123"));
+        assert(IsAllowedFacebookMediaUrl("https://scontent.fceb2-1.fna.fbcdn.net/v/t51.2885-15/pic.jpg"));
+        assert(IsAllowedFacebookMediaUrl("https://lookaside.fbsbx.com/file/story.mp4"));
+        assert(!IsAllowedFacebookMediaUrl("http://video.xx.fbcdn.net/story.mp4"));
+        assert(!IsAllowedFacebookMediaUrl("https://evilfbcdn.net/story.mp4"));
+        assert(!IsAllowedFacebookMediaUrl("https://fbcdn.net@evil.com/story.mp4"));
+        assert(!IsAllowedFacebookMediaUrl("file:///C:/Windows/win.ini"));
+    }
+
+    // 371. v3.7.7: StripFacebookRangeParams removes bytestart/byteend while preserving auth query params
+    {
+        const std::string u = "https://video.xx.fbcdn.net/v/story.mp4?oh=123&bytestart=0&byteend=65535&oe=999";
+        assert(StripFacebookRangeParams(u) == "https://video.xx.fbcdn.net/v/story.mp4?oh=123&oe=999");
+        assert(StripFacebookRangeParams("https://video.xx.fbcdn.net/v/story.mp4?bytestart=0&byteend=100") ==
+               "https://video.xx.fbcdn.net/v/story.mp4");
+        assert(StripFacebookRangeParams("https://video.xx.fbcdn.net/v/story.mp4") ==
+               "https://video.xx.fbcdn.net/v/story.mp4");
+    }
+
+    // 372. v3.7.7: SanitizeDownloadFilename cleans Windows forbidden chars and enforces default extension
+    {
+        assert(SanitizeDownloadFilename("FB:Story/Test?1*", ".mp4") == "FB_Story_Test_1_.mp4");
+        assert(SanitizeDownloadFilename("my-story.mp4", ".mp4") == "my-story.mp4");
+        assert(SanitizeDownloadFilename("photo.jpg", ".jpg") == "photo.jpg");
+        assert(SanitizeDownloadFilename("   ...", ".mp4") == "FB-Story.mp4");
+    }
+
+    // 373. v3.7.7: ExtractFacebookDashTracks unescapes XML, strips range params, and prefers highest-bandwidth H.264 + AAC
+    {
+        const std::string xml =
+            "<MPD><Period>"
+            "<AdaptationSet mimeType=\"video/mp4\">"
+            "<Representation bandwidth=\"500000\" codecs=\"avc1.4d401f\"><BaseURL>https://video.xx.fbcdn.net/sd.mp4?oh=1&amp;bytestart=0&amp;byteend=99</BaseURL></Representation>"
+            "<Representation bandwidth=\"2400000\" codecs=\"avc1.640028\"><BaseURL>https://video.xx.fbcdn.net/hd.mp4?oh=2&amp;oe=3</BaseURL></Representation>"
+            "<Representation bandwidth=\"3000000\" codecs=\"vp09.00.31.08\"><BaseURL>https://video.xx.fbcdn.net/vp9.mp4?oh=4</BaseURL></Representation>"
+            "</AdaptationSet>"
+            "<AdaptationSet mimeType=\"audio/mp4\">"
+            "<Representation bandwidth=\"64000\" codecs=\"mp4a.40.2\"><BaseURL>https://video.xx.fbcdn.net/a64.mp4?oh=5</BaseURL></Representation>"
+            "<Representation bandwidth=\"128000\" codecs=\"mp4a.40.2\"><BaseURL>https://video.xx.fbcdn.net/a128.mp4?oh=6&amp;bytestart=0</BaseURL></Representation>"
+            "</AdaptationSet></Period></MPD>";
+        const auto tr = ExtractFacebookDashTracks(xml);
+        assert(tr.video_url == "https://video.xx.fbcdn.net/hd.mp4?oh=2&oe=3");
+        assert(tr.audio_url == "https://video.xx.fbcdn.net/a128.mp4?oh=6");
+    }
+
+    // 374. v3.7.7: ParseFbStoryDownloadMessage validates nonce, media kind, CDN URLs, and filename
+    {
+        const auto ok_v = ParseFbStoryDownloadMessage(
+            "__bb_fbstory:n99|video|https://video.xx.fbcdn.net/v/s.mp4?oh=1&bytestart=0||FB-Story-1.mp4", "n99");
+        assert(ok_v.valid && ok_v.kind == "video");
+        assert(ok_v.primary_url == "https://video.xx.fbcdn.net/v/s.mp4?oh=1");
+        assert(ok_v.audio_url.empty() && ok_v.filename == "FB-Story-1.mp4");
+
+        const auto ok_d = ParseFbStoryDownloadMessage(
+            "__bb_fbstory:n99|dash|https://video.xx.fbcdn.net/v.mp4|https://video.xx.fbcdn.net/a.mp4|story", "n99");
+        assert(ok_d.valid && ok_d.kind == "dash" && ok_d.audio_url == "https://video.xx.fbcdn.net/a.mp4" && ok_d.filename == "story.mp4");
+
+        assert(!ParseFbStoryDownloadMessage("__bb_fbstory:bad|video|https://video.xx.fbcdn.net/v.mp4||a.mp4", "n99").valid);
+        assert(!ParseFbStoryDownloadMessage("__bb_fbstory:n99|video|https://evil.com/v.mp4||a.mp4", "n99").valid);
+        assert(!ParseFbStoryDownloadMessage("__bb_fbstory:n99|dash|https://video.xx.fbcdn.net/v.mp4|https://evil.com/a.mp4|a.mp4", "n99").valid);
+    }
+
+    // 375. v3.7.7: ParseFbStoryDownloadMessage supports photo stories with .jpg default extension
+    {
+        const auto ok_p = ParseFbStoryDownloadMessage(
+            "__bb_fbstory:n99|photo|https://scontent.xx.fbcdn.net/v/p.jpg?oh=7||MyStory", "n99");
+        assert(ok_p.valid && ok_p.kind == "photo" && ok_p.filename == "MyStory.jpg");
     }
 }

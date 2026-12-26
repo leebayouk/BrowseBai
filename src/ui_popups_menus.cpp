@@ -49,6 +49,7 @@ void DarkContextMenuPopup::Hide() {
         ShowWindow(m_hwnd, SW_HIDE);
     }
     m_hoverRow = -1;
+    m_tracking = false;
     m_menuStack.clear();
     m_buf.Release();
     auto dismiss = std::move(m_onDismiss);
@@ -349,8 +350,14 @@ void DarkContextMenuPopup::Paint(HDC paint_dc) {
         m_brDynamic.Get(), 1.0f);
 
     const HRESULT hr = m_dcTarget->EndDraw();
-    if (hr == D2DERR_RECREATE_TARGET) ReleaseD2D();
-    BitBlt(paint_dc, 0, 0, m_width, m_height, m_buf.dc, 0, 0, SRCCOPY);
+    if (hr == D2DERR_RECREATE_TARGET) {
+        ReleaseD2D();
+        if (m_hwnd) InvalidateRect(m_hwnd, nullptr, FALSE);
+        return;
+    }
+    if (m_buf.dc) {
+        BitBlt(paint_dc, 0, 0, m_width, m_height, m_buf.dc, 0, 0, SRCCOPY);
+    }
 }
 
 LRESULT CALLBACK DarkContextMenuPopup::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
@@ -454,6 +461,7 @@ void QuickSwitcherPopup::Hide() {
     }
     m_buf.Release();
     m_hover = -1;
+    m_tracking = false;
 }
 
 bool QuickSwitcherPopup::EnsureD2D() {
@@ -566,12 +574,13 @@ void QuickSwitcherPopup::Show(HINSTANCE hInst, HWND owner, float dpi_scale, uint
                               std::function<std::vector<QuickSwitcherRow>(const std::wstring& query)> on_query,
                               std::function<void(const QuickSwitcherRow& row)> on_select) {
     const float next_s = std::clamp(dpi_scale, 1.0f, 3.0f);
+    bool font_dirty = !m_editFont;
     if (std::abs(next_s - m_scale) > 0.01f) {
         m_scale = next_s;
         m_titleFmt.Reset();
         m_subFmt.Reset();
         m_badgeFmt.Reset();
-        if (m_editFont) { DeleteObject(m_editFont); m_editFont = nullptr; }
+        font_dirty = true;
     }
     m_accentRgb = accent_rgb;
     m_onQuery = std::move(on_query);
@@ -580,10 +589,15 @@ void QuickSwitcherPopup::Show(HINSTANCE hInst, HWND owner, float dpi_scale, uint
     m_width = static_cast<int>(std::lround(520.0f * s));
     m_height = static_cast<int>(std::lround(380.0f * s));
 
-    if (!m_editFont) {
-        m_editFont = CreateFontW(-static_cast<int>(std::lround(14.0f * s)), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
-                                 DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
-                                 DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
+    if (font_dirty) {
+        HFONT new_font = CreateFontW(-static_cast<int>(std::lround(14.0f * s)), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+                                     DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+                                     DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
+        if (new_font) {
+            if (m_edit) SendMessageW(m_edit, WM_SETFONT, reinterpret_cast<WPARAM>(new_font), TRUE);
+            if (m_editFont) DeleteObject(m_editFont);
+            m_editFont = new_font;
+        }
     }
     if (!m_editBg) {
         m_editBg = CreateSolidBrush(RGB(15, 22, 35));
@@ -728,8 +742,14 @@ void QuickSwitcherPopup::Paint(HDC paint_dc) {
     m_dcTarget->DrawRectangle(D2D1::RectF(0.5f, 0.5f, wf - 0.5f, hf - 0.5f), m_brDynamic.Get(), 1.0f);
 
     const HRESULT hr = m_dcTarget->EndDraw();
-    if (hr == D2DERR_RECREATE_TARGET) ReleaseD2D();
-    BitBlt(paint_dc, 0, 0, m_width, m_height, m_buf.dc, 0, 0, SRCCOPY);
+    if (hr == D2DERR_RECREATE_TARGET) {
+        ReleaseD2D();
+        if (m_hwnd) InvalidateRect(m_hwnd, nullptr, FALSE);
+        return;
+    }
+    if (m_buf.dc) {
+        BitBlt(paint_dc, 0, 0, m_width, m_height, m_buf.dc, 0, 0, SRCCOPY);
+    }
 }
 
 LRESULT CALLBACK QuickSwitcherPopup::EditProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
@@ -973,11 +993,14 @@ void FindBarPopup::Reposition(int left, int top, int width, int height, float dp
         m_scale = next_s;
         m_btnFmt.Reset();
         m_countFmt.Reset();
-        if (m_editFont) { DeleteObject(m_editFont); m_editFont = nullptr; }
-        m_editFont = CreateFontW(-static_cast<int>(std::lround(13.5f * m_scale)), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
-                                 DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
-                                 DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
-        if (m_edit && m_editFont) SendMessageW(m_edit, WM_SETFONT, reinterpret_cast<WPARAM>(m_editFont), TRUE);
+        HFONT new_font = CreateFontW(-static_cast<int>(std::lround(13.5f * m_scale)), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+                                     DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+                                     DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
+        if (new_font) {
+            if (m_edit) SendMessageW(m_edit, WM_SETFONT, reinterpret_cast<WPARAM>(new_font), TRUE);
+            if (m_editFont) DeleteObject(m_editFont);
+            m_editFont = new_font;
+        }
     }
     m_width = std::max<int>(220, width);
     m_height = std::max<int>(34, height);
@@ -992,19 +1015,25 @@ void FindBarPopup::Show(HINSTANCE hInst, HWND owner, int left, int top, int widt
     m_accentRgb = accent_rgb;
     m_cb = std::move(cb);
     const float next_s = std::clamp(dpi_scale, 1.0f, 3.0f);
+    bool font_dirty = !m_editFont;
     if (std::abs(next_s - m_scale) > 0.01f) {
         m_scale = next_s;
         m_btnFmt.Reset();
         m_countFmt.Reset();
-        if (m_editFont) { DeleteObject(m_editFont); m_editFont = nullptr; }
+        font_dirty = true;
     }
     m_width = std::max<int>(220, width);
     m_height = std::max<int>(34, height);
 
-    if (!m_editFont) {
-        m_editFont = CreateFontW(-static_cast<int>(std::lround(13.5f * m_scale)), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
-                                 DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
-                                 DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
+    if (font_dirty) {
+        HFONT new_font = CreateFontW(-static_cast<int>(std::lround(13.5f * m_scale)), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+                                     DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+                                     DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
+        if (new_font) {
+            if (m_edit) SendMessageW(m_edit, WM_SETFONT, reinterpret_cast<WPARAM>(new_font), TRUE);
+            if (m_editFont) DeleteObject(m_editFont);
+            m_editFont = new_font;
+        }
     }
     if (!m_editBg) {
         m_editBg = CreateSolidBrush(RGB(15, 22, 35));
@@ -1133,8 +1162,14 @@ void FindBarPopup::Paint(HDC paint_dc) {
     m_dcTarget->DrawRectangle(D2D1::RectF(0.5f, 0.5f, wf - 0.5f, hf - 0.5f), m_brDynamic.Get(), 1.0f);
 
     const HRESULT hr = m_dcTarget->EndDraw();
-    if (hr == D2DERR_RECREATE_TARGET) ReleaseD2D();
-    BitBlt(paint_dc, 0, 0, m_width, m_height, m_buf.dc, 0, 0, SRCCOPY);
+    if (hr == D2DERR_RECREATE_TARGET) {
+        ReleaseD2D();
+        if (m_hwnd) InvalidateRect(m_hwnd, nullptr, FALSE);
+        return;
+    }
+    if (m_buf.dc) {
+        BitBlt(paint_dc, 0, 0, m_width, m_height, m_buf.dc, 0, 0, SRCCOPY);
+    }
 }
 
 LRESULT CALLBACK FindBarPopup::EditProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {

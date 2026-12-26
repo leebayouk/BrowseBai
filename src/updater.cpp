@@ -139,16 +139,28 @@ bool HttpGetUrl(const std::wstring& full_url,
     if (http_status_out != 200) return false;
 
     constexpr size_t kMaxUpdateBytes = 200ULL * 1024ULL * 1024ULL;
-    if (total_len > 0 && static_cast<size_t>(total_len) <= kMaxUpdateBytes) {
+    if (total_len > 0) {
+        if (static_cast<size_t>(total_len) > kMaxUpdateBytes) {
+            win_err_out = ERROR_FILE_TOO_LARGE;
+            return false;
+        }
         body_out.reserve(static_cast<size_t>(total_len));
     }
 
-    DWORD avail = 0;
+    bool read_ok = true;
     int64_t last_reported = 0;
-    while (WinHttpQueryDataAvailable(hRequest.get(), &avail) && avail > 0) {
+    for (;;) {
+        DWORD avail = 0;
+        if (!WinHttpQueryDataAvailable(hRequest.get(), &avail)) {
+            win_err_out = GetLastError();
+            read_ok = false;
+            break;
+        }
+        if (avail == 0) break;
         if (body_out.size() + avail > kMaxUpdateBytes) {
-            body_out.clear();
-            return false;
+            win_err_out = ERROR_FILE_TOO_LARGE;
+            read_ok = false;
+            break;
         }
         const size_t prev = body_out.size();
         body_out.resize(prev + avail);
@@ -156,19 +168,26 @@ bool HttpGetUrl(const std::wstring& full_url,
         if (!WinHttpReadData(hRequest.get(), body_out.data() + prev, avail, &read)) {
             win_err_out = GetLastError();
             body_out.resize(prev);
+            read_ok = false;
             break;
         }
         body_out.resize(prev + read);
+        if (read == 0) break;
         const int64_t rec = static_cast<int64_t>(body_out.size());
         if (on_chunk && (rec - last_reported >= 32768 || (total_len > 0 && rec >= total_len))) {
             last_reported = rec;
             on_chunk(rec, total_len);
         }
     }
+    if (!read_ok || !IsDownloadedBodyComplete(body_out.size(), total_len)) {
+        body_out.clear();
+        if (win_err_out == 0) win_err_out = ERROR_WINHTTP_CONNECTION_ERROR;
+        return false;
+    }
     if (on_chunk) {
         on_chunk(static_cast<int64_t>(body_out.size()), total_len);
     }
-    return !body_out.empty();
+    return true;
 }
 
 bool HttpGetRedirectLocation(const std::wstring& full_url,
@@ -792,6 +811,7 @@ bool DownloadAndApplyUpdate(const UpdateCheckResult& info,
         ps.write("\xEF\xBB\xBF", 3);
         ps << "$ErrorActionPreference = 'Stop'\n"
            << "$pidToWait = " << GetCurrentProcessId() << "\n"
+           << "$elevated = " << (dir_writable ? "$false" : "$true") << "\n"
            << "$src = '" << EscapePsSingleQuote(WideToUtf8(payload_dir.wstring())) << "'\n"
            << "$ext = '" << EscapePsSingleQuote(WideToUtf8(extract_dir.wstring())) << "'\n"
            << "$zip = '" << EscapePsSingleQuote(WideToUtf8(zip_path.wstring())) << "'\n"
@@ -800,6 +820,7 @@ bool DownloadAndApplyUpdate(const UpdateCheckResult& info,
            << "$log = '" << EscapePsSingleQuote(WideToUtf8(log_path.wstring())) << "'\n"
            << "$applied = $false\n"
            << "$lastErr = ''\n"
+           << "$backups = @()\n"
            << "try {\n"
            << "  try { Wait-Process -Id $pidToWait -Timeout 20 -ErrorAction SilentlyContinue } catch {}\n"
            << "  Start-Sleep -Milliseconds 500\n"
@@ -807,16 +828,29 @@ bool DownloadAndApplyUpdate(const UpdateCheckResult& info,
            << "    $target = Join-Path $dst $it.Name\n"
            << "    if (Test-Path -LiteralPath $target) {\n"
            << "      $bak = $target + '.old'\n"
-           << "      try { Move-Item -LiteralPath $target -Destination $bak -Force -ErrorAction Stop } catch {}\n"
+           << "      Move-Item -LiteralPath $target -Destination $bak -Force -ErrorAction Stop\n"
+           << "      $backups += ,@($bak, $target)\n"
            << "    }\n"
            << "    Copy-Item -LiteralPath $it.FullName -Destination $target -Force -ErrorAction Stop\n"
            << "  }\n"
            << "  $applied = $true\n"
-           << "} catch { $lastErr = $_.Exception.Message }\n"
+           << "} catch {\n"
+           << "  $lastErr = $_.Exception.Message\n"
+           << "  for ($i = $backups.Count - 1; $i -ge 0; --$i) {\n"
+           << "    try { Move-Item -LiteralPath $backups[$i][0] -Destination $backups[$i][1] -Force -ErrorAction SilentlyContinue } catch {}\n"
+           << "  }\n"
+           << "}\n"
            << "if (-not $applied) { Set-Content -LiteralPath $log -Value $lastErr -Encoding UTF8 -ErrorAction SilentlyContinue }\n"
            << "Remove-Item -LiteralPath $ext -Recurse -Force -ErrorAction SilentlyContinue\n"
            << "Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue\n"
-           << "if ($applied) { Start-Process -FilePath $exe -WorkingDirectory $dst } else { Start-Process -FilePath $exe -ArgumentList '--skip-auto-update' -WorkingDirectory $dst }\n";
+           << "if ($elevated) {\n"
+           << "  Start-Process -FilePath 'explorer.exe' -ArgumentList ('\"' + $exe + '\"')\n"
+           << "} elseif ($applied) {\n"
+           << "  Start-Process -FilePath $exe -WorkingDirectory $dst\n"
+           << "} else {\n"
+           << "  Start-Process -FilePath $exe -ArgumentList '--skip-auto-update' -WorkingDirectory $dst\n"
+           << "}\n"
+           << "Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue\n";
     }
 
     const std::wstring ps_args = L"-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + ps_path.wstring() + L"\"";
@@ -828,6 +862,9 @@ bool DownloadAndApplyUpdate(const UpdateCheckResult& info,
     sei.lpParameters = ps_args.c_str();
     sei.nShow = SW_HIDE;
     if (!ShellExecuteExW(&sei)) {
+        std::filesystem::remove_all(extract_dir, ec);
+        std::filesystem::remove(zip_path, ec);
+        std::filesystem::remove(ps_path, ec);
         status_out = dir_writable
             ? L"Could not launch deferred updater script."
             : L"Administrator permission is required to update BrowseBai in this folder.";

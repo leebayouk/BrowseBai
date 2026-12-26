@@ -142,12 +142,12 @@ std::wstring ReadRegStringValue(HKEY root, const wchar_t* subkey, const wchar_t*
     HKEY hKey = nullptr;
     if (RegOpenKeyExW(root, subkey, 0, KEY_READ, &hKey) != ERROR_SUCCESS || !hKey) return {};
     wchar_t buf[256]{};
-    DWORD cb = sizeof(buf);
+    DWORD cb = sizeof(buf) - sizeof(wchar_t);
     DWORD type = 0;
     std::wstring out;
     if (RegQueryValueExW(hKey, value_name, nullptr, &type, reinterpret_cast<LPBYTE>(buf), &cb) == ERROR_SUCCESS &&
-        (type == REG_SZ || type == REG_EXPAND_SZ)) {
-        buf[255] = L'\0';
+        (type == REG_SZ || type == REG_EXPAND_SZ) && cb >= sizeof(wchar_t)) {
+        buf[std::min<size_t>(cb / sizeof(wchar_t), 255u)] = L'\0';
         out = buf;
     }
     RegCloseKey(hKey);
@@ -179,17 +179,17 @@ std::wstring DetectWebView2EvergreenVersion() {
     if (hLoader) {
         using GetVerFn = HRESULT(STDAPICALLTYPE*)(PCWSTR, LPWSTR*);
         auto fn = reinterpret_cast<GetVerFn>(GetProcAddress(hLoader, "GetAvailableCoreWebView2BrowserVersionString"));
+        std::wstring ver_found;
         if (fn) {
             LPWSTR ver_raw = nullptr;
             if (SUCCEEDED(fn(nullptr, &ver_raw)) && ver_raw && ver_raw[0]) {
                 std::wstring ver(ver_raw);
-                CoTaskMemFree(ver_raw);
-                if (loaded_here) FreeLibrary(hLoader);
-                if (ver != L"0.0.0.0") return ver;
+                if (ver != L"0.0.0.0") ver_found = std::move(ver);
             }
             if (ver_raw) CoTaskMemFree(ver_raw);
         }
         if (loaded_here) FreeLibrary(hLoader);
+        if (!ver_found.empty()) return ver_found;
     }
 
     // Method 2: Check standard EdgeUpdate Evergreen Runtime registry keys (HKLM WOW6432Node, HKLM, HKCU)
@@ -294,27 +294,53 @@ bool DownloadUrlToFile(const std::wstring& url, const std::filesystem::path& des
                         WINHTTP_HEADER_NAME_BY_INDEX, &status, &sz, WINHTTP_NO_HEADER_INDEX);
     if (status < 200 || status >= 300) return false;
 
+    constexpr size_t kMaxInstallerBytes = 256ULL * 1024ULL * 1024ULL;
+    int64_t expected_cl = 0;
+    wchar_t cl_buf[64]{};
+    DWORD cl_sz = sizeof(cl_buf);
+    if (WinHttpQueryHeaders(hRequest.h, WINHTTP_QUERY_CONTENT_LENGTH,
+                            WINHTTP_HEADER_NAME_BY_INDEX, cl_buf, &cl_sz, WINHTTP_NO_HEADER_INDEX)) {
+        try {
+            const long long cl = std::stoll(cl_buf);
+            if (cl > 0) {
+                if (static_cast<size_t>(cl) > kMaxInstallerBytes) return false;
+                expected_cl = cl;
+            }
+        } catch (...) {}
+    }
+
     std::error_code ec;
     std::filesystem::create_directories(dest_path.parent_path(), ec);
     const auto part_path = dest_path.wstring() + L".part";
     uint8_t magic[2]{0, 0};
     size_t total = 0;
+    bool read_ok = true;
     bool write_ok = false;
     {
         std::ofstream out(part_path, std::ios::binary | std::ios::trunc);
         if (!out) return false;
 
         char buf[32768];
-        DWORD avail = 0;
-        while (WinHttpQueryDataAvailable(hRequest.h, &avail) && avail > 0) {
+        for (;;) {
+            DWORD avail = 0;
+            if (!WinHttpQueryDataAvailable(hRequest.h, &avail)) {
+                read_ok = false;
+                break;
+            }
+            if (avail == 0) break;
+            if (total + avail > kMaxInstallerBytes) {
+                read_ok = false;
+                break;
+            }
             DWORD to_read = std::min<DWORD>(avail, static_cast<DWORD>(sizeof(buf)));
             DWORD got = 0;
-            if (!WinHttpReadData(hRequest.h, buf, to_read, &got) || got == 0) break;
-            if (total == 0 && got >= 2) {
-                magic[0] = static_cast<uint8_t>(buf[0]);
-                magic[1] = static_cast<uint8_t>(buf[1]);
-            } else if (total == 1 && got >= 1) {
-                magic[1] = static_cast<uint8_t>(buf[0]);
+            if (!WinHttpReadData(hRequest.h, buf, to_read, &got)) {
+                read_ok = false;
+                break;
+            }
+            if (got == 0) break;
+            for (DWORD i = 0; i < got && (total + i) < 2u; ++i) {
+                magic[total + i] = static_cast<uint8_t>(buf[i]);
             }
             out.write(buf, static_cast<std::streamsize>(got));
             total += got;
@@ -322,7 +348,7 @@ bool DownloadUrlToFile(const std::wstring& url, const std::filesystem::path& des
         out.flush();
         write_ok = out.good();
     }
-    if (!write_ok || total <= 10240u || !IsValidPeExecutablePrefix(magic, 2)) {
+    if (!read_ok || !write_ok || total <= 10240u || !IsDownloadedBodyComplete(total, expected_cl) || !IsValidPeExecutablePrefix(magic, 2)) {
         std::filesystem::remove(part_path, ec);
         return false;
     }

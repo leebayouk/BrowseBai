@@ -69,6 +69,14 @@ struct ParsedStoreRequest {
 
 std::string_view GetSearchEngineTemplate(std::string_view engine_id);
 std::string_view GetSearchEngineName(std::string_view engine_id);
+std::string ResolveSplitPaneUrl(std::string_view engine_id, std::string_view custom_search_url = "");
+bool CanOpenDownloadFile(bool is_completed, bool has_save_path, bool file_exists) noexcept;
+bool IsDownloadedBodyComplete(size_t received_bytes, int64_t expected_content_length) noexcept;
+bool IsPathUnderDirectory(std::string_view path_lower, std::string_view dir_lower) noexcept;
+uint64_t ClampIdleMinutes(uint64_t minutes) noexcept;
+std::string SanitizeConfigValue(std::string_view raw);
+std::string_view StripConfigLineEndingAndBom(std::string_view line, bool is_first_line) noexcept;
+float ComputeHoverCardStatusPillWidth(float card_w, float pad_x, float scale, size_t label_len, bool has_protected_badge) noexcept;
 
 bool IsInternalPageUrl(std::string_view url);
 std::string Trim(std::string_view sv);
@@ -340,10 +348,45 @@ bool ShouldSuppressPopupReopen(uint64_t now_ms, uint64_t last_closed_ms, uint64_
 std::string NormalizeCustomSearchUrl(std::string_view raw_url);
 std::string ResolveSearchTemplate(std::string_view engine_id, std::string_view custom_url);
 std::string FormatSearchQueryUrl(std::string_view tpl, std::string_view query);
+struct SearchKeywordRule {
+    std::string keyword;
+    std::string url_template;
+};
+std::string NormalizeSearchKeyword(std::string_view raw_kw);
 std::string ResolveBangSearchUrl(std::string_view raw_input);
+std::string ResolveSearchKeywordUrl(std::string_view raw_input,
+                                    const std::vector<SearchKeywordRule>& custom_keywords = {});
 std::string NormalizeAddressInputWithCustom(std::string_view raw_input,
                                             std::string_view engine_id,
-                                            std::string_view custom_search_url);
+                                            std::string_view custom_search_url,
+                                            const std::vector<SearchKeywordRule>& custom_keywords = {});
+std::string ClassifyMouseGesture(int dx, int dy, int threshold_px = 42);
+std::string ParseMouseGestureMessage(std::string_view msg, std::string_view expected_nonce);
+std::string NormalizeTranslateLangCode(std::string_view raw_lang);
+double ClampMediaPlaybackSpeed(double speed) noexcept;
+int ClampVolumeBoostPct(int pct) noexcept;
+struct WorkspaceRecord {
+    std::string name;
+    std::vector<std::string> urls;
+};
+std::string SerializeWorkspaceLine(const WorkspaceRecord& ws);
+WorkspaceRecord ParseWorkspaceLine(std::string_view body);
+bool IsAllowedFacebookMediaUrl(std::string_view url) noexcept;
+std::string StripFacebookRangeParams(std::string_view url);
+std::string SanitizeDownloadFilename(std::string_view raw, std::string_view default_ext);
+struct FbDashTracks {
+    std::string video_url;
+    std::string audio_url;
+};
+FbDashTracks ExtractFacebookDashTracks(std::string_view dash_xml);
+struct FbStoryDownloadRequest {
+    bool valid = false;
+    std::string kind;
+    std::string primary_url;
+    std::string audio_url;
+    std::string filename;
+};
+FbStoryDownloadRequest ParseFbStoryDownloadMessage(std::string_view msg, std::string_view expected_nonce);
 std::string FindInlineAutocompleteUrl(std::string_view typed,
                                       const std::vector<AutocompleteCandidate>& candidates);
 bool IsValidBackupFileContent(std::string_view content);
@@ -447,6 +490,9 @@ struct StoreInstallRequest {
 
 StoreInstallRequest ParseStoreInstallMessage(std::string_view msg, std::string_view expected_nonce);
 bool IsMetaSocialHost(std::string_view host) noexcept;
+bool IsYouTubeHost(std::string_view host) noexcept;
+bool ShouldSanitizeYouTubeApiUrl(std::string_view url) noexcept;
+bool ShouldHandleNetworkChange(uint64_t now_ms, uint64_t last_handled_ms, uint64_t cooldown_ms = 2500ULL) noexcept;
 bool ShouldBlockMetaSeenUrl(std::string_view url, std::string_view page_host,
                             bool block_stories, bool block_messages, bool block_typing) noexcept;
 bool ShouldBlockMetaSeenUrlWide(std::wstring_view url, std::string_view page_host,
@@ -463,7 +509,7 @@ struct TranslateChunkRequest {
 };
 
 TranslateChunkRequest ParseTranslateChunkMessage(std::string_view msg, std::string_view expected_nonce);
-std::string BuildGoogleTranslateGtxPath(std::string_view utf8_text);
+std::string BuildGoogleTranslateGtxPath(std::string_view utf8_text, std::string_view target_lang = "en");
 std::string BuildGoogleTranslatePostBody(std::string_view utf8_text);
 std::string ParseGoogleTranslateGtxJson(std::string_view json, std::string* detected_lang_out = nullptr);
 std::string JsonQuoteString(std::string_view utf8);

@@ -3,6 +3,7 @@
 #include "config.hpp"
 #include <shellapi.h>
 #include <shobjidl.h>
+#include <wincodec.h>
 #include <shlobj.h>
 #include <wrl/client.h>
 #include <cstring>
@@ -327,6 +328,97 @@ void CopyTextToClipboard(HWND owner, const std::wstring& text) {
         }
     }
     CloseClipboard();
+}
+
+
+std::filesystem::path BrowseSaveFile(HWND owner, const wchar_t* title, const wchar_t* default_name,
+                                     const wchar_t* filter_label, const wchar_t* filter_spec, const wchar_t* def_ext) {
+    ComPtr<IFileSaveDialog> dlg;
+    if (FAILED(CoCreateInstance(CLSID_FileSaveDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg))) || !dlg) {
+        return {};
+    }
+    dlg->SetTitle(title);
+    dlg->SetFileName(default_name);
+    dlg->SetDefaultExtension(def_ext);
+    const COMDLG_FILTERSPEC filters[] = {
+        {filter_label, filter_spec},
+        {L"All Files (*.*)", L"*.*"},
+    };
+    dlg->SetFileTypes(2, filters);
+    if (FAILED(dlg->Show(owner))) return {};
+    ComPtr<IShellItem> item;
+    if (FAILED(dlg->GetResult(&item)) || !item) return {};
+    PWSTR path_raw = nullptr;
+    if (FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &path_raw)) || !path_raw) return {};
+    std::filesystem::path result(path_raw);
+    CoTaskMemFree(path_raw);
+    return result;
+}
+
+bool CopyPngBytesToClipboard(HWND owner, const std::vector<uint8_t>& png_bytes) {
+    if (png_bytes.empty()) return false;
+    ComPtr<IWICImagingFactory> wic;
+    if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic))) || !wic) {
+        return false;
+    }
+    ComPtr<IWICStream> stream;
+    if (FAILED(wic->CreateStream(&stream)) || !stream) return false;
+    if (FAILED(stream->InitializeFromMemory(const_cast<BYTE*>(png_bytes.data()), static_cast<DWORD>(png_bytes.size())))) {
+        return false;
+    }
+    ComPtr<IWICBitmapDecoder> decoder;
+    if (FAILED(wic->CreateDecoderFromStream(stream.Get(), nullptr, WICDecodeMetadataCacheOnDemand, &decoder)) || !decoder) {
+        return false;
+    }
+    ComPtr<IWICBitmapFrameDecode> frame;
+    if (FAILED(decoder->GetFrame(0, &frame)) || !frame) return false;
+    UINT w = 0, h = 0;
+    if (FAILED(frame->GetSize(&w, &h)) || w == 0 || h == 0 || w > 8192 || h > 8192) return false;
+    ComPtr<IWICFormatConverter> conv;
+    if (FAILED(wic->CreateFormatConverter(&conv)) || !conv) return false;
+    if (FAILED(conv->Initialize(frame.Get(), GUID_WICPixelFormat32bppBGRA, WICBitmapDitherTypeNone, nullptr, 0.0, WICBitmapPaletteTypeCustom))) {
+        return false;
+    }
+    const size_t stride = static_cast<size_t>(w) * 4u;
+    const size_t img_bytes = stride * static_cast<size_t>(h);
+    std::vector<uint8_t> top_down(img_bytes);
+    if (FAILED(conv->CopyPixels(nullptr, static_cast<UINT>(stride), static_cast<UINT>(img_bytes), top_down.data()))) {
+        return false;
+    }
+    HGLOBAL hMem = GlobalAlloc(GMEM_MOVEABLE, sizeof(BITMAPINFOHEADER) + img_bytes);
+    if (!hMem) return false;
+    uint8_t* ptr = static_cast<uint8_t*>(GlobalLock(hMem));
+    if (!ptr) {
+        GlobalFree(hMem);
+        return false;
+    }
+    BITMAPINFOHEADER bih{};
+    bih.biSize = sizeof(BITMAPINFOHEADER);
+    bih.biWidth = static_cast<LONG>(w);
+    bih.biHeight = static_cast<LONG>(h);
+    bih.biPlanes = 1;
+    bih.biBitCount = 32;
+    bih.biCompression = BI_RGB;
+    bih.biSizeImage = static_cast<DWORD>(img_bytes);
+    std::memcpy(ptr, &bih, sizeof(bih));
+    uint8_t* dst = ptr + sizeof(bih);
+    for (UINT row = 0; row < h; ++row) {
+        std::memcpy(dst + static_cast<size_t>(h - 1 - row) * stride,
+                    top_down.data() + static_cast<size_t>(row) * stride, stride);
+    }
+    GlobalUnlock(hMem);
+    if (!OpenClipboard(owner)) {
+        GlobalFree(hMem);
+        return false;
+    }
+    EmptyClipboard();
+    if (!SetClipboardData(CF_DIB, hMem)) {
+        GlobalFree(hMem);
+        CloseClipboard();
+        return false;
+    }
+    CloseClipboard();
+    return true;
 }
 
 } // namespace browsebai

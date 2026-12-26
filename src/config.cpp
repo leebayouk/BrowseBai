@@ -85,12 +85,19 @@ std::filesystem::path GetAppDataDir() {
     return s_appDataDir;
 }
 
-AppConfig LoadConfig() {
+namespace {
+std::mutex& ConfigIoMutex() {
+    static std::mutex s_mu;
+    return s_mu;
+}
+
+AppConfig LoadConfigUnlocked() {
     AppConfig cfg;
     const auto file = GetAppDataDir() / L"config.ini";
     std::ifstream in(file);
     if (!in.is_open()) {
         cfg.quick_links = DefaultQuickLinks();
+        cfg.never_sleep_sites = DefaultNeverSleepSites();
         return cfg;
     }
 
@@ -98,12 +105,15 @@ AppConfig LoadConfig() {
     cfg.history.reserve(150);
     cfg.saved_downloads.reserve(50);
     cfg.quick_links.reserve(8);
-    std::string line;
-    while (std::getline(in, line)) {
+    std::string raw_line;
+    bool first_line = true;
+    while (std::getline(in, raw_line)) {
+        const std::string line(StripConfigLineEndingAndBom(raw_line, first_line));
+        first_line = false;
         if (line.starts_with("suspend_min=")) {
-            try { cfg.idle_suspend_minutes = std::stoull(line.substr(12)); } catch (...) {}
+            try { cfg.idle_suspend_minutes = ClampIdleMinutes(std::stoull(line.substr(12))); } catch (...) {}
         } else if (line.starts_with("hard_discard_min=")) {
-            try { cfg.hard_discard_minutes = std::stoull(line.substr(17)); } catch (...) {}
+            try { cfg.hard_discard_minutes = ClampIdleMinutes(std::stoull(line.substr(17))); } catch (...) {}
         } else if (line.starts_with("prefer_dark=")) {
             cfg.prefer_dark_web = (line.substr(12) != "0");
         } else if (line.starts_with("restore_session=")) {
@@ -126,8 +136,14 @@ AppConfig LoadConfig() {
             cfg.seen_block_messages = (line.substr(20) == "1");
         } else if (line.starts_with("seen_block_typing=")) {
             cfg.seen_block_typing = (line.substr(18) == "1");
+        } else if (line.starts_with("yt_ad_guard=")) {
+            cfg.youtube_ad_guard = (line.substr(12) != "0");
         } else if (line.starts_with("auto_translate_en=")) {
             cfg.auto_translate_english = (line.substr(18) == "1");
+        } else if (line.starts_with("translate_lang=")) {
+            cfg.translate_target_lang = NormalizeTranslateLangCode(line.substr(15));
+        } else if (line.starts_with("mouse_gestures=")) {
+            cfg.mouse_gestures = (line.substr(15) != "0");
         } else if (line.starts_with("boost_mode=")) {
             cfg.boost_mode = (line.substr(11) == "1");
         } else if (line.starts_with("ui_sounds=")) {
@@ -231,6 +247,30 @@ AppConfig LoadConfig() {
         } else if (line.starts_with("session=")) {
             const auto u = line.substr(8);
             if (!u.empty()) cfg.session_tabs.push_back(Utf8ToWide(u));
+        } else if (line.starts_with("kw=")) {
+            const auto body = line.substr(3);
+            const auto tab = body.find('\t');
+            if (tab != std::string::npos) {
+                const std::string kw = NormalizeSearchKeyword(body.substr(0, tab));
+                const std::string tpl = NormalizeCustomSearchUrl(body.substr(tab + 1));
+                if (!kw.empty() && !tpl.empty() && cfg.search_keywords.size() < 32) {
+                    cfg.search_keywords.push_back({kw, tpl});
+                }
+            }
+        } else if (line.starts_with("rl=")) {
+            const auto body = line.substr(3);
+            const auto tab = body.find('\t');
+            if (tab != std::string::npos && cfg.reading_list.size() < 100) {
+                cfg.reading_list.push_back({Utf8ToWide(body.substr(0, tab)), Utf8ToWide(body.substr(tab + 1))});
+            }
+        } else if (line.starts_with("ws=")) {
+            const auto rec = ParseWorkspaceLine(line.substr(3));
+            if (!rec.name.empty() && !rec.urls.empty() && cfg.workspaces.size() < 12) {
+                SavedWorkspace sw;
+                sw.name = Utf8ToWide(rec.name);
+                for (const auto& u : rec.urls) sw.urls.push_back(Utf8ToWide(u));
+                cfg.workspaces.push_back(std::move(sw));
+            }
         } else if (line.starts_with("bm=")) {
             const auto body = line.substr(3);
             const auto tab = body.find('\t');
@@ -255,26 +295,19 @@ AppConfig LoadConfig() {
     return cfg;
 }
 
-void SaveConfig(const AppConfig& cfg) {
-    static std::mutex s_saveMutex;
-    std::lock_guard<std::mutex> lk(s_saveMutex);
+void SaveConfigUnlocked(const AppConfig& cfg) {
     const auto dir = GetAppDataDir();
     const auto tmp = dir / L"config.ini.tmp";
     const auto dst = dir / L"config.ini";
-
-    auto sanitize = [](std::string s) {
-        std::replace(s.begin(), s.end(), '\t', ' ');
-        std::replace(s.begin(), s.end(), '\n', ' ');
-        std::replace(s.begin(), s.end(), '\r', ' ');
-        return s;
-    };
+    auto sanitize = [](std::string_view s) { return SanitizeConfigValue(s); };
+    std::error_code ec;
 
     {
         std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
         if (!out.is_open()) return;
 
-        out << "suspend_min=" << cfg.idle_suspend_minutes << "\n";
-        out << "hard_discard_min=" << cfg.hard_discard_minutes << "\n";
+        out << "suspend_min=" << ClampIdleMinutes(cfg.idle_suspend_minutes) << "\n";
+        out << "hard_discard_min=" << ClampIdleMinutes(cfg.hard_discard_minutes) << "\n";
         out << "prefer_dark=" << (cfg.prefer_dark_web ? "1" : "0") << "\n";
         out << "restore_session=" << (cfg.restore_session ? "1" : "0") << "\n";
         out << "clear_on_exit=" << (cfg.clear_on_exit ? "1" : "0") << "\n";
@@ -286,7 +319,10 @@ void SaveConfig(const AppConfig& cfg) {
         out << "seen_block_stories=" << (cfg.seen_block_stories ? "1" : "0") << "\n";
         out << "seen_block_messages=" << (cfg.seen_block_messages ? "1" : "0") << "\n";
         out << "seen_block_typing=" << (cfg.seen_block_typing ? "1" : "0") << "\n";
+        out << "yt_ad_guard=" << (cfg.youtube_ad_guard ? "1" : "0") << "\n";
         out << "auto_translate_en=" << (cfg.auto_translate_english ? "1" : "0") << "\n";
+        out << "translate_lang=" << NormalizeTranslateLangCode(cfg.translate_target_lang) << "\n";
+        out << "mouse_gestures=" << (cfg.mouse_gestures ? "1" : "0") << "\n";
         out << "boost_mode=" << (cfg.boost_mode ? "1" : "0") << "\n";
         out << "ui_sounds=" << (cfg.ui_sounds_enabled ? "1" : "0") << "\n";
         out << "vertical_tabs=" << (cfg.vertical_tabs_enabled ? "1" : "0") << "\n";
@@ -299,10 +335,10 @@ void SaveConfig(const AppConfig& cfg) {
         out << "start_header_style=" << NormalizeStartHeaderStyle(cfg.start_header_style) << "\n";
         out << "show_start_clock=" << (cfg.show_start_clock ? "1" : "0") << "\n";
         out << "show_start_ql=" << (cfg.show_start_quick_links ? "1" : "0") << "\n";
-        out << "start_wallpaper=" << Trim(WideToUtf8(cfg.start_wallpaper_path)) << "\n";
+        out << "start_wallpaper=" << sanitize(Trim(WideToUtf8(cfg.start_wallpaper_path))) << "\n";
         out << "start_grid_cols=" << NormalizeStartGridCols(cfg.start_grid_cols) << "\n";
         out << "start_wallpaper_dim=" << NormalizeWallpaperDim(cfg.start_wallpaper_dim) << "\n";
-        out << "download_dir=" << Trim(WideToUtf8(cfg.custom_download_dir)) << "\n";
+        out << "download_dir=" << sanitize(Trim(WideToUtf8(cfg.custom_download_dir))) << "\n";
         for (const auto& h : cfg.never_sleep_sites) {
             out << "never_sleep=" << h << "\n";
         }
@@ -313,11 +349,11 @@ void SaveConfig(const AppConfig& cfg) {
             out << "copy_unlock=" << dom << "\n";
         }
         out << "search_engine=" << cfg.search_engine << "\n";
-        out << "custom_search_url=" << NormalizeCustomSearchUrl(cfg.custom_search_url) << "\n";
+        out << "custom_search_url=" << sanitize(NormalizeCustomSearchUrl(cfg.custom_search_url)) << "\n";
         out << "accent=" << NormalizeAccentId(cfg.accent_color) << "\n";
         out << "memory_mode=" << NormalizeMemoryMode(cfg.memory_mode) << "\n";
         if (!cfg.last_update_attempt_tag.empty()) {
-            out << "last_update_attempt=" << cfg.last_update_attempt_tag << "\n";
+            out << "last_update_attempt=" << sanitize(cfg.last_update_attempt_tag) << "\n";
         }
         out << "home=browsebai://newtab\n";
         for (const auto& k : cfg.dismissed_extensions) {
@@ -343,7 +379,7 @@ void SaveConfig(const AppConfig& cfg) {
             out << "saved_ext=" << sanitize(WideToUtf8(folder)) << "\n";
         }
         for (const auto& ql : cfg.quick_links) {
-            out << "ql=" << sanitize(WideToUtf8(ql.title)) << "\t" << WideToUtf8(ql.url) << "\n";
+            out << "ql=" << sanitize(WideToUtf8(ql.title)) << "\t" << sanitize(WideToUtf8(ql.url)) << "\n";
         }
         const size_t max_dl = 50;
         const size_t dl_start = cfg.saved_downloads.size() > max_dl ? cfg.saved_downloads.size() - max_dl : 0;
@@ -354,28 +390,62 @@ void SaveConfig(const AppConfig& cfg) {
                 << sanitize(WideToUtf8(d.save_path)) << "\t" << d.total_bytes << "\n";
         }
         for (const auto& st : cfg.session_tabs) {
-            out << "session=" << WideToUtf8(st) << "\n";
+            out << "session=" << sanitize(WideToUtf8(st)) << "\n";
+        }
+        for (const auto& rule : cfg.search_keywords) {
+            const std::string kw = NormalizeSearchKeyword(rule.keyword);
+            const std::string tpl = NormalizeCustomSearchUrl(rule.url_template);
+            if (!kw.empty() && !tpl.empty()) {
+                out << "kw=" << kw << "\t" << sanitize(tpl) << "\n";
+            }
+        }
+        for (const auto& rl : cfg.reading_list) {
+            out << "rl=" << sanitize(WideToUtf8(rl.title)) << "\t" << sanitize(WideToUtf8(rl.url)) << "\n";
+        }
+        for (const auto& ws : cfg.workspaces) {
+            WorkspaceRecord rec;
+            rec.name = WideToUtf8(ws.name);
+            for (const auto& u : ws.urls) rec.urls.push_back(WideToUtf8(u));
+            const std::string line = SerializeWorkspaceLine(rec);
+            if (!line.empty()) out << "ws=" << line << "\n";
         }
         for (const auto& bm : cfg.bookmarks) {
-            out << "bm=" << sanitize(WideToUtf8(bm.title)) << "\t" << WideToUtf8(bm.url) << "\n";
+            out << "bm=" << sanitize(WideToUtf8(bm.title)) << "\t" << sanitize(WideToUtf8(bm.url)) << "\n";
         }
         const size_t max_hist = 150;
         const size_t start = cfg.history.size() > max_hist ? cfg.history.size() - max_hist : 0;
         for (size_t i = start; i < cfg.history.size(); ++i) {
-            out << "hist=" << sanitize(WideToUtf8(cfg.history[i].title)) << "\t" << WideToUtf8(cfg.history[i].url) << "\n";
+            out << "hist=" << sanitize(WideToUtf8(cfg.history[i].title)) << "\t" << sanitize(WideToUtf8(cfg.history[i].url)) << "\n";
         }
         out.flush();
-        if (!out.good()) return;
+        if (!out.good()) {
+            out.close();
+            std::filesystem::remove(tmp, ec);
+            return;
+        }
     }
 
-    MoveFileExW(tmp.c_str(), dst.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+    if (!MoveFileExW(tmp.c_str(), dst.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        std::filesystem::remove(tmp, ec);
+    }
 }
 
+} // namespace
 
+AppConfig LoadConfig() {
+    std::lock_guard<std::mutex> lk(ConfigIoMutex());
+    return LoadConfigUnlocked();
+}
+
+void SaveConfig(const AppConfig& cfg) {
+    std::lock_guard<std::mutex> lk(ConfigIoMutex());
+    SaveConfigUnlocked(cfg);
+}
 
 bool ExportConfigBackup(const AppConfig& cfg, const std::filesystem::path& dest_path) {
     if (dest_path.empty()) return false;
-    SaveConfig(cfg);
+    std::lock_guard<std::mutex> lk(ConfigIoMutex());
+    SaveConfigUnlocked(cfg);
     std::error_code ec;
     const auto cfg_path = GetAppDataDir() / L"config.ini";
     if (!std::filesystem::exists(cfg_path, ec)) return false;
@@ -391,8 +461,10 @@ bool ImportConfigBackup(const std::filesystem::path& src_path, AppConfig& out_cf
     if (!in.is_open()) return false;
     std::string content(static_cast<size_t>(fsize), '\0');
     in.read(content.data(), static_cast<std::streamsize>(content.size()));
+    if (!in.good() && !in.eof()) return false;
     if (!IsValidBackupFileContent(content)) return false;
 
+    std::lock_guard<std::mutex> lk(ConfigIoMutex());
     const auto cfg_path = GetAppDataDir() / L"config.ini";
     const auto tmp_path = GetAppDataDir() / L"config.ini.imp";
     std::filesystem::create_directories(cfg_path.parent_path(), ec);
@@ -401,15 +473,55 @@ bool ImportConfigBackup(const std::filesystem::path& src_path, AppConfig& out_cf
         if (!out.is_open()) return false;
         out.write(content.data(), static_cast<std::streamsize>(content.size()));
         out.close();
-        if (!out.good()) return false;
+        if (!out.good()) {
+            std::filesystem::remove(tmp_path, ec);
+            return false;
+        }
     }
-    if (!MoveFileExW(tmp_path.c_str(), cfg_path.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+    if (!MoveFileExW(tmp_path.c_str(), cfg_path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
         std::filesystem::remove(tmp_path, ec);
         return false;
     }
 
-    out_cfg = LoadConfig();
+    out_cfg = LoadConfigUnlocked();
     return true;
+}
+
+
+std::string LoadScratchpadText() {
+    std::lock_guard<std::mutex> lk(ConfigIoMutex());
+    std::error_code ec;
+    const auto p = GetAppDataDir() / L"scratchpad.txt";
+    const auto sz = std::filesystem::file_size(p, ec);
+    if (ec || sz == 0 || sz > 65536u) return {};
+    std::ifstream in(p, std::ios::binary);
+    if (!in.is_open()) return {};
+    std::string content(static_cast<size_t>(sz), '\0');
+    in.read(content.data(), static_cast<std::streamsize>(content.size()));
+    return content;
+}
+
+void SaveScratchpadText(const std::string& text_utf8) {
+    std::lock_guard<std::mutex> lk(ConfigIoMutex());
+    std::error_code ec;
+    const auto dir = GetAppDataDir();
+    const auto tmp = dir / L"scratchpad.txt.tmp";
+    const auto dst = dir / L"scratchpad.txt";
+    const size_t len = std::min<size_t>(text_utf8.size(), 65536u);
+    {
+        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+        if (!out.is_open()) return;
+        if (len > 0) out.write(text_utf8.data(), static_cast<std::streamsize>(len));
+        out.flush();
+        if (!out.good()) {
+            out.close();
+            std::filesystem::remove(tmp, ec);
+            return;
+        }
+    }
+    if (!MoveFileExW(tmp.c_str(), dst.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        std::filesystem::remove(tmp, ec);
+    }
 }
 
 } // namespace browsebai

@@ -43,6 +43,7 @@ void AppMenuPopup::Hide() {
         }
     }
     m_hoverCmd = AppMenuCommand::None;
+    m_tracking = false;
     m_buffer.Release();
 }
 
@@ -662,10 +663,16 @@ void AppMenuPopup::Paint(HDC dc) {
         }
 
         const HRESULT hr = m_dcTarget->EndDraw();
-        if (hr == D2DERR_RECREATE_TARGET) ReleaseD2D();
+        if (hr == D2DERR_RECREATE_TARGET) {
+            ReleaseD2D();
+            if (m_hwnd) InvalidateRect(m_hwnd, nullptr, FALSE);
+            return;
+        }
     }
 
-    BitBlt(dc, 0, 0, m_width, m_height, m_buffer.dc, 0, 0, SRCCOPY);
+    if (m_buffer.dc) {
+        BitBlt(dc, 0, 0, m_width, m_height, m_buffer.dc, 0, 0, SRCCOPY);
+    }
 }
 
 LRESULT AppMenuPopup::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {

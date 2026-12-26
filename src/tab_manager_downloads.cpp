@@ -1,12 +1,19 @@
 #include "tab_manager.hpp"
 #include "core_logic.hpp"
 #include "bg_worker.hpp"
+#include "window_dialogs.hpp"
 #include "extension_store.hpp"
 #include <dwmapi.h>
 #include <shellapi.h>
+#include <shlobj.h>
 #include <winhttp.h>
+#include <mfapi.h>
+#include <mfidl.h>
+#include <mfreadwrite.h>
+#include <mferror.h>
 #include <shlwapi.h>
 #include <algorithm>
+#include <cstdio>
 #include <cmath>
 #include <fstream>
 
@@ -323,16 +330,24 @@ void TabManager::ViewPageSource() {
 
 void TabManager::OpenDownloadFileById(int dl_id) {
     auto* d = FindDownloadById(dl_id);
-    if (d && !d->save_path.empty()) {
+    if (!d) return;
+    std::error_code ec;
+    const bool exists = !d->save_path.empty() && std::filesystem::exists(d->save_path, ec);
+    if (CanOpenDownloadFile(d->status == DownloadStatus::Completed, !d->save_path.empty(), exists)) {
         ShellExecuteW(nullptr, L"open", d->save_path.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
     }
 }
 
 void TabManager::OpenDownloadFolderById(int dl_id) {
     auto* d = FindDownloadById(dl_id);
-    if (d && !d->save_path.empty()) {
+    if (!d || d->save_path.empty()) return;
+    std::error_code ec;
+    const std::filesystem::path p(d->save_path);
+    if (std::filesystem::exists(p, ec)) {
         std::wstring arg = L"/select,\"" + d->save_path + L"\"";
         ShellExecuteW(nullptr, L"open", L"explorer.exe", arg.c_str(), nullptr, SW_SHOWNORMAL);
+    } else if (const auto dir = p.parent_path(); !dir.empty() && std::filesystem::exists(dir, ec)) {
+        ShellExecuteW(nullptr, L"open", dir.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
     }
 }
 
@@ -522,6 +537,10 @@ void TabManager::InstallExtensionFromFolder(
     }
 
     const auto clean_dir = PrepareCleanExtensionFolder(manifest_dir);
+    if (clean_dir.empty()) {
+        if (on_done) on_done(false, L"Failed to prepare clean extension folder.");
+        return;
+    }
     auto alive = m_alive;
     profile7->AddBrowserExtension(
         clean_dir.c_str(),
@@ -895,7 +914,8 @@ void TabManager::NotifyChanged(bool sync_url_bar) {
 
 
 
-bool FetchGoogleTranslateToEnglish(const std::string& utf8_text, std::string& out_translated, std::string& out_lang) {
+bool FetchGoogleTranslateText(const std::string& utf8_text, const std::string& target_lang,
+                              std::string& out_translated, std::string& out_lang) {
     out_translated.clear();
     out_lang.clear();
     if (utf8_text.empty()) return false;
@@ -905,18 +925,19 @@ bool FetchGoogleTranslateToEnglish(const std::string& utf8_text, std::string& ou
             L"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36",
             WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
         if (!h) {
-            h = WinHttpOpen(L"BrowseBai/3.6", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+            h = WinHttpOpen(L"BrowseBai/3.7", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
         }
         if (h) WinHttpSetTimeouts(h, 5000, 5000, 8000, 15000);
         return h;
     }();
     if (!s_trSess) return false;
 
+    const std::string tl = NormalizeTranslateLangCode(target_lang);
+    const std::wstring post_path = Utf8ToWide("/translate_a/single?client=gtx&sl=auto&tl=" + tl + "&dt=t&ie=UTF-8&oe=UTF-8");
     const std::string post_body = BuildGoogleTranslatePostBody(utf8_text);
     HINTERNET hConn = WinHttpConnect(s_trSess, L"translate.googleapis.com", INTERNET_DEFAULT_HTTPS_PORT, 0);
     if (!hConn) return false;
-    static constexpr const wchar_t* kPostPath = L"/translate_a/single?client=gtx&sl=auto&tl=en&dt=t&ie=UTF-8&oe=UTF-8";
-    HINTERNET hReq = WinHttpOpenRequest(hConn, L"POST", kPostPath, nullptr,
+    HINTERNET hReq = WinHttpOpenRequest(hConn, L"POST", post_path.c_str(), nullptr,
                                         WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
     if (!hReq) { WinHttpCloseHandle(hConn); return false; }
 
@@ -1008,13 +1029,695 @@ void TabManager::PreconnectOrigin(const std::string& origin) {
 }
 
 void TabManager::SyncAutoTranslateToTabs() {
-    const std::wstring js = m_config.auto_translate_english
-        ? L"(() => { window.__bbTrAuto = true; if (window.__bbTrRun) window.__bbTrRun(false); })();"
-        : L"(() => { window.__bbTrAuto = false; if (window.__bbTrRestore) window.__bbTrRestore(); })();";
+    const std::wstring lang_w = Utf8ToWide(NormalizeTranslateLangCode(m_config.translate_target_lang));
+    const std::wstring js = L"(() => { if (window.__bbTrSetLang) window.__bbTrSetLang('" + lang_w +
+                            L"'," + std::wstring(m_config.auto_translate_english ? L"true" : L"false") + L"); })();";
     for (auto& tab : m_tabs) {
         if (!tab || !tab->webview || tab->is_internal_page || tab->is_native_start || tab->is_suspended || tab->is_discarded) continue;
         tab->webview->ExecuteScript(js.c_str(), nullptr);
     }
+}
+
+
+bool FetchGoogleTranslateToEnglish(const std::string& utf8_text, std::string& out_translated, std::string& out_lang) {
+    return FetchGoogleTranslateText(utf8_text, "en", out_translated, out_lang);
+}
+
+namespace {
+
+std::filesystem::path ResolveDownloadsTargetDir(const std::wstring& custom_dir) {
+    std::error_code ec;
+    if (!custom_dir.empty()) {
+        std::filesystem::path p(custom_dir);
+        std::filesystem::create_directories(p, ec);
+        if (std::filesystem::exists(p, ec) && std::filesystem::is_directory(p, ec)) {
+            return p;
+        }
+    }
+    PWSTR dl_path = nullptr;
+    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Downloads, 0, nullptr, &dl_path)) && dl_path) {
+        std::filesystem::path p(dl_path);
+        CoTaskMemFree(dl_path);
+        std::filesystem::create_directories(p, ec);
+        if (std::filesystem::exists(p, ec) && std::filesystem::is_directory(p, ec)) {
+            return p;
+        }
+    }
+    std::filesystem::path fallback = GetAppDataDir() / L"Downloads";
+    std::filesystem::create_directories(fallback, ec);
+    return fallback;
+}
+
+std::filesystem::path MakeUniqueDownloadPath(const std::filesystem::path& dir, const std::wstring& filename) {
+    std::error_code ec;
+    std::filesystem::path cand = dir / filename;
+    const std::wstring stem = cand.stem().wstring();
+    const std::wstring ext = cand.extension().wstring();
+    for (int suffix = 1; suffix < 200 && std::filesystem::exists(cand, ec); ++suffix) {
+        cand = dir / (stem + L" (" + std::to_wstring(suffix) + L")" + ext);
+    }
+    return cand;
+}
+
+bool DownloadFacebookCdnToFile(const std::string& url, const std::filesystem::path& dest, int64_t& bytes_out) {
+    bytes_out = 0;
+    if (!IsAllowedFacebookMediaUrl(url)) return false;
+
+    const std::wstring wurl = Utf8ToWide(url);
+    URL_COMPONENTSW uc{};
+    uc.dwStructSize = sizeof(uc);
+    wchar_t host_buf[512]{};
+    wchar_t path_buf[4096]{};
+    wchar_t extra_buf[4096]{};
+    uc.lpszHostName = host_buf;
+    uc.dwHostNameLength = 512;
+    uc.lpszUrlPath = path_buf;
+    uc.dwUrlPathLength = 4096;
+    uc.lpszExtraInfo = extra_buf;
+    uc.dwExtraInfoLength = 4096;
+    if (!WinHttpCrackUrl(wurl.c_str(), 0, 0, &uc) || uc.nScheme != INTERNET_SCHEME_HTTPS) return false;
+
+    std::wstring host(uc.lpszHostName, uc.dwHostNameLength);
+    std::wstring path(uc.lpszUrlPath, uc.dwUrlPathLength);
+    if (uc.dwExtraInfoLength > 0) path.append(uc.lpszExtraInfo, uc.dwExtraInfoLength);
+    if (path.empty()) path = L"/";
+
+    static HINTERNET s_fbSess = []() -> HINTERNET {
+        HINTERNET h = WinHttpOpen(
+            L"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36",
+            WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+        if (!h) {
+            h = WinHttpOpen(L"BrowseBai/3.7", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+        }
+        if (h) WinHttpSetTimeouts(h, 8000, 10000, 15000, 45000);
+        return h;
+    }();
+    if (!s_fbSess) return false;
+
+    HINTERNET hConn = WinHttpConnect(s_fbSess, host.c_str(), uc.nPort, 0);
+    if (!hConn) return false;
+    HINTERNET hReq = WinHttpOpenRequest(hConn, L"GET", path.c_str(), nullptr,
+                                        L"https://www.facebook.com/", WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
+    if (!hReq) { WinHttpCloseHandle(hConn); return false; }
+
+    DWORD redirect = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
+    WinHttpSetOption(hReq, WINHTTP_OPTION_REDIRECT_POLICY, &redirect, sizeof(redirect));
+    static constexpr const wchar_t* kHdrs =
+        L"Origin: https://www.facebook.com\r\nAccept: */*\r\nSec-Fetch-Dest: video\r\nSec-Fetch-Mode: no-cors\r\n";
+
+    bool ok = false;
+    if (WinHttpSendRequest(hReq, kHdrs, static_cast<DWORD>(-1L), WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
+        WinHttpReceiveResponse(hReq, nullptr)) {
+        DWORD status = 0;
+        DWORD sz = sizeof(status);
+        WinHttpQueryHeaders(hReq, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                            WINHTTP_HEADER_NAME_BY_INDEX, &status, &sz, WINHTTP_NO_HEADER_INDEX);
+        if (status >= 200 && status < 300) {
+            constexpr size_t kMaxStoryBytes = 128ULL * 1024ULL * 1024ULL;
+            int64_t expected_cl = 0;
+            wchar_t cl_buf[64]{};
+            DWORD cl_sz = sizeof(cl_buf);
+            if (WinHttpQueryHeaders(hReq, WINHTTP_QUERY_CONTENT_LENGTH,
+                                    WINHTTP_HEADER_NAME_BY_INDEX, cl_buf, &cl_sz, WINHTTP_NO_HEADER_INDEX)) {
+                try {
+                    const long long cl = std::stoll(cl_buf);
+                    if (cl > 0 && static_cast<size_t>(cl) <= kMaxStoryBytes) expected_cl = cl;
+                } catch (...) {}
+            }
+
+            std::error_code ec;
+            std::filesystem::create_directories(dest.parent_path(), ec);
+            const auto part = std::filesystem::path(dest.wstring() + L".part");
+            size_t total = 0;
+            bool read_ok = true;
+            bool write_ok = false;
+            {
+                std::ofstream out(part, std::ios::binary | std::ios::trunc);
+                if (out.is_open()) {
+                    char buf[65536];
+                    for (;;) {
+                        DWORD avail = 0;
+                        if (!WinHttpQueryDataAvailable(hReq, &avail)) { read_ok = false; break; }
+                        if (avail == 0) break;
+                        if (total + avail > kMaxStoryBytes) { read_ok = false; break; }
+                        const DWORD to_read = std::min<DWORD>(avail, static_cast<DWORD>(sizeof(buf)));
+                        DWORD got = 0;
+                        if (!WinHttpReadData(hReq, buf, to_read, &got)) { read_ok = false; break; }
+                        if (got == 0) break;
+                        out.write(buf, static_cast<std::streamsize>(got));
+                        total += got;
+                    }
+                    out.flush();
+                    write_ok = out.good();
+                }
+            }
+            if (read_ok && write_ok && total >= 1024u && IsDownloadedBodyComplete(total, expected_cl)) {
+                if (MoveFileExW(part.c_str(), dest.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+                    bytes_out = static_cast<int64_t>(total);
+                    ok = true;
+                } else {
+                    std::filesystem::remove(part, ec);
+                }
+            } else {
+                std::filesystem::remove(part, ec);
+            }
+        }
+    }
+    WinHttpCloseHandle(hReq);
+    WinHttpCloseHandle(hConn);
+    return ok;
+}
+
+bool RemuxMp4VideoAndAudioMF(const std::filesystem::path& video_in,
+                             const std::filesystem::path& audio_in,
+                             const std::filesystem::path& out_mp4) {
+    if (FAILED(MFStartup(MF_VERSION, MFSTARTUP_LITE))) return false;
+    struct MfGuard { ~MfGuard() { MFShutdown(); } } mf_guard;
+
+    ComPtr<IMFSourceReader> v_reader, a_reader;
+    if (FAILED(MFCreateSourceReaderFromURL(video_in.c_str(), nullptr, v_reader.GetAddressOf())) || !v_reader) return false;
+    if (FAILED(MFCreateSourceReaderFromURL(audio_in.c_str(), nullptr, a_reader.GetAddressOf())) || !a_reader) return false;
+
+    v_reader->SetStreamSelection(static_cast<DWORD>(MF_SOURCE_READER_ALL_STREAMS), FALSE);
+    v_reader->SetStreamSelection(static_cast<DWORD>(MF_SOURCE_READER_FIRST_VIDEO_STREAM), TRUE);
+    a_reader->SetStreamSelection(static_cast<DWORD>(MF_SOURCE_READER_ALL_STREAMS), FALSE);
+    a_reader->SetStreamSelection(static_cast<DWORD>(MF_SOURCE_READER_FIRST_AUDIO_STREAM), TRUE);
+
+    ComPtr<IMFMediaType> v_type, a_type;
+    if (FAILED(v_reader->GetNativeMediaType(static_cast<DWORD>(MF_SOURCE_READER_FIRST_VIDEO_STREAM), 0, v_type.GetAddressOf())) || !v_type) return false;
+    if (FAILED(a_reader->GetNativeMediaType(static_cast<DWORD>(MF_SOURCE_READER_FIRST_AUDIO_STREAM), 0, a_type.GetAddressOf())) || !a_type) return false;
+    if (FAILED(v_reader->SetCurrentMediaType(static_cast<DWORD>(MF_SOURCE_READER_FIRST_VIDEO_STREAM), nullptr, v_type.Get()))) return false;
+    if (FAILED(a_reader->SetCurrentMediaType(static_cast<DWORD>(MF_SOURCE_READER_FIRST_AUDIO_STREAM), nullptr, a_type.Get()))) return false;
+
+    ComPtr<IMFSinkWriter> writer;
+    if (FAILED(MFCreateSinkWriterFromURL(out_mp4.c_str(), nullptr, nullptr, writer.GetAddressOf())) || !writer) return false;
+
+    DWORD out_v = 0, out_a = 0;
+    if (FAILED(writer->AddStream(v_type.Get(), &out_v))) return false;
+    if (FAILED(writer->AddStream(a_type.Get(), &out_a))) return false;
+    if (FAILED(writer->SetInputMediaType(out_v, v_type.Get(), nullptr))) return false;
+    if (FAILED(writer->SetInputMediaType(out_a, a_type.Get(), nullptr))) return false;
+    if (FAILED(writer->BeginWriting())) return false;
+
+    bool v_eof = false, a_eof = false;
+    LONGLONG v_ts = 0, a_ts = 0;
+    bool wrote_v = false;
+    auto pump_one = [&](IMFSourceReader* rdr, DWORD in_idx, DWORD out_idx, bool& eof_flag, LONGLONG& last_ts, bool& wrote_flag) -> bool {
+        DWORD flags = 0;
+        LONGLONG ts = 0;
+        ComPtr<IMFSample> sample;
+        if (FAILED(rdr->ReadSample(in_idx, 0, nullptr, &flags, &ts, sample.GetAddressOf()))) {
+            eof_flag = true;
+            return false;
+        }
+        if (flags & MF_SOURCE_READERF_ENDOFSTREAM) {
+            eof_flag = true;
+            return true;
+        }
+        if (sample) {
+            if (ts < 0) ts = 0;
+            last_ts = ts;
+            if (FAILED(writer->WriteSample(out_idx, sample.Get()))) return false;
+            wrote_flag = true;
+        }
+        return true;
+    };
+
+    bool wrote_a = false;
+    while (!v_eof || !a_eof) {
+        const bool pick_video = !v_eof && (a_eof || v_ts <= a_ts);
+        if (pick_video) {
+            if (!pump_one(v_reader.Get(), static_cast<DWORD>(MF_SOURCE_READER_FIRST_VIDEO_STREAM), out_v, v_eof, v_ts, wrote_v)) {
+                return false;
+            }
+        } else {
+            if (!pump_one(a_reader.Get(), static_cast<DWORD>(MF_SOURCE_READER_FIRST_AUDIO_STREAM), out_a, a_eof, a_ts, wrote_a)) {
+                return false;
+            }
+        }
+    }
+    if (!wrote_v || FAILED(writer->Finalize())) return false;
+    std::error_code ec;
+    const auto sz = std::filesystem::file_size(out_mp4, ec);
+    return !ec && sz >= 1024u;
+}
+
+} // namespace
+
+void DownloadFacebookStoryToDisk(const FbStoryDownloadRequest& req,
+                                 const std::wstring& custom_dl_dir,
+                                 bool& ok_out,
+                                 std::wstring& filename_out,
+                                 std::wstring& save_path_out,
+                                 int64_t& bytes_out,
+                                 std::wstring& msg_out) {
+    ok_out = false;
+    bytes_out = 0;
+    const auto dl_dir = ResolveDownloadsTargetDir(custom_dl_dir);
+    const std::wstring base_name = Utf8ToWide(req.filename.empty() ? "FB-Story.mp4" : req.filename);
+    const auto final_path = MakeUniqueDownloadPath(dl_dir, base_name);
+    filename_out = final_path.filename().wstring();
+    save_path_out = final_path.wstring();
+
+    std::error_code ec;
+    if (req.kind == "dash" && !req.audio_url.empty()) {
+        const auto tmp_dir = GetAppDataDir() / L"fb_story_tmp";
+        std::filesystem::create_directories(tmp_dir, ec);
+        const std::wstring stamp = std::to_wstring(GetTickCount64());
+        const auto v_tmp = tmp_dir / (L"v_" + stamp + L".mp4");
+        const auto a_tmp = tmp_dir / (L"a_" + stamp + L".mp4");
+        int64_t v_bytes = 0, a_bytes = 0;
+        const bool v_ok = DownloadFacebookCdnToFile(req.primary_url, v_tmp, v_bytes);
+        const bool a_ok = v_ok && DownloadFacebookCdnToFile(req.audio_url, a_tmp, a_bytes);
+        if (v_ok && a_ok) {
+            if (RemuxMp4VideoAndAudioMF(v_tmp, a_tmp, final_path)) {
+                const auto fsz = std::filesystem::file_size(final_path, ec);
+                bytes_out = ec ? (v_bytes + a_bytes) : static_cast<int64_t>(fsz);
+                ok_out = true;
+                msg_out = L"Saved HD Facebook Story (video + audio): " + filename_out;
+            } else {
+                std::filesystem::remove(final_path, ec);
+                if (MoveFileExW(v_tmp.c_str(), final_path.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+                    bytes_out = v_bytes;
+                    ok_out = true;
+                    msg_out = L"Saved Facebook Story (video track): " + filename_out;
+                } else {
+                    msg_out = L"Could not save Facebook Story file.";
+                }
+            }
+        } else if (v_ok) {
+            if (MoveFileExW(v_tmp.c_str(), final_path.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+                bytes_out = v_bytes;
+                ok_out = true;
+                msg_out = L"Saved Facebook Story: " + filename_out;
+            } else {
+                msg_out = L"Could not save Facebook Story file.";
+            }
+        } else {
+            msg_out = L"Failed to download Facebook Story stream.";
+        }
+        std::filesystem::remove(v_tmp, ec);
+        std::filesystem::remove(a_tmp, ec);
+        return;
+    }
+
+    if (DownloadFacebookCdnToFile(req.primary_url, final_path, bytes_out)) {
+        ok_out = true;
+        msg_out = L"Saved Facebook Story: " + filename_out;
+    } else {
+        msg_out = L"Failed to download Facebook Story media.";
+    }
+}
+
+void TabManager::TriggerActiveFbStoryDownload() {
+    BrowserTab* tab = ActiveTab();
+    if (!tab || !tab->webview || tab->is_internal_page || tab->is_native_start) return;
+    tab->webview->ExecuteScript(L"if (window.__bbSaveFbStory) window.__bbSaveFbStory();", nullptr);
+}
+
+void TabManager::RecordCompletedNativeDownload(const std::wstring& filename, const std::wstring& url,
+                                               const std::wstring& save_path, int64_t total_bytes) {
+    if (filename.empty() || save_path.empty()) return;
+    auto item = std::make_unique<DownloadItem>();
+    const int dl_id = m_nextDownloadId++;
+    item->id = dl_id;
+    item->filename = filename;
+    item->url = url;
+    item->save_path = save_path;
+    item->bytes_received = total_bytes;
+    item->total_bytes = total_bytes;
+    item->status = DownloadStatus::Completed;
+    item->completed_at_ms = GetTickCount64();
+    m_downloads.push_back(std::move(item));
+
+    auto sit = std::remove_if(m_config.saved_downloads.begin(), m_config.saved_downloads.end(),
+                              [&](const SavedDownloadItem& s) { return s.save_path == save_path; });
+    m_config.saved_downloads.erase(sit, m_config.saved_downloads.end());
+    m_config.saved_downloads.push_back({filename, url, save_path, total_bytes});
+    if (m_config.saved_downloads.size() > 50) {
+        m_config.saved_downloads.erase(
+            m_config.saved_downloads.begin(),
+            m_config.saved_downloads.begin() + static_cast<ptrdiff_t>(m_config.saved_downloads.size() - 50));
+    }
+    if (m_onConfigDirty) m_onConfigDirty();
+    NotifyChanged(false);
+    PushSnapshotToInternalTabs();
+    if (m_onDownloadEvent) {
+        m_onDownloadEvent(dl_id, DownloadStatus::Completed, filename);
+    }
+}
+
+void TabManager::SyncMouseGesturesToTabs() {
+    const std::wstring js = m_config.mouse_gestures
+        ? L"(() => { window.__bbGesturesOn = true; })();"
+        : L"(() => { window.__bbGesturesOn = false; })();";
+    for (auto& tab : m_tabs) {
+        if (!tab || !tab->webview || tab->is_internal_page || tab->is_native_start || tab->is_suspended || tab->is_discarded) continue;
+        tab->webview->ExecuteScript(js.c_str(), nullptr);
+    }
+}
+
+void TabManager::ToggleActiveTabReaderMode() {
+    BrowserTab* tab = ActiveTab();
+    if (!tab || !tab->webview || tab->is_internal_page || tab->is_native_start) return;
+    static constexpr const wchar_t* kReaderJs = LR"JS(
+(() => {
+  if (typeof window.__bbCloseReader === 'function') {
+    window.__bbCloseReader();
+    return;
+  }
+  const existing = document.getElementById('bb-reader-overlay');
+  if (existing) {
+    existing.remove();
+    document.documentElement.style.overflow = window.__bbPrevOverflow || '';
+    return;
+  }
+  const pickRoot = () => {
+    const cands = ['article', 'main', '[role="main"]', '.markdown-body', '.post-content', '.article-content', '.entry-content'];
+    let best = null, bestLen = 0;
+    for (const sel of cands) {
+      const els = document.querySelectorAll(sel);
+      for (const el of els) {
+        const len = (el.innerText || '').trim().length;
+        if (len > bestLen) { bestLen = len; best = el; }
+      }
+    }
+    return (best && bestLen > 120) ? best : document.body;
+  };
+  const srcRoot = pickRoot();
+  if (!srcRoot || !document.body) return;
+  const clone = srcRoot.cloneNode(true);
+  const badSel = 'script,style,noscript,iframe,nav,aside,footer,header,form,button,input,select,textarea,svg,.ad,.ads,[class*="banner"],[class*="cookie"],[class*="popup"],[class*="sidebar"],[id*="sidebar"]';
+  clone.querySelectorAll(badSel).forEach(n => n.remove());
+  clone.querySelectorAll('*').forEach(el => {
+    el.removeAttribute('style');
+    el.removeAttribute('class');
+    for (const a of Array.from(el.attributes)) {
+      if (a.name.startsWith('on')) el.removeAttribute(a.name);
+    }
+  });
+  const titleText = (document.querySelector('h1') && document.querySelector('h1').innerText.trim()) || document.title || location.hostname;
+  window.__bbPrevOverflow = document.documentElement.style.overflow;
+  document.documentElement.style.overflow = 'hidden';
+
+  const ov = document.createElement('div');
+  ov.id = 'bb-reader-overlay';
+  ov.style.cssText = 'position:fixed;inset:0;z-index:2147483646;overflow-y:auto;background:#0f172a;color:#e2e8f0;font-family:Georgia,Cambria,"Segoe UI",serif;line-height:1.75;padding:0 20px 80px;box-sizing:border-box;';
+  let fsz = 19, sepia = false;
+
+  const bar = document.createElement('div');
+  bar.style.cssText = 'position:sticky;top:0;z-index:10;display:flex;align-items:center;justify-content:space-between;gap:10px;max-width:780px;margin:0 auto 24px;padding:12px 16px;background:rgba(15,23,42,.92);backdrop-filter:blur(10px);border-bottom:1px solid rgba(148,163,184,.2);font-family:"Segoe UI",system-ui,sans-serif;font-size:13px;';
+  const leftLbl = document.createElement('span');
+  leftLbl.textContent = 'Reader Mode';
+  leftLbl.style.cssText = 'font-weight:700;color:#38bdf8;letter-spacing:.3px;';
+  const acts = document.createElement('div');
+  acts.style.cssText = 'display:flex;align-items:center;gap:6px;';
+  const mkBtn = (txt, fn) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = txt;
+    b.style.cssText = 'background:#1e293b;color:#f8fafc;border:1px solid #334155;border-radius:6px;padding:4px 10px;font-size:12px;font-weight:600;cursor:pointer;';
+    b.onclick = fn;
+    return b;
+  };
+  const wrap = document.createElement('article');
+  wrap.style.cssText = 'max-width:740px;margin:0 auto;font-size:19px;word-wrap:break-word;';
+  const applyTheme = () => {
+    ov.style.background = sepia ? '#f5efe2' : '#0f172a';
+    ov.style.color = sepia ? '#2c241b' : '#e2e8f0';
+    bar.style.background = sepia ? 'rgba(245,239,226,.94)' : 'rgba(15,23,42,.92)';
+    wrap.style.fontSize = fsz + 'px';
+  };
+  const onEsc = (e) => { if (e.key === 'Escape') { e.preventDefault(); closeReader(); } };
+  const closeReader = () => {
+    window.__bbCloseReader = null;
+    ov.remove();
+    document.documentElement.style.overflow = window.__bbPrevOverflow || '';
+    window.removeEventListener('keydown', onEsc, true);
+  };
+  window.__bbCloseReader = closeReader;
+  window.addEventListener('keydown', onEsc, true);
+  acts.appendChild(mkBtn('A-', () => { fsz = Math.max(14, fsz - 2); applyTheme(); }));
+  acts.appendChild(mkBtn('A+', () => { fsz = Math.min(28, fsz + 2); applyTheme(); }));
+  acts.appendChild(mkBtn('Dark / Sepia', () => { sepia = !sepia; applyTheme(); }));
+  acts.appendChild(mkBtn('Close', closeReader));
+  bar.appendChild(leftLbl);
+  bar.appendChild(acts);
+
+  const st = document.createElement('style');
+  st.textContent = '#bb-reader-overlay img{max-width:100%;height:auto;border-radius:8px;margin:14px 0}#bb-reader-overlay a{color:#38bdf8}#bb-reader-overlay pre,#bb-reader-overlay code{background:rgba(15,23,42,.45);border-radius:5px;padding:2px 5px;font-family:Consolas,monospace;font-size:.88em}#bb-reader-overlay pre{padding:12px;overflow-x:auto}#bb-reader-overlay blockquote{border-left:3px solid #38bdf8;margin:14px 0;padding:4px 14px;opacity:.9}#bb-reader-overlay h1,#bb-reader-overlay h2,#bb-reader-overlay h3{line-height:1.3;margin:1.1em 0 .45em;font-family:"Segoe UI",system-ui,sans-serif}';
+  ov.appendChild(st);
+  ov.appendChild(bar);
+
+  const h1 = document.createElement('h1');
+  h1.textContent = titleText;
+  h1.style.cssText = 'font-size:1.65em;margin:0 0 8px;line-height:1.25;';
+  const meta = document.createElement('div');
+  meta.textContent = location.hostname;
+  meta.style.cssText = 'font-family:"Segoe UI",system-ui,sans-serif;font-size:12.5px;opacity:.65;margin-bottom:22px;';
+  wrap.appendChild(h1);
+  wrap.appendChild(meta);
+  wrap.appendChild(clone);
+  ov.appendChild(wrap);
+  document.body.appendChild(ov);
+})();
+)JS";
+    tab->webview->ExecuteScript(kReaderJs, nullptr);
+}
+
+void TabManager::SetActiveTabMediaSpeed(double speed) {
+    BrowserTab* tab = ActiveTab();
+    if (!tab || !tab->webview || tab->is_internal_page || tab->is_native_start) return;
+    const double clamped = ClampMediaPlaybackSpeed(speed);
+    tab->media_speed = clamped;
+    char sbuf[32]{};
+    std::snprintf(sbuf, sizeof(sbuf), "%.2f", clamped);
+    const std::string js =
+        "(() => { window.__bbMediaSpeed = " + std::string(sbuf) + ";"
+        " const apply = (el) => { try { el.playbackRate = window.__bbMediaSpeed; } catch {} };"
+        " document.querySelectorAll('video,audio').forEach(apply);"
+        " if (!window.__bbSpeedBound) { window.__bbSpeedBound = true;"
+        "   document.addEventListener('play', e => { if (e.target && (e.target.tagName === 'VIDEO' || e.target.tagName === 'AUDIO')) apply(e.target); }, true);"
+        "   document.addEventListener('loadedmetadata', e => { if (e.target && (e.target.tagName === 'VIDEO' || e.target.tagName === 'AUDIO')) apply(e.target); }, true);"
+        " } })();";
+    tab->webview->ExecuteScript(Utf8ToWide(js).c_str(), nullptr);
+    NotifyChanged(false);
+}
+
+void TabManager::SetActiveTabVolumeBoost(int pct) {
+    BrowserTab* tab = ActiveTab();
+    if (!tab || !tab->webview || tab->is_internal_page || tab->is_native_start) return;
+    const int clamped = ClampVolumeBoostPct(pct);
+    tab->media_boost_pct = clamped;
+    const double gain = static_cast<double>(clamped) / 100.0;
+    char gbuf[32]{};
+    std::snprintf(gbuf, sizeof(gbuf), "%.2f", gain);
+    const std::string js =
+        "(() => { window.__bbVolGain = " + std::string(gbuf) + ";"
+        " const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;"
+        " window.__bbBoostMap = window.__bbBoostMap || new WeakMap();"
+        " const boostEl = (el) => { try {"
+        "   let rec = window.__bbBoostMap.get(el);"
+        "   if (!rec) {"
+        "     const ctx = window.__bbAudioCtx || (window.__bbAudioCtx = new AC());"
+        "     const src = ctx.createMediaElementSource(el);"
+        "     const gn = ctx.createGain();"
+        "     src.connect(gn); gn.connect(ctx.destination);"
+        "     rec = {ctx, gn}; window.__bbBoostMap.set(el, rec);"
+        "   }"
+        "   if (rec.ctx.state === 'suspended') rec.ctx.resume().catch(() => {});"
+        "   rec.gn.gain.value = window.__bbVolGain;"
+        " } catch {} };"
+        " document.querySelectorAll('video,audio').forEach(boostEl);"
+        " if (!window.__bbBoostBound) { window.__bbBoostBound = true;"
+        "   document.addEventListener('play', e => { if (window.__bbVolGain > 1.01 && e.target && (e.target.tagName === 'VIDEO' || e.target.tagName === 'AUDIO')) boostEl(e.target); }, true);"
+        " } })();";
+    tab->webview->ExecuteScript(Utf8ToWide(js).c_str(), nullptr);
+    NotifyChanged(false);
+}
+
+void TabManager::CaptureActiveTabScreenshot(const std::filesystem::path& save_path, bool copy_to_clipboard,
+                                            std::function<void(bool ok, const std::wstring& msg)> on_done) {
+    BrowserTab* tab = ActiveTab();
+    if (!tab || !tab->webview || tab->is_native_start) {
+        if (on_done) on_done(false, L"Open a web page before taking a screenshot.");
+        return;
+    }
+    ComPtr<IStream> stream;
+    stream.Attach(SHCreateMemStream(nullptr, 0));
+    if (!stream) {
+        if (on_done) on_done(false, L"Could not allocate screenshot stream.");
+        return;
+    }
+    auto alive = m_alive;
+    HWND owner = m_hwnd;
+    const HRESULT hr = tab->webview->CapturePreview(
+        COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG,
+        stream.Get(),
+        Callback<ICoreWebView2CapturePreviewCompletedHandler>(
+            [alive, owner, stream, save_path, copy_to_clipboard, on_done](HRESULT err) -> HRESULT {
+                if (!alive->load(std::memory_order_acquire)) return S_OK;
+                if (FAILED(err)) {
+                    if (on_done) on_done(false, L"Screenshot capture failed.");
+                    return S_OK;
+                }
+                STATSTG st{};
+                if (FAILED(stream->Stat(&st, STATFLAG_NONAME)) || st.cbSize.QuadPart == 0 ||
+                    st.cbSize.QuadPart > 64LL * 1024LL * 1024LL) {
+                    if (on_done) on_done(false, L"Screenshot output was empty.");
+                    return S_OK;
+                }
+                LARGE_INTEGER zero{};
+                stream->Seek(zero, STREAM_SEEK_SET, nullptr);
+                std::vector<uint8_t> bytes(static_cast<size_t>(st.cbSize.QuadPart));
+                size_t total = 0;
+                while (total < bytes.size()) {
+                    ULONG got = 0;
+                    const ULONG chunk = static_cast<ULONG>(std::min<size_t>(bytes.size() - total, 65536u));
+                    if (FAILED(stream->Read(bytes.data() + total, chunk, &got)) || got == 0) break;
+                    total += got;
+                }
+                bytes.resize(total);
+                bool ok = !bytes.empty();
+                std::wstring msg;
+                if (ok && !save_path.empty()) {
+                    std::ofstream out(save_path, std::ios::binary | std::ios::trunc);
+                    if (out.is_open()) {
+                        out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+                        out.flush();
+                        ok = out.good();
+                        msg = ok ? (L"Saved screenshot: " + save_path.filename().wstring()) : L"Could not write screenshot file.";
+                    } else {
+                        ok = false;
+                        msg = L"Could not create screenshot file.";
+                    }
+                }
+                if (ok && copy_to_clipboard) {
+                    const bool clip_ok = CopyPngBytesToClipboard(owner, bytes);
+                    if (msg.empty()) {
+                        ok = clip_ok;
+                        msg = clip_ok ? L"Screenshot copied to clipboard." : L"Could not copy screenshot to clipboard.";
+                    }
+                }
+                if (on_done) on_done(ok, msg);
+                return S_OK;
+            }).Get());
+    if (FAILED(hr) && on_done) {
+        on_done(false, L"Could not start screenshot capture.");
+    }
+}
+
+void TabManager::SaveActiveTabAsPdf(const std::filesystem::path& save_path,
+                                    std::function<void(bool ok, const std::wstring& msg)> on_done) {
+    BrowserTab* tab = ActiveTab();
+    if (!tab || !tab->webview || tab->is_native_start || save_path.empty()) {
+        if (on_done) on_done(false, L"Open a web page before saving as PDF.");
+        return;
+    }
+    ComPtr<ICoreWebView2_7> wv7;
+    if (FAILED(tab->webview.As(&wv7)) || !wv7) {
+        if (on_done) on_done(false, L"WebView2 runtime does not support direct PDF export.");
+        return;
+    }
+    auto alive = m_alive;
+    const HRESULT hr = wv7->PrintToPdf(
+        save_path.c_str(),
+        nullptr,
+        Callback<ICoreWebView2PrintToPdfCompletedHandler>(
+            [alive, save_path, on_done](HRESULT err, BOOL is_ok) -> HRESULT {
+                if (!alive->load(std::memory_order_acquire)) return S_OK;
+                const bool ok = SUCCEEDED(err) && is_ok == TRUE;
+                if (on_done) {
+                    on_done(ok, ok ? (L"Saved PDF: " + save_path.filename().wstring())
+                                   : L"Could not save PDF (another print job may be running).");
+                }
+                return S_OK;
+            }).Get());
+    if (FAILED(hr) && on_done) {
+        on_done(false, L"Could not start PDF export.");
+    }
+}
+
+bool TabManager::SaveCurrentTabsAsWorkspace(const std::wstring& name) {
+    const std::string clean_u8 = Trim(SanitizeConfigValue(WideToUtf8(name)));
+    if (clean_u8.empty()) return false;
+    std::vector<std::wstring> urls;
+    for (const auto& t : m_tabs) {
+        if (!t || t->is_private) continue;
+        const std::string u8 = WideToUtf8(t->url);
+        if (IsRestorableTabUrl(u8)) {
+            urls.push_back(t->url);
+            if (urls.size() >= 25) break;
+        }
+    }
+    if (urls.empty()) return false;
+    const std::wstring clean_w = Utf8ToWide(clean_u8);
+    const std::string key_l = ToLowerAscii(clean_u8);
+    for (auto& ws : m_config.workspaces) {
+        if (ToLowerAscii(WideToUtf8(ws.name)) == key_l) {
+            ws.name = clean_w;
+            ws.urls = std::move(urls);
+            if (m_onConfigDirty) m_onConfigDirty();
+            PushSnapshotToInternalTabs();
+            return true;
+        }
+    }
+    if (m_config.workspaces.size() >= 12) {
+        m_config.workspaces.erase(m_config.workspaces.begin());
+    }
+    m_config.workspaces.push_back({clean_w, std::move(urls)});
+    if (m_onConfigDirty) m_onConfigDirty();
+    PushSnapshotToInternalTabs();
+    return true;
+}
+
+bool TabManager::SwitchToWorkspace(const std::wstring& name) {
+    const std::string key_l = ToLowerAscii(Trim(WideToUtf8(name)));
+    if (key_l.empty()) return false;
+    std::vector<std::wstring> target_urls;
+    for (const auto& ws : m_config.workspaces) {
+        if (ToLowerAscii(WideToUtf8(ws.name)) == key_l) {
+            target_urls = ws.urls;
+            break;
+        }
+    }
+    if (target_urls.empty()) return false;
+    CloseSplitView();
+    const int old_count = static_cast<int>(m_tabs.size());
+    bool had_fs = false;
+    for (int i = 0; i < old_count; ++i) {
+        if (m_tabs[static_cast<size_t>(i)] && m_tabs[static_cast<size_t>(i)]->contains_fullscreen) {
+            had_fs = true;
+        }
+    }
+    int first_new_idx = -1;
+    for (size_t i = 0; i < target_urls.size(); ++i) {
+        const bool act = (i == 0);
+        const int idx = CreateTab(target_urls[i], act, false, !act);
+        if (i == 0) first_new_idx = idx;
+    }
+    if (first_new_idx < 0) return false;
+    for (int i = old_count - 1; i >= 0; --i) {
+        if (i < static_cast<int>(m_tabs.size())) {
+            CloseTabEntryUnnotified(i);
+        }
+    }
+    if (had_fs && m_onFullscreenChanged) m_onFullscreenChanged(false);
+    m_activeIndex = 0;
+    ActivateTab(0);
+    return true;
+}
+
+bool TabManager::DeleteWorkspace(const std::wstring& name) {
+    const std::string key_l = ToLowerAscii(Trim(WideToUtf8(name)));
+    if (key_l.empty()) return false;
+    auto it = std::remove_if(m_config.workspaces.begin(), m_config.workspaces.end(),
+                             [&](const SavedWorkspace& ws) { return ToLowerAscii(WideToUtf8(ws.name)) == key_l; });
+    if (it == m_config.workspaces.end()) return false;
+    m_config.workspaces.erase(it, m_config.workspaces.end());
+    if (m_onConfigDirty) m_onConfigDirty();
+    PushSnapshotToInternalTabs();
+    return true;
 }
 
 } // namespace browsebai

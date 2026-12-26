@@ -40,7 +40,23 @@ UiPageSnapshot BrowserWindow::BuildSnapshot() const {
     s.seen_block_stories = m_config.seen_block_stories;
     s.seen_block_messages = m_config.seen_block_messages;
     s.seen_block_typing = m_config.seen_block_typing;
+    s.youtube_ad_guard = m_config.youtube_ad_guard;
     s.auto_translate_english = m_config.auto_translate_english;
+    s.translate_target_lang = NormalizeTranslateLangCode(m_config.translate_target_lang);
+    s.mouse_gestures = m_config.mouse_gestures;
+    s.scratchpad_text = m_scratchpadText;
+    s.search_keywords.reserve(m_config.search_keywords.size());
+    for (const auto& kw : m_config.search_keywords) {
+        s.search_keywords.push_back({kw.keyword, kw.url_template});
+    }
+    s.reading_list.reserve(m_config.reading_list.size());
+    for (const auto& rl : m_config.reading_list) {
+        s.reading_list.push_back({WideToUtf8(rl.title), WideToUtf8(rl.url)});
+    }
+    s.workspaces.reserve(m_config.workspaces.size());
+    for (const auto& ws : m_config.workspaces) {
+        s.workspaces.push_back({WideToUtf8(ws.name), ws.urls.size()});
+    }
     s.boost_mode = m_config.boost_mode;
     s.open_tabs = m_tabs ? m_tabs->Tabs().size() : 0;
     s.suspended_tabs = m_tabs ? m_tabs->SuspendedTabCount() : 0;
@@ -140,6 +156,8 @@ UiPageSnapshot BrowserWindow::BuildSnapshot() const {
         s.split_view_active = m_tabs->HasSplitView();
         s.active_zoom_pct = static_cast<int>(std::lround(m_tabs->ActiveZoomFactor() * 100.0));
         s.active_auto_refresh_sec = tab->auto_refresh_sec;
+        s.active_media_speed = tab->media_speed;
+        s.active_media_boost_pct = tab->media_boost_pct;
     }
     if (m_tabs) {
         for (int i = 0; i < static_cast<int>(m_tabs->Tabs().size()); ++i) {
@@ -535,7 +553,236 @@ void BrowserWindow::HandleInternalUiAction(const std::string& action, const std:
     if (action == "translate_active_tab") {
         m_sounds.Play(UiSoundKind::Click);
         m_tabs->TranslateActiveTabToEnglish();
-        ShowToast(L"Translating page to English (click again to restore)...");
+        ShowToast(L"Translating page to " + Utf8ToWide(NormalizeTranslateLangCode(m_config.translate_target_lang)) + L" (click again to restore)...");
+        return;
+    }
+    if (action == "save_fb_story") {
+        m_sounds.Play(UiSoundKind::Click);
+        m_tabs->TriggerActiveFbStoryDownload();
+        return;
+    }
+    if (action == "mouse_gesture") {
+        if (value == "left") { m_tabs->GoBack(); }
+        else if (value == "right") { m_tabs->GoForward(); }
+        else if (value == "down") { m_tabs->CloseTab(m_tabs->ActiveIndex()); }
+        else if (value == "up") {
+            if (m_tabs->ReopenClosedTab()) ShowToast(L"Reopened closed tab.");
+        }
+        return;
+    }
+    if (action == "toggle_mouse_gestures") {
+        m_config.mouse_gestures = (value == "1" || value == "true");
+        m_sounds.Play(UiSoundKind::Click);
+        ScheduleConfigSave();
+        m_tabs->SyncMouseGesturesToTabs();
+        ShowToast(m_config.mouse_gestures ? L"Mouse gestures enabled." : L"Mouse gestures disabled.");
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "set_translate_lang") {
+        m_config.translate_target_lang = NormalizeTranslateLangCode(value);
+        m_sounds.Play(UiSoundKind::Click);
+        ScheduleConfigSave();
+        m_tabs->SyncAutoTranslateToTabs();
+        ShowToast(L"Translation language set to " + Utf8ToWide(m_config.translate_target_lang) + L".");
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "add_search_keyword") {
+        const size_t tab = value.find('\t');
+        if (tab != std::string::npos) {
+            const std::string kw = NormalizeSearchKeyword(value.substr(0, tab));
+            const std::string tpl = NormalizeCustomSearchUrl(value.substr(tab + 1));
+            if (!kw.empty() && !tpl.empty()) {
+                auto it = std::remove_if(m_config.search_keywords.begin(), m_config.search_keywords.end(),
+                                         [&](const SearchKeywordRule& r) { return r.keyword == kw; });
+                m_config.search_keywords.erase(it, m_config.search_keywords.end());
+                if (m_config.search_keywords.size() < 32) {
+                    m_config.search_keywords.push_back({kw, tpl});
+                    ScheduleConfigSave();
+                    m_sounds.Play(UiSoundKind::Click);
+                    ShowToast(L"Added search keyword: " + Utf8ToWide(kw));
+                }
+            } else {
+                ShowToast(L"Enter a keyword and a valid https:// URL with %s.");
+            }
+        }
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "delete_search_keyword") {
+        const std::string kw = NormalizeSearchKeyword(value);
+        auto it = std::remove_if(m_config.search_keywords.begin(), m_config.search_keywords.end(),
+                                 [&](const SearchKeywordRule& r) { return r.keyword == kw; });
+        if (it != m_config.search_keywords.end()) {
+            m_config.search_keywords.erase(it, m_config.search_keywords.end());
+            ScheduleConfigSave();
+            m_sounds.Play(UiSoundKind::Click);
+        }
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "toggle_reader_mode") {
+        m_sounds.Play(UiSoundKind::Click);
+        m_tabs->ToggleActiveTabReaderMode();
+        return;
+    }
+    if (action == "set_media_speed") {
+        double spd = 1.0;
+        try { spd = ClampMediaPlaybackSpeed(std::stod(value)); } catch (...) {}
+        m_tabs->SetActiveTabMediaSpeed(spd);
+        m_sounds.Play(UiSoundKind::Click);
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "set_volume_boost") {
+        int pct = 100;
+        try { pct = ClampVolumeBoostPct(std::stoi(value)); } catch (...) {}
+        m_tabs->SetActiveTabVolumeBoost(pct);
+        m_sounds.Play(UiSoundKind::Click);
+        ShowToast(L"Tab volume set to " + std::to_wstring(pct) + L"%.");
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "copy_screenshot") {
+        m_sounds.Play(UiSoundKind::Click);
+        m_tabs->CaptureActiveTabScreenshot({}, true, [this, alive = m_alive](bool, const std::wstring& msg) {
+            if (!alive->load(std::memory_order_acquire)) return;
+            ShowToast(msg);
+        });
+        return;
+    }
+    if (action == "save_screenshot") {
+        const std::wstring def_name = L"BrowseBai-Screenshot.png";
+        const auto dst = BrowseSaveFile(m_hwnd, L"Save Page Screenshot", def_name.c_str(),
+                                        L"PNG Image (*.png)", L"*.png", L"png");
+        if (!dst.empty()) {
+            m_sounds.Play(UiSoundKind::Click);
+            m_tabs->CaptureActiveTabScreenshot(dst, true, [this, alive = m_alive](bool, const std::wstring& msg) {
+                if (!alive->load(std::memory_order_acquire)) return;
+                ShowToast(msg);
+            });
+        }
+        return;
+    }
+    if (action == "save_pdf") {
+        const std::wstring def_name = L"BrowseBai-Page.pdf";
+        const auto dst = BrowseSaveFile(m_hwnd, L"Save Page as PDF", def_name.c_str(),
+                                        L"PDF Document (*.pdf)", L"*.pdf", L"pdf");
+        if (!dst.empty()) {
+            m_sounds.Play(UiSoundKind::Click);
+            m_tabs->SaveActiveTabAsPdf(dst, [this, alive = m_alive](bool, const std::wstring& msg) {
+                if (!alive->load(std::memory_order_acquire)) return;
+                ShowToast(msg);
+            });
+        }
+        return;
+    }
+    if (action == "add_read_later") {
+        const BrowserTab* tab = m_tabs->ActiveTab();
+        if (tab && !tab->is_internal_page && !tab->is_native_start && !tab->url.empty()) {
+            auto it = std::remove_if(m_config.reading_list.begin(), m_config.reading_list.end(),
+                                     [&](const BookmarkItem& b) { return b.url == tab->url; });
+            m_config.reading_list.erase(it, m_config.reading_list.end());
+            if (m_config.reading_list.size() >= 100) m_config.reading_list.erase(m_config.reading_list.begin());
+            m_config.reading_list.insert(m_config.reading_list.begin(), {tab->title.empty() ? tab->url : tab->title, tab->url});
+            ScheduleConfigSave();
+            m_sounds.Play(UiSoundKind::Click);
+            ShowToast(L"Added to Read Later.");
+            m_tabs->PushSnapshotToInternalTabs();
+        }
+        return;
+    }
+    if (action == "open_read_later") {
+        const std::wstring target = Utf8ToWide(value);
+        if (!target.empty()) {
+            auto it = std::remove_if(m_config.reading_list.begin(), m_config.reading_list.end(),
+                                     [&](const BookmarkItem& b) { return b.url == target; });
+            if (it != m_config.reading_list.end()) {
+                m_config.reading_list.erase(it, m_config.reading_list.end());
+                ScheduleConfigSave();
+            }
+            m_tabs->CreateTab(target, true, false);
+            m_tabs->PushSnapshotToInternalTabs();
+        }
+        return;
+    }
+    if (action == "delete_read_later") {
+        const std::wstring target = Utf8ToWide(value);
+        auto it = std::remove_if(m_config.reading_list.begin(), m_config.reading_list.end(),
+                                 [&](const BookmarkItem& b) { return b.url == target; });
+        if (it != m_config.reading_list.end()) {
+            m_config.reading_list.erase(it, m_config.reading_list.end());
+            ScheduleConfigSave();
+            m_tabs->PushSnapshotToInternalTabs();
+        }
+        return;
+    }
+    if (action == "clear_read_later") {
+        m_config.reading_list.clear();
+        ScheduleConfigSave();
+        m_sounds.Play(UiSoundKind::Click);
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "save_workspace") {
+        if (m_tabs->SaveCurrentTabsAsWorkspace(Utf8ToWide(value))) {
+            ScheduleConfigSave();
+            m_sounds.Play(UiSoundKind::Click);
+            ShowToast(L"Saved workspace: " + Utf8ToWide(value));
+        } else {
+            ShowToast(L"Open at least one web tab to save a workspace.");
+        }
+        return;
+    }
+    if (action == "switch_workspace") {
+        if (m_tabs->SwitchToWorkspace(Utf8ToWide(value))) {
+            m_sounds.Play(UiSoundKind::Click);
+            ShowToast(L"Switched to workspace: " + Utf8ToWide(value));
+            LayoutControls();
+            InvalidateAllChrome();
+        }
+        return;
+    }
+    if (action == "delete_workspace") {
+        if (m_tabs->DeleteWorkspace(Utf8ToWide(value))) {
+            ScheduleConfigSave();
+            m_sounds.Play(UiSoundKind::Click);
+        }
+        return;
+    }
+    if (action == "save_scratchpad") {
+        m_scratchpadText = value.size() > 65536u ? value.substr(0, 65536u) : value;
+        const std::string copy_txt = m_scratchpadText;
+        GlobalConfigWorker().Enqueue([copy_txt]() { SaveScratchpadText(copy_txt); });
+        return;
+    }
+    if (action == "scratchpad_insert_url") {
+        const BrowserTab* tab = m_tabs->ActiveTab();
+        if (tab && !tab->is_native_start && !tab->url.empty()) {
+            const std::string line = WideToUtf8(tab->url);
+            if (!m_scratchpadText.empty() && m_scratchpadText.back() != '\n') m_scratchpadText.push_back('\n');
+            m_scratchpadText.append(line);
+            if (m_scratchpadText.size() > 65536u) m_scratchpadText.resize(65536u);
+            const std::string copy_txt = m_scratchpadText;
+            GlobalConfigWorker().Enqueue([copy_txt]() { SaveScratchpadText(copy_txt); });
+            m_tabs->PushSnapshotToInternalTabs(true);
+        }
+        return;
+    }
+    if (action == "copy_scratchpad") {
+        CopyTextToClipboard(m_hwnd, Utf8ToWide(value));
+        m_sounds.Play(UiSoundKind::Click);
+        ShowToast(L"Scratchpad copied to clipboard.");
+        return;
+    }
+    if (action == "toggle_yt_ad_guard") {
+        m_config.youtube_ad_guard = (value == "1" || value == "true");
+        m_sounds.Play(UiSoundKind::Click);
+        ScheduleConfigSave();
+        m_tabs->SyncYouTubeAdGuardToTabs();
+        ShowToast(m_config.youtube_ad_guard ? L"YouTube Ad Guard enabled." : L"YouTube Ad Guard disabled.");
+        m_tabs->PushSnapshotToInternalTabs();
         return;
     }
     if (action == "toggle_boost_mode") {

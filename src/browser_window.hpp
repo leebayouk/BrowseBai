@@ -80,6 +80,17 @@ constexpr UINT WM_APP_SOUNDS_READY = WM_APP + 23;
 constexpr UINT WM_APP_EXT_FOLDERS_SYNC = WM_APP + 24;
 constexpr UINT WM_APP_TRANSLATE_RESULT = WM_APP + 25;
 constexpr UINT WM_APP_RAM_READY = WM_APP + 26;
+constexpr UINT WM_APP_NETWORK_CHANGED = WM_APP + 27;
+constexpr UINT WM_APP_FB_STORY_DONE = WM_APP + 28;
+
+struct FbStoryResultPayload {
+    bool ok = false;
+    std::wstring filename;
+    std::wstring url;
+    std::wstring save_path;
+    int64_t bytes = 0;
+    std::wstring message;
+};
 
 struct TranslateResultPayload {
     int tab_id = 0;
@@ -270,9 +281,15 @@ private:
 
     void UpdateStartSnowTimer();
 
+    void StartNetworkChangeMonitor();
+
+    void StopNetworkChangeMonitor();
+
     void HandleDownloadEvent(int dl_id, DownloadStatus status, const std::wstring& filename);
 
     void PeekDownloadsFlyout(uint64_t auto_hide_ms);
+
+    void OpenAnchoredToolbarFlyout(const std::string& flyout_kind);
 
     void InvalidateStartPageArea();
 
@@ -399,6 +416,7 @@ private:
     bool m_extensionsWokenOnStartup = false;
     mutable uint64_t m_cachedRamMb = 0;
     std::string m_lastPreconnectOrigin;
+    std::string m_scratchpadText;
     uint64_t m_lastPreconnectMs = 0;
     bool m_updateInProgress = false;
     int m_updatePercent = 0;
@@ -415,6 +433,9 @@ private:
     bool m_loadTimerActive = false;
     bool m_snowTimerActive = false;
     bool m_dlBadgeTimerActive = false;
+    HMODULE m_iphlpMod = nullptr;
+    HANDLE m_netNotifyHandle = nullptr;
+    uint64_t m_lastNetRecoveryMs = 0;
     double m_lastSnowAnimSec = 0.0;
     float m_snowElapsedSec = 0.0f;
     bool m_suppressAutoChange = false;

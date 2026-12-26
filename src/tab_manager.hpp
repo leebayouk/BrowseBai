@@ -133,6 +133,8 @@ struct BrowserTab {
     std::wstring helper_script_id;
     bool favicon_pending = false;
     int auto_refresh_sec = 0;
+    double media_speed = 1.0;
+    int media_boost_pct = 100;
     uint64_t next_refresh_ms = 0;
     std::wstring group_name;
     uint32_t group_color = 0;
@@ -230,6 +232,8 @@ public:
     bool HasAutoRefreshTabs() const;
     void TickAutoRefresh();
     void SyncMetaSeenBlockerToTabs();
+    void SyncYouTubeAdGuardToTabs();
+    void RecoverAfterNetworkChange();
     bool IsTabProtectedFromSleep(const BrowserTab* tab) const;
     bool IsActiveSiteProtected() const;
     bool ToggleSiteProtectedForTab(int index);
@@ -301,6 +305,21 @@ public:
     void ClearCacheOnExit(std::function<void(bool ok)> on_done);
     void TranslateActiveTabToEnglish();
     void SyncAutoTranslateToTabs();
+    void SyncMouseGesturesToTabs();
+    void ToggleActiveTabReaderMode();
+    void SetActiveTabMediaSpeed(double speed);
+    void SetActiveTabVolumeBoost(int pct);
+    void TriggerActiveFbStoryDownload();
+    void RecordCompletedNativeDownload(const std::wstring& filename, const std::wstring& url,
+                                       const std::wstring& save_path, int64_t total_bytes);
+    void SetFbStoryResultHandler(std::function<void(bool, std::wstring&&, std::wstring&&, std::wstring&&, int64_t, std::wstring&&)> cb) { m_onFbStoryResult = std::move(cb); }
+    void CaptureActiveTabScreenshot(const std::filesystem::path& save_path, bool copy_to_clipboard,
+                                    std::function<void(bool ok, const std::wstring& msg)> on_done);
+    void SaveActiveTabAsPdf(const std::filesystem::path& save_path,
+                            std::function<void(bool ok, const std::wstring& msg)> on_done);
+    bool SaveCurrentTabsAsWorkspace(const std::wstring& name);
+    bool SwitchToWorkspace(const std::wstring& name);
+    bool DeleteWorkspace(const std::wstring& name);
     void DeliverTranslationResult(int tab_id, int req_id, const std::string& translated_utf8, bool ok);
     void SetTranslateReadyHandler(std::function<void(int tab_id, int req_id, std::string&& translated, bool ok)> cb) { m_onTranslateReady = std::move(cb); }
     void SetDownloadEventHandler(std::function<void(int dl_id, DownloadStatus status, const std::wstring& filename)> cb) { m_onDownloadEvent = std::move(cb); }
@@ -479,6 +498,7 @@ private:
     std::function<void(int, int)> m_onFindMatches;
     std::function<void(int, int, std::string&&, bool)> m_onTranslateReady;
     std::function<void(int, DownloadStatus, const std::wstring&)> m_onDownloadEvent;
+    std::function<void(bool, std::wstring&&, std::wstring&&, std::wstring&&, int64_t, std::wstring&&)> m_onFbStoryResult;
 };
 
 } // namespace browsebai

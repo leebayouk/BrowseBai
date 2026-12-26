@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(BrowseBai VERSION 3.7.2 LANGUAGES CXX)
+project(BrowseBai VERSION 3.7.7 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -124,6 +124,9 @@ if(WIN32)
         version
         psapi
         winmm
+        mfplat
+        mfreadwrite
+        mfuuid
     )
 
     add_custom_command(TARGET BrowseBai POST_BUILD

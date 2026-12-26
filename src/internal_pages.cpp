@@ -316,6 +316,8 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
       << "<section class='card'><h2>Search &amp; Startup</h2>"
       << "<div class='row set-row'><div><div class='row-title'>Default Search Engine</div><div class='row-desc'>Address bar, New Tab, and @yt/@gh/@rd/@w quick search shortcuts</div></div><div id='se-pills' class='pills'></div></div>"
       << "<div class='row set-row' style='flex-direction:column;align-items:stretch;gap:6px'><div class='row-title'>Custom Search Engine URL (use %s for query)</div><div class='actions'><input id='inp-custom-se' class='inp' placeholder='https://example.com/search?q=%s' onkeydown=\"if(event.key==='Enter')send('set_custom_search',this.value)\"><button class='btn primary' onclick=\"send('set_custom_search',document.getElementById('inp-custom-se').value)\">Save URL</button></div></div>"
+      << "<div class='row set-row' style='flex-direction:column;align-items:stretch;gap:6px'><div class='row-title'>Address Bar Search Keywords</div><div class='row-desc'>Built-in: yt, gh, rd, w, wiki, ddg (plus @ aliases). Add custom prefixes below (e.g. mdn + https://developer.mozilla.org/en-US/search?q=%s)</div><div class='actions'><input id='inp-kw-key' class='inp' style='max-width:110px' placeholder='Keyword (e.g. mdn)'><input id='inp-kw-url' class='inp' placeholder='https://site.com/search?q=%s' onkeydown=\"if(event.key==='Enter'){const k=document.getElementById('inp-kw-key');send('add_search_keyword',k.value+'\\t'+this.value);k.value='';this.value='';}\"><button class='btn primary' onclick=\"const k=document.getElementById('inp-kw-key'),u=document.getElementById('inp-kw-url');send('add_search_keyword',k.value+'\\t'+u.value);k.value='';u.value='';\">Add</button></div><div id='kw-list' class='list'></div></div>"
+      << "<div class='row set-row'><div><div class='row-title'>Mouse Gestures (Right-Click + Drag)</div><div class='row-desc'>Drag Left = Back, Right = Forward, Down = Close Tab, Up = Reopen Tab</div></div><label class='switch'><input id='chk-gestures' type='checkbox' onchange=\"send('toggle_mouse_gestures',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
       << "<div class='row set-row'><div><div class='row-title'>Restore Open Tabs on Startup</div><div class='row-desc'>Reopen your previous tabs automatically</div></div><label class='switch'><input id='chk-restore' type='checkbox' onchange=\"send('toggle_restore',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
       << "</section>"
       << "<section class='card'><h2>Browser Defaults</h2>"
@@ -369,6 +371,7 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
       // 4. PRIVACY
       << "<div class='set-pane' data-pane='privacy'>"
       << "<section class='card'><h2>Privacy</h2>"
+      << "<div class='row set-row'><div><div class='row-title'>YouTube Ad Guard (Wi-Fi / Premium Safeguard)</div><div class='row-desc'>Strips YouTube ad placements and auto-skips fallback ads even when switching Wi-Fi/WLAN or if extensions pause</div></div><label class='switch'><input id='chk-yt-adguard' type='checkbox' onchange=\"send('toggle_yt_ad_guard',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
       << "<div class='row set-row'><div><div class='row-title'>Clear Cache on Exit</div><div class='row-desc'>Clears only disk cache automatically on close (keeps cookies, logins, history, saved passwords, downloads, and site storage intact)</div></div><label class='switch'><input id='chk-clear-exit' type='checkbox' onchange=\"send('toggle_clear_exit',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
       << "</section>"
       << "<section class='card'><h2>Social Seen Blocker (Instagram, Facebook &amp; Messenger)</h2>"
@@ -481,12 +484,15 @@ function render(){
   const ssEl=document.getElementById('chk-seen-stories'); if(ssEl) ssEl.checked=!!STATE.seen_block_stories;
   const smEl=document.getElementById('chk-seen-msgs'); if(smEl) smEl.checked=!!STATE.seen_block_messages;
   const styEl=document.getElementById('chk-seen-typing'); if(styEl) styEl.checked=!!STATE.seen_block_typing;
+  const ytaEl=document.getElementById('chk-yt-adguard'); if(ytaEl) ytaEl.checked=(STATE.youtube_ad_guard!==false);
   const bstEl=document.getElementById('chk-boost'); if(bstEl) bstEl.checked=!!STATE.boost_mode;
   const cseEl=document.getElementById('inp-custom-se'); if(cseEl && document.activeElement!==cseEl) cseEl.value=STATE.custom_search_url||'';
   const nsEl=document.getElementById('never-sleep-list');
   if(nsEl){const ns=STATE.never_sleep_sites||[];nsEl.innerHTML=ns.length?ns.map(d=>`<div class='row'><div class='row-main'><div class='row-title'>${esc(d)}</div><div class='row-desc'>Never suspended or RAM-trimmed</div></div><button class='btn danger' onclick="send('remove_never_sleep','${escJsAttr(d)}')">Remove</button></div>`).join(''):`<div class='empty'>No protected sites yet.</div>`;}
   document.getElementById('chk-darkweb').checked=!!STATE.prefer_dark_web;
   document.getElementById('chk-restore').checked=!!STATE.restore_session;
+  const gsEl=document.getElementById('chk-gestures'); if(gsEl) gsEl.checked=(STATE.mouse_gestures!==false);
+  const kwEl=document.getElementById('kw-list'); if(kwEl){const kws=STATE.search_keywords||[];kwEl.innerHTML=kws.length?kws.map(x=>`<div class='row' style='padding:5px 0'><div class='row-main'><div class='row-title'>${esc(x.keyword)}</div><div class='row-desc'>${esc(x.url_template)}</div></div><button class='btn danger' onclick="send('delete_search_keyword','${escJsAttr(x.keyword)}')">Remove</button></div>`).join(''):`<div class='row-desc'>No custom keywords yet. Built-in yt, gh, rd, w, wiki, and ddg are active.</div>`;}
   document.getElementById('accent-pills').innerHTML=ACCENT_OPTS.map(([id,lbl,hex])=>`<button class="pill ${STATE.accent_color===id?'active':''}" onclick="send('set_accent','${id}')"><span style="display:inline-block;width:8px;height:8px;border-radius:999px;background:${hex};margin-right:5px;vertical-align:middle"></span>${lbl}</button>`).join('');
   document.getElementById('chk-bmbar').checked=!!STATE.show_bookmarks_bar;
   const cmpEl=document.getElementById('chk-compact'); if(cmpEl) cmpEl.checked=!!STATE.compact_mode;
@@ -816,7 +822,10 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
     j.append(",\"seen_block_stories\":"); append_bool(snap.seen_block_stories);
     j.append(",\"seen_block_messages\":"); append_bool(snap.seen_block_messages);
     j.append(",\"seen_block_typing\":"); append_bool(snap.seen_block_typing);
+    j.append(",\"youtube_ad_guard\":"); append_bool(snap.youtube_ad_guard);
     j.append(",\"auto_translate_english\":"); append_bool(snap.auto_translate_english);
+    j.append(",\"translate_target_lang\":"); append_str(NormalizeTranslateLangCode(snap.translate_target_lang));
+    j.append(",\"mouse_gestures\":"); append_bool(snap.mouse_gestures);
     j.append(",\"boost_mode\":"); append_bool(snap.boost_mode);
     j.append(",\"open_tabs\":"); append_u64(snap.open_tabs);
     j.append(",\"suspended_tabs\":"); append_u64(snap.suspended_tabs);
@@ -908,6 +917,38 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
     j.append(",\"split_view_active\":"); append_bool(snap.split_view_active);
     j.append(",\"active_zoom_pct\":"); append_i64(snap.active_zoom_pct);
     j.append(",\"active_auto_refresh_sec\":"); append_i64(snap.active_auto_refresh_sec);
+    j.append(",\"active_media_speed\":");
+    {
+        char spbuf[32]{};
+        std::snprintf(spbuf, sizeof(spbuf), "%.2f", ClampMediaPlaybackSpeed(snap.active_media_speed));
+        j.append(spbuf);
+    }
+    j.append(",\"active_media_boost_pct\":"); append_i64(ClampVolumeBoostPct(snap.active_media_boost_pct));
+    j.append(",\"scratchpad_text\":"); append_str(snap.scratchpad_text);
+    j.append(",\"search_keywords\":[");
+    for (size_t i = 0; i < snap.search_keywords.size(); ++i) {
+        if (i) j.push_back(',');
+        j.append("{\"keyword\":"); append_str(snap.search_keywords[i].keyword);
+        j.append(",\"url_template\":"); append_str(snap.search_keywords[i].url_template);
+        j.push_back('}');
+    }
+    j.push_back(']');
+    j.append(",\"reading_list\":[");
+    for (size_t i = 0; i < snap.reading_list.size(); ++i) {
+        if (i) j.push_back(',');
+        j.append("{\"title\":"); append_str(snap.reading_list[i].title);
+        j.append(",\"url\":"); append_str(snap.reading_list[i].url);
+        j.push_back('}');
+    }
+    j.push_back(']');
+    j.append(",\"workspaces\":[");
+    for (size_t i = 0; i < snap.workspaces.size(); ++i) {
+        if (i) j.push_back(',');
+        j.append("{\"name\":"); append_str(snap.workspaces[i].name);
+        j.append(",\"tab_count\":"); append_u64(snap.workspaces[i].tab_count);
+        j.push_back('}');
+    }
+    j.push_back(']');
     j.append(",\"default_browser_registered\":"); append_bool(snap.default_browser_registered);
     j.append(",\"is_default_browser\":"); append_bool(snap.is_default_browser);
     j.append(",\"default_zoom_pct\":"); append_i64(static_cast<int64_t>(std::lround(ClampDefaultZoom(snap.default_zoom) * 100.0)));
@@ -1005,7 +1046,8 @@ std::string BuildToolbarFlyoutHtml(std::string_view kind, const UiPageSnapshot& 
     const std::string acc = std::string(GetAccentPalette(snap.accent_color).hex);
     const std::string snap_json = SerializeSnapshotJson(snap);
     std::string kind_s = "bookmarks";
-    if (kind == "downloads" || kind == "extensions" || kind == "history" || kind == "shield" || kind == "media") {
+    if (kind == "downloads" || kind == "extensions" || kind == "history" || kind == "shield" ||
+        kind == "media" || kind == "shortcuts" || kind == "notes" || kind == "workspaces") {
         kind_s = std::string(kind);
     }
 
@@ -1025,7 +1067,7 @@ body{background:var(--bg);color:var(--tx);width:100%;overflow-x:hidden;user-sele
 .qwrap{padding:6px 8px 0}
 .qbox{width:100%;background:#0f1623;color:var(--tx);border:1px solid var(--bd);border-radius:6px;padding:4px 8px;font-size:11.5px;outline:none}
 .qbox:focus{border-color:var(--ac)}
-.list{flex:1;overflow-y:auto;padding:6px 8px;display:flex;flex-direction:column;gap:4px;max-height:348px}
+.list{flex:1;overflow-y:auto;padding:6px 8px;display:flex;flex-direction:column;gap:4px;max-height:380px}
 .list::-webkit-scrollbar{width:4px}.list::-webkit-scrollbar-thumb{background:#2c3a52;border-radius:99px}
 .hero{margin:6px 8px 0;background:var(--card);border:1px solid var(--bd);border-radius:7px;padding:7px 9px;display:flex;align-items:center;justify-content:space-between;gap:8px}
 .hero-info{min-width:0;flex:1}.hero-t{font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -1060,16 +1102,23 @@ body{background:var(--bg);color:var(--tx);width:100%;overflow-x:hidden;user-sele
 .empty{padding:16px 10px;text-align:center;font-size:11.5px;color:var(--mu)}
 .ft{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 10px;border-top:1px solid var(--bd);background:#101725}
 .ft-link{background:transparent;border:none;color:var(--ac);font-size:11px;font-weight:600;cursor:pointer;padding:2px 4px;border-radius:5px}
-.ft-link:hover{background:rgba(255,255,255,.06)})CSS"
+.ft-link:hover{background:rgba(255,255,255,.06)}
+.subtabs{display:grid;grid-template-columns:repeat(4,1fr);gap:3px;padding:6px 8px 0}
+.subtabs .btn{padding:4px 2px;font-size:10.5px;text-align:center}
+.sel{background:var(--card2);color:var(--tx);border:1px solid var(--bd);border-radius:6px;padding:2px 4px;font-size:10.5px;font-weight:600;outline:none;cursor:pointer}
+.pad-area{width:100%;height:190px;background:#0f1623;color:var(--tx);border:1px solid var(--bd);border-radius:7px;padding:8px;font:12px/1.45 'Segoe UI',system-ui,sans-serif;resize:none;outline:none}
+.pad-area:focus{border-color:var(--ac)}
+.kbd{background:#0f1623;border:1px solid var(--bd);border-radius:5px;padding:1px 6px;font:600 10.5px Consolas,monospace;color:var(--ac);white-space:nowrap})CSS"
       << "</style></head><body><div class='wrap' id='app'></div><script>"
       << "let KIND='" << kind_s << "';"
       << "let STATE=" << snap_json << ";"
-      << "let FILTER='';"
+      << "let FILTER='';let BMTAB='bm';let PAD_TIMER=0;"
       << R"JS(
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function escJsAttr(s){return esc(String(s==null?'':s).split('\\').join('\\\\').split("'").join("\\'").split('\r').join('\\r').split('\n').join('\\n'));}
 function fmtB(b){if(!b||b<=0)return '0 B';const u=['B','KB','MB','GB'];let i=0,v=b;while(v>=1024&&i<3){v/=1024;i++;}return (i?v.toFixed(1):v)+' '+u[i];}
 function send(act,val=''){if(window.chrome&&window.chrome.webview){window.chrome.webview.postMessage('flyout:'+act+'::'+val);}}
+function switchView(k,sub){if(k)KIND=k;if(sub)BMTAB=sub;FILTER='';render();requestAnimationFrame(()=>send('resize_flyout'));}
 function onFilter(el){FILTER=el.value.trim().toLowerCase();renderListOnly();}
 function renderListOnly(){
   const listEl=document.getElementById('fly-list'); if(!listEl) return;
@@ -1098,17 +1147,46 @@ function renderListOnly(){
 }
 function render(){
   const app=document.getElementById('app'); if(!app) return;
-  if(KIND==='bookmarks'){
+  if(KIND==='bookmarks'||KIND==='notes'||KIND==='workspaces'){
+    if(KIND==='notes'){BMTAB='notes';KIND='bookmarks';}
+    else if(KIND==='workspaces'){BMTAB='ws';KIND='bookmarks';}
     const bms=STATE.bookmarks||[];
-    const hero=STATE.active_bookmarkable?`<div class='hero'><div class='hero-info'><div class='hero-t'>${esc(STATE.active_title||STATE.active_url)}</div><div class='hero-u'>${esc(STATE.active_url)}</div></div>`
-      +`<button class='btn ${STATE.active_bookmarked?'dg':'pri'}' onclick="send('toggle_active_bookmark')">${STATE.active_bookmarked?'Remove':'Save'}</button></div>`:'';
-    app.innerHTML=`<div class='hd'><div class='hd-title'>Bookmarks <span class='cnt'>${bms.length}</span></div>`
-      +`<button class='hd-act ${STATE.show_bookmarks_bar?'on':''}' onclick="send('toggle_bmbar','${STATE.show_bookmarks_bar?'0':'1'}')">${STATE.show_bookmarks_bar?'Bar On':'Bar Off'}</button></div>`
-      +hero+(bms.length>4?`<div class='qwrap'><input class='qbox' placeholder='Filter bookmarks...' value='${esc(FILTER)}' oninput='onFilter(this)'></div>`:'')
-      +`<div class='list' id='fly-list'></div>`
-      +`<div class='ft'><button class='ft-link' onclick="send('open_internal','browsebai://bookmarks')">All Bookmarks &rarr;</button>`
-      +`<button class='ft-link' onclick="send('import_bookmarks')">Import</button></div>`;
-    renderListOnly();
+    const rls=STATE.reading_list||[];
+    const wss=STATE.workspaces||[];
+    const tabsBar=`<div class='subtabs'>`
+      +`<button class='btn ${BMTAB==='bm'?'pri':''}' onclick="switchView('bookmarks','bm')">Marks (${bms.length})</button>`
+      +`<button class='btn ${BMTAB==='rl'?'pri':''}' onclick="switchView('bookmarks','rl')">Later (${rls.length})</button>`
+      +`<button class='btn ${BMTAB==='ws'?'pri':''}' onclick="switchView('bookmarks','ws')">Spaces (${wss.length})</button>`
+      +`<button class='btn ${BMTAB==='notes'?'pri':''}' onclick="switchView('bookmarks','notes')">Notes</button>`
+      +`</div>`;
+    if(BMTAB==='rl'){
+      const addHero=STATE.active_bookmarkable?`<div class='hero'><div class='hero-info'><div class='hero-t'>${esc(STATE.active_title||STATE.active_url)}</div><div class='hero-u'>Stash to read once &amp; auto-clear</div></div><button class='btn pri' onclick="send('add_read_later')">+ Later</button></div>`:'';
+      const rlRows=rls.length?rls.map(r=>`<div class='row'><div class='row-main' onclick="send('open_read_later','${escJsAttr(r.url)}')"><div class='row-t'>${esc(r.title||r.url)}</div><div class='row-sub'>${esc(r.url)}</div></div><button class='ico-btn' title='Remove' onclick="send('delete_read_later','${escJsAttr(r.url)}')">&times;</button></div>`).join(''):`<div class='empty'>Reading list is empty.</div>`;
+      app.innerHTML=`<div class='hd'><div class='hd-title'>Read Later <span class='cnt'>${rls.length}</span></div>`
+        +(rls.length?`<button class='hd-act' onclick="send('clear_read_later')">Clear</button>`:'')+`</div>`
+        +tabsBar+addHero+`<div class='list'>${rlRows}</div>`;
+    } else if(BMTAB==='ws'){
+      const wsRows=wss.length?wss.map(w=>`<div class='row'><div class='row-main' onclick="send('switch_workspace','${escJsAttr(w.name)}')"><div class='row-t'>${esc(w.name)}</div><div class='row-sub'>${w.tab_count} tab${w.tab_count===1?'':'s'} &middot; Click to switch</div></div><button class='ico-btn' title='Delete workspace' onclick="send('delete_workspace','${escJsAttr(w.name)}')">&times;</button></div>`).join(''):`<div class='empty'>Save your current open tabs as a named workspace (e.g. Dev, Gaming).</div>`;
+      app.innerHTML=`<div class='hd'><div class='hd-title'>Workspaces <span class='cnt'>${wss.length}</span></div><span class='cnt'>${STATE.open_tabs||0} open</span></div>`
+        +tabsBar
+        +`<div class='qwrap' style='display:flex;gap:4px'><input id='ws-inp' class='qbox' placeholder='Workspace name (e.g. Dev)...' onkeydown="if(event.key==='Enter'&&this.value.trim()){send('save_workspace',this.value.trim());this.value='';}"><button class='btn pri' onclick="const el=document.getElementById('ws-inp');if(el&&el.value.trim()){send('save_workspace',el.value.trim());el.value='';}">Save</button></div>`
+        +`<div class='list'>${wsRows}</div>`;
+    } else if(BMTAB==='notes'){
+      app.innerHTML=`<div class='hd'><div class='hd-title'>Scratchpad <span class='cnt'>Auto-saved</span></div><div class='hd-acts'><button class='hd-act' onclick="send('scratchpad_insert_url')">+ URL</button><button class='hd-act' onclick="const el=document.getElementById('pad-box');if(el){el.value='';send('save_scratchpad','');}">Clear</button></div></div>`
+        +tabsBar
+        +`<div style='padding:6px 8px'><textarea id='pad-box' class='pad-area' placeholder='Jot down links, commands, or notes...' oninput="clearTimeout(PAD_TIMER);const v=this.value;PAD_TIMER=setTimeout(()=>send('save_scratchpad',v),260);">${esc(STATE.scratchpad_text||'')}</textarea></div>`
+        +`<div class='ft'><button class='ft-link' onclick="const el=document.getElementById('pad-box');if(el)send('copy_scratchpad',el.value)">Copy All</button><span class='cnt'>Local only</span></div>`;
+    } else {
+      const hero=STATE.active_bookmarkable?`<div class='hero'><div class='hero-info'><div class='hero-t'>${esc(STATE.active_title||STATE.active_url)}</div><div class='hero-u'>${esc(STATE.active_url)}</div></div>`
+        +`<div class='row-acts'><button class='btn' title='Add to Read Later' onclick="send('add_read_later')">Later</button><button class='btn ${STATE.active_bookmarked?'dg':'pri'}' onclick="send('toggle_active_bookmark')">${STATE.active_bookmarked?'Remove':'Save'}</button></div></div>`:'';
+      app.innerHTML=`<div class='hd'><div class='hd-title'>Bookmarks <span class='cnt'>${bms.length}</span></div>`
+        +`<button class='hd-act ${STATE.show_bookmarks_bar?'on':''}' onclick="send('toggle_bmbar','${STATE.show_bookmarks_bar?'0':'1'}')">${STATE.show_bookmarks_bar?'Bar On':'Bar Off'}</button></div>`
+        +tabsBar+hero+(bms.length>4?`<div class='qwrap'><input class='qbox' placeholder='Filter bookmarks...' value='${esc(FILTER)}' oninput='onFilter(this)'></div>`:'')
+        +`<div class='list' id='fly-list'></div>`
+        +`<div class='ft'><button class='ft-link' onclick="send('open_internal','browsebai://bookmarks')">All Bookmarks &rarr;</button>`
+        +`<button class='ft-link' onclick="send('import_bookmarks')">Import</button></div>`;
+      renderListOnly();
+    }
   } else if(KIND==='history'){
     const hist=STATE.history||[];
     app.innerHTML=`<div class='hd'><div class='hd-title'>History <span class='cnt'>${hist.length}</span></div>`
@@ -1148,41 +1226,80 @@ function render(){
     const zPct=STATE.active_zoom_pct||100;
     const refSec=STATE.active_auto_refresh_sec||0;
     const refBtns=[[0,'Off'],[30,'30s'],[60,'1m'],[300,'5m']].map(([sec,lbl])=>`<button class='btn ${refSec===sec?'pri':''}' onclick="send('set_active_refresh','${sec}')">${lbl}</button>`).join('');
-    app.innerHTML=`<div class='hd'><div class='hd-title'>Tools <span class='cnt'>${seenAny?'Blocker On':'Ready'}</span></div><span class='cnt'>${STATE.total_ram_mb||0} MB RAM</span></div>`
+    const spd=STATE.active_media_speed||1;
+    const spdBtns=[[1,'1x'],[1.25,'1.25x'],[1.5,'1.5x'],[2,'2x']].map(([v,lbl])=>`<button class='btn ${Math.abs(spd-v)<0.05?'pri':''}' onclick="send('set_media_speed','${v}')">${lbl}</button>`).join('');
+    const boost=STATE.active_media_boost_pct||100;
+    const boostBtns=[[100,'100%'],[150,'150%'],[200,'200%']].map(([v,lbl])=>`<button class='btn ${boost===v?'pri':''}' onclick="send('set_volume_boost','${v}')">${lbl}</button>`).join('');
+    const tLang=STATE.translate_target_lang||'en';
+    const langOpts=[['en','EN'],['tl','TL'],['es','ES'],['fr','FR'],['de','DE'],['ja','JA'],['ko','KO'],['zh-CN','ZH'],['pt','PT'],['id','ID']].map(([c,l])=>`<option value='${c}' ${tLang===c?'selected':''}>${l}</option>`).join('');
+    app.innerHTML=`<div class='hd'><div class='hd-title'>Tools <span class='cnt'>${seenAny?'Blocker On':'Ready'}</span></div><div class='hd-acts'><button class='hd-act' title='Keyboard Shortcuts (Ctrl+/)' onclick="switchView('shortcuts')">Keys</button><span class='cnt'>${STATE.total_ram_mb||0} MB RAM</span></div></div>`
       +`<div class='qstrip'>`
       +`<button class='btn' title='Find in page (Ctrl+F)' onclick="send('open_find_bar')">Find</button>`
       +`<button class='btn ${STATE.split_view_active?'pri':''}' title='Toggle Split View' onclick="send('toggle_split_view')">Split</button>`
       +`<button class='btn' title='Picture-in-Picture video' onclick="send('trigger_pip')">PiP</button>`
-      +`<button class='btn' title='Print or Save PDF (Ctrl+P)' onclick="send('print_page')">Print</button>`
+      +`<button class='btn' title='Clean dark Reader Mode (Alt+R)' onclick="send('toggle_reader_mode')">Reader</button>`
+      +`<button class='btn' title='Copy screenshot to clipboard' onclick="send('copy_screenshot')">Shot</button>`
+      +`<button class='btn' title='Save screenshot as PNG' onclick="send('save_screenshot')">PNG</button>`
+      +`<button class='btn' title='Save page directly as PDF' onclick="send('save_pdf')">PDF</button>`
+      +`<button class='btn' title='Print dialog (Ctrl+P)' onclick="send('print_page')">Print</button>`
       +`</div>`
-      +`<div class='hero'><div class='hero-info'><div class='hero-t'>${esc(host)}</div><div class='hero-u'>Strip trackers &amp; copy clean URL</div></div><button class='btn' onclick="send('copy_clean_link')">Copy Clean</button></div>`
-      +`<div class='blk-card'><div class='blk-hd'><div class='row-t'>Social Seen Blocker (FB / IG)</div><button class='btn ${seenAll?'pri':''}' onclick="send('toggle_seen_all','${seenAll?'0':'1'}')">${seenAll?'All Off':'All On'}</button></div>`
+      +`<div class='hero'><div class='hero-info'><div class='hero-t'>${esc(host)}</div><div class='hero-u'>Clean link, Notes, or Workspaces</div></div><div class='row-acts'><button class='btn' onclick="send('copy_clean_link')">Clean</button><button class='btn' onclick="switchView('bookmarks','notes')">Notes</button></div></div>`
+      +`<div class='blk-card'><div class='blk-hd'><div class='row-t'>Social Tools &amp; Blocker (FB / IG)</div><div class='row-acts'><button class='btn pri' title='Download active Facebook Story (video/HD DASH/photo)' onclick="send('save_fb_story')">Save Story</button><button class='btn ${seenAll?'pri':''}' onclick="send('toggle_seen_all','${seenAll?'0':'1'}')">${seenAll?'All Off':'All On'}</button></div></div>`
       +`<div class='pill-row'>`
       +`<button class='btn ${sSt?'pri':''}' title='Hide Story Seen' onclick="send('toggle_seen_stories','${sSt?'0':'1'}')">Stories</button>`
       +`<button class='btn ${sMs?'pri':''}' title='Hide Read Receipts' onclick="send('toggle_seen_messages','${sMs?'0':'1'}')">Seen</button>`
       +`<button class='btn ${sTy?'pri':''}' title='Hide Typing Indicator' onclick="send('toggle_seen_typing','${sTy?'0':'1'}')">Typing</button>`
       +`</div></div>`
       +`<div class='list'>`
+      +`<div class='row'><div class='row-main'><div class='row-t'>Translate</div></div><div class='row-acts'><select class='sel' title='Target language' onchange="send('set_translate_lang',this.value)">${langOpts}</select><button class='btn' title='Translate or restore page (scroll-aware)' onclick="send('translate_active_tab')">Go</button><button class='btn ${STATE.auto_translate_english?'pri':''}' onclick="send('toggle_auto_translate','${STATE.auto_translate_english?'0':'1'}')">Auto</button></div></div>`
+      +`<div class='row'><div class='row-main'><div class='row-t'>Video Speed</div></div><div class='row-acts'>${spdBtns}</div></div>`
+      +`<div class='row'><div class='row-main'><div class='row-t'>Volume Boost</div></div><div class='row-acts'>${boostBtns}</div></div>`
       +`<div class='row'><div class='row-main'><div class='row-t'>Page Zoom</div></div><div class='row-acts'><button class='btn' onclick="send('zoom_out')">&minus;</button><button class='btn' onclick="send('zoom_reset')">${zPct}%</button><button class='btn' onclick="send('zoom_in')">+</button></div></div>`
       +`<div class='row'><div class='row-main'><div class='row-t'>Auto-Refresh</div></div><div class='row-acts'>${refBtns}</div></div>`
-      +`<div class='row'><div class='row-main'><div class='row-t'>Translate to English</div></div><div class='row-acts'><button class='btn' title='Translate or restore current page' onclick="send('translate_active_tab')">Translate</button><button class='btn ${STATE.auto_translate_english?'pri':''}' title='Auto-translate non-English sites to English' onclick="send('toggle_auto_translate','${STATE.auto_translate_english?'0':'1'}')">Auto: ${STATE.auto_translate_english?'On':'Off'}</button></div></div>`
+      +`<div class='row'><div class='row-main'><div class='row-t'>YouTube Ad Guard</div></div><button class='btn ${STATE.youtube_ad_guard!==false?'pri':''}' onclick="send('toggle_yt_ad_guard','${STATE.youtube_ad_guard!==false?'0':'1'}')">${STATE.youtube_ad_guard!==false?'On':'Off'}</button></div>`
       +`<div class='row'><div class='row-main'><div class='row-t'>Native Dark Mode</div></div><button class='btn ${STATE.active_site_dark_mode?'pri':''}' onclick="send('toggle_site_dark')">${STATE.active_site_dark_mode?'On':'Off'}</button></div>`
       +`<div class='row'><div class='row-main'><div class='row-t'>Copy &amp; Paste Unlock</div></div><button class='btn ${STATE.active_site_copy_unlock?'pri':''}' onclick="send('toggle_site_copy_unlock')">${STATE.active_site_copy_unlock?'Unlocked':'Off'}</button></div>`
       +`<div class='row'><div class='row-main'><div class='row-t'>Boost Mode (HighQoS)</div></div><button class='btn ${STATE.boost_mode?'pri':''}' onclick="send('toggle_boost_mode','${STATE.boost_mode?'0':'1'}')">${STATE.boost_mode?'Boosted':'Off'}</button></div>`
       +`<div class='row'><div class='row-main'><div class='row-t'>Keep Awake (RAM Guard)</div></div><button class='btn ${STATE.active_site_protected?'pri':''}' onclick="send('toggle_site_never_sleep')">${STATE.active_site_protected?'Protected':'Auto'}</button></div>`
       +`</div><div class='ft'><button class='ft-link' onclick="send('clear_site_data')">Clear Site Data &amp; Reload</button>`
       +`<button class='ft-link' onclick="send('open_internal','browsebai://settings')">Settings &rarr;</button></div>`;
+  } else if(KIND==='shortcuts'){
+    const scs=[
+      ['Ctrl + K','Quick Switcher (Tabs & Commands)'],
+      ['Ctrl + Tab','MRU Recent Tab Strip'],
+      ['Ctrl + /','Keyboard Shortcuts Cheat Sheet'],
+      ['Ctrl + Shift + V','Toggle Split View'],
+      ['Ctrl + Shift + Y','Toggle Vertical Tabs'],
+      ['Ctrl + Shift + M','Open Scratchpad Notes'],
+      ['Alt + R','Toggle Reader Mode'],
+      ['Shift + Click','Link Preview Modal'],
+      ['Right-Drag','Mouse Gestures (Back/Fwd/Close/Reopen)'],
+      ['yt / gh / rd / w','Address Bar Search Keywords'],
+      ['Ctrl + F','Find in Page'],
+      ['Ctrl + Shift + P','Picture-in-Picture Video'],
+      ['Ctrl + Shift + U','Copy & Paste Unlock'],
+      ['Ctrl + Shift + C','Copy Clean Link'],
+      ['Alt + M','Mute / Unmute Active Tab'],
+      ['Shift + Esc','Task Manager']
+    ];
+    app.innerHTML=`<div class='hd'><div class='hd-title'>Shortcuts <span class='cnt'>Ctrl+/</span></div><button class='hd-act' onclick="switchView('shield')">Tools</button></div>`
+      +`<div class='list'>`+scs.map(([k,d])=>`<div class='row'><div class='row-main'><div class='row-t'>${esc(d)}</div></div><span class='kbd'>${esc(k)}</span></div>`).join('')+`</div>`;
   } else if(KIND==='media'){
     const mt=STATE.media_tabs||[];
+    const spd=STATE.active_media_speed||1;
+    const spdBtns=[[1,'1x'],[1.25,'1.25x'],[1.5,'1.5x'],[2,'2x']].map(([v,lbl])=>`<button class='btn ${Math.abs(spd-v)<0.05?'pri':''}' onclick="send('set_media_speed','${v}')">${lbl}</button>`).join('');
+    const boost=STATE.active_media_boost_pct||100;
+    const boostBtns=[[100,'100%'],[150,'150%'],[200,'200%']].map(([v,lbl])=>`<button class='btn ${boost===v?'pri':''}' onclick="send('set_volume_boost','${v}')">${lbl}</button>`).join('');
     const rows=mt.length?mt.map(m=>`<div class='row'><span class='dot ${m.muted?'off':'on'}'></span>`
       +`<div class='row-main' onclick="send('jump_tab','${m.tab_index}')"><div class='row-t'>${esc(m.title||m.url)}</div>`
       +`<div class='row-sub'>${m.muted?'Muted':'Playing'}</div></div>`
       +`<button class='btn ${m.muted?'pri':''}' onclick="send('toggle_tab_mute','${m.tab_index}')">${m.muted?'Unmute':'Mute'}</button></div>`).join('')
       :`<div class='empty'>No tabs playing audio.</div>`;
-    app.innerHTML=`<div class='hd'><div class='hd-title'>Media <span class='cnt'>${mt.length}</span></div>`
-      +`</div>`
-      +`<div class='list'>${rows}</div>`
-      +``;
+    app.innerHTML=`<div class='hd'><div class='hd-title'>Media <span class='cnt'>${mt.length}</span></div></div>`
+      +`<div class='list'>`
+      +`<div class='row'><div class='row-main'><div class='row-t'>Active Speed</div></div><div class='row-acts'>${spdBtns}</div></div>`
+      +`<div class='row'><div class='row-main'><div class='row-t'>Volume Boost</div></div><div class='row-acts'>${boostBtns}</div></div>`
+      +rows+`</div>`;
   } else {
     const exts=STATE.extensions||[];
     app.innerHTML=`<div class='hd'><div class='hd-title'>Extensions <span class='cnt'>${exts.length}</span></div>`
@@ -1194,8 +1311,8 @@ function render(){
     renderListOnly();
   }
 }
-window.__bbUpdate=function(next){STATE=next;const q=document.querySelector('.qbox');const hadFocus=q&&(document.activeElement===q);if(hadFocus&&document.getElementById('fly-list')){renderListOnly();return;}render();};
-window.__bbSetFlyout=function(k,next){KIND=k;STATE=next;FILTER='';render();};
+window.__bbUpdate=function(next){STATE=next;const ae=document.activeElement;if(ae&&(ae.id==='pad-box'||ae.id==='ws-inp'))return;const q=document.querySelector('.qbox');const hadFocus=q&&(ae===q);if(hadFocus&&document.getElementById('fly-list')){renderListOnly();return;}render();};
+window.__bbSetFlyout=function(k,next){BMTAB=(k==='notes')?'notes':((k==='workspaces')?'ws':'bm');KIND=(k==='notes'||k==='workspaces')?'bookmarks':k;STATE=next;FILTER='';render();};
 render();
 )JS"
       << "</script></body></html>";

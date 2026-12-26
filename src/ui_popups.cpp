@@ -281,9 +281,15 @@ void AutocompletePopup::Paint(HDC paint_dc) {
         m_dcTarget->DrawLine({1.0f, 1.5f}, {wf - 1.0f, 1.5f}, m_brDynamic.Get(), 1.0f);
 
         const HRESULT hr = m_dcTarget->EndDraw();
-        if (hr == D2DERR_RECREATE_TARGET) ReleaseD2D();
+        if (hr == D2DERR_RECREATE_TARGET) {
+            ReleaseD2D();
+            if (m_hwnd) InvalidateRect(m_hwnd, nullptr, FALSE);
+            return;
+        }
     }
-    BitBlt(paint_dc, 0, 0, m_width, m_height, m_buffer.dc, 0, 0, SRCCOPY);
+    if (m_buffer.dc) {
+        BitBlt(paint_dc, 0, 0, m_width, m_height, m_buffer.dc, 0, 0, SRCCOPY);
+    }
 }
 
 LRESULT CALLBACK AutocompletePopup::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
@@ -511,8 +517,7 @@ void TabHoverCardPopup::Paint(HDC paint_dc) {
         }
 
         if (!m_data.status_label.empty() && m_pillFmt) {
-            const float pill_w = std::clamp(static_cast<float>(m_data.status_label.size()) * 6.8f * s + 22.0f * s,
-                                            60.0f * s, wf - pad_x * 2.0f);
+            const float pill_w = ComputeHoverCardStatusPillWidth(wf, pad_x, s, m_data.status_label.size(), m_data.is_protected);
             const D2D1_ROUNDED_RECT pr = D2D1::RoundedRect(
                 D2D1::RectF(pad_x, 52.0f * s, pad_x + pill_w, 72.0f * s), 9.0f * s, 9.0f * s);
             m_brDynamic->SetColor(D2D1::ColorF(m_data.status_rgb, 0.18f));
@@ -528,9 +533,15 @@ void TabHoverCardPopup::Paint(HDC paint_dc) {
         m_dcTarget->DrawRectangle(D2D1::RectF(0.5f, 0.5f, wf - 0.5f, hf - 0.5f), m_brDynamic.Get(), 1.0f);
 
         const HRESULT hr = m_dcTarget->EndDraw();
-        if (hr == D2DERR_RECREATE_TARGET) ReleaseD2D();
+        if (hr == D2DERR_RECREATE_TARGET) {
+            ReleaseD2D();
+            if (m_hwnd) InvalidateRect(m_hwnd, nullptr, FALSE);
+            return;
+        }
     }
-    BitBlt(paint_dc, 0, 0, m_width, m_height, m_buffer.dc, 0, 0, SRCCOPY);
+    if (m_buffer.dc) {
+        BitBlt(paint_dc, 0, 0, m_width, m_height, m_buffer.dc, 0, 0, SRCCOPY);
+    }
 }
 
 LRESULT CALLBACK TabHoverCardPopup::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
@@ -612,6 +623,7 @@ bool ToastPopup::EnsureD2D() {
         if (m_textFmt) {
             m_textFmt->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
             m_textFmt->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+            ConfigureEllipsis(m_dwFactory.Get(), m_textFmt.Get());
         }
     }
     return m_dcTarget && m_brDynamic;
@@ -655,7 +667,10 @@ void ToastPopup::Paint(HDC paint_dc) {
     m_dcTarget->DrawLine({1.0f, 1.5f}, {wf - 1.0f, 1.5f}, m_brDynamic.Get(), 1.0f);
 
     const HRESULT hr = m_dcTarget->EndDraw();
-    if (hr == D2DERR_RECREATE_TARGET) ReleaseD2D();
+    if (hr == D2DERR_RECREATE_TARGET) {
+        ReleaseD2D();
+        if (m_hwnd) InvalidateRect(m_hwnd, nullptr, FALSE);
+    }
 }
 
 void ToastPopup::Show(HINSTANCE hInst, HWND owner, float dpi_scale, uint32_t accent_rgb,
@@ -700,6 +715,16 @@ void ToastPopup::Show(HINSTANCE hInst, HWND owner, float dpi_scale, uint32_t acc
     POINT br{rc.right - m_width - static_cast<int>(std::lround(18.0f * s)),
              rc.bottom - m_height - bottom_offset_px};
     ClientToScreen(owner, &br);
+    HMONITOR mon = MonitorFromWindow(owner, MONITOR_DEFAULTTONEAREST);
+    MONITORINFO mi{sizeof(mi)};
+    if (GetMonitorInfoW(mon, &mi)) {
+        const LONG min_x = mi.rcWork.left + 8;
+        const LONG min_y = mi.rcWork.top + 8;
+        const LONG max_x = std::max<LONG>(min_x, mi.rcWork.right - static_cast<LONG>(m_width) - 8);
+        const LONG max_y = std::max<LONG>(min_y, mi.rcWork.bottom - static_cast<LONG>(m_height) - 8);
+        br.x = std::clamp<LONG>(br.x, min_x, max_x);
+        br.y = std::clamp<LONG>(br.y, min_y, max_y);
+    }
 
     SetWindowPos(m_hwnd, HWND_TOP, br.x, br.y, m_width, m_height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     InvalidateRect(m_hwnd, nullptr, FALSE);
@@ -719,6 +744,8 @@ LRESULT CALLBACK ToastPopup::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
     if (!self) return DefWindowProcW(hwnd, msg, wp, lp);
 
     switch (msg) {
+        case WM_MOUSEACTIVATE:
+            return MA_NOACTIVATE;
         case WM_ERASEBKGND:
             return 1;
         case WM_PAINT: {

@@ -34,7 +34,9 @@ void BrowserWindow::StartStoreExtensionInstall(const std::string& url_or_id, Ext
 
 void BrowserWindow::RememberSavedExtensionFolder(const std::filesystem::path& folder_path) {
     if (folder_path.empty()) return;
-    const auto clean = PrepareCleanExtensionFolder(FindManifestFolder(folder_path));
+    const auto mf_dir = FindManifestFolder(folder_path);
+    if (mf_dir.empty()) return;
+    const auto clean = PrepareCleanExtensionFolder(mf_dir);
     if (clean.empty()) return;
     const std::wstring w = clean.wstring();
     const std::string wl = ToLowerAscii(WideToUtf8(w));
@@ -137,8 +139,10 @@ void BrowserWindow::DeduplicateInstalledExtensions(const std::string& preferred_
         for (const auto& dup_id : dup_ids) {
             const std::wstring dup_w = Utf8ToWide(dup_id);
             m_renderer.PruneExtensionIcon(dup_w);
-            m_tabs->RemoveExtensionById(dup_w, [this, dup_id](bool ok, const std::wstring&) {
+            m_tabs->RemoveExtensionById(dup_w, [this, alive = m_alive, dup_id](bool ok, const std::wstring&) {
+                if (!alive->load(std::memory_order_acquire)) return;
                 if (ok) {
+                    ForgetSavedExtensionFolder(dup_id, "");
                     PurgeStagedExtensionFiles(dup_id, "");
                 }
             });

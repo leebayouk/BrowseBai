@@ -19,6 +19,16 @@ struct UiBookmarkEntry {
     std::string url;
 };
 
+struct UiKeywordEntry {
+    std::string keyword;
+    std::string url_template;
+};
+
+struct UiWorkspaceEntry {
+    std::string name;
+    size_t tab_count = 0;
+};
+
 struct UiHistoryEntry {
     std::string title;
     std::string url;
@@ -85,7 +95,7 @@ struct UiProcessEntry {
 };
 
 struct UiPageSnapshot {
-    std::string app_version = "3.7.2";
+    std::string app_version = "3.7.7";
     std::string search_engine = "google";
     std::string custom_search_url;
     std::string accent_color = "cyan";
@@ -116,7 +126,10 @@ struct UiPageSnapshot {
     bool seen_block_stories = false;
     bool seen_block_messages = false;
     bool seen_block_typing = false;
+    bool youtube_ad_guard = true;
     bool auto_translate_english = false;
+    std::string translate_target_lang = "en";
+    bool mouse_gestures = true;
     bool boost_mode = false;
     size_t open_tabs = 1;
     size_t suspended_tabs = 0;
@@ -153,6 +166,12 @@ struct UiPageSnapshot {
     bool split_view_active = false;
     int active_zoom_pct = 100;
     int active_auto_refresh_sec = 0;
+    double active_media_speed = 1.0;
+    int active_media_boost_pct = 100;
+    std::string scratchpad_text;
+    std::vector<UiKeywordEntry> search_keywords;
+    std::vector<UiBookmarkEntry> reading_list;
+    std::vector<UiWorkspaceEntry> workspaces;
     bool default_browser_registered = false;
     bool is_default_browser = false;
     double default_zoom = 1.0;

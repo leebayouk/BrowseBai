@@ -174,6 +174,68 @@ std::string_view GetSearchEngineName(std::string_view engine_id) {
     return "Google";
 }
 
+std::string ResolveSplitPaneUrl(std::string_view engine_id, std::string_view custom_search_url) {
+    if (engine_id == "duckduckgo") return "https://duckduckgo.com/";
+    if (engine_id == "brave") return "https://search.brave.com/";
+    if (engine_id == "bing") return "https://www.bing.com/";
+    if (engine_id == "startpage") return "https://www.startpage.com/";
+    if (engine_id == "custom") {
+        const std::string origin = ExtractPreconnectOrigin(custom_search_url);
+        if (!origin.empty()) return origin + "/";
+    }
+    return "https://www.google.com/";
+}
+
+bool CanOpenDownloadFile(bool is_completed, bool has_save_path, bool file_exists) noexcept {
+    return is_completed && has_save_path && file_exists;
+}
+
+bool IsDownloadedBodyComplete(size_t received_bytes, int64_t expected_content_length) noexcept {
+    if (received_bytes == 0) return false;
+    if (expected_content_length > 0) {
+        return received_bytes == static_cast<size_t>(expected_content_length);
+    }
+    return true;
+}
+
+bool IsPathUnderDirectory(std::string_view path_lower, std::string_view dir_lower) noexcept {
+    auto is_sep = [](char c) noexcept { return c == '\\' || c == '/'; };
+    while (!dir_lower.empty() && is_sep(dir_lower.back())) dir_lower.remove_suffix(1);
+    while (!path_lower.empty() && is_sep(path_lower.back())) path_lower.remove_suffix(1);
+    if (dir_lower.empty() || path_lower.size() < dir_lower.size()) return false;
+    for (size_t i = 0; i < dir_lower.size(); ++i) {
+        const char a = is_sep(path_lower[i]) ? '/' : path_lower[i];
+        const char b = is_sep(dir_lower[i]) ? '/' : dir_lower[i];
+        if (a != b) return false;
+    }
+    return path_lower.size() == dir_lower.size() || is_sep(path_lower[dir_lower.size()]);
+}
+
+uint64_t ClampIdleMinutes(uint64_t minutes) noexcept {
+    return std::min<uint64_t>(minutes, 43200ULL);
+}
+
+std::string SanitizeConfigValue(std::string_view raw) {
+    std::string s(raw);
+    for (char& c : s) {
+        if (c == '\t' || c == '\n' || c == '\r') c = ' ';
+    }
+    return s;
+}
+
+std::string_view StripConfigLineEndingAndBom(std::string_view line, bool is_first_line) noexcept {
+    if (is_first_line && line.size() >= 3 &&
+        static_cast<unsigned char>(line[0]) == 0xEFu &&
+        static_cast<unsigned char>(line[1]) == 0xBBu &&
+        static_cast<unsigned char>(line[2]) == 0xBFu) {
+        line.remove_prefix(3);
+    }
+    while (!line.empty() && (line.back() == '\r' || line.back() == '\n')) {
+        line.remove_suffix(1);
+    }
+    return line;
+}
+
 bool IsInternalPageUrl(std::string_view url) {
     const std::string lower = ToLowerAscii(Trim(url));
     return lower == kNewTabUrl || lower == kSettingsUrl || lower == kBookmarksUrl ||
@@ -1468,6 +1530,20 @@ std::string FormatSearchQueryUrl(std::string_view tpl, std::string_view query) {
     return std::string(tpl) + enc;
 }
 
+std::string NormalizeSearchKeyword(std::string_view raw_kw) {
+    std::string t = ToLowerAscii(Trim(raw_kw));
+    if (!t.empty() && t.front() == '@') t.erase(t.begin());
+    std::string out;
+    out.reserve(t.size());
+    for (unsigned char c : t) {
+        if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_') {
+            out.push_back(static_cast<char>(c));
+        }
+        if (out.size() >= 16) break;
+    }
+    return out;
+}
+
 std::string ResolveBangSearchUrl(std::string_view raw_input) {
     const std::string trimmed = Trim(raw_input);
     if (trimmed.size() < 4 || trimmed[0] != '@') return {};
@@ -1486,10 +1562,42 @@ std::string ResolveBangSearchUrl(std::string_view raw_input) {
     return {};
 }
 
+std::string ResolveSearchKeywordUrl(std::string_view raw_input,
+                                    const std::vector<SearchKeywordRule>& custom_keywords) {
+    const std::string trimmed = Trim(raw_input);
+    if (trimmed.size() < 3) return {};
+    const size_t sp = trimmed.find(' ');
+    if (sp == std::string::npos || sp == 0) return {};
+    std::string token = ToLowerAscii(trimmed.substr(0, sp));
+    const bool has_at = (!token.empty() && token.front() == '@');
+    if (has_at) token.erase(token.begin());
+    if (token.empty()) return {};
+    const std::string q = Trim(trimmed.substr(sp + 1));
+    if (q.empty()) return {};
+
+    for (const auto& rule : custom_keywords) {
+        const std::string rk = NormalizeSearchKeyword(rule.keyword);
+        const std::string rt = NormalizeCustomSearchUrl(rule.url_template);
+        if (!rk.empty() && !rt.empty() && rk == token) {
+            return FormatSearchQueryUrl(rt, q);
+        }
+    }
+    if (has_at) {
+        return ResolveBangSearchUrl(trimmed);
+    }
+    if (token == "yt") return "https://www.youtube.com/results?search_query=" + UrlEncode(q);
+    if (token == "gh") return "https://github.com/search?q=" + UrlEncode(q);
+    if (token == "rd") return "https://www.reddit.com/search/?q=" + UrlEncode(q);
+    if (token == "w" || token == "wiki") return "https://en.wikipedia.org/wiki/Special:Search?search=" + UrlEncode(q);
+    if (token == "ddg") return "https://duckduckgo.com/?q=" + UrlEncode(q);
+    return {};
+}
+
 std::string NormalizeAddressInputWithCustom(std::string_view raw_input,
                                             std::string_view engine_id,
-                                            std::string_view custom_search_url) {
-    const std::string bang = ResolveBangSearchUrl(raw_input);
+                                            std::string_view custom_search_url,
+                                            const std::vector<SearchKeywordRule>& custom_keywords) {
+    const std::string bang = ResolveSearchKeywordUrl(raw_input, custom_keywords);
     if (!bang.empty()) return bang;
     const std::string trimmed = Trim(raw_input);
     if (trimmed.empty()) return std::string(kNewTabUrl);
@@ -1761,6 +1869,320 @@ std::vector<int> FindDuplicateTabIndices(const std::vector<std::string>& urls, i
     }
     std::sort(dups.begin(), dups.end());
     return dups;
+}
+
+
+std::string ClassifyMouseGesture(int dx, int dy, int threshold_px) {
+    const int thr = std::max(16, threshold_px);
+    const int adx = dx < 0 ? -dx : dx;
+    const int ady = dy < 0 ? -dy : dy;
+    if (adx < thr && ady < thr) return {};
+    if (adx >= ady) {
+        if (adx * 2 < ady * 3) return {};
+        return (dx < 0) ? "left" : "right";
+    }
+    if (ady * 2 < adx * 3) return {};
+    return (dy < 0) ? "up" : "down";
+}
+
+std::string ParseMouseGestureMessage(std::string_view msg, std::string_view expected_nonce) {
+    if (expected_nonce.empty()) return {};
+    const std::string pfx = "__bb_gesture:" + std::string(expected_nonce) + "|";
+    if (!msg.starts_with(pfx)) return {};
+    const std::string_view dir = msg.substr(pfx.size());
+    if (dir == "left" || dir == "right" || dir == "up" || dir == "down") {
+        return std::string(dir);
+    }
+    return {};
+}
+
+std::string NormalizeTranslateLangCode(std::string_view raw_lang) {
+    const std::string t = ToLowerAscii(Trim(raw_lang));
+    if (t == "zh-cn" || t == "zh") return "zh-CN";
+    if (t == "zh-tw") return "zh-TW";
+    static constexpr std::string_view kAllowed[] = {
+        "en", "tl", "es", "fr", "de", "ja", "ko", "pt", "ru", "ar", "hi", "vi", "id", "it", "th"
+    };
+    for (auto a : kAllowed) {
+        if (t == a) return std::string(a);
+    }
+    return "en";
+}
+
+double ClampMediaPlaybackSpeed(double speed) noexcept {
+    if (!(speed >= 0.25)) return 1.0;
+    return std::clamp(speed, 0.25, 4.0);
+}
+
+int ClampVolumeBoostPct(int pct) noexcept {
+    return std::clamp(pct, 100, 200);
+}
+
+std::string SerializeWorkspaceLine(const WorkspaceRecord& ws) {
+    const std::string clean_name = Trim(SanitizeConfigValue(ws.name));
+    if (clean_name.empty()) return {};
+    std::string out = clean_name;
+    size_t added = 0;
+    for (const auto& u : ws.urls) {
+        const std::string cu = Trim(SanitizeConfigValue(u));
+        if (cu.empty() || !IsRestorableTabUrl(cu)) continue;
+        out.push_back('\t');
+        out.append(cu);
+        if (++added >= 25) break;
+    }
+    return (added > 0) ? out : std::string{};
+}
+
+WorkspaceRecord ParseWorkspaceLine(std::string_view body) {
+    WorkspaceRecord ws;
+    const size_t first_tab = body.find('\t');
+    if (first_tab == std::string_view::npos || first_tab == 0) return ws;
+    ws.name = Trim(body.substr(0, first_tab));
+    if (ws.name.empty()) return ws;
+    size_t pos = first_tab + 1;
+    while (pos < body.size() && ws.urls.size() < 25) {
+        const size_t next = body.find('\t', pos);
+        const std::string_view seg = (next == std::string_view::npos) ? body.substr(pos) : body.substr(pos, next - pos);
+        const std::string u = Trim(seg);
+        if (!u.empty() && IsRestorableTabUrl(u)) {
+            ws.urls.push_back(u);
+        }
+        if (next == std::string_view::npos) break;
+        pos = next + 1;
+    }
+    if (ws.urls.empty()) ws.name.clear();
+    return ws;
+}
+
+bool IsAllowedFacebookMediaUrl(std::string_view url) noexcept {
+    if (url.size() < 12 || url.size() > 4096) return false;
+    auto low_ch = [](char c) noexcept {
+        return (c >= 'A' && c <= 'Z') ? static_cast<char>(c + ('a' - 'A')) : c;
+    };
+    static constexpr std::string_view kHttps = "https://";
+    for (size_t i = 0; i < kHttps.size(); ++i) {
+        if (low_ch(url[i]) != kHttps[i]) return false;
+    }
+    size_t host_end = kHttps.size();
+    while (host_end < url.size() && url[host_end] != '/' && url[host_end] != '?' && url[host_end] != '#' && url[host_end] != ':') {
+        const unsigned char uc = static_cast<unsigned char>(url[host_end]);
+        if (uc <= 0x20u || uc == 0x7Fu || uc == '@') return false;
+        ++host_end;
+    }
+    if (host_end <= kHttps.size()) return false;
+    std::string_view host = url.substr(kHttps.size(), host_end - kHttps.size());
+    while (!host.empty() && host.back() == '.') host.remove_suffix(1);
+    auto ends_dom = [&](std::string_view dom) noexcept {
+        if (host.size() < dom.size()) return false;
+        const size_t off = host.size() - dom.size();
+        if (off > 0 && host[off - 1] != '.') return false;
+        for (size_t i = 0; i < dom.size(); ++i) {
+            if (low_ch(host[off + i]) != dom[i]) return false;
+        }
+        return true;
+    };
+    return ends_dom("fbcdn.net") || ends_dom("cdninstagram.com") ||
+           ends_dom("facebook.com") || ends_dom("fbsbx.com");
+}
+
+std::string StripFacebookRangeParams(std::string_view url) {
+    const size_t q = url.find('?');
+    if (q == std::string_view::npos) return std::string(url);
+    const size_t hash = url.find('#', q);
+    const std::string_view base = url.substr(0, q);
+    const std::string_view query = (hash == std::string_view::npos) ? url.substr(q + 1) : url.substr(q + 1, hash - q - 1);
+    const std::string_view frag = (hash == std::string_view::npos) ? std::string_view{} : url.substr(hash);
+
+    std::string rebuilt;
+    rebuilt.reserve(url.size());
+    rebuilt.append(base);
+    bool first_kept = true;
+    size_t pos = 0;
+    while (pos <= query.size()) {
+        const size_t amp = query.find('&', pos);
+        const std::string_view part = (amp == std::string_view::npos) ? query.substr(pos) : query.substr(pos, amp - pos);
+        if (!part.empty()) {
+            const size_t eq = part.find('=');
+            const std::string key = ToLowerAscii((eq == std::string_view::npos) ? part : part.substr(0, eq));
+            if (key != "bytestart" && key != "byteend") {
+                rebuilt.push_back(first_kept ? '?' : '&');
+                rebuilt.append(part);
+                first_kept = false;
+            }
+        }
+        if (amp == std::string_view::npos) break;
+        pos = amp + 1;
+    }
+    rebuilt.append(frag);
+    return rebuilt;
+}
+
+std::string SanitizeDownloadFilename(std::string_view raw, std::string_view default_ext) {
+    std::string out;
+    out.reserve(std::min<size_t>(raw.size(), 96u) + default_ext.size() + 2u);
+    for (char c : raw) {
+        const unsigned char uc = static_cast<unsigned char>(c);
+        if (uc < 0x20u || uc == 0x7Fu) continue;
+        if (c == '\\' || c == '/' || c == ':' || c == '*' || c == '?' ||
+            c == '"' || c == '<' || c == '>' || c == '|') {
+            out.push_back('_');
+        } else {
+            out.push_back(c);
+        }
+        if (out.size() >= 84u) break;
+    }
+    out = Trim(out);
+    while (!out.empty() && (out.back() == '.' || out.back() == ' ')) out.pop_back();
+    if (out.empty()) out = "FB-Story";
+    std::string ext = ToLowerAscii(Trim(default_ext));
+    if (!ext.empty() && ext.front() != '.') ext.insert(ext.begin(), '.');
+    if (!ext.empty()) {
+        const std::string low = ToLowerAscii(out);
+        const bool has_known_ext = low.ends_with(".mp4") || low.ends_with(".jpg") ||
+                                   low.ends_with(".jpeg") || low.ends_with(".png") || low.ends_with(".webp");
+        if (!has_known_ext) out.append(ext);
+    }
+    return out;
+}
+
+FbDashTracks ExtractFacebookDashTracks(std::string_view dash_xml) {
+    FbDashTracks out;
+    if (dash_xml.empty()) return out;
+
+    auto unescape_xml = [](std::string_view s) {
+        std::string res;
+        res.reserve(s.size());
+        for (size_t i = 0; i < s.size(); ++i) {
+            if (s[i] == '&') {
+                if (s.substr(i, 5) == "&amp;") { res.push_back('&'); i += 4; continue; }
+                if (s.substr(i, 4) == "&lt;") { res.push_back('<'); i += 3; continue; }
+                if (s.substr(i, 4) == "&gt;") { res.push_back('>'); i += 3; continue; }
+                if (s.substr(i, 6) == "&quot;") { res.push_back('"'); i += 5; continue; }
+            }
+            res.push_back(s[i]);
+        }
+        return res;
+    };
+
+    auto get_attr = [](std::string_view tag, std::string_view attr_name) -> std::string {
+        const std::string low = ToLowerAscii(tag);
+        const std::string key = ToLowerAscii(attr_name) + "=";
+        size_t p = low.find(key);
+        while (p != std::string::npos) {
+            if (p == 0 || !std::isalnum(static_cast<unsigned char>(low[p - 1]))) {
+                size_t q = p + key.size();
+                if (q < tag.size() && (tag[q] == '"' || tag[q] == '\'')) {
+                    const char quote = tag[q];
+                    const size_t end = tag.find(quote, q + 1);
+                    if (end != std::string_view::npos) {
+                        return std::string(tag.substr(q + 1, end - q - 1));
+                    }
+                }
+            }
+            p = low.find(key, p + 1);
+        }
+        return {};
+    };
+
+    const std::string low_xml = ToLowerAscii(dash_xml);
+    uint64_t best_v_score = 0;
+    uint64_t best_a_score = 0;
+    size_t pos = 0;
+
+    while (pos < dash_xml.size()) {
+        const size_t rep_start = low_xml.find("<representation", pos);
+        if (rep_start == std::string::npos) break;
+        const size_t tag_end = dash_xml.find('>', rep_start);
+        if (tag_end == std::string::npos) break;
+        const size_t rep_close = low_xml.find("</representation>", tag_end);
+        if (rep_close == std::string::npos) break;
+
+        const std::string_view open_tag = dash_xml.substr(rep_start, tag_end - rep_start + 1);
+        const std::string_view inner = dash_xml.substr(tag_end + 1, rep_close - (tag_end + 1));
+        const std::string inner_low = ToLowerAscii(inner);
+
+        const size_t bu_open = inner_low.find("<baseurl");
+        if (bu_open != std::string::npos) {
+            const size_t bu_gt = inner.find('>', bu_open);
+            const size_t bu_close = (bu_gt != std::string::npos) ? inner_low.find("</baseurl>", bu_gt + 1) : std::string::npos;
+            if (bu_gt != std::string::npos && bu_close != std::string::npos) {
+                std::string raw_url = Trim(unescape_xml(inner.substr(bu_gt + 1, bu_close - (bu_gt + 1))));
+                raw_url = StripFacebookRangeParams(raw_url);
+                if (IsAllowedFacebookMediaUrl(raw_url)) {
+                    // Check mimeType/codecs on <Representation> or its enclosing <AdaptationSet>
+                    std::string mime = ToLowerAscii(get_attr(open_tag, "mimeType"));
+                    std::string codecs = ToLowerAscii(get_attr(open_tag, "codecs"));
+                    if (mime.empty()) {
+                        const size_t as_pos = low_xml.rfind("<adaptationset", rep_start);
+                        if (as_pos != std::string::npos) {
+                            const size_t as_end = dash_xml.find('>', as_pos);
+                            if (as_end != std::string::npos && as_end < rep_start) {
+                                mime = ToLowerAscii(get_attr(dash_xml.substr(as_pos, as_end - as_pos + 1), "mimeType"));
+                            }
+                        }
+                    }
+                    uint64_t bw = 1;
+                    const std::string bw_s = get_attr(open_tag, "bandwidth");
+                    if (!bw_s.empty()) {
+                        try { bw = std::max<uint64_t>(1ULL, std::stoull(bw_s)); } catch (...) {}
+                    }
+                    const bool is_audio = mime.starts_with("audio/") || codecs.starts_with("mp4a") || codecs.starts_with("opus");
+                    const bool is_video = !is_audio && (mime.starts_with("video/") || codecs.starts_with("avc") || codecs.starts_with("vp") || codecs.starts_with("av01") || !get_attr(open_tag, "width").empty());
+                    if (is_video) {
+                        // Strongly prefer H.264 (avc1) for universal Media Foundation MP4 remuxing
+                        const uint64_t codec_bonus = (codecs.find("avc") != std::string::npos) ? 100000000000ULL : 0ULL;
+                        const uint64_t score = codec_bonus + bw;
+                        if (score > best_v_score) {
+                            best_v_score = score;
+                            out.video_url = std::move(raw_url);
+                        }
+                    } else if (is_audio) {
+                        const uint64_t codec_bonus = (codecs.find("mp4a") != std::string::npos) ? 100000000000ULL : 0ULL;
+                        const uint64_t score = codec_bonus + bw;
+                        if (score > best_a_score) {
+                            best_a_score = score;
+                            out.audio_url = std::move(raw_url);
+                        }
+                    }
+                }
+            }
+        }
+        pos = rep_close + 17;
+    }
+    return out;
+}
+
+FbStoryDownloadRequest ParseFbStoryDownloadMessage(std::string_view msg, std::string_view expected_nonce) {
+    FbStoryDownloadRequest out;
+    if (expected_nonce.empty()) return out;
+    const std::string pfx = "__bb_fbstory:" + std::string(expected_nonce) + "|";
+    if (!msg.starts_with(pfx)) return out;
+    const std::string_view body = msg.substr(pfx.size());
+    // Format: <kind>|<primary_url>|<audio_url>|<suggested_name>
+    const size_t p1 = body.find('|');
+    if (p1 == std::string_view::npos) return out;
+    const size_t p2 = body.find('|', p1 + 1);
+    if (p2 == std::string_view::npos) return out;
+    const size_t p3 = body.find('|', p2 + 1);
+    if (p3 == std::string_view::npos) return out;
+
+    const std::string kind = ToLowerAscii(Trim(body.substr(0, p1)));
+    if (kind != "video" && kind != "dash" && kind != "photo") return out;
+
+    const std::string primary = StripFacebookRangeParams(Trim(body.substr(p1 + 1, p2 - p1 - 1)));
+    const std::string audio = StripFacebookRangeParams(Trim(body.substr(p2 + 1, p3 - p2 - 1)));
+    const std::string raw_name = Trim(body.substr(p3 + 1));
+
+    if (!IsAllowedFacebookMediaUrl(primary)) return out;
+    if (!audio.empty() && !IsAllowedFacebookMediaUrl(audio)) return out;
+
+    const std::string def_ext = (kind == "photo") ? ".jpg" : ".mp4";
+    out.valid = true;
+    out.kind = kind;
+    out.primary_url = primary;
+    out.audio_url = audio;
+    out.filename = SanitizeDownloadFilename(raw_name.empty() ? "FB-Story" : raw_name, def_ext);
+    return out;
 }
 
 } // namespace browsebai

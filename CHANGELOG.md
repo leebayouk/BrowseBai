@@ -2,6 +2,77 @@
 
 All notable changes to BrowseBai are documented here.
 
+## v3.7.7
+- Added **Native Facebook Story Downloader** (bypasses `blob:` / DASH / range-chunk limits that block IDM, works alongside Hide Story Seen):
+  - Passively extracts active Facebook Story media via React Fiber + read-only `/api/graphql/` and DOM JSON inspection (`browser_native_hd_url`, `playable_url`, `progressive_urls`, `dash_manifest`, and full-res photo stories) without interfering with file uploads or story-seen blocking.
+  - Added native **Windows Media Foundation lossless MP4 remuxing** (`RemuxMp4VideoAndAudioMF()`, linked with `mfplat`, `mfreadwrite`, `mfuuid`) to combine split HD H.264 video + AAC audio DASH tracks into a single `.mp4` with zero re-encoding and zero external `ffmpeg` required.
+  - Added a floating **Save Story** button on Facebook `/stories/` pages plus a **Save Story** button inside the **Tools** flyout; completed downloads save directly to your Downloads folder and trigger the auto-peek Downloads notification and checkmark badge.
+- Added **Navigation & Speed Features**:
+  - **Address Bar Search Keywords** (`ResolveSearchKeywordUrl()`, `NormalizeSearchKeyword()`): type `yt`, `gh`, `rd`, `w`, `wiki`, or `ddg` followed by a query (or `@` aliases) directly in the URL bar, plus manage custom keywords in **Settings -> General**.
+  - **Mouse Gestures** (`ClassifyMouseGesture()`, `ParseMouseGestureMessage()`): hold right-click and drag Left (Back), Right (Forward), Down (Close Tab), or Up (Reopen Tab) with a centered HUD pill and toggle in **Settings -> General**.
+  - **Keyboard Shortcuts Cheat Sheet (`Ctrl+/`)**: instant overlay in the toolbar flyout (also accessible via **Keys** in the Tools header).
+- Added **Page & Media Tools**:
+  - **One-Click Screenshot & Direct Save PDF**: **Shot** (copy PNG as `CF_DIB` to clipboard via `CapturePreview`), **PNG** (save PNG + copy), and **PDF** (direct export via `PrintToPdf`) in the Tools quick strip.
+  - **Reader Mode (`Alt+R` / Tools -> Reader)**: clean dark/sepia reading overlay with `A-`/`A+` font sizing and clean `Escape` teardown.
+  - **Video Speed & Tab Volume Booster**: inline `1x`/`1.25x`/`1.5x`/`2x` playback speed and `100%`/`150%`/`200%` Web Audio `GainNode` boost controls in the Tools and Media flyouts.
+  - **Scroll-Aware Translation & Target Language Picker**: throttled `MutationObserver` (750ms) for infinite-scroll translation plus a persistent target language picker (`EN`, `TL`, `ES`, `FR`, `DE`, `JA`, `KO`, `ZH`, `PT`, `ID`).
+- Added **Tab & Content Organization**:
+  - **Saved Tab Workspaces, Read Later & Local Scratchpad** inside the Bookmarks flyout (`Marks | Later | Spaces | Notes`, plus `Ctrl+Shift+M` for Notes) with `resize_flyout` auto-sizing and auto-saved `%LocalAppData%\BrowseBai\scratchpad.txt`.
+- Expanded pure-logic C++20 unit tests to 368 suites (all 350 existing suites preserved intact).
+
+## v3.7.6
+- Fixed **Config Persistence Bugs** (`src/core_logic.hpp/.cpp`, `src/config.cpp`):
+  - Populated `DefaultNeverSleepSites()` on first run when `config.ini` does not exist yet so RAM Guard exceptions apply immediately on fresh installs.
+  - Stripped UTF-8 BOM on line 1 and trailing CR/LF on every line in `LoadConfig()` (`StripConfigLineEndingAndBom()`), and sanitized all saved URLs, paths, session tabs, and string values (`SanitizeConfigValue()`).
+  - Clamped `idle_suspend_minutes` and `hard_discard_minutes` (`ClampIdleMinutes()`, max 30 days) to prevent `uint64_t` overflow when converting minutes to milliseconds.
+  - Synchronized `LoadConfig()`, `SaveConfig()`, `ExportConfigBackup()`, and `ImportConfigBackup()` under a shared I/O mutex, and cleaned up temporary `.tmp`/`.imp` files on write or rename failure.
+- Fixed **Runtime Checker Bugs** (`src/runtime_check.cpp`):
+  - Fixed a double free (`CoTaskMemFree` and `FreeLibrary`) in `DetectWebView2EvergreenVersion()` when `GetAvailableCoreWebView2BrowserVersionString` returned `"0.0.0.0"`.
+  - Hardened `DownloadUrlToFile()` to enforce a 256 MB cap, detect mid-stream WinHTTP errors and `Content-Length` truncation via `IsDownloadedBodyComplete()`, and capture PE `MZ` magic bytes safely even across 1-byte chunks.
+  - Bounded and explicitly NUL-terminated registry string reads in `ReadRegStringValue()`.
+- Fixed **Popup & Menu Window Bugs** (`src/core_ui_math.cpp`, `src/ui_popups.cpp`, `src/ui_popups_menus.cpp`, `src/app_menu.cpp`, `src/mru_strip_popup.cpp`):
+  - Guarded `BitBlt()` against null DCs and scheduled an immediate `InvalidateRect()` after `D2DERR_RECREATE_TARGET` across all 8 popup/menu `Paint()` implementations.
+  - Replaced live GDI `HFONT` handles safely (`CreateFontW` -> `WM_SETFONT` -> `DeleteObject(old_font)`) on DPI changes in `QuickSwitcherPopup` and `FindBarPopup`.
+  - Reset `m_tracking = false` in `AppMenuPopup::Hide()`, `DarkContextMenuPopup::Hide()`, and `QuickSwitcherPopup::Hide()` so hover states never get stuck.
+  - Prevented `ToastPopup` from stealing focus on click (`WM_MOUSEACTIVATE` -> `MA_NOACTIVATE`), added ellipsis trimming, and clamped its screen position to the monitor work area.
+  - Prevented `TabHoverCardPopup` status and `Protected` pills from overlapping (`ComputeHoverCardStatusPillWidth()`).
+  - Clamped `MruStripPopup` to the monitor work area and added ellipsis trimming + `D2D1_DRAW_TEXT_OPTIONS_CLIP` for long tab titles and hosts.
+- Expanded pure-logic C++20 unit tests to 350 suites (all 344 existing suites preserved intact).
+
+## v3.7.5
+- Fixed **Extensions Loader Bugs** (`src/core_logic.hpp/.cpp`, `src/extension_store.cpp`, `src/browser_window_icons.cpp`, `src/tab_manager_downloads.cpp`):
+  - Hardened `DownloadBinaryHttps()` to reject mid-stream WinHTTP errors and truncated bodies via `IsDownloadedBodyComplete()`.
+  - Prevented ghost folder staging by returning early when `FindManifestFolder()` or `PrepareCleanExtensionFolder()` finds no `manifest.json`, and guarded `InstallExtensionFromFolder()` against empty staged paths.
+  - Added strict path-boundary matching (`IsPathUnderDirectory()`) so sibling folders like `ExtensionsBackup` never match `Extensions`, and stripped both `_metadata` and `_platform_specific` across in-place staging, ZIP extraction (including nested manifest folders), and store downloads.
+  - Bounded and explicitly NUL-terminated `RegQueryValueExW()` buffers in `SyncNativeMessagingHostsToEdge()`.
+  - Fixed `DeduplicateInstalledExtensions()` to guard its async callback with `m_alive` and call `ForgetSavedExtensionFolder(dup_id, "")` so removed duplicates are not reinstalled on restart.
+- Fixed **Auto-Updater Bugs** (`src/updater.cpp`):
+  - Hardened `HttpGetUrl()` to detect mid-stream drops and `Content-Length` mismatches before SHA-256 verification.
+  - Updated elevated deferred updates (`!dir_writable`) to relaunch BrowseBai unelevated through `explorer.exe`, added `.old` backup rollback on mid-copy failure, removed `apply_update_deferred.ps1` after execution, and cleaned up staged files if UAC elevation is canceled.
+- Fixed **ChromeRenderer Bugs** (`src/chrome_renderer.cpp`):
+  - Cleared `m_textLayoutCache`, `m_textLayoutLru`, `m_cachedUrlLayoutPtr`, `m_brStartGlow`, and dirty-rect state in `SetDpi()` to prevent stale wrong-DPI text layouts after pointer reuse.
+  - Added `ResetSharedGpuDevices()` on failed `ResizeBuffers()`, scheduled immediate `InvalidateRect(m_hwnd, nullptr, FALSE)` after `D2DERR_RECREATE_TARGET` or `DXGI_ERROR_DEVICE_REMOVED`/`RESET`, and prevented null-DC `BitBlt()` after target loss in Tier 3 GDI fallback paths.
+- Expanded pure-logic C++20 unit tests to 344 suites (all 338 existing suites preserved intact).
+
+## v3.7.4
+- Deep Bug Fixes & Stability Hardening:
+  - Fixed **YouTube Ad Guard** CPU spikes, response header mismatch, and mute cleanup (`src/tab_manager_events.cpp`, `src/tab_manager_ram.cpp`): coalesced `MutationObserver` callbacks with `requestAnimationFrame`, tracked already-sanitized `ytInitialPlayerResponse` objects in a `WeakSet`, stripped stale `content-encoding`/`content-length` headers on rewritten JSON responses, and added `window.__bbYtDisable()` to restore video mute state cleanly if toggled off mid-ad.
+  - Fixed **Download History Persistence** (`src/tab_manager_events.cpp`): completed downloads are now recorded into `m_config.saved_downloads` (deduplicated by path and capped to the latest 50 entries) and saved to disk so download history persists across restarts.
+  - Fixed **Unsafe Download Launch & Missing-File Folder Open** (`src/core_logic.hpp/.cpp`, `src/tab_manager_downloads.cpp`): `OpenDownloadFileById()` now verifies `CanOpenDownloadFile()` (`Completed` + file exists on disk) so clicking an in-progress download never launches an incomplete file, and `OpenDownloadFolderById()` falls back to opening the parent directory if the file was moved or deleted.
+  - Fixed **Blank Right Pane in Split View** (`src/core_logic.hpp/.cpp`, `src/tab_manager_ram.cpp`): added `ResolveSplitPaneUrl()` so triggering Split View from a single tab (or when the adjacent tab is a native Start Page) opens a live search engine tab instead of a non-WebView2 native Start Page.
+  - Fixed **Download Completion Badge Freeze After Minimize** (`src/window_input.cpp`): restoring BrowseBai from minimize now resumes `kDownloadBadgeTimerId` when a recent download finished while minimized so the green checkmark badge fades out cleanly.
+- Expanded pure-logic C++20 unit tests to 338 suites (all 332 existing suites preserved intact).
+
+## v3.7.3
+- Fixed **YouTube Ads Popping Up After Switching Wi-Fi / WLAN Providers (Even with YouTube Premium + Adblocker)**:
+  - Explicitly set WebView2 `PreferredTrackingPreventionLevel` to `NONE` (`src/tab_manager.cpp`) so Edge WebView2's default Balanced Tracking Prevention never blocks cross-site `accounts.google.com` <-> `youtube.com` Premium authentication cookies during IP/WLAN changes.
+  - Added **Native YouTube Ad Guard** (`youtube_ad_guard`, enabled by default, toggleable in **Tools** flyout and **Settings -> Privacy**): strips `adPlacements`, `playerAds`, and `adSlots` from `/youtubei/v1/player`, `/next`, `/browse`, and `/search` JSON responses, hides sponsored YouTube feed/sidebar ad slots, and instantaneously mutes + skips any residual in-player ad frame without touching `googlevideo.com` video streams.
+  - Added **Automatic Wi-Fi / WLAN Network Change & Sleep Resume Recovery** (`StartNetworkChangeMonitor()` via dynamic `iphlpapi.dll` `NotifyIpInterfaceChange` + `WM_POWERBROADCAST`, debounced via `ShouldHandleNetworkChange()`): automatically re-arms MV3 extension service workers (`WakeEnabledExtensions()`) and re-syncs YouTube Ad Guard + HighQoS after switching Wi-Fi networks or waking from sleep.
+- Bug Fixes:
+  - Fixed cold-start **Downloads auto-peek** timer (`src/tab_manager_flyouts.cpp`) so the full `3.5s` / `4.5s` auto-hide countdown resets in `NavigationCompleted` after the popup actually finishes rendering instead of expiring during initial WebView2 creation.
+  - Raised Tools flyout height cap (`568dp` / `.list` `380px`) so the new YouTube Ad Guard row fits without clipping.
+- Expanded pure-logic C++20 unit tests to 332 suites (all 326 existing suites preserved intact).
+
 ## v3.7.2
 - Added **Auto-Show & Auto-Disappear Download Notification on the Downloads Button**:
   - When a file starts downloading, the **Downloads flyout** automatically peeks right beneath the toolbar **Downloads button** (without stealing focus) for `3.5s` so you see it immediately, then tucks away while the live progress bar continues inside the button.

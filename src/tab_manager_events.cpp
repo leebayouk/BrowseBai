@@ -19,7 +19,10 @@ using Microsoft::WRL::ComPtr;
 
 namespace browsebai {
 
-bool FetchGoogleTranslateToEnglish(const std::string& utf8_text, std::string& out_translated, std::string& out_lang);
+bool FetchGoogleTranslateText(const std::string& utf8_text, const std::string& target_lang, std::string& out_translated, std::string& out_lang);
+void DownloadFacebookStoryToDisk(const FbStoryDownloadRequest& req, const std::wstring& custom_dl_dir,
+                                 bool& ok_out, std::wstring& filename_out, std::wstring& save_path_out,
+                                 int64_t& bytes_out, std::wstring& msg_out);
 
 namespace {
 
@@ -613,18 +616,60 @@ void TabManager::WireTabLifecycleEvents(BrowserTab& tab, int tab_id) {
                             return S_OK;
                         }
 
-                        // Authenticated Auto-Translate to English chunk request from top-frame page script
+                        // Authenticated Mouse Gesture command from top-frame page script
+                        if (!t->is_internal_page && msg.starts_with("__bb_gesture:")) {
+                            if (m_config.mouse_gestures && m_onInternalAction) {
+                                const std::string dir = ParseMouseGestureMessage(msg, m_previewNonce);
+                                if (!dir.empty()) {
+                                    m_onInternalAction("mouse_gesture", dir);
+                                }
+                            }
+                            return S_OK;
+                        }
+
+                        // Authenticated Native Facebook Story Downloader message
+                        if (!t->is_internal_page && msg.starts_with("__bb_fbstory_none:")) {
+                            if (msg == ("__bb_fbstory_none:" + m_previewNonce) && m_onFbStoryResult) {
+                                m_onFbStoryResult(false, L"", L"", L"", 0, L"Open a Facebook Story first, then click Save Story.");
+                            }
+                            return S_OK;
+                        }
+                        if (!t->is_internal_page && msg.starts_with("__bb_fbstory:")) {
+                            const auto fbreq = ParseFbStoryDownloadMessage(msg, m_previewNonce);
+                            if (fbreq.valid && m_onFbStoryResult) {
+                                auto cb = m_onFbStoryResult;
+                                const std::wstring dl_dir = m_config.custom_download_dir;
+                                const std::wstring src_url_w = Utf8ToWide(fbreq.primary_url);
+                                GlobalBgWorker().Enqueue([alive, fbreq, dl_dir, src_url_w, cb = std::move(cb)]() {
+                                    if (!alive->load(std::memory_order_acquire)) return;
+                                    bool ok = false;
+                                    std::wstring fname, spath, rmsg;
+                                    int64_t bytes = 0;
+                                    DownloadFacebookStoryToDisk(fbreq, dl_dir, ok, fname, spath, bytes, rmsg);
+                                    if (alive->load(std::memory_order_acquire)) {
+                                        std::wstring url_copy = src_url_w;
+                                        cb(ok, std::move(fname), std::move(url_copy), std::move(spath), bytes, std::move(rmsg));
+                                    }
+                                });
+                            } else if (m_onFbStoryResult) {
+                                m_onFbStoryResult(false, L"", L"", L"", 0, L"Could not extract a downloadable Facebook Story URL.");
+                            }
+                            return S_OK;
+                        }
+
+                        // Authenticated Page Translate chunk request from top-frame page script
                         if (!t->is_internal_page && msg.starts_with("__bb_tr:")) {
                             const auto treq = ParseTranslateChunkMessage(msg, m_previewNonce);
                             if (treq.valid && m_onTranslateReady) {
                                 auto cb = m_onTranslateReady;
                                 const int rid = treq.req_id;
                                 std::string src_text = treq.text;
-                                GlobalBgWorker().Enqueue([alive, tab_id, rid, src_text = std::move(src_text), cb = std::move(cb)]() {
+                                const std::string target_lang = NormalizeTranslateLangCode(m_config.translate_target_lang);
+                                GlobalBgWorker().Enqueue([alive, tab_id, rid, target_lang, src_text = std::move(src_text), cb = std::move(cb)]() {
                                     if (!alive->load(std::memory_order_acquire)) return;
                                     std::string translated;
                                     std::string lang;
-                                    const bool ok = FetchGoogleTranslateToEnglish(src_text, translated, lang);
+                                    const bool ok = FetchGoogleTranslateText(src_text, target_lang, translated, lang);
                                     if (alive->load(std::memory_order_acquire)) {
                                         cb(tab_id, rid, std::move(translated), ok);
                                     }
@@ -848,6 +893,18 @@ void TabManager::WireDownloadEvents(BrowserTab& tab) {
                                                 dop->get_BytesReceived(&rec);
                                                 d->bytes_received = rec;
                                                 if (d->total_bytes <= 0) d->total_bytes = rec;
+                                                if (!d->save_path.empty()) {
+                                                    auto sit = std::remove_if(m_config.saved_downloads.begin(), m_config.saved_downloads.end(),
+                                                                              [&](const SavedDownloadItem& s) { return s.save_path == d->save_path; });
+                                                    m_config.saved_downloads.erase(sit, m_config.saved_downloads.end());
+                                                    m_config.saved_downloads.push_back({d->filename, d->url, d->save_path, d->total_bytes});
+                                                    if (m_config.saved_downloads.size() > 50) {
+                                                        m_config.saved_downloads.erase(
+                                                            m_config.saved_downloads.begin(),
+                                                            m_config.saved_downloads.begin() + static_cast<ptrdiff_t>(m_config.saved_downloads.size() - 50));
+                                                    }
+                                                    if (m_onConfigDirty) m_onConfigDirty();
+                                                }
                                             } else if (st == COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED) {
                                                 BOOL can_resume = FALSE;
                                                 dop->get_CanResume(&can_resume);
@@ -1070,7 +1127,14 @@ void TabManager::WireNavigationEvents(BrowserTab& tab, int tab_id) {
             }
           } catch {}
         }
-        return origFetch.apply(this, arguments);
+        const p = origFetch.apply(this, arguments);
+        try {
+          const u = typeof input === 'string' ? input : (input && input.url ? input.url : '');
+          if (u && /\/api\/graphql/i.test(u) && !isUploadUrl(u) && /(^|\.)(facebook\.com|fb\.com)$/.test(host)) {
+            p.then(r => { if (r && r.ok && window.__bbHarvestFbText) r.clone().text().then(t => { if (t && t.length < 3000000) window.__bbHarvestFbText(t); }).catch(() => {}); }).catch(() => {});
+          }
+        } catch {}
+        return p;
       };
     }
     const xOpen = XMLHttpRequest.prototype.open;
@@ -1091,6 +1155,13 @@ void TabManager::WireNavigationEvents(BrowserTab& tab, int tab_id) {
           }
         } catch {}
       }
+      try {
+        if (this.__bbUrl && /\/api\/graphql/i.test(String(this.__bbUrl)) && !isUploadUrl(this.__bbUrl) && /(^|\.)(facebook\.com|fb\.com)$/.test(host)) {
+          this.addEventListener('load', function() {
+            try { if (this.responseType === '' || this.responseType === 'text') { const t = this.responseText; if (t && t.length < 3000000 && window.__bbHarvestFbText) window.__bbHarvestFbText(t); } } catch {}
+          }, {once: true});
+        }
+      } catch {}
       return xSend.apply(this, arguments);
     };
     if (navigator && typeof navigator.sendBeacon === 'function') {
@@ -1112,14 +1183,434 @@ void TabManager::WireNavigationEvents(BrowserTab& tab, int tab_id) {
       };
     }
   }
+  window.__bbYtAdGuard = )JS" + std::wstring(m_config.youtube_ad_guard ? L"true" : L"false") + LR"JS(;
+  if (/(^|\.)(youtube\.com|youtube-nocookie\.com)$/.test(host) && !window.__bbYtInstalled) {
+    window.__bbYtInstalled = true;
+    const stripAdKeys = (obj, depth) => {
+      if (!obj || typeof obj !== 'object' || depth > 5) return obj;
+      if (Array.isArray(obj)) {
+        for (let i = obj.length - 1; i >= 0; --i) {
+          const it = obj[i];
+          if (it && typeof it === 'object' && (it.adSlotRenderer || it.promotedSparklesWebRenderer || it.displayAdRenderer || it.inFeedAdLayoutRenderer)) {
+            obj.splice(i, 1);
+          } else if (depth < 4) {
+            stripAdKeys(it, depth + 1);
+          }
+        }
+        return obj;
+      }
+      if (Array.isArray(obj.adPlacements)) obj.adPlacements = [];
+      if (Array.isArray(obj.playerAds)) obj.playerAds = [];
+      if (Array.isArray(obj.adSlots)) obj.adSlots = [];
+      if (obj.adBreakHeartbeatParams) delete obj.adBreakHeartbeatParams;
+      if (depth < 3) {
+        for (const k of ['contents','twoColumnBrowseResultsRenderer','twoColumnWatchNextResults','secondaryResults','primaryContents','sectionListRenderer','richGridRenderer','itemSectionRenderer','playerResponse']) {
+          if (obj[k]) stripAdKeys(obj[k], depth + 1);
+        }
+      }
+      return obj;
+    };
+    const isYtApi = (u) => {
+      const s = String(u || '').toLowerCase();
+      if (s.includes('googlevideo.com')) return false;
+      return s.includes('/youtubei/v1/player') || s.includes('/youtubei/v1/next') || s.includes('/youtubei/v1/browse') || s.includes('/youtubei/v1/search');
+    };
+    const origYtFetch = window.fetch;
+    if (typeof origYtFetch === 'function') {
+      window.fetch = function(input, init) {
+        const p = origYtFetch.apply(this, arguments);
+        if (!window.__bbYtAdGuard) return p;
+        const u = typeof input === 'string' ? input : (input && input.url ? input.url : '');
+        if (!isYtApi(u)) return p;
+        return p.then((resp) => {
+          if (!resp || !resp.ok) return resp;
+          const ct = (resp.headers && resp.headers.get('content-type')) || '';
+          if (!ct.includes('json')) return resp;
+          return resp.clone().json().then((data) => {
+            stripAdKeys(data, 0);
+            const hdrs = new Headers(resp.headers);
+            hdrs.delete('content-encoding');
+            hdrs.delete('content-length');
+            hdrs.set('content-type', 'application/json; charset=utf-8');
+            return new Response(JSON.stringify(data), {status: resp.status, statusText: resp.statusText, headers: hdrs});
+          }).catch(() => resp);
+        });
+      };
+    }
+    const origParse = JSON.parse;
+    JSON.parse = function(text, reviver) {
+      const res = origParse.apply(this, arguments);
+      if (window.__bbYtAdGuard && res && typeof res === 'object' && (res.adPlacements || res.playerAds || res.adSlots)) {
+        try { stripAdKeys(res, 0); } catch {}
+      }
+      return res;
+    };
+    let savedMuted = null, ytRaf = 0;
+    const strippedPlayers = new WeakSet();
+    const ensureYtStyle = () => {
+      if (!window.__bbYtAdGuard) return;
+      if (!document.getElementById('bb-yt-ad-guard')) {
+        const st = document.createElement('style');
+        st.id = 'bb-yt-ad-guard';
+        st.textContent = 'ytd-ad-slot-renderer,ytd-promoted-sparkles-web-renderer,ytd-display-ad-renderer,ytd-in-feed-ad-layout-renderer,ytd-action-companion-ad-renderer,ytd-banner-promo-renderer,ytd-statement-banner-renderer,#player-ads,.ytp-ad-overlay-container,.ytp-ad-message-container{display:none!important}';
+        (document.head || document.documentElement).appendChild(st);
+      }
+    };
+    const skipActiveAd = () => {
+      if (!window.__bbYtAdGuard) return;
+      const ipr = window.ytInitialPlayerResponse;
+      if (ipr && typeof ipr === 'object' && !strippedPlayers.has(ipr)) {
+        strippedPlayers.add(ipr);
+        try { stripAdKeys(ipr, 0); } catch {}
+      }
+      const player = document.querySelector('.html5-video-player');
+      const adActive = !!(player && (player.classList.contains('ad-showing') || player.classList.contains('ad-interrupting')));
+      const v = player ? player.querySelector('video') : null;
+      if (adActive) {
+        if (v) {
+          if (savedMuted === null) savedMuted = v.muted;
+          v.muted = true;
+          if (Number.isFinite(v.duration) && v.duration > 0.2 && v.currentTime < v.duration - 0.15) {
+            try { v.currentTime = v.duration; } catch {}
+          }
+        }
+        const btn = document.querySelector('.ytp-skip-ad-button,.ytp-ad-skip-button,.ytp-ad-skip-button-modern,.ytp-ad-skip-button-slot button');
+        if (btn) { try { btn.click(); } catch {} }
+      } else if (savedMuted !== null && v) {
+        v.muted = savedMuted;
+        savedMuted = null;
+      }
+    };
+    const scheduleSkip = () => {
+      if (!window.__bbYtAdGuard || ytRaf) return;
+      ytRaf = requestAnimationFrame(() => { ytRaf = 0; skipActiveAd(); });
+    };
+    window.__bbYtSync = () => { ensureYtStyle(); skipActiveAd(); };
+    window.__bbYtDisable = () => {
+      window.__bbYtAdGuard = false;
+      const el = document.getElementById('bb-yt-ad-guard');
+      if (el) el.remove();
+      if (savedMuted !== null) {
+        const v = document.querySelector('.html5-video-player video');
+        if (v) v.muted = savedMuted;
+        savedMuted = null;
+      }
+    };
+    const bindYt = () => {
+      ensureYtStyle();
+      skipActiveAd();
+      if (!window.__bbYtObs && document.body) {
+        window.__bbYtObs = new MutationObserver(scheduleSkip);
+        window.__bbYtObs.observe(document.body, {subtree: true, childList: true, attributes: true, attributeFilter: ['class']});
+      }
+    };
+    if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', bindYt, {once: true}); }
+    else { bindYt(); }
+    window.addEventListener('yt-navigate-finish', () => { if (window.__bbYtAdGuard) { ensureYtStyle(); skipActiveAd(); } });
+  }
+  if (/(^|\.)(facebook\.com|fb\.com)$/.test(host) && !window.__bbFbStoryInstalled) {
+    window.__bbFbStoryInstalled = true;
+    const storyCache = [];
+    const seenUrls = new Set();
+    const stripRange = (u) => {
+      try {
+        const p = new URL(u);
+        p.searchParams.delete('bytestart');
+        p.searchParams.delete('byteend');
+        return p.toString();
+      } catch { return u; }
+    };
+    const isFbMedia = (u) => typeof u === 'string' && /^https:\/\/[^/]*(fbcdn\.net|facebook\.com|fbsbx\.com|cdninstagram\.com)\//i.test(u);
+    const parseDashXml = (xml) => {
+      if (!xml || typeof xml !== 'string') return null;
+      const unesc = (s) => s.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"');
+      let bestV = '', bestVScore = 0, bestA = '', bestAScore = 0;
+      const repRe = /<Representation\b([^>]*)>([\s\S]*?)<\/Representation>/gi;
+      let m;
+      while ((m = repRe.exec(xml)) !== null) {
+        const attrs = m[1] || '', body = m[2] || '';
+        const bm = /<BaseURL[^>]*>([\s\S]*?)<\/BaseURL>/i.exec(body);
+        if (!bm) continue;
+        const url = stripRange(unesc(bm[1].trim()));
+        if (!isFbMedia(url)) continue;
+        const bwM = /bandwidth=["'](\d+)["']/i.exec(attrs);
+        const bw = bwM ? parseInt(bwM[1], 10) : 1;
+        const mimeM = /mimeType=["']([^"']+)["']/i.exec(attrs);
+        const codecM = /codecs=["']([^"']+)["']/i.exec(attrs);
+        const mime = (mimeM ? mimeM[1] : '').toLowerCase();
+        const codecs = (codecM ? codecM[1] : '').toLowerCase();
+        const isA = mime.startsWith('audio/') || codecs.startsWith('mp4a') || codecs.startsWith('opus');
+        const isV = !isA && (mime.startsWith('video/') || codecs.startsWith('avc') || codecs.startsWith('vp') || /width=/.test(attrs));
+        if (isV) {
+          const score = (codecs.includes('avc') ? 1e11 : 0) + bw;
+          if (score > bestVScore) { bestVScore = score; bestV = url; }
+        } else if (isA) {
+          const score = (codecs.includes('mp4a') ? 1e11 : 0) + bw;
+          if (score > bestAScore) { bestAScore = score; bestA = url; }
+        }
+      }
+      return bestV ? {kind: bestA ? 'dash' : 'video', primary: bestV, audio: bestA} : null;
+    };
+    const recordMedia = (item) => {
+      if (!item || !item.primary || !isFbMedia(item.primary)) return;
+      const key = item.kind + '|' + item.primary;
+      if (seenUrls.has(key)) return;
+      seenUrls.add(key);
+      storyCache.push(item);
+      if (storyCache.length > 60) storyCache.shift();
+    };
+    const extractFromVideoObj = (obj) => {
+      if (!obj || typeof obj !== 'object') return null;
+      const id = String(obj.id || obj.video_id || obj.story_id || '');
+      const leg = obj.videoDeliveryLegacyFields || obj;
+      const progHd = leg.browser_native_hd_url || obj.browser_native_hd_url || obj.playable_url_quality_hd || '';
+      const progSd = leg.browser_native_sd_url || obj.browser_native_sd_url || obj.playable_url || '';
+      let fragHd = '', fragSd = '', fragDash = '';
+      try {
+        const res = obj.videoDeliveryResponseFragment && obj.videoDeliveryResponseFragment.videoDeliveryResponseResult;
+        if (res) {
+          if (Array.isArray(res.progressive_urls)) {
+            for (const p of res.progressive_urls) {
+              if (!p || !p.progressive_url) continue;
+              const q = p.metadata && p.metadata.quality ? String(p.metadata.quality).toUpperCase() : '';
+              if (q === 'HD' && !fragHd) fragHd = p.progressive_url;
+              else if (!fragSd) fragSd = p.progressive_url;
+            }
+          }
+          if (Array.isArray(res.dash_manifests) && res.dash_manifests[0] && res.dash_manifests[0].manifest_xml) {
+            fragDash = res.dash_manifests[0].manifest_xml;
+          }
+        }
+      } catch {}
+      const hd = progHd || fragHd;
+      if (isFbMedia(hd)) return {id, kind: 'video', primary: stripRange(hd), audio: ''};
+      const dashXml = obj.dash_manifest || obj.dash_manifest_xml_string || leg.dash_manifest || fragDash || '';
+      const dash = parseDashXml(dashXml);
+      if (dash) return {id, kind: dash.kind, primary: dash.primary, audio: dash.audio};
+      const sd = progSd || fragSd;
+      if (isFbMedia(sd)) return {id, kind: 'video', primary: stripRange(sd), audio: ''};
+      return null;
+    };
+    const scanObjectTree = (root, maxSteps) => {
+      const stack = [root];
+      const visited = new WeakSet();
+      let steps = 0;
+      let found = null;
+      while (stack.length && steps < maxSteps) {
+        const cur = stack.pop();
+        if (!cur || typeof cur !== 'object') continue;
+        if (visited.has(cur)) continue;
+        visited.add(cur);
+        ++steps;
+        const m = extractFromVideoObj(cur);
+        if (m) {
+          recordMedia(m);
+          if (!found) found = m;
+        }
+        if (Array.isArray(cur)) {
+          for (let i = 0; i < cur.length && i < 40; ++i) stack.push(cur[i]);
+        } else {
+          const keys = Object.keys(cur);
+          for (let i = 0; i < keys.length && i < 32; ++i) {
+            const k = keys[i];
+            if (k === 'return' || k === '_owner' || k === 'stateNode') continue;
+            const v = cur[k];
+            if (v && typeof v === 'object') stack.push(v);
+          }
+        }
+      }
+      return found;
+    };
+    window.__bbHarvestFbText = (txt) => {
+      if (!txt || (!txt.includes('browser_native_') && !txt.includes('playable_url') && !txt.includes('dash_manifest') && !txt.includes('progressive_url'))) return;
+      const lines = txt.split('\n');
+      for (let i = 0; i < lines.length && i < 12; ++i) {
+        const l = lines[i].trim();
+        if (!l || l[0] !== '{') continue;
+        try { scanObjectTree(JSON.parse(l), 450); } catch {}
+      }
+    };
+    const harvestDomScripts = () => {
+      const scripts = document.querySelectorAll('script[type="application/json"]');
+      for (let i = 0; i < scripts.length; ++i) {
+        const t = scripts[i].textContent;
+        if (t && t.length < 3000000 && (t.includes('browser_native_') || t.includes('playable_url') || t.includes('dash_manifest') || t.includes('progressive_url'))) {
+          try { scanObjectTree(JSON.parse(t), 600); } catch {}
+        }
+      }
+    };
+    const findVisibleStoryVideo = () => {
+      const vids = Array.from(document.querySelectorAll('video'));
+      let best = null, bestArea = 0;
+      for (const v of vids) {
+        const r = v.getBoundingClientRect();
+        if (r.width < 120 || r.height < 120) continue;
+        if (r.right < 0 || r.left > window.innerWidth || r.bottom < 0 || r.top > window.innerHeight) continue;
+        const area = r.width * r.height * (!v.paused ? 2 : 1);
+        if (area > bestArea) { bestArea = area; best = v; }
+      }
+      return best;
+    };
+    const extractFromReactFiber = (el) => {
+      if (!el) return null;
+      const fk = Object.keys(el).find(k => k.startsWith('__reactFiber$') || k.startsWith('__reactInternalInstance$'));
+      if (!fk) return null;
+      let node = el[fk], hops = 0;
+      while (node && hops < 45) {
+        if (node.memoizedProps) {
+          const hit = scanObjectTree(node.memoizedProps, 220);
+          if (hit) return hit;
+        }
+        node = node.return;
+        ++hops;
+      }
+      return null;
+    };
+    const findVisibleStoryPhoto = () => {
+      const imgs = Array.from(document.querySelectorAll('img[src]'));
+      let best = null, bestScore = 0;
+      const cx = window.innerWidth * 0.5, cy = window.innerHeight * 0.5;
+      for (const img of imgs) {
+        const src = img.currentSrc || img.src || '';
+        if (!isFbMedia(src)) continue;
+        if (img.naturalWidth < 240 || img.naturalHeight < 240) continue;
+        const r = img.getBoundingClientRect();
+        if (r.width < 180 || r.height < 180) continue;
+        if (r.right < 0 || r.left > window.innerWidth || r.bottom < 0 || r.top > window.innerHeight) continue;
+        const dist = Math.hypot((r.left + r.width * 0.5) - cx, (r.top + r.height * 0.5) - cy);
+        const score = (r.width * r.height) / (1 + dist * 0.01);
+        if (score > bestScore) { bestScore = score; best = src; }
+      }
+      return best;
+    };
+    const makeStoryName = (isPhoto) => {
+      const d = new Date();
+      const pad = (n) => String(n).padStart(2, '0');
+      const ts = d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '-' + pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds());
+      return 'FB-Story-' + ts + (isPhoto ? '.jpg' : '.mp4');
+    };
+    window.__bbSaveFbStory = () => {
+      if (!(window.chrome && window.chrome.webview)) return;
+      const activeVid = findVisibleStoryVideo();
+      let pick = null;
+      if (activeVid) {
+        pick = extractFromReactFiber(activeVid);
+        if (!pick && activeVid.currentSrc && isFbMedia(activeVid.currentSrc)) {
+          pick = {kind: 'video', primary: stripRange(activeVid.currentSrc), audio: ''};
+        }
+        if (!pick) {
+          harvestDomScripts();
+          if (storyCache.length) pick = storyCache[storyCache.length - 1];
+        }
+      }
+      if (!pick) {
+        const photoUrl = findVisibleStoryPhoto();
+        if (photoUrl) {
+          pick = {kind: 'photo', primary: photoUrl, audio: ''};
+        } else {
+          harvestDomScripts();
+          if (storyCache.length) pick = storyCache[storyCache.length - 1];
+        }
+      }
+      if (!pick || !pick.primary) {
+        window.chrome.webview.postMessage('__bb_fbstory_none:' + NONCE);
+        return;
+      }
+      const fname = makeStoryName(pick.kind === 'photo');
+      window.chrome.webview.postMessage('__bb_fbstory:' + NONCE + '|' + pick.kind + '|' + pick.primary + '|' + (pick.audio || '') + '|' + fname);
+    };
+    const syncFbStoryBtn = () => {
+      const onStory = /\/stories(\/|$)/i.test(location.pathname || '');
+      let btn = document.getElementById('bb-fb-story-save-btn');
+      if (!onStory) { if (btn) btn.remove(); return; }
+      if (!document.body || btn) return;
+      btn = document.createElement('button');
+      btn.id = 'bb-fb-story-save-btn';
+      btn.type = 'button';
+      btn.textContent = 'Save Story';
+      btn.title = 'Download this Facebook Story with BrowseBai (bypasses blob/DASH limits)';
+      btn.style.cssText = 'position:fixed;bottom:22px;right:22px;z-index:2147483645;padding:9px 16px;border-radius:999px;border:1px solid #38bdf8;background:rgba(15,23,42,.92);color:#f8fafc;font:600 13px "Segoe UI",system-ui,sans-serif;cursor:pointer;box-shadow:0 10px 26px rgba(0,0,0,.55);backdrop-filter:blur(8px);';
+      btn.onclick = () => {
+        btn.textContent = 'Saving...';
+        window.__bbSaveFbStory();
+        setTimeout(() => { if (btn && btn.isConnected) btn.textContent = 'Save Story'; }, 2400);
+      };
+      document.body.appendChild(btn);
+    };
+    window.addEventListener('DOMContentLoaded', syncFbStoryBtn, {once: true});
+    window.addEventListener('popstate', syncFbStoryBtn);
+    setInterval(syncFbStoryBtn, 900);
+  }
   window.__bbTrAuto = )JS" + std::wstring(m_config.auto_translate_english ? L"true" : L"false") + LR"JS(;
+  window.__bbTrLang = ')JS" + Utf8ToWide(NormalizeTranslateLangCode(m_config.translate_target_lang)) + LR"JS(';
+  window.__bbGesturesOn = )JS" + std::wstring(m_config.mouse_gestures ? L"true" : L"false") + LR"JS(;
+  if (!window.__bbGestInstalled) {
+    window.__bbGestInstalled = true;
+    let gDown = false, gSx = 0, gSy = 0, gDir = '', gSuppressCtx = false, gHud = null;
+    const LABELS = {left: '← Back', right: '→ Forward', down: '↓ Close Tab', up: '↑ Reopen Tab'};
+    const hideHud = () => { if (gHud) { gHud.remove(); gHud = null; } };
+    const showHud = (dir) => {
+      if (!dir) { hideHud(); return; }
+      if (!gHud) {
+        gHud = document.createElement('div');
+        gHud.style.cssText = 'position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);z-index:2147483647;padding:10px 18px;border-radius:999px;background:rgba(15,23,42,.92);color:#f8fafc;border:1px solid #38bdf8;font:600 14px "Segoe UI",system-ui,sans-serif;pointer-events:none;box-shadow:0 12px 28px rgba(0,0,0,.5);';
+        (document.body || document.documentElement).appendChild(gHud);
+      }
+      gHud.textContent = LABELS[dir] || '';
+    };
+    window.addEventListener('blur', () => { gDown = false; gDir = ''; hideHud(); });
+    window.addEventListener('mousedown', (e) => {
+      if (!window.__bbGesturesOn || e.button !== 2) return;
+      const tg = e.target;
+      if (tg && (tg.tagName === 'INPUT' || tg.tagName === 'TEXTAREA' || tg.isContentEditable)) return;
+      gDown = true; gSx = e.clientX; gSy = e.clientY; gDir = ''; gSuppressCtx = false;
+    }, true);
+    window.addEventListener('mousemove', (e) => {
+      if (!gDown) return;
+      if ((e.buttons & 2) === 0) { gDown = false; gDir = ''; hideHud(); return; }
+      const dx = e.clientX - gSx, dy = e.clientY - gSy;
+      const adx = Math.abs(dx), ady = Math.abs(dy);
+      let d = '';
+      if (adx >= 42 || ady >= 42) {
+        if (adx >= ady && adx * 2 >= ady * 3) d = dx < 0 ? 'left' : 'right';
+        else if (ady > adx && ady * 2 >= adx * 3) d = dy < 0 ? 'up' : 'down';
+      }
+      if (d !== gDir) { gDir = d; showHud(d); }
+    }, {passive: true, capture: true});
+    window.addEventListener('mouseup', (e) => {
+      if (!gDown || e.button !== 2) return;
+      gDown = false; hideHud();
+      if (gDir && window.chrome && window.chrome.webview) {
+        gSuppressCtx = true;
+        setTimeout(() => { gSuppressCtx = false; }, 350);
+        window.chrome.webview.postMessage('__bb_gesture:' + NONCE + '|' + gDir);
+      }
+      gDir = '';
+    }, true);
+    window.addEventListener('contextmenu', (e) => {
+      if (gSuppressCtx) { gSuppressCtx = false; e.preventDefault(); e.stopImmediatePropagation(); }
+    }, true);
+  }
   if (!window.__bbTrInstalled) {
     window.__bbTrInstalled = true;
     const SKIP = new Set(['SCRIPT','STYLE','NOSCRIPT','CODE','PRE','TEXTAREA','INPUT','SELECT','OPTION','SVG','MATH','CANVAS','IFRAME']);
     const origMap = new WeakMap();
     const translatedNodes = [];
     const pending = new Map();
-    let nextId = 1, active = false, translated = false, runTimer = 0;
+    let nextId = 1, active = false, translated = false, runTimer = 0, mutObs = null, mutTimer = 0;
+    const stopTrObs = () => { if (mutObs) { mutObs.disconnect(); mutObs = null; } if (mutTimer) { clearTimeout(mutTimer); mutTimer = 0; } };
+    const startTrObs = () => {
+      if (mutObs || !document.body) return;
+      mutObs = new MutationObserver((muts) => {
+        if (!translated || active) return;
+        let hasNew = false;
+        for (let i = 0; i < muts.length; ++i) { if (muts[i].addedNodes && muts[i].addedNodes.length) { hasNew = true; break; } }
+        if (!hasNew) return;
+        if (mutTimer) clearTimeout(mutTimer);
+        mutTimer = setTimeout(() => { mutTimer = 0; if (translated && !active) window.__bbTrRun(true); }, 750);
+      });
+      mutObs.observe(document.body, {subtree: true, childList: true});
+    };
     const hasNonLatin = (s) => /[\u0400-\u052F\u0590-\u06FF\u0900-\u097F\u0E00-\u0E7F\u1100-\u11FF\u3040-\u30FF\u3130-\u318F\u3400-\u4DBF\u4E00-\u9FFF\uAC00-\uD7AF]/.test(s);
     const hasAccentOrExtLatin = (s) => /[\u00C0-\u024F\u1E00-\u1EFF]/.test(s);
     const isLikelyEnglishNode = (s) => {
@@ -1163,7 +1654,7 @@ void TabManager::WireNavigationEvents(BrowserTab& tab, int tab_id) {
       const tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
       let n;
       while ((n = tw.nextNode()) && out.length < maxNodes) {
-        if (seenSet.has(n)) continue;
+        if (seenSet.has(n) || origMap.has(n)) continue;
         const v = n.nodeValue;
         if (!v) continue;
         const tr = v.trim();
@@ -1189,7 +1680,7 @@ void TabManager::WireNavigationEvents(BrowserTab& tab, int tab_id) {
       collectFromRoot(document.body, out, seenSet, 1600);
       // On mixed-language pages (like GitHub with English UI + non-Latin README), translate non-Latin nodes first
       const hasMixedNonLatin = out.some(n => hasNonLatin(n.nodeValue || ''));
-      if (hasMixedNonLatin) {
+      if (hasMixedNonLatin && (window.__bbTrLang || 'en') === 'en') {
         const nonLatinOnly = out.filter(n => !isLikelyEnglishNode(n.nodeValue || ''));
         if (nonLatinOnly.length > 0) return nonLatinOnly;
       }
@@ -1198,7 +1689,7 @@ void TabManager::WireNavigationEvents(BrowserTab& tab, int tab_id) {
     window.__bbTrApply = (rid, ok, text) => {
       const nodes = pending.get(rid);
       pending.delete(rid);
-      if (pending.size === 0) { active = false; if (runTimer) { clearTimeout(runTimer); runTimer = 0; } }
+      if (pending.size === 0) { active = false; if (runTimer) { clearTimeout(runTimer); runTimer = 0; } if (translated) startTrObs(); }
       if (!ok || !nodes || !text) return;
       const applyAt = (idx, rep) => {
         if (idx < 0 || idx >= nodes.length || !rep) return;
@@ -1236,22 +1727,34 @@ void TabManager::WireNavigationEvents(BrowserTab& tab, int tab_id) {
       }
     };
     window.__bbTrReset = () => {
+      stopTrObs();
       pending.clear(); active = false; translated = false; translatedNodes.length = 0;
       if (runTimer) { clearTimeout(runTimer); runTimer = 0; }
     };
     window.__bbTrRestore = () => {
+      stopTrObs();
       pending.clear(); active = false;
       if (runTimer) { clearTimeout(runTimer); runTimer = 0; }
       for (let i = 0; i < translatedNodes.length; ++i) {
         const n = translatedNodes[i];
-        if (n && origMap.has(n)) n.nodeValue = origMap.get(n);
+        if (n && origMap.has(n)) { n.nodeValue = origMap.get(n); origMap.delete(n); }
       }
       translatedNodes.length = 0;
       translated = false;
     };
+    window.__bbTrSetLang = (lang, autoOn) => {
+      const changed = (window.__bbTrLang !== lang);
+      const wasTr = translated;
+      window.__bbTrLang = lang || 'en';
+      window.__bbTrAuto = !!autoOn;
+      if (wasTr && changed) { window.__bbTrRestore(); window.__bbTrRun(true); }
+      else if (!autoOn && !changed && wasTr) { window.__bbTrRestore(); }
+      else if (autoOn && !wasTr) { window.__bbTrRun(false); }
+    };
     window.__bbTrRun = (manual) => {
       if (active || !(window.chrome && window.chrome.webview)) return;
-      if (!manual && (!window.__bbTrAuto || !pageNeedsTranslation())) return;
+      const tgt = window.__bbTrLang || 'en';
+      if (!manual && (!window.__bbTrAuto || (tgt === 'en' && !pageNeedsTranslation()))) return;
       const nodes = collectNodes();
       if (!nodes.length) return;
       active = true;
@@ -1414,6 +1917,12 @@ void TabManager::WireNavigationEvents(BrowserTab& tab, int tab_id) {
                             ApplySiteCopyUnlock(*t);
                             if (m_config.auto_translate_english && t->webview) {
                                 t->webview->ExecuteScript(L"(() => { window.__bbTrAuto = true; setTimeout(() => { if (window.__bbTrRun) window.__bbTrRun(false); }, 450); })();", nullptr);
+                            }
+                            if (IsYouTubeHost(t->cached_page_host) && t->webview) {
+                                const std::wstring yt_sync = m_config.youtube_ad_guard
+                                    ? L"(() => { window.__bbYtAdGuard = true; if (window.__bbYtSync) window.__bbYtSync(); })();"
+                                    : L"(() => { if (window.__bbYtDisable) window.__bbYtDisable(); else { window.__bbYtAdGuard = false; const el = document.getElementById('bb-yt-ad-guard'); if (el) el.remove(); } })();";
+                                t->webview->ExecuteScript(yt_sync.c_str(), nullptr);
                             }
                             if (IsMetaSocialHost(t->cached_page_host) && t->webview) {
                                 SyncAdShieldForTab(*t);

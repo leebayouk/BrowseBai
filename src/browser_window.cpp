@@ -121,6 +121,11 @@ bool BrowserWindow::Create(HINSTANCE hInst, const std::wstring& startup_url, boo
         if (!alive->load(std::memory_order_acquire)) return;
         HandleDownloadEvent(dl_id, status, filename);
     });
+    m_tabs->SetFbStoryResultHandler([alive = m_alive, hwnd = m_hwnd](bool ok, std::wstring&& fname, std::wstring&& url, std::wstring&& spath, int64_t bytes, std::wstring&& msg) {
+        if (!alive->load(std::memory_order_acquire)) return;
+        PostOwnedMessage(hwnd, WM_APP_FB_STORY_DONE,
+                         std::make_unique<FbStoryResultPayload>(FbStoryResultPayload{ok, std::move(fname), std::move(url), std::move(spath), bytes, std::move(msg)}), alive);
+    });
     m_tabs->Initialize(
         [this](bool sync_url) {
             const bool perm_now = (m_tabs->ActivePermissionPrompt() != nullptr);
@@ -147,7 +152,9 @@ bool BrowserWindow::Create(HINSTANCE hInst, const std::wstring& startup_url, boo
             }
             UpdateLoadingTimer();
             UpdateAutoRefreshTimer();
-            SetHostEcoQoS(false);
+            m_scratchpadText = LoadScratchpadText();
+    SetHostEcoQoS(false);
+    StartNetworkChangeMonitor();
     UpdateStartSnowTimer();
             const int cur_tid = (m_tabs->ActiveTab()) ? m_tabs->ActiveTab()->id : -1;
             if (m_findBar.IsVisible() && cur_tid != m_lastFindTabId) {
@@ -875,6 +882,18 @@ void BrowserWindow::InvalidateStartPageArea() {
     }
 }
 
+void BrowserWindow::OpenAnchoredToolbarFlyout(const std::string& flyout_kind) {
+    if (!m_hwnd || !m_tabs || m_isMinimized || m_isFullscreen) return;
+    m_renderer.EnsureHitsFresh(BuildRenderState());
+    D2D1_RECT_F rc{};
+    const HitKind anchor_kind = (flyout_kind == "bookmarks" || flyout_kind == "notes" || flyout_kind == "workspaces")
+        ? HitKind::Bookmark : HitKind::ShieldToggle;
+    if (!m_renderer.GetHitRect(anchor_kind, rc) && !m_renderer.GetHitRect(HitKind::AppMenu, rc)) return;
+    POINT anc{static_cast<LONG>(rc.right), static_cast<LONG>(rc.bottom + 4.0f)};
+    ClientToScreen(m_hwnd, &anc);
+    m_tabs->OpenToolbarFlyout(m_hInst, anc.x, anc.y, flyout_kind, m_renderer.Metrics().scale);
+}
+
 void BrowserWindow::PeekDownloadsFlyout(uint64_t auto_hide_ms) {
     if (!m_hwnd || !m_tabs || m_isMinimized || m_isFullscreen) return;
     m_renderer.EnsureHitsFresh(BuildRenderState());
@@ -900,6 +919,54 @@ void BrowserWindow::HandleDownloadEvent(int, DownloadStatus status, const std::w
         PeekDownloadsFlyout(kDownloadAutoPeekDoneMs);
     }
     InvalidateAllChrome();
+}
+
+namespace {
+struct NetNotifyContext {
+    HWND hwnd = nullptr;
+    std::shared_ptr<std::atomic<bool>> alive;
+};
+void WINAPI OnWindowsIpInterfaceChanged(PVOID caller_ctx, PVOID, ULONG) {
+    auto* ctx = static_cast<NetNotifyContext*>(caller_ctx);
+    if (!ctx || !ctx->alive || !ctx->alive->load(std::memory_order_acquire)) return;
+    if (ctx->hwnd && IsWindow(ctx->hwnd)) {
+        PostMessageW(ctx->hwnd, WM_APP_NETWORK_CHANGED, 0, 0);
+    }
+}
+} // namespace
+
+void BrowserWindow::StartNetworkChangeMonitor() {
+    if (m_netNotifyHandle || !m_hwnd) return;
+    if (!m_iphlpMod) m_iphlpMod = LoadLibraryW(L"iphlpapi.dll");
+    if (!m_iphlpMod) return;
+    using NotifyFn = DWORD(WINAPI*)(USHORT, void(WINAPI*)(PVOID, PVOID, ULONG), PVOID, BOOLEAN, HANDLE*);
+    auto fn = reinterpret_cast<NotifyFn>(GetProcAddress(m_iphlpMod, "NotifyIpInterfaceChange"));
+    if (!fn) return;
+    auto* ctx = new NetNotifyContext{m_hwnd, m_alive};
+    HANDLE h = nullptr;
+    if (fn(0 /*AF_UNSPEC*/, &OnWindowsIpInterfaceChanged, ctx, FALSE, &h) == NO_ERROR && h) {
+        m_netNotifyHandle = h;
+        SetPropW(m_hwnd, L"BBNetCtx", ctx);
+    } else {
+        delete ctx;
+    }
+}
+
+void BrowserWindow::StopNetworkChangeMonitor() {
+    if (m_netNotifyHandle && m_iphlpMod) {
+        using CancelFn = DWORD(WINAPI*)(HANDLE);
+        auto fn = reinterpret_cast<CancelFn>(GetProcAddress(m_iphlpMod, "CancelMibChangeNotify2"));
+        if (fn) fn(m_netNotifyHandle);
+    }
+    m_netNotifyHandle = nullptr;
+    if (m_hwnd) {
+        auto* ctx = static_cast<NetNotifyContext*>(RemovePropW(m_hwnd, L"BBNetCtx"));
+        delete ctx;
+    }
+    if (m_iphlpMod) {
+        FreeLibrary(m_iphlpMod);
+        m_iphlpMod = nullptr;
+    }
 }
 
 void BrowserWindow::UpdateAutoRefreshTimer() {

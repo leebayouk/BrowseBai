@@ -447,6 +447,49 @@ StoreInstallRequest ParseStoreInstallMessage(std::string_view msg, std::string_v
     return out;
 }
 
+bool IsYouTubeHost(std::string_view host) noexcept {
+    if (host.empty()) return false;
+    while (!host.empty() && host.back() == '.') host.remove_suffix(1);
+    auto ends_domain = [&](std::string_view dom) noexcept {
+        if (host.size() < dom.size()) return false;
+        const size_t off = host.size() - dom.size();
+        if (off > 0 && host[off - 1] != '.') return false;
+        for (size_t i = 0; i < dom.size(); ++i) {
+            char c = host[off + i];
+            if (c >= 'A' && c <= 'Z') c = static_cast<char>(c + ('a' - 'A'));
+            if (c != dom[i]) return false;
+        }
+        return true;
+    };
+    return ends_domain("youtube.com") || ends_domain("youtube-nocookie.com");
+}
+
+bool ShouldSanitizeYouTubeApiUrl(std::string_view url) noexcept {
+    if (url.empty()) return false;
+    auto low_ch = [](char c) noexcept {
+        return (c >= 'A' && c <= 'Z') ? static_cast<char>(c + ('a' - 'A')) : c;
+    };
+    auto has_ci = [&](std::string_view needle) noexcept {
+        if (needle.empty() || url.size() < needle.size()) return false;
+        for (size_t i = 0; i + needle.size() <= url.size(); ++i) {
+            bool ok = true;
+            for (size_t j = 0; j < needle.size(); ++j) {
+                if (low_ch(url[i + j]) != needle[j]) { ok = false; break; }
+            }
+            if (ok) return true;
+        }
+        return false;
+    };
+    if (has_ci("googlevideo.com")) return false;
+    return has_ci("/youtubei/v1/player") || has_ci("/youtubei/v1/next") ||
+           has_ci("/youtubei/v1/browse") || has_ci("/youtubei/v1/search");
+}
+
+bool ShouldHandleNetworkChange(uint64_t now_ms, uint64_t last_handled_ms, uint64_t cooldown_ms) noexcept {
+    if (last_handled_ms == 0 || now_ms < last_handled_ms) return true;
+    return (now_ms - last_handled_ms) >= cooldown_ms;
+}
+
 bool IsMetaSocialHost(std::string_view host) noexcept {
     if (host.empty()) return false;
     auto low_ch = [](char c) noexcept {
@@ -740,8 +783,9 @@ std::string BuildGoogleTranslatePostBody(std::string_view utf8_text) {
     return out;
 }
 
-std::string BuildGoogleTranslateGtxPath(std::string_view utf8_text) {
-    return "/translate_a/single?client=gtx&sl=auto&tl=en&dt=t&ie=UTF-8&oe=UTF-8&" +
+std::string BuildGoogleTranslateGtxPath(std::string_view utf8_text, std::string_view target_lang) {
+    const std::string tl = NormalizeTranslateLangCode(target_lang);
+    return "/translate_a/single?client=gtx&sl=auto&tl=" + tl + "&dt=t&ie=UTF-8&oe=UTF-8&" +
            BuildGoogleTranslatePostBody(utf8_text);
 }
 

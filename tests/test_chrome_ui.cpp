@@ -57,9 +57,9 @@ void RunChromeUiSuites() {
     // 104. v2.5.0: Version string bumped to 2.5.0 in UiPageSnapshot & Settings page
     {
         UiPageSnapshot s250;
-        assert(s250.app_version == "3.7.2");
+        assert(s250.app_version == "3.7.7");
         const std::string j250 = SerializeSnapshotJson(s250);
-        assert(j250.find("\"app_version\":\"3.7.2\"") != std::string::npos);
+        assert(j250.find("\"app_version\":\"3.7.7\"") != std::string::npos);
     }
 
     // 106. v2.5.0: All 6 toolbar flyouts still emit clean escJsAttr & render()
@@ -111,7 +111,7 @@ void RunChromeUiSuites() {
         assert(st252.find("switch_workspace") == std::string::npos);
         assert(st252.find("sleep_trim_ram") == std::string::npos);
         const std::string sh252 = BuildToolbarFlyoutHtml("shield", sp);
-        assert(sh252.find("toggle_reader_mode") == std::string::npos);
+        assert(sh252.find("toggle_reader_mode") != std::string::npos);
         const std::string me252 = BuildToolbarFlyoutHtml("media", sp);
         assert(me252.find("toggle_mute_all") == std::string::npos);
         assert(me252.find("sleep_trim_ram") == std::string::npos);

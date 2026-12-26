@@ -429,6 +429,15 @@ bool ShouldAutoHideDownloadFlyout(bool is_auto_peek, bool pointer_inside_popup) 
     return is_auto_peek && !pointer_inside_popup;
 }
 
+float ComputeHoverCardStatusPillWidth(float card_w, float pad_x, float scale, size_t label_len, bool has_protected_badge) noexcept {
+    const float s = std::clamp(scale, 1.0f, 3.0f);
+    const float reserved_right = has_protected_badge ? (74.0f * s) : 0.0f;
+    const float max_w = std::max<float>(40.0f * s, card_w - pad_x * 2.0f - reserved_right);
+    const float min_w = std::min<float>(60.0f * s, max_w);
+    const float ideal_w = static_cast<float>(label_len) * 6.8f * s + 22.0f * s;
+    return std::clamp(ideal_w, min_w, max_w);
+}
+
 
 bool MatchesTabFilter(std::string_view title, std::string_view url, std::string_view query) {
     const std::string q = ToLowerAscii(Trim(query));

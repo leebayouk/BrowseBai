@@ -15,6 +15,7 @@ bool BrowserWindow::HandleAccelerator(UINT vk, bool ctrl, bool shift) {
         if (vk == VK_LEFT) { m_tabs->GoBack(); return true; }
         if (vk == VK_RIGHT) { m_tabs->GoForward(); return true; }
         if (vk == VK_HOME) { m_tabs->NavigateActive(m_config.home_url); FocusNewTabSearch(); return true; }
+        if (vk == 'R') { m_tabs->ToggleActiveTabReaderMode(); return true; }
         if (vk == 'M') {
             const int ai = m_tabs->ActiveIndex();
             if (ai >= 0) {
@@ -87,6 +88,8 @@ bool BrowserWindow::HandleAccelerator(UINT vk, bool ctrl, bool shift) {
     if (vk == 'B' && !shift && !m_isFullscreen) { m_tabs->OpenOrFocusInternalTab(kBookmarksUrlW); return true; }
     if (vk == 'D' && !shift) { m_tabs->ToggleActiveTabBookmark(); RebuildBookmarkIcons(); LayoutControls(); return true; }
     if (vk == VK_OEM_COMMA && !m_isFullscreen) { m_tabs->OpenOrFocusInternalTab(kSettingsUrlW); return true; }
+    if (vk == VK_OEM_2 && !shift && !m_isFullscreen) { OpenAnchoredToolbarFlyout("shortcuts"); return true; }
+    if (vk == 'M' && shift && !m_isFullscreen) { OpenAnchoredToolbarFlyout("notes"); return true; }
     if (vk == 'R') { m_tabs->ReloadOrStop(); return true; }
     if (vk == VK_OEM_PLUS || vk == VK_ADD) { m_tabs->AdjustZoom(0.10); LayoutControls(); return true; }
     if (vk == VK_OEM_MINUS || vk == VK_SUBTRACT) { m_tabs->AdjustZoom(-0.10); LayoutControls(); return true; }
@@ -239,6 +242,13 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
             return HTCLIENT;
         }
 
+        case WM_POWERBROADCAST: {
+            if ((wp == PBT_APMRESUMEAUTOMATIC || wp == PBT_APMRESUMESUSPEND) && m_hwnd) {
+                PostMessageW(m_hwnd, WM_APP_NETWORK_CHANGED, 0, 0);
+            }
+            return TRUE;
+        }
+
         case WM_ACTIVATE: {
             m_isWindowActive = (LOWORD(wp) != WA_INACTIVE);
             UpdateStartSnowTimer();
@@ -314,6 +324,14 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                 RefreshCachedRamMbAsync();
                 UpdateLoadingTimer();
                 UpdateStartSnowTimer();
+                if (m_tabs) {
+                    const auto* dl = m_tabs->LatestDownload();
+                    if (dl && dl->status == DownloadStatus::Completed &&
+                        ShouldShowDownloadDoneBadge(dl->completed_at_ms, GetTickCount64())) {
+                        SetTimer(m_hwnd, kDownloadBadgeTimerId, 50, nullptr);
+                        m_dlBadgeTimerActive = true;
+                    }
+                }
             }
             LayoutControls();
             RepositionFindBar();
@@ -1197,6 +1215,7 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
 
         case WM_DESTROY:
             if (m_alive) m_alive->store(false, std::memory_order_release);
+            StopNetworkChangeMonitor();
             if (m_dropTarget) { RevokeDragDrop(m_hwnd); m_dropTarget.Reset(); }
             KillTimer(m_hwnd, kSuspendTimerId);
             KillTimer(m_hwnd, kSuggestTimerId);

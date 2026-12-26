@@ -55,6 +55,13 @@ void ChromeRenderer::SetAccentRgb(uint32_t rgb) {
 void ChromeRenderer::SetDpi(UINT dpi) {
     m_metrics = ChromeLayoutMetrics::ForDpi(dpi);
     m_qlAnimPos.clear();
+    m_textLayoutCache.clear();
+    m_textLayoutLru.clear();
+    m_cachedUrlLayoutPtr = nullptr;
+    m_brStartGlow.Reset();
+    m_hitsDirty = true;
+    m_fullRepaintFrames = 2;
+    m_prevDirtyRect = {};
     RecreateTextFormats();
     m_topStrip.Release();
     m_startStrip.Release();
@@ -429,6 +436,7 @@ bool ChromeRenderer::EnsureRenderTarget(int w, int h) {
                 if (FAILED(m_swapChain->ResizeBuffers(2, uw, uh, DXGI_FORMAT_B8G8R8A8_UNORM, 0)) ||
                     !BindSwapChainTargetBitmap()) {
                     ReleaseResources();
+                    ResetSharedGpuDevices();
                 } else {
                     m_swapW = uw;
                     m_swapH = uh;
@@ -736,9 +744,13 @@ void ChromeRenderer::PaintStripCached(HDC paint_dc, OffscreenStrip& strip, int d
         const HRESULT hr = m_rt->EndDraw();
         if (hr == D2DERR_RECREATE_TARGET) {
             ReleaseResources();
+            if (m_hwnd) InvalidateRect(m_hwnd, nullptr, FALSE);
+            return;
         }
     }
-    BitBlt(paint_dc, 0, dest_y, w, strip_h, strip.dc, 0, 0, SRCCOPY);
+    if (strip.dc) {
+        BitBlt(paint_dc, 0, dest_y, w, strip_h, strip.dc, 0, 0, SRCCOPY);
+    }
 }
 
 void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state, const RECT* dirty_rc) {
@@ -835,6 +847,7 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state, const R
         if (hr == D2DERR_RECREATE_TARGET) {
             ReleaseResources();
             if (use_dcomp) ResetSharedGpuDevices();
+            if (m_hwnd) InvalidateRect(m_hwnd, nullptr, FALSE);
             return;
         }
         if (m_fullRepaintFrames > 0) {
@@ -860,6 +873,7 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state, const R
             if (phr == DXGI_ERROR_DEVICE_REMOVED || phr == DXGI_ERROR_DEVICE_RESET) {
                 ReleaseResources();
                 ResetSharedGpuDevices();
+                if (m_hwnd) InvalidateRect(m_hwnd, nullptr, FALSE);
                 return;
             }
             m_swapHasPresented = true;
@@ -884,9 +898,15 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state, const R
             m_rt->BeginDraw();
             draw_start();
             const HRESULT hr = m_rt->EndDraw();
-            if (hr == D2DERR_RECREATE_TARGET) ReleaseResources();
+            if (hr == D2DERR_RECREATE_TARGET) {
+                ReleaseResources();
+                if (m_hwnd) InvalidateRect(m_hwnd, nullptr, FALSE);
+                return;
+            }
         }
-        BitBlt(paint_dc, left_w, top_h, start_w, start_h, m_startStrip.dc, 0, 0, SRCCOPY);
+        if (m_startStrip.dc) {
+            BitBlt(paint_dc, left_w, top_h, start_w, start_h, m_startStrip.dc, 0, 0, SRCCOPY);
+        }
     }
     if (state.has_split_view) {
         RECT div_rc{state.split_divider_x - 3, top_h, state.split_divider_x + 3, h - bot_h};

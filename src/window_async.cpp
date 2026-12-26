@@ -550,6 +550,28 @@ bool BrowserWindow::HandleAsyncAppMessage(UINT msg, WPARAM wp, LPARAM lp, LRESUL
             return true;
         }
 
+        case WM_APP_NETWORK_CHANGED: {
+            const uint64_t now_ms = GetTickCount64();
+            if (m_tabs && ShouldHandleNetworkChange(now_ms, m_lastNetRecoveryMs)) {
+                m_lastNetRecoveryMs = now_ms;
+                m_tabs->RecoverAfterNetworkChange();
+            }
+            out_res = 0;
+            return true;
+        }
+
+        case WM_APP_FB_STORY_DONE: {
+            std::unique_ptr<FbStoryResultPayload> fb(reinterpret_cast<FbStoryResultPayload*>(lp));
+            if (fb) {
+                if (fb->ok && m_tabs) {
+                    m_tabs->RecordCompletedNativeDownload(fb->filename, fb->url, fb->save_path, fb->bytes);
+                }
+                if (!fb->message.empty()) ShowToast(fb->message);
+            }
+            out_res = 0;
+            return true;
+        }
+
         case WM_APP_RUNTIME_RESULT: {
             std::unique_ptr<RuntimeCheckResultPayload> p(reinterpret_cast<RuntimeCheckResultPayload*>(lp));
             m_runtimeOpInProgress = false;

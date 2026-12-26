@@ -96,8 +96,16 @@ void MruStripPopup::ShowOrStep(HINSTANCE hInst, HWND owner, float dpi_scale, uin
 
     RECT orc{};
     GetWindowRect(owner, &orc);
-    const int left = orc.left + std::max<int>(12, ((orc.right - orc.left) - m_width) / 2);
-    const int top = orc.top + std::max<int>(76, ((orc.bottom - orc.top) - m_height) / 3);
+    int left = orc.left + ((orc.right - orc.left) - m_width) / 2;
+    int top = orc.top + std::max<int>(76, ((orc.bottom - orc.top) - m_height) / 3);
+    HMONITOR mon = MonitorFromWindow(owner, MONITOR_DEFAULTTONEAREST);
+    MONITORINFO mi{sizeof(mi)};
+    if (GetMonitorInfoW(mon, &mi)) {
+        const int max_l = std::max<int>(mi.rcWork.left + 8, mi.rcWork.right - m_width - 8);
+        const int max_t = std::max<int>(mi.rcWork.top + 8, mi.rcWork.bottom - m_height - 8);
+        left = std::clamp(left, static_cast<int>(mi.rcWork.left + 8), max_l);
+        top = std::clamp(top, static_cast<int>(mi.rcWork.top + 8), max_t);
+    }
     m_fade.Begin(m_hwnd, 75);
     SetWindowPos(m_hwnd, HWND_TOPMOST, left, top, m_width, m_height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     InvalidateRect(m_hwnd, nullptr, FALSE);
@@ -130,9 +138,17 @@ bool MruStripPopup::EnsureD2D() {
         m_dwFactory->CreateTextFormat(L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_SEMI_BOLD,
                                       DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
                                       12.5f * s, L"en-us", m_titleFmt.GetAddressOf());
+        auto set_ellipsis = [&](IDWriteTextFormat* fmt) {
+            Microsoft::WRL::ComPtr<IDWriteInlineObject> ell;
+            if (SUCCEEDED(m_dwFactory->CreateEllipsisTrimmingSign(fmt, ell.GetAddressOf())) && ell) {
+                DWRITE_TRIMMING tr{DWRITE_TRIMMING_GRANULARITY_CHARACTER, 0, 0};
+                fmt->SetTrimming(&tr, ell.Get());
+            }
+        };
         if (m_titleFmt) {
             m_titleFmt->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
             m_titleFmt->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+            set_ellipsis(m_titleFmt.Get());
         }
         m_dwFactory->CreateTextFormat(L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_NORMAL,
                                       DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
@@ -140,6 +156,7 @@ bool MruStripPopup::EnsureD2D() {
         if (m_subFmt) {
             m_subFmt->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
             m_subFmt->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+            set_ellipsis(m_subFmt.Get());
         }
     }
     return m_dcTarget && m_brDynamic;
@@ -188,7 +205,7 @@ void MruStripPopup::Paint(HDC paint_dc) {
             m_brDynamic->SetColor(D2D1::ColorF(sel ? 0xF8FAFCu : 0xCBD5E1u));
             const std::wstring& ttl = e.title.empty() ? L"New Tab" : e.title;
             m_dcTarget->DrawTextW(ttl.c_str(), static_cast<UINT32>(ttl.size()), m_titleFmt.Get(),
-                                  D2D1::RectF(18.0f * s, y1 + 3.0f * s, wf - 18.0f * s, y1 + 20.0f * s), m_brDynamic.Get());
+                                  D2D1::RectF(18.0f * s, y1 + 3.0f * s, wf - 18.0f * s, y1 + 20.0f * s), m_brDynamic.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
         }
         if (m_subFmt) {
             m_brDynamic->SetColor(D2D1::ColorF(0x94A3B8u));
@@ -196,7 +213,7 @@ void MruStripPopup::Paint(HDC paint_dc) {
             if (e.is_private) sub += L"  (InPrivate)";
             else if (e.is_suspended) sub += L"  (Sleeping)";
             m_dcTarget->DrawTextW(sub.c_str(), static_cast<UINT32>(sub.size()), m_subFmt.Get(),
-                                  D2D1::RectF(18.0f * s, y1 + 20.0f * s, wf - 18.0f * s, y2 - 2.0f * s), m_brDynamic.Get());
+                                  D2D1::RectF(18.0f * s, y1 + 20.0f * s, wf - 18.0f * s, y2 - 2.0f * s), m_brDynamic.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
         }
     }
 
@@ -204,8 +221,14 @@ void MruStripPopup::Paint(HDC paint_dc) {
     m_dcTarget->DrawRectangle(D2D1::RectF(0.5f, 0.5f, wf - 0.5f, hf - 0.5f), m_brDynamic.Get(), 1.0f);
 
     const HRESULT hr = m_dcTarget->EndDraw();
-    if (hr == D2DERR_RECREATE_TARGET) ReleaseD2D();
-    BitBlt(paint_dc, 0, 0, m_width, m_height, m_buf.dc, 0, 0, SRCCOPY);
+    if (hr == D2DERR_RECREATE_TARGET) {
+        ReleaseD2D();
+        if (m_hwnd) InvalidateRect(m_hwnd, nullptr, FALSE);
+        return;
+    }
+    if (m_buf.dc) {
+        BitBlt(paint_dc, 0, 0, m_width, m_height, m_buf.dc, 0, 0, SRCCOPY);
+    }
 }
 
 LRESULT CALLBACK MruStripPopup::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {

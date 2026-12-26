@@ -735,6 +735,12 @@ void TabManager::ApplyProfileSettingsToTab(ICoreWebView2* webview) {
     profile->put_PreferredColorScheme(
         m_config.prefer_dark_web ? COREWEBVIEW2_PREFERRED_COLOR_SCHEME_DARK
                                  : COREWEBVIEW2_PREFERRED_COLOR_SCHEME_AUTO);
+    // Prevent Edge WebView2 default Balanced Tracking Prevention from blocking cross-site
+    // Google/YouTube Premium auth cookies when switching Wi-Fi / WLAN providers.
+    ComPtr<ICoreWebView2Profile3> profile3;
+    if (SUCCEEDED(profile.As(&profile3)) && profile3) {
+        profile3->put_PreferredTrackingPreventionLevel(COREWEBVIEW2_TRACKING_PREVENTION_LEVEL_NONE);
+    }
 
 }
 
@@ -1023,7 +1029,7 @@ void TabManager::PrewarmPooledController() {
 void TabManager::NavigateActive(const std::wstring& raw_input) {
     BrowserTab* tab = ActiveTab();
     if (!tab) return;
-    const std::string normalized = NormalizeAddressInputWithCustom(WideToUtf8(raw_input), m_config.search_engine, m_config.custom_search_url);
+    const std::string normalized = NormalizeAddressInputWithCustom(WideToUtf8(raw_input), m_config.search_engine, m_config.custom_search_url, m_config.search_keywords);
     tab->url = Utf8ToWide(normalized);
 
     if (!tab->is_private && tab->url == kNewTabUrlW) {

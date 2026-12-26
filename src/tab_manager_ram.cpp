@@ -407,13 +407,27 @@ void TabManager::ToggleSplitViewWithTab(int index) {
             CloseSplitView();
             return;
         }
-        // Pick adjacent tab or create a fresh tab for the right split pane
+        // Pick an adjacent web tab or create a live search tab (never a blank native Start Page) for the right split pane
+        int picked = -1;
         if (m_tabs.size() > 1) {
-            const int other = (m_activeIndex + 1 < static_cast<int>(m_tabs.size())) ? (m_activeIndex + 1) : (m_activeIndex - 1);
-            m_splitTabId = m_tabs[other]->id;
+            const int cand = (m_activeIndex + 1 < static_cast<int>(m_tabs.size())) ? (m_activeIndex + 1) : (m_activeIndex - 1);
+            if (m_tabs[static_cast<size_t>(cand)] && !m_tabs[static_cast<size_t>(cand)]->is_native_start) {
+                picked = cand;
+            } else {
+                for (int i = 0; i < static_cast<int>(m_tabs.size()); ++i) {
+                    if (i != m_activeIndex && m_tabs[static_cast<size_t>(i)] && !m_tabs[static_cast<size_t>(i)]->is_native_start) {
+                        picked = i;
+                        break;
+                    }
+                }
+            }
+        }
+        if (picked >= 0) {
+            m_splitTabId = m_tabs[static_cast<size_t>(picked)]->id;
         } else {
-            const int new_idx = CreateTab(m_config.home_url, false, false);
-            m_splitTabId = m_tabs[new_idx]->id;
+            const std::wstring split_url = Utf8ToWide(ResolveSplitPaneUrl(m_config.search_engine, m_config.custom_search_url));
+            const int new_idx = CreateTab(split_url, false, false);
+            m_splitTabId = m_tabs[static_cast<size_t>(new_idx)]->id;
         }
     } else {
         m_splitTabId = target_id;
@@ -622,6 +636,33 @@ void TabManager::SyncMetaSeenBlockerToTabs() {
         if (IsMetaSocialHost(TabHostUtf8(*tab))) {
             tab->webview->ExecuteScript(js.c_str(), nullptr);
         }
+    }
+}
+
+void TabManager::SyncYouTubeAdGuardToTabs() {
+    const std::wstring js = m_config.youtube_ad_guard
+        ? L"(() => { window.__bbYtAdGuard = true; if (window.__bbYtSync) window.__bbYtSync(); })();"
+        : L"(() => { if (window.__bbYtDisable) window.__bbYtDisable(); else { window.__bbYtAdGuard = false; const el = document.getElementById('bb-yt-ad-guard'); if (el) el.remove(); } })();";
+    for (auto& tab : m_tabs) {
+        if (!tab || !tab->webview || tab->is_internal_page || tab->is_native_start || tab->is_suspended || tab->is_discarded) continue;
+        if (IsYouTubeHost(TabHostUtf8(*tab))) {
+            tab->webview->ExecuteScript(js.c_str(), nullptr);
+        }
+    }
+}
+
+void TabManager::RecoverAfterNetworkChange() {
+    if (!m_envReady) return;
+    // Re-arm MV3 adblocker extension service workers that can stall after Wi-Fi / WLAN switches,
+    // and re-sync native YouTube Ad Guard + HighQoS across open tabs.
+    if (!m_extensionsWaking) {
+        WakeEnabledExtensions([alive = m_alive](int) {
+            if (!alive->load(std::memory_order_acquire)) return;
+        });
+    }
+    SyncYouTubeAdGuardToTabs();
+    if (m_config.boost_mode) {
+        ApplyBackgroundEcoQoS(false);
     }
 }
 

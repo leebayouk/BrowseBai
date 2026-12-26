@@ -123,23 +123,37 @@ bool DownloadBinaryHttps(const std::wstring& full_url, std::vector<uint8_t>& out
     if (http_status != 200) return false;
 
     constexpr size_t kMaxDownloadBytes = 64ULL * 1024ULL * 1024ULL;
+    int64_t expected_cl = 0;
     wchar_t cl_buf[64]{};
     DWORD cl_sz = sizeof(cl_buf);
     if (WinHttpQueryHeaders(hRequest.get(), WINHTTP_QUERY_CONTENT_LENGTH,
                             WINHTTP_HEADER_NAME_BY_INDEX, cl_buf, &cl_sz, WINHTTP_NO_HEADER_INDEX)) {
         try {
             const long long cl = std::stoll(cl_buf);
-            if (cl > 0 && static_cast<size_t>(cl) <= kMaxDownloadBytes) {
+            if (cl > 0) {
+                if (static_cast<size_t>(cl) > kMaxDownloadBytes) {
+                    win_err = ERROR_FILE_TOO_LARGE;
+                    return false;
+                }
+                expected_cl = cl;
                 out_bytes.reserve(static_cast<size_t>(cl));
             }
         } catch (...) {}
     }
 
-    DWORD avail = 0;
-    while (WinHttpQueryDataAvailable(hRequest.get(), &avail) && avail > 0) {
+    bool read_ok = true;
+    for (;;) {
+        DWORD avail = 0;
+        if (!WinHttpQueryDataAvailable(hRequest.get(), &avail)) {
+            win_err = GetLastError();
+            read_ok = false;
+            break;
+        }
+        if (avail == 0) break;
         if (out_bytes.size() + avail > kMaxDownloadBytes) {
-            out_bytes.clear();
-            return false;
+            win_err = ERROR_FILE_TOO_LARGE;
+            read_ok = false;
+            break;
         }
         const size_t prev = out_bytes.size();
         out_bytes.resize(prev + avail);
@@ -147,11 +161,18 @@ bool DownloadBinaryHttps(const std::wstring& full_url, std::vector<uint8_t>& out
         if (!WinHttpReadData(hRequest.get(), out_bytes.data() + prev, avail, &read)) {
             win_err = GetLastError();
             out_bytes.resize(prev);
+            read_ok = false;
             break;
         }
         out_bytes.resize(prev + read);
+        if (read == 0) break;
     }
-    return !out_bytes.empty();
+    if (!read_ok || !IsDownloadedBodyComplete(out_bytes.size(), expected_cl)) {
+        out_bytes.clear();
+        if (win_err == 0) win_err = ERROR_WINHTTP_CONNECTION_ERROR;
+        return false;
+    }
+    return true;
 }
 
 bool ExtractZipArchive(const std::filesystem::path& zip_path, const std::filesystem::path& dest_dir) {
@@ -277,24 +298,28 @@ std::filesystem::path FindManifestFolder(const std::filesystem::path& root) {
 
 std::filesystem::path PrepareCleanExtensionFolder(const std::filesystem::path& source_manifest_dir) {
     std::error_code ec;
+    if (source_manifest_dir.empty() || !std::filesystem::exists(source_manifest_dir / L"manifest.json", ec)) {
+        return {};
+    }
     const auto bb_ext_root = GetAppDataDir() / L"Extensions";
     std::filesystem::create_directories(bb_ext_root, ec);
 
-    // If already inside BrowseBai\Extensions, just remove _metadata in place
+    // If already inside BrowseBai\Extensions, strip reserved folders in place (strict path boundary check)
     const std::string src_lower = ToLowerAscii(WideToUtf8(source_manifest_dir.wstring()));
     const std::string root_lower = ToLowerAscii(WideToUtf8(bb_ext_root.wstring()));
-    if (src_lower.starts_with(root_lower)) {
+    if (IsPathUnderDirectory(src_lower, root_lower)) {
         std::filesystem::remove_all(source_manifest_dir / L"_metadata", ec);
+        std::filesystem::remove_all(source_manifest_dir / L"_platform_specific", ec);
         return source_manifest_dir;
     }
 
-    // Otherwise copy cleanly into BrowseBai\Extensions\ext_<hash> without _metadata
+    // Otherwise copy cleanly into BrowseBai\Extensions\ext_<hash> without reserved folders
     const size_t h = std::hash<std::string>{}(src_lower);
     std::wstring folder_name = L"ext_" + std::to_wstring(h);
     const auto staged = bb_ext_root / folder_name;
     std::filesystem::remove_all(staged, ec);
     CopyExtensionCleanRecursive(source_manifest_dir, staged, true);
-    return staged;
+    return std::filesystem::exists(staged / L"manifest.json", ec) ? staged : std::filesystem::path{};
 }
 
 
@@ -303,12 +328,24 @@ StoreDownloadResult UnpackExtensionZipFile(const std::filesystem::path& zip_path
     std::error_code ec;
     const auto ext_root = GetAppDataDir() / L"Extensions" / zip_path.stem();
     if (!ExtractZipArchive(zip_path, ext_root)) {
+        std::filesystem::remove_all(ext_root, ec);
         res.message = L"Failed to extract extension ZIP file.";
         return res;
     }
+    const auto mf_dir = FindManifestFolder(ext_root);
+    if (mf_dir.empty()) {
+        std::filesystem::remove_all(ext_root, ec);
+        res.message = L"Extension ZIP is missing manifest.json.";
+        return res;
+    }
     std::filesystem::remove_all(ext_root / L"_metadata", ec);
+    std::filesystem::remove_all(ext_root / L"_platform_specific", ec);
+    if (mf_dir != ext_root) {
+        std::filesystem::remove_all(mf_dir / L"_metadata", ec);
+        std::filesystem::remove_all(mf_dir / L"_platform_specific", ec);
+    }
     res.ok = true;
-    res.unpacked_dir = ext_root;
+    res.unpacked_dir = mf_dir;
     res.message = L"Extracted extension archive.";
     return res;
 }
@@ -376,6 +413,7 @@ StoreDownloadResult DownloadExtensionFromStore(const std::string& url_or_id,
     const bool extracted = ExtractZipArchive(tmp_zip, target_dir);
     std::filesystem::remove(tmp_zip, ec);
     std::filesystem::remove_all(target_dir / L"_metadata", ec);
+    std::filesystem::remove_all(target_dir / L"_platform_specific", ec);
 
     const auto manifest_file = target_dir / L"manifest.json";
     if (!extracted || !std::filesystem::exists(manifest_file, ec)) {
@@ -428,10 +466,14 @@ void SyncNativeMessagingHostsToEdge() {
                 HKEY src_sub = nullptr;
                 if (RegOpenKeyExW(src_root, sub_name, 0, KEY_READ, &src_sub) == ERROR_SUCCESS) {
                     wchar_t manifest_path[MAX_PATH * 2]{};
-                    DWORD cb = sizeof(manifest_path);
+                    DWORD cb = sizeof(manifest_path) - sizeof(wchar_t);
                     DWORD type = 0;
                     if (RegQueryValueExW(src_sub, nullptr, nullptr, &type, reinterpret_cast<BYTE*>(manifest_path), &cb) == ERROR_SUCCESS &&
-                        (type == REG_SZ || type == REG_EXPAND_SZ) && manifest_path[0] != L'\0') {
+                        (type == REG_SZ || type == REG_EXPAND_SZ) && cb >= sizeof(wchar_t)) {
+                        const size_t max_chars = (sizeof(manifest_path) / sizeof(wchar_t)) - 1;
+                        manifest_path[std::min<size_t>(cb / sizeof(wchar_t), max_chars)] = L'\0';
+                    }
+                    if ((type == REG_SZ || type == REG_EXPAND_SZ) && manifest_path[0] != L'\0') {
                         // Only mirror if Edge doesn't already have this native messaging host registered
                         HKEY existing = nullptr;
                         const bool already_in_hkcu = (RegOpenKeyExW(dst_root, sub_name, 0, KEY_READ, &existing) == ERROR_SUCCESS);
