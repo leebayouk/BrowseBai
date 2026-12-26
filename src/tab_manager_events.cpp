@@ -1310,8 +1310,15 @@ void TabManager::WireNavigationEvents(BrowserTab& tab, int tab_id) {
   }
   if (/(^|\.)(facebook\.com|fb\.com)$/.test(host) && !window.__bbFbStoryInstalled) {
     window.__bbFbStoryInstalled = true;
+    const storyById = new Map();
     const storyCache = [];
     const seenUrls = new Set();
+    const CONTAINER_KEYS = new Set([
+      'edges', 'nodes', 'buckets', 'all_buckets', 'unified_stories',
+      'unified_stories_with_notes', 'story_bucket_owner', 'stories',
+      'feed_units', 'comet_sections', 'return', '_owner', 'stateNode',
+      'child', 'sibling', 'alternate', '_debugOwner'
+    ]);
     const stripRange = (u) => {
       try {
         const p = new URL(u);
@@ -1351,17 +1358,39 @@ void TabManager::WireNavigationEvents(BrowserTab& tab, int tab_id) {
       }
       return bestV ? {kind: bestA ? 'dash' : 'video', primary: bestV, audio: bestA} : null;
     };
-    const recordMedia = (item) => {
+    const normId = (v) => {
+      if (v === null || v === undefined) return '';
+      const s = String(v).trim();
+      return (s.length >= 5 && s.length <= 128 && !/\s/.test(s)) ? s : '';
+    };
+    const recordMedia = (item, extraIds) => {
       if (!item || !item.primary || !isFbMedia(item.primary)) return;
+      const ids = [];
+      if (item.id) ids.push(item.id);
+      if (Array.isArray(extraIds)) {
+        for (const eid of extraIds) { const n = normId(eid); if (n) ids.push(n); }
+      }
+      for (const id of ids) {
+        const prev = storyById.get(id);
+        // Prefer HD video or muxed DASH over SD fallback for the same ID
+        if (!prev || (prev.kind !== 'dash' && item.kind === 'dash') || (prev.isSd && !item.isSd)) {
+          storyById.set(id, item);
+        }
+      }
+      if (storyById.size > 200) {
+        const firstKey = storyById.keys().next().value;
+        if (firstKey !== undefined) storyById.delete(firstKey);
+      }
       const key = item.kind + '|' + item.primary;
-      if (seenUrls.has(key)) return;
-      seenUrls.add(key);
-      storyCache.push(item);
-      if (storyCache.length > 60) storyCache.shift();
+      if (!seenUrls.has(key)) {
+        seenUrls.add(key);
+        storyCache.push(item);
+        if (storyCache.length > 60) storyCache.shift();
+      }
     };
     const extractFromVideoObj = (obj) => {
       if (!obj || typeof obj !== 'object') return null;
-      const id = String(obj.id || obj.video_id || obj.story_id || '');
+      const id = normId(obj.videoFBID || obj.video_id || obj.videoID || obj.id || obj.media_id || obj.story_id);
       const leg = obj.videoDeliveryLegacyFields || obj;
       const progHd = leg.browser_native_hd_url || obj.browser_native_hd_url || obj.playable_url_quality_hd || '';
       const progSd = leg.browser_native_sd_url || obj.browser_native_sd_url || obj.playable_url || '';
@@ -1382,40 +1411,70 @@ void TabManager::WireNavigationEvents(BrowserTab& tab, int tab_id) {
           }
         }
       } catch {}
+      // Also check React player implementations array ([{type:'dash'|'progressive', data:{...}}])
+      if (Array.isArray(obj.implementations)) {
+        for (const impl of obj.implementations) {
+          if (!impl || typeof impl !== 'object') continue;
+          const d = impl.data || impl;
+          if (d.hdSrc && isFbMedia(d.hdSrc) && !fragHd) fragHd = d.hdSrc;
+          if (d.sdSrc && isFbMedia(d.sdSrc) && !fragSd) fragSd = d.sdSrc;
+          if (d.dashManifest && !fragDash) fragDash = d.dashManifest;
+        }
+      }
       const hd = progHd || fragHd;
-      if (isFbMedia(hd)) return {id, kind: 'video', primary: stripRange(hd), audio: ''};
+      if (isFbMedia(hd)) return {id, kind: 'video', primary: stripRange(hd), audio: '', isSd: false};
       const dashXml = obj.dash_manifest || obj.dash_manifest_xml_string || leg.dash_manifest || fragDash || '';
       const dash = parseDashXml(dashXml);
-      if (dash) return {id, kind: dash.kind, primary: dash.primary, audio: dash.audio};
+      if (dash) return {id, kind: dash.kind, primary: dash.primary, audio: dash.audio, isSd: false};
       const sd = progSd || fragSd;
-      if (isFbMedia(sd)) return {id, kind: 'video', primary: stripRange(sd), audio: ''};
+      if (isFbMedia(sd)) return {id, kind: 'video', primary: stripRange(sd), audio: '', isSd: true};
       return null;
     };
-    const scanObjectTree = (root, maxSteps) => {
-      const stack = [root];
+    const scanObjectTree = (root, maxSteps, singleItemOnly, targetIds) => {
+      const stack = [{obj: root, ctxIds: []}];
       const visited = new WeakSet();
       let steps = 0;
       let found = null;
       while (stack.length && steps < maxSteps) {
-        const cur = stack.pop();
+        const frame = stack.pop();
+        const cur = frame.obj;
         if (!cur || typeof cur !== 'object') continue;
         if (visited.has(cur)) continue;
         visited.add(cur);
         ++steps;
+        let nextIds = frame.ctxIds;
+        if (!Array.isArray(cur)) {
+          const cid = normId(cur.story_id || cur.storyID || cur.videoFBID || cur.video_id || cur.videoID ||
+                             ((cur.__typename === 'Story' || cur.attachments || cur.story_card_info) ? cur.id : ''));
+          if (cid && !nextIds.includes(cid)) {
+            nextIds = nextIds.length < 4 ? nextIds.concat(cid) : nextIds.slice(1).concat(cid);
+          }
+        }
         const m = extractFromVideoObj(cur);
         if (m) {
-          recordMedia(m);
-          if (!found) found = m;
+          recordMedia(m, nextIds);
+          if (targetIds && targetIds.size > 0) {
+            if ((m.id && targetIds.has(m.id)) || nextIds.some(x => targetIds.has(x))) {
+              found = m;
+              if (singleItemOnly) return found;
+            }
+          } else if (!found) {
+            found = m;
+          }
         }
         if (Array.isArray(cur)) {
-          for (let i = 0; i < cur.length && i < 40; ++i) stack.push(cur[i]);
+          if (singleItemOnly && cur.length > 2) continue;
+          for (let i = cur.length - 1; i >= 0 && i >= cur.length - 40; --i) {
+            if (cur[i] && typeof cur[i] === 'object') stack.push({obj: cur[i], ctxIds: nextIds});
+          }
         } else {
           const keys = Object.keys(cur);
-          for (let i = 0; i < keys.length && i < 32; ++i) {
+          for (let i = 0; i < keys.length && i < 36; ++i) {
             const k = keys[i];
-            if (k === 'return' || k === '_owner' || k === 'stateNode') continue;
+            if (singleItemOnly && CONTAINER_KEYS.has(k)) continue;
+            if (k === 'return' || k === '_owner' || k === 'stateNode' || k === 'alternate') continue;
             const v = cur[k];
-            if (v && typeof v === 'object') stack.push(v);
+            if (v && typeof v === 'object') stack.push({obj: v, ctxIds: nextIds});
           }
         }
       }
@@ -1427,7 +1486,7 @@ void TabManager::WireNavigationEvents(BrowserTab& tab, int tab_id) {
       for (let i = 0; i < lines.length && i < 12; ++i) {
         const l = lines[i].trim();
         if (!l || l[0] !== '{') continue;
-        try { scanObjectTree(JSON.parse(l), 450); } catch {}
+        try { scanObjectTree(JSON.parse(l), 700, false, null); } catch {}
       }
     };
     const harvestDomScripts = () => {
@@ -1435,88 +1494,188 @@ void TabManager::WireNavigationEvents(BrowserTab& tab, int tab_id) {
       for (let i = 0; i < scripts.length; ++i) {
         const t = scripts[i].textContent;
         if (t && t.length < 3000000 && (t.includes('browser_native_') || t.includes('playable_url') || t.includes('dash_manifest') || t.includes('progressive_url'))) {
-          try { scanObjectTree(JSON.parse(t), 600); } catch {}
+          try { scanObjectTree(JSON.parse(t), 800, false, null); } catch {}
         }
       }
     };
-    const findVisibleStoryVideo = () => {
-      const vids = Array.from(document.querySelectorAll('video'));
-      let best = null, bestArea = 0;
+    const isVisibleEl = (el) => {
+      if (!el || !el.isConnected) return false;
+      try {
+        const st = getComputedStyle(el);
+        if (st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity || '1') < 0.15) return false;
+      } catch {}
+      return true;
+    };
+    const findCenterMedia = () => {
+      const cx = window.innerWidth * 0.5, cy = window.innerHeight * 0.5;
+      const stackAtCenter = (typeof document.elementsFromPoint === 'function') ? document.elementsFromPoint(cx, cy) : [];
+      const dialogRoot = stackAtCenter.find(el => el && el.getAttribute && (el.getAttribute('role') === 'dialog' || el.getAttribute('aria-modal') === 'true')) || null;
+      const scope = dialogRoot || document;
+
+      // 1. Check for a visible video right at the center of the story viewer
+      const vids = Array.from(scope.querySelectorAll('video')).filter(v => {
+        if (!isVisibleEl(v)) return false;
+        const r = v.getBoundingClientRect();
+        if (r.width < 120 || r.height < 120) return false;
+        if (r.right < 40 || r.left > window.innerWidth - 40 || r.bottom < 40 || r.top > window.innerHeight - 40) return false;
+        return true;
+      });
+      let bestVid = null, bestVidScore = -1;
       for (const v of vids) {
         const r = v.getBoundingClientRect();
-        if (r.width < 120 || r.height < 120) continue;
-        if (r.right < 0 || r.left > window.innerWidth || r.bottom < 0 || r.top > window.innerHeight) continue;
-        const area = r.width * r.height * (!v.paused ? 2 : 1);
-        if (area > bestArea) { bestArea = area; best = v; }
+        const vcx = r.left + r.width * 0.5, vcy = r.top + r.height * 0.5;
+        const containsCenter = (cx >= r.left && cx <= r.right && cy >= r.top && cy <= r.bottom);
+        const dist = Math.hypot(vcx - cx, vcy - cy);
+        const playingBonus = (!v.paused && v.readyState >= 2) ? 4.0 : (v.readyState >= 1 ? 1.5 : 0.6);
+        const centerBonus = containsCenter ? 5.0 : 1.0;
+        const score = ((r.width * r.height) * playingBonus * centerBonus) / (1 + dist * 0.04);
+        if (score > bestVidScore) { bestVidScore = score; bestVid = v; }
       }
-      return best;
+
+      // 2. Check for a visible photo story image right at viewport center
+      const imgs = Array.from(scope.querySelectorAll('img[src]')).filter(img => {
+        if (!isVisibleEl(img)) return false;
+        const src = img.currentSrc || img.src || '';
+        if (!isFbMedia(src)) return false;
+        if (img.naturalWidth < 240 || img.naturalHeight < 240) return false;
+        const r = img.getBoundingClientRect();
+        return r.width >= 180 && r.height >= 180 && r.right > 40 && r.left < window.innerWidth - 40;
+      });
+      let bestImg = null, bestImgScore = -1;
+      for (const img of imgs) {
+        const r = img.getBoundingClientRect();
+        const icx = r.left + r.width * 0.5, icy = r.top + r.height * 0.5;
+        const containsCenter = (cx >= r.left && cx <= r.right && cy >= r.top && cy <= r.bottom);
+        const dist = Math.hypot(icx - cx, icy - cy);
+        const score = ((r.width * r.height) * (containsCenter ? 5.0 : 1.0)) / (1 + dist * 0.04);
+        if (score > bestImgScore) { bestImgScore = score; bestImg = img; }
+      }
+
+      // If a video covers the viewport center, prefer video; if an img is at center and no video covers center, prefer photo
+      if (bestVid) {
+        const vr = bestVid.getBoundingClientRect();
+        const vidAtCenter = (cx >= vr.left && cx <= vr.right && cy >= vr.top && cy <= vr.bottom);
+        if (vidAtCenter || !bestImg) return {video: bestVid, photoUrl: bestImg ? (bestImg.currentSrc || bestImg.src) : ''};
+      }
+      if (bestImg) {
+        const ir = bestImg.getBoundingClientRect();
+        const imgAtCenter = (cx >= ir.left && cx <= ir.right && cy >= ir.top && cy <= ir.bottom);
+        if (imgAtCenter) return {video: null, photoUrl: bestImg.currentSrc || bestImg.src};
+      }
+      return {video: bestVid, photoUrl: bestImg ? (bestImg.currentSrc || bestImg.src) : ''};
     };
-    const extractFromReactFiber = (el) => {
+    const collectActiveVideoIds = (el) => {
+      const ids = new Set();
+      // 1. URL story token if present (/stories/<bucket>/<story_id>)
+      const mUrl = /\/stories\/[^/?#]+\/([^/?#]+)/i.exec(location.pathname || '');
+      if (mUrl && mUrl[1] && mUrl[1].length >= 5) ids.add(mUrl[1]);
+      // 2. DOM attributes on ancestors
+      let dom = el, dh = 0;
+      while (dom && dh < 14) {
+        if (dom.getAttribute) {
+          for (const attr of ['data-video-id', 'data-video-fbid', 'data-videoid', 'data-story-id']) {
+            const v = normId(dom.getAttribute(attr));
+            if (v) ids.add(v);
+          }
+        }
+        dom = dom.parentElement;
+        ++dh;
+      }
+      // 3. Shallow React Fiber props (strictly bound to this <video> player, never walking into bucket arrays!)
+      if (el) {
+        const fk = Object.keys(el).find(k => k.startsWith('__reactFiber$') || k.startsWith('__reactInternalInstance$'));
+        if (fk) {
+          let node = el[fk], hops = 0;
+          while (node && hops < 18) {
+            const p = node.memoizedProps;
+            if (p && typeof p === 'object') {
+              for (const k of ['videoFBID', 'videoID', 'videoId', 'video_id', 'mediaID', 'mediaId', 'storyID', 'storyId', 'story_id']) {
+                const v = normId(p[k]);
+                if (v) ids.add(v);
+              }
+              if (p.videoData && typeof p.videoData === 'object') {
+                const v = normId(p.videoData.videoFBID || p.videoData.videoID || p.videoData.id);
+                if (v) ids.add(v);
+              }
+              if (p.coreVideoPlayerMetaData && typeof p.coreVideoPlayerMetaData === 'object') {
+                const v = normId(p.coreVideoPlayerMetaData.videoFBID || p.coreVideoPlayerMetaData.videoId);
+                if (v) ids.add(v);
+              }
+            }
+            node = node.return;
+            ++hops;
+          }
+        }
+      }
+      return ids;
+    };
+    const extractFromActiveFiber = (el, targetIds) => {
       if (!el) return null;
       const fk = Object.keys(el).find(k => k.startsWith('__reactFiber$') || k.startsWith('__reactInternalInstance$'));
       if (!fk) return null;
       let node = el[fk], hops = 0;
-      while (node && hops < 45) {
+      let firstSingleHit = null;
+      while (node && hops < 18) {
         if (node.memoizedProps) {
-          const hit = scanObjectTree(node.memoizedProps, 220);
-          if (hit) return hit;
+          // singleItemOnly=true prevents scanning sibling story arrays (edges/buckets/unified_stories)
+          const hit = scanObjectTree(node.memoizedProps, 160, true, targetIds);
+          if (hit) {
+            if (targetIds.size > 0 && hit.id && targetIds.has(hit.id)) return hit;
+            if (!firstSingleHit && (!hit.id || targetIds.size === 0 || targetIds.has(hit.id))) {
+              firstSingleHit = hit;
+            }
+          }
         }
         node = node.return;
         ++hops;
       }
-      return null;
+      return firstSingleHit;
     };
-    const findVisibleStoryPhoto = () => {
-      const imgs = Array.from(document.querySelectorAll('img[src]'));
-      let best = null, bestScore = 0;
-      const cx = window.innerWidth * 0.5, cy = window.innerHeight * 0.5;
-      for (const img of imgs) {
-        const src = img.currentSrc || img.src || '';
-        if (!isFbMedia(src)) continue;
-        if (img.naturalWidth < 240 || img.naturalHeight < 240) continue;
-        const r = img.getBoundingClientRect();
-        if (r.width < 180 || r.height < 180) continue;
-        if (r.right < 0 || r.left > window.innerWidth || r.bottom < 0 || r.top > window.innerHeight) continue;
-        const dist = Math.hypot((r.left + r.width * 0.5) - cx, (r.top + r.height * 0.5) - cy);
-        const score = (r.width * r.height) / (1 + dist * 0.01);
-        if (score > bestScore) { bestScore = score; best = src; }
-      }
-      return best;
-    };
-    const makeStoryName = (isPhoto) => {
+    const makeStoryName = (isPhoto, idHint) => {
       const d = new Date();
       const pad = (n) => String(n).padStart(2, '0');
       const ts = d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '-' + pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds());
-      return 'FB-Story-' + ts + (isPhoto ? '.jpg' : '.mp4');
+      const suf = idHint ? ('-' + String(idHint).slice(-6)) : '';
+      return 'FB-Story-' + ts + suf + (isPhoto ? '.jpg' : '.mp4');
     };
     window.__bbSaveFbStory = () => {
       if (!(window.chrome && window.chrome.webview)) return;
-      const activeVid = findVisibleStoryVideo();
+      const cm = findCenterMedia();
+      const activeVid = cm.video;
       let pick = null;
       if (activeVid) {
-        pick = extractFromReactFiber(activeVid);
-        if (!pick && activeVid.currentSrc && isFbMedia(activeVid.currentSrc)) {
-          pick = {kind: 'video', primary: stripRange(activeVid.currentSrc), audio: ''};
+        const targetIds = collectActiveVideoIds(activeVid);
+        // 1. Exact ID lookup in already-harvested GraphQL/JSON storyById map
+        for (const id of targetIds) {
+          if (storyById.has(id)) { pick = storyById.get(id); break; }
         }
+        // 2. Shallow single-player React Fiber extraction (bound strictly to activeVid, skips bucket arrays)
+        if (!pick) {
+          pick = extractFromActiveFiber(activeVid, targetIds);
+        }
+        // 3. Harvest DOM <script type="application/json"> and retry exact ID lookup
         if (!pick) {
           harvestDomScripts();
-          if (storyCache.length) pick = storyCache[storyCache.length - 1];
+          for (const id of targetIds) {
+            if (storyById.has(id)) { pick = storyById.get(id); break; }
+          }
         }
-      }
-      if (!pick) {
-        const photoUrl = findVisibleStoryPhoto();
-        if (photoUrl) {
-          pick = {kind: 'photo', primary: photoUrl, audio: ''};
-        } else {
-          harvestDomScripts();
-          if (storyCache.length) pick = storyCache[storyCache.length - 1];
+        // 4. Direct non-blob video.currentSrc
+        if (!pick && activeVid.currentSrc && isFbMedia(activeVid.currentSrc)) {
+          pick = {id: '', kind: 'video', primary: stripRange(activeVid.currentSrc), audio: ''};
         }
+        // 5. Only if we have NO targetIds at all (never override a known ID with a different video!)
+        if (!pick && targetIds.size === 0 && storyCache.length === 1) {
+          pick = storyCache[0];
+        }
+      } else if (cm.photoUrl) {
+        pick = {id: '', kind: 'photo', primary: cm.photoUrl, audio: ''};
       }
       if (!pick || !pick.primary) {
         window.chrome.webview.postMessage('__bb_fbstory_none:' + NONCE);
         return;
       }
-      const fname = makeStoryName(pick.kind === 'photo');
+      const fname = makeStoryName(pick.kind === 'photo', pick.id || '');
       window.chrome.webview.postMessage('__bb_fbstory:' + NONCE + '|' + pick.kind + '|' + pick.primary + '|' + (pick.audio || '') + '|' + fname);
     };
     const syncFbStoryBtn = () => {
@@ -1528,7 +1687,7 @@ void TabManager::WireNavigationEvents(BrowserTab& tab, int tab_id) {
       btn.id = 'bb-fb-story-save-btn';
       btn.type = 'button';
       btn.textContent = 'Save Story';
-      btn.title = 'Download this Facebook Story with BrowseBai (bypasses blob/DASH limits)';
+      btn.title = 'Download this Facebook Story with BrowseBai (matches exact active story)';
       btn.style.cssText = 'position:fixed;bottom:22px;right:22px;z-index:2147483645;padding:9px 16px;border-radius:999px;border:1px solid #38bdf8;background:rgba(15,23,42,.92);color:#f8fafc;font:600 13px "Segoe UI",system-ui,sans-serif;cursor:pointer;box-shadow:0 10px 26px rgba(0,0,0,.55);backdrop-filter:blur(8px);';
       btn.onclick = () => {
         btn.textContent = 'Saving...';

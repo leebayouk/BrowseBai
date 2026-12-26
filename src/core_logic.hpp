@@ -387,6 +387,7 @@ struct FbStoryDownloadRequest {
     std::string filename;
 };
 FbStoryDownloadRequest ParseFbStoryDownloadMessage(std::string_view msg, std::string_view expected_nonce);
+std::string ExtractFacebookStoryIdFromUrl(std::string_view url);
 std::string FindInlineAutocompleteUrl(std::string_view typed,
                                       const std::vector<AutocompleteCandidate>& candidates);
 bool IsValidBackupFileContent(std::string_view content);

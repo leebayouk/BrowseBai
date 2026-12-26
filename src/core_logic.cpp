@@ -2185,4 +2185,24 @@ FbStoryDownloadRequest ParseFbStoryDownloadMessage(std::string_view msg, std::st
     return out;
 }
 
+std::string ExtractFacebookStoryIdFromUrl(std::string_view url) {
+    const std::string low = ToLowerAscii(url);
+    const size_t st = low.find("/stories/");
+    if (st == std::string::npos) return {};
+    size_t pos = st + 9;
+    size_t end = url.find_first_of("?#", pos);
+    std::string_view path = (end == std::string_view::npos) ? url.substr(pos) : url.substr(pos, end - pos);
+    while (!path.empty() && path.back() == '/') path.remove_suffix(1);
+    if (path.empty()) return {};
+    // /stories/<bucket_id>/<story_token> -> prefer second segment if present, else first
+    const size_t slash = path.find('/');
+    std::string_view seg = (slash != std::string_view::npos && slash + 1 < path.size())
+                               ? path.substr(slash + 1)
+                               : path;
+    const size_t next_slash = seg.find('/');
+    if (next_slash != std::string_view::npos) seg = seg.substr(0, next_slash);
+    if (seg.size() < 4 || seg.size() > 128) return {};
+    return std::string(seg);
+}
+
 } // namespace browsebai

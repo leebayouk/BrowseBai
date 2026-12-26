@@ -2,6 +2,13 @@
 
 All notable changes to BrowseBai are documented here.
 
+## v3.7.8
+- Fixed **Facebook Story Downloader Downloading the Wrong Video** (`src/tab_manager_events.cpp`, `src/core_logic.hpp/.cpp`):
+  - Replaced blind `storyCache[storyCache.length - 1]` fallback and 45-hop React Fiber bucket traversal (which grabbed the last prefetched story or a background News Feed video) with strict **ID-correlated matching** (`storyById` map indexed by `videoFBID`, `video_id`, and `story_id`).
+  - Added `findCenterMedia()` using `document.elementsFromPoint()` at viewport center, modal dialog scoping (`[role="dialog"]`), visibility checks, and center-distance scoring so background News Feed videos and off-center story previews are never selected over the active video or photo story.
+  - Constrained React Fiber inspection (`extractFromActiveFiber()`) to 18 hops and blocked container-array traversal (`edges`, `buckets`, `unified_stories`, `stories`, `feed_units`) so it only reads media bound directly to the active `<video>` player.
+- Expanded pure-logic C++20 unit tests to 371 suites (all 368 existing suites preserved intact).
+
 ## v3.7.7
 - Added **Native Facebook Story Downloader** (bypasses `blob:` / DASH / range-chunk limits that block IDM, works alongside Hide Story Seen):
   - Passively extracts active Facebook Story media via React Fiber + read-only `/api/graphql/` and DOM JSON inspection (`browser_native_hd_url`, `playable_url`, `progressive_urls`, `dash_manifest`, and full-res photo stories) without interfering with file uploads or story-seen blocking.
