@@ -482,6 +482,9 @@ bool IsPrintableStartSearchChar(uint32_t ch) noexcept;
 std::string NormalizeShellLaunchTarget(std::string_view raw_arg);
 bool IsBrowseBaiDefaultProgId(std::string_view prog_id) noexcept;
 std::string ExtractExePathFromShellCommand(std::string_view cmd);
+std::string SelectActiveUserChoiceProgId(std::string_view latest_prog_id, std::string_view legacy_prog_id);
+uint32_t ComputeJobPidListCapacity(uint32_t assigned_processes) noexcept;
+bool IsAllowedExtPopupNewWindowUrl(std::string_view url) noexcept;
 bool IsPreviewableLinkUrl(std::string_view url) noexcept;
 
 struct StoreInstallRequest {

@@ -2197,6 +2197,23 @@ std::string ExtractExePathFromShellCommand(std::string_view cmd) {
     return (sp == std::string::npos) ? s : s.substr(0, sp);
 }
 
+std::string SelectActiveUserChoiceProgId(std::string_view latest_prog_id, std::string_view legacy_prog_id) {
+    const std::string latest = Trim(latest_prog_id);
+    if (!latest.empty()) return latest;
+    return Trim(legacy_prog_id);
+}
+
+bool IsAllowedExtPopupNewWindowUrl(std::string_view url) noexcept {
+    if (IsPreviewableLinkUrl(url)) return true;
+    const std::string low = ToLowerAscii(Trim(url));
+    return low.starts_with("chrome-extension://") || low.starts_with("extension://") || IsInternalPageUrl(low);
+}
+
+uint32_t ComputeJobPidListCapacity(uint32_t assigned_processes) noexcept {
+    const uint32_t clamped = std::clamp<uint32_t>(assigned_processes, 64u, 512u);
+    return std::min<uint32_t>(512u, clamped + 16u);
+}
+
 std::string ExtractFacebookStoryIdFromUrl(std::string_view url) {
     const std::string low = ToLowerAscii(url);
     const size_t st = low.find("/stories/");

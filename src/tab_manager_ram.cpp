@@ -46,9 +46,15 @@ void TabManager::CheckIdleSuspension() {
             tab->last_visible = -1;
             tab->is_suspended = true;
             tab->is_discarded = true;
+            tab->is_loading = false;
+            tab->is_navigating = false;
+            tab->is_playing_audio = false;
+            tab->find_events_wired = false;
             tab->dark_css_injected = false;
             tab->copy_unlock_injected = false;
-            if (m_onTabClosed) m_onTabClosed(tab->id);
+            tab->helper_script_id.clear();
+            tab->media_speed = 1.0;
+            tab->media_boost_pct = 100;
             NotifyChanged(false);
             PushSnapshotToInternalTabs();
             continue;
@@ -160,9 +166,15 @@ size_t TabManager::DiscardAllBackgroundTabs() {
         tab->last_visible = -1;
         tab->is_suspended = true;
         tab->is_discarded = true;
+        tab->is_loading = false;
+        tab->is_navigating = false;
+        tab->is_playing_audio = false;
+        tab->find_events_wired = false;
         tab->dark_css_injected = false;
         tab->copy_unlock_injected = false;
-        if (m_onTabClosed) m_onTabClosed(tab->id);
+        tab->helper_script_id.clear();
+        tab->media_speed = 1.0;
+        tab->media_boost_pct = 100;
         ++count;
     }
     EvictStalePooledController(true);
@@ -310,8 +322,9 @@ void TabManager::ClearActiveSiteData(std::function<void(bool ok)> on_done) {
     }
     const int tid = tab->id;
     const std::wstring target_uri = tab->url;
-    auto finish_clear = [this, tid, on_done]() {
-        if (BrowserTab* t = FindTabById(tid); t && t->webview && !t->is_internal_page && !t->is_native_start) {
+    auto finish_clear = [this, tid, host, on_done]() {
+        if (BrowserTab* t = FindTabById(tid); t && t->webview && !t->is_internal_page && !t->is_native_start &&
+            TabHostUtf8(*t) == host) {
             static constexpr const wchar_t* kClearStorageJs =
                 L"(() => { try { localStorage.clear(); sessionStorage.clear(); if (window.caches) caches.keys().then(ks => ks.forEach(k => caches.delete(k))); } catch(e) {} })();";
             t->webview->ExecuteScript(kClearStorageJs, nullptr);
@@ -385,7 +398,7 @@ bool TabManager::HasSplitView() const {
 int TabManager::SplitTabIndex() const {
     if (m_splitTabId == -1 || m_activeIndex < 0) return -1;
     for (int i = 0; i < static_cast<int>(m_tabs.size()); ++i) {
-        if (m_tabs[i]->id == m_splitTabId && i != m_activeIndex) return i;
+        if (m_tabs[static_cast<size_t>(i)] && m_tabs[static_cast<size_t>(i)]->id == m_splitTabId && i != m_activeIndex) return i;
     }
     return -1;
 }
@@ -427,7 +440,9 @@ void TabManager::ToggleSplitViewWithTab(int index) {
         } else {
             const std::wstring split_url = Utf8ToWide(ResolveSplitPaneUrl(m_config.search_engine, m_config.custom_search_url));
             const int new_idx = CreateTab(split_url, false, false);
-            m_splitTabId = m_tabs[static_cast<size_t>(new_idx)]->id;
+            if (new_idx >= 0 && new_idx < static_cast<int>(m_tabs.size()) && m_tabs[static_cast<size_t>(new_idx)]) {
+                m_splitTabId = m_tabs[static_cast<size_t>(new_idx)]->id;
+            }
         }
     } else {
         m_splitTabId = target_id;
@@ -537,11 +552,31 @@ void TabManager::UngroupTabs(const std::wstring& group_name) {
 void TabManager::CloseTabGroup(const std::wstring& group_name) {
     if (group_name.empty()) return;
     m_collapsedGroups.erase(group_name);
+    const int active_id = ActiveTab() ? ActiveTab()->id : -1;
+    bool removed_any = false;
+    bool had_fs = false;
     for (int i = static_cast<int>(m_tabs.size()) - 1; i >= 0; --i) {
         if (m_tabs[static_cast<size_t>(i)] && m_tabs[static_cast<size_t>(i)]->group_name == group_name) {
-            CloseTab(i);
+            if (m_tabs[static_cast<size_t>(i)]->contains_fullscreen) had_fs = true;
+            CloseTabEntryUnnotified(i);
+            removed_any = true;
         }
     }
+    if (!removed_any) return;
+    if (had_fs && m_onFullscreenChanged) m_onFullscreenChanged(false);
+    if (m_tabs.empty()) {
+        m_activeIndex = -1;
+        CreateTab(m_config.home_url, true, false);
+        return;
+    }
+    int new_active = std::clamp(m_activeIndex, 0, static_cast<int>(m_tabs.size()) - 1);
+    for (int i = 0; i < static_cast<int>(m_tabs.size()); ++i) {
+        if (m_tabs[static_cast<size_t>(i)] && m_tabs[static_cast<size_t>(i)]->id == active_id) {
+            new_active = i;
+            break;
+        }
+    }
+    ActivateTab(new_active);
 }
 
 
@@ -590,7 +625,8 @@ bool TabManager::SleepTab(int index) {
     if (index < 0 || index >= static_cast<int>(m_tabs.size())) return false;
     if (index == m_activeIndex) return false;
     auto& tab = m_tabs[static_cast<size_t>(index)];
-    if (!tab || !tab->webview || tab->is_internal_page || tab->is_native_start || tab->is_suspended) return false;
+    if (!tab || !tab->webview || tab->is_internal_page || tab->is_native_start || tab->is_suspended || tab->is_discarded ||
+        (m_splitTabId != -1 && tab->id == m_splitTabId)) return false;
     ComPtr<ICoreWebView2_19> wv19;
     if (SUCCEEDED(tab->webview.As(&wv19)) && wv19) {
         wv19->put_MemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW);
@@ -631,7 +667,7 @@ void TabManager::SyncMetaSeenBlockerToTabs() {
         L",typing:" + std::wstring(m_config.seen_block_typing ? L"true" : L"false") +
         L"}; })();";
     for (auto& tab : m_tabs) {
-        if (!tab || !tab->webview || tab->is_internal_page || tab->is_native_start) continue;
+        if (!tab || !tab->webview || tab->is_internal_page || tab->is_native_start || tab->is_suspended || tab->is_discarded) continue;
         SyncAdShieldForTab(*tab);
         if (IsMetaSocialHost(TabHostUtf8(*tab))) {
             tab->webview->ExecuteScript(js.c_str(), nullptr);

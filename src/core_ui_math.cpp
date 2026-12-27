@@ -429,6 +429,21 @@ bool ShouldAutoHideDownloadFlyout(bool is_auto_peek, bool pointer_inside_popup) 
     return is_auto_peek && !pointer_inside_popup;
 }
 
+ModalRectPx ClampPopupRectToWorkArea(int desired_left, int desired_top, int width, int height,
+                                     int work_l, int work_t, int work_r, int work_b,
+                                     int margin) noexcept {
+    const int w = std::max(1, width);
+    const int h = std::max(1, height);
+    const int m = std::max(0, margin);
+    int left = desired_left;
+    int top = desired_top;
+    if (left + w > work_r - m) left = work_r - w - m;
+    if (left < work_l + m) left = work_l + m;
+    if (top + h > work_b - m) top = work_b - h - m;
+    if (top < work_t + m) top = work_t + m;
+    return {left, top, w, h};
+}
+
 float ComputeHoverCardStatusPillWidth(float card_w, float pad_x, float scale, size_t label_len, bool has_protected_badge) noexcept {
     const float s = std::clamp(scale, 1.0f, 3.0f);
     const float reserved_right = has_protected_badge ? (74.0f * s) : 0.0f;

@@ -2,6 +2,30 @@
 
 All notable changes to BrowseBai are documented here.
 
+## v3.7.12
+- Fixed **Tab RAM Manager Edge-Case Bugs** (`src/tab_manager_ram.cpp`):
+  - Stopped calling `m_onTabClosed(tab->id)` during Stage 2 hard discard and `DiscardAllBackgroundTabs()` so discarded tabs keep their cached favicons and tab-strip animation state.
+  - Reset `find_events_wired`, `is_loading`, `is_navigating`, `is_playing_audio`, `helper_script_id`, `media_speed`, and `media_boost_pct` on hard discard so woken tabs re-wire Find-in-Page events and show accurate state.
+  - Prevented `SleepTab()` from suspending a visible Split View pane or already-discarded tab, skipped suspended/discarded tabs in `SyncMetaSeenBlockerToTabs()`, and verified the active tab host still matches before `ClearActiveSiteData()` wipes storage and reloads.
+  - Added null and bounds checks in `SplitTabIndex()` and `ToggleSplitViewWithTab()`, and batched `CloseTabGroup()` via `CloseTabEntryUnnotified()` with a single final activation.
+- Fixed **Flyout, Extension Popup & Link Preview Edge-Case Bugs** (`src/core_ui_math.hpp/.cpp`, `src/core_logic.hpp/.cpp`, `src/tab_manager.hpp`, `src/tab_manager_flyouts.cpp`):
+  - Added `ClampPopupRectToWorkArea()` across all flyout and extension popup positioning sites to prevent right-edge monitor clipping.
+  - Guarded `ResizeExtPopupToContent()` callbacks against hidden pooled flyouts, stopped queuing cold-start `auto_peek` flyouts into `m_pendingExtPopup`, and destroyed empty popup/modal windows if WebView2 controller creation fails.
+  - Deferred extension popup `NewWindowRequested` tab creation via `PostMessageW(WM_APP + 78)` with `IsAllowedExtPopupNewWindowUrl()` validation to prevent re-entrant COM teardown, and removed the stale duplicate `flyout:` message branch from `OpenExtensionPopup()`.
+- Expanded pure-logic C++20 unit tests to 383 suites (all 380 existing suites preserved intact).
+
+## v3.7.11
+- Fixed **Startup, Job Object & Message Loop Bugs** (`src/main.cpp`, `src/core_logic.hpp/.cpp`):
+  - Removed premature `CloseHandle(hJob)` before `return code;` when assigned to a `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` job so BrowseBai no longer self-terminates before CRT `atexit` handlers and static destructors complete.
+  - Added a 1-second `FindWindowW` retry loop and `AllowSetForegroundWindow(existing_pid)` in single-instance handoff so rapid second-instance launches never collide with `ExclusiveUserDataFolderAccess` or fail to raise the existing window.
+  - Intercepted `WM_SYSKEYDOWN` alongside `WM_KEYDOWN` in `RunAppMessageLoop()` so `Alt+Left`, `Alt+Right`, `Alt+Home`, `Alt+M`, and `Alt+R` work reliably when chrome or the address bar has focus.
+  - Added `ERROR_MORE_DATA` dynamic buffer growth (`ComputeJobPidListCapacity()`) in `QueryCombinedJobRamBytes()` for sessions exceeding 64 processes, and guarded `OleUninitialize()` with the `OleInitialize()` return value.
+- Fixed **Shell, Save Dialog & Clipboard Bugs** (`src/window_dialogs.cpp`, `src/core_logic.hpp/.cpp`):
+  - Added `OpenClipboardWithRetry()` for both text and PNG screenshot clipboard copies and freed `HGLOBAL` if `SetClipboardData()` fails in `CopyTextToClipboard()`.
+  - Guarded `QueryDefaultBrowserStatus()` auto-repair with a once-per-process flag, added Windows 11 24H2+ `UserChoiceLatest\ProgId` detection (`SelectActiveUserChoiceProgId()`), and enabled `RRF_RT_REG_EXPAND_SZ` in `ReadHkcuRegString()`.
+  - Added `FOS_FORCEFILESYSTEM | FOS_OVERWRITEPROMPT | FOS_PATHMUSTEXIST` to `BrowseSaveHtml()` and `BrowseSaveFile()`.
+- Expanded pure-logic C++20 unit tests to 380 suites (all 377 existing suites preserved intact).
+
 ## v3.7.10
 - Fixed **BrowseBai missing from Windows 10 Default Apps -> Web browser** (`src/window_dialogs.cpp`, `src/core_logic.hpp/.cpp`):
   - Added the missing `Capabilities\Startmenu` (`StartMenuInternet = "BrowseBai"`) and `InstallInfo` keys under `HKCU\Software\Clients\StartMenuInternet\BrowseBai`.

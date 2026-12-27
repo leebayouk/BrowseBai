@@ -86,6 +86,9 @@ ModalRectPx ComputeFindBarRect(int owner_client_w, int top_chrome_h,
                                int owner_screen_x, int owner_screen_y,
                                int work_l, int work_t, int work_r, int work_b,
                                float scale);
+ModalRectPx ClampPopupRectToWorkArea(int desired_left, int desired_top, int width, int height,
+                                     int work_l, int work_t, int work_r, int work_b,
+                                     int margin = 8) noexcept;
 
 struct SnowParticle {
     float x = 0.0f;

@@ -66,6 +66,7 @@ void TabManager::DestroyPooledFlyout() {
     const bool had_popup = !m_extPopupId.empty();
     m_extPopupId.clear();
     m_extPopupRetryUrl.clear();
+    m_extPopupPendingOpenUrl.clear();
     m_extPopupIsFlyout = false;
     m_flyoutHidden = false;
     m_flyoutLoaded = false;
@@ -128,7 +129,8 @@ void TabManager::ResizeExtPopupToContent() {
         Callback<ICoreWebView2ExecuteScriptCompletedHandler>(
             [this, alive, target_hwnd, is_flyout](HRESULT err, LPCWSTR res_json) -> HRESULT {
                 if (!alive->load(std::memory_order_acquire) || FAILED(err) || !res_json ||
-                    !m_extPopupHwnd || m_extPopupHwnd != target_hwnd) return S_OK;
+                    !m_extPopupHwnd || m_extPopupHwnd != target_hwnd ||
+                    (is_flyout && m_flyoutHidden) || !IsWindowVisible(m_extPopupHwnd)) return S_OK;
                 std::wstring s(res_json);
                 if (s.size() >= 2 && s.front() == L'"' && s.back() == L'"') s = s.substr(1, s.size() - 2);
                 const size_t x = s.find(L'x');
@@ -147,10 +149,11 @@ void TabManager::ResizeExtPopupToContent() {
                     int left = m_extPopupAnchorX - pw;
                     int top = m_extPopupAnchorY;
                     if (GetMonitorInfoW(mon, &mi)) {
-                        if (left < mi.rcWork.left + 8) left = mi.rcWork.left + 8;
-                        if (top + ph > mi.rcWork.bottom - 8) {
-                            top = std::max<int>(mi.rcWork.top + 8, mi.rcWork.bottom - ph - 8);
-                        }
+                        const auto cl = ClampPopupRectToWorkArea(
+                            left, top, pw, ph,
+                            mi.rcWork.left, mi.rcWork.top, mi.rcWork.right, mi.rcWork.bottom, 8);
+                        left = cl.left;
+                        top = cl.top;
                     }
                     SetWindowPos(m_extPopupHwnd, HWND_TOPMOST, left, top, pw, ph, SWP_NOACTIVATE);
                     if (m_extPopupCtrl) {
@@ -248,10 +251,11 @@ void TabManager::OpenToolbarFlyout(HINSTANCE hInst, int anchor_right_x, int anch
         int left = anchor_right_x - init_w;
         int top = anchor_top_y;
         if (GetMonitorInfoW(mon, &mi)) {
-            if (left < mi.rcWork.left + 8) left = mi.rcWork.left + 8;
-            if (top + init_h > mi.rcWork.bottom - 8) {
-                top = std::max<int>(mi.rcWork.top + 8, mi.rcWork.bottom - init_h - 8);
-            }
+            const auto cl = ClampPopupRectToWorkArea(
+                left, top, init_w, init_h,
+                mi.rcWork.left, mi.rcWork.top, mi.rcWork.right, mi.rcWork.bottom, 8);
+            left = cl.left;
+            top = cl.top;
         }
         m_flyoutAutoPeek = auto_peek;
         m_flyoutAutoHideMs = auto_peek ? auto_hide_ms : 0;
@@ -284,7 +288,9 @@ void TabManager::OpenToolbarFlyout(HINSTANCE hInst, int anchor_right_x, int anch
     DestroyPooledFlyout();
 
     if (!m_env) {
-        m_pendingExtPopup = {true, hInst, anchor_right_x, anchor_top_y, fly_id, L"", true, L"", flyout_kind, dpi_scale};
+        if (!auto_peek) {
+            m_pendingExtPopup = {true, hInst, anchor_right_x, anchor_top_y, fly_id, L"", true, L"", flyout_kind, dpi_scale};
+        }
         EnsureEnvironmentInitialized();
         return;
     }
@@ -317,10 +323,11 @@ void TabManager::OpenToolbarFlyout(HINSTANCE hInst, int anchor_right_x, int anch
     int left = anchor_right_x - init_w;
     int top = anchor_top_y;
     if (GetMonitorInfoW(mon, &mi)) {
-        if (left < mi.rcWork.left + 8) left = mi.rcWork.left + 8;
-        if (top + init_h > mi.rcWork.bottom - 8) {
-            top = std::max<int>(mi.rcWork.top + 8, mi.rcWork.bottom - init_h - 8);
-        }
+        const auto cl = ClampPopupRectToWorkArea(
+            left, top, init_w, init_h,
+            mi.rcWork.left, mi.rcWork.top, mi.rcWork.right, mi.rcWork.bottom, 8);
+        left = cl.left;
+        top = cl.top;
     }
 
     m_extPopupHwnd = CreateWindowExW(
@@ -358,10 +365,16 @@ void TabManager::OpenToolbarFlyout(HINSTANCE hInst, int anchor_right_x, int anch
                     if (ctrl) ctrl->Close();
                     return S_OK;
                 }
-                if (FAILED(hr) || !ctrl) return hr;
+                if (FAILED(hr) || !ctrl) {
+                    DestroyPooledFlyout();
+                    return S_OK;
+                }
                 m_extPopupCtrl = ctrl;
                 ctrl->get_CoreWebView2(&m_extPopupWebView);
-                if (!m_extPopupWebView) return S_OK;
+                if (!m_extPopupWebView) {
+                    DestroyPooledFlyout();
+                    return S_OK;
+                }
 
                 ComPtr<ICoreWebView2Controller2> ctrl2;
                 if (SUCCEEDED(ctrl->QueryInterface(IID_PPV_ARGS(&ctrl2))) && ctrl2) {
@@ -503,10 +516,11 @@ void TabManager::OpenExtensionPopup(HINSTANCE hInst, int anchor_right_x, int anc
     int left = anchor_right_x - init_w;
     int top = anchor_top_y;
     if (GetMonitorInfoW(mon, &mi)) {
-        if (left < mi.rcWork.left + 8) left = mi.rcWork.left + 8;
-        if (top + init_h > mi.rcWork.bottom - 8) {
-            top = std::max<int>(mi.rcWork.top + 8, mi.rcWork.bottom - init_h - 8);
-        }
+        const auto cl = ClampPopupRectToWorkArea(
+            left, top, init_w, init_h,
+            mi.rcWork.left, mi.rcWork.top, mi.rcWork.right, mi.rcWork.bottom, 8);
+        left = cl.left;
+        top = cl.top;
     }
 
     m_extPopupHwnd = CreateWindowExW(
@@ -539,10 +553,16 @@ void TabManager::OpenExtensionPopup(HINSTANCE hInst, int anchor_right_x, int anc
                     if (ctrl) ctrl->Close();
                     return S_OK;
                 }
-                if (FAILED(hr) || !ctrl) return hr;
+                if (FAILED(hr) || !ctrl) {
+                    DestroyPooledFlyout();
+                    return S_OK;
+                }
                 m_extPopupCtrl = ctrl;
                 ctrl->get_CoreWebView2(&m_extPopupWebView);
-                if (!m_extPopupWebView) return S_OK;
+                if (!m_extPopupWebView) {
+                    DestroyPooledFlyout();
+                    return S_OK;
+                }
 
                 ComPtr<ICoreWebView2Controller2> ctrl2;
                 if (SUCCEEDED(ctrl->QueryInterface(IID_PPV_ARGS(&ctrl2))) && ctrl2) {
@@ -596,24 +616,6 @@ void TabManager::OpenExtensionPopup(HINSTANCE hInst, int anchor_right_x, int anc
                                 } else if (msg.starts_with("ext_popup_mgr:") && m_onInternalAction) {
                                     CloseExtensionPopup();
                                     m_onInternalAction("open_internal", std::string(kExtensionsUrl));
-                                } else if (msg.starts_with("flyout:") && m_onInternalAction) {
-                                    const std::string body = msg.substr(7);
-                                    const size_t sep = body.find("::");
-                                    const std::string act = (sep == std::string::npos) ? body : body.substr(0, sep);
-                                    const std::string val = (sep == std::string::npos) ? "" : body.substr(sep + 2);
-                                    const bool should_close =
-                                        (act == "nav" || act == "open_url" || act == "open_internal" ||
-                                         act == "open_ext_popup" || act == "import_bookmarks" ||
-                                         act == "jump_tab" || act == "reopen_tab" ||
-                                         act == "open_find_bar" || act == "toggle_split_view" ||
-                                         act == "trigger_pip" || act == "print_page" || act == "copy_clean_link" || act == "translate_active_tab" ||
-                                         act == "copy_screenshot" || act == "save_screenshot" || act == "save_pdf" ||
-                                         act == "toggle_reader_mode" || act == "open_read_later" || act == "switch_workspace" ||
-                                         act == "save_fb_story");
-                                    if (should_close) {
-                                        CloseExtensionPopup();
-                                    }
-                                    m_onInternalAction(act, val);
                                 }
                             }
                             return S_OK;
@@ -633,18 +635,20 @@ void TabManager::OpenExtensionPopup(HINSTANCE hInst, int anchor_right_x, int anc
                             return S_OK;
                         }).Get(), &m_popupAccelTok);
 
-                // Links opened from inside the extension popup open in a new BrowseBai tab
+                // Links opened from inside the extension popup open in a new BrowseBai tab (deferred out of COM dispatch)
                 m_extPopupWebView->add_NewWindowRequested(
                     Callback<ICoreWebView2NewWindowRequestedEventHandler>(
-                        [this, alive](ICoreWebView2*, ICoreWebView2NewWindowRequestedEventArgs* args) -> HRESULT {
-                            if (!alive->load(std::memory_order_acquire)) return S_OK;
+                        [this, alive, popup_hwnd](ICoreWebView2*, ICoreWebView2NewWindowRequestedEventArgs* args) -> HRESULT {
+                            if (!alive->load(std::memory_order_acquire) || m_extPopupHwnd != popup_hwnd || !args) return S_OK;
                             LPWSTR uri_raw = nullptr;
                             if (SUCCEEDED(args->get_Uri(&uri_raw)) && uri_raw) {
                                 std::wstring target(uri_raw);
                                 CoTaskMemFree(uri_raw);
-                                args->put_Handled(TRUE);
-                                CloseExtensionPopup();
-                                CreateTab(target, true, false);
+                                if (IsAllowedExtPopupNewWindowUrl(WideToUtf8(target))) {
+                                    args->put_Handled(TRUE);
+                                    m_extPopupPendingOpenUrl = std::move(target);
+                                    PostMessageW(popup_hwnd, WM_APP + 78, 0, 0);
+                                }
                             }
                             return S_OK;
                         }).Get(), &m_popupNewWinTok);
@@ -827,6 +831,15 @@ LRESULT CALLBACK TabManager::ExtPopupWndProc(HWND hwnd, UINT msg, WPARAM wp, LPA
                 PostMessageW(hwnd, WM_CLOSE, 0, 0);
             }
             return 0;
+        case WM_APP + 78: {
+            const std::wstring target = std::move(self->m_extPopupPendingOpenUrl);
+            self->m_extPopupPendingOpenUrl.clear();
+            self->CloseExtensionPopup();
+            if (!target.empty()) {
+                self->CreateTab(target, true, false);
+            }
+            return 0;
+        }
         case WM_CLOSE:
             self->CloseExtensionPopup();
             return 0;
@@ -981,12 +994,20 @@ void TabManager::OpenLinkPreviewModal(const std::wstring& url, bool is_private) 
     std::wstring nav_url = url;
     auto on_ctrl = Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
         [this, alive, target_hwnd, nav_url](HRESULT hr, ICoreWebView2Controller* ctrl) -> HRESULT {
-            if (!alive->load(std::memory_order_acquire) || m_previewHwnd != target_hwnd || FAILED(hr) || !ctrl) {
+            if (!alive->load(std::memory_order_acquire) || m_previewHwnd != target_hwnd) {
                 if (ctrl) ctrl->Close();
+                return S_OK;
+            }
+            if (FAILED(hr) || !ctrl) {
+                CloseLinkPreviewModal();
                 return S_OK;
             }
             m_previewCtrl = ctrl;
             ctrl->get_CoreWebView2(&m_previewWebView);
+            if (!m_previewWebView) {
+                CloseLinkPreviewModal();
+                return S_OK;
+            }
 
             RECT rc{};
             GetClientRect(target_hwnd, &rc);

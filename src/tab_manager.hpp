@@ -475,6 +475,7 @@ private:
     bool m_extensionsWaking = false;
     bool m_extensionsStartupReady = false;
     std::wstring m_extPopupRetryUrl;
+    std::wstring m_extPopupPendingOpenUrl;
     std::vector<std::function<void()>> m_onExtensionsReady;
     bool m_historyDirty = false;
     bool m_applyingZoom = false;

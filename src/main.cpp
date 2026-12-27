@@ -53,11 +53,22 @@ int64_t QueryCombinedJobRamBytes() {
         return read_proc_ws(GetCurrentProcess());
     }
 
-    std::vector<uint8_t> buf(sizeof(JOBOBJECT_BASIC_PROCESS_ID_LIST) + sizeof(ULONG_PTR) * 64);
+    uint32_t cap = 64u;
+    std::vector<uint8_t> buf(sizeof(JOBOBJECT_BASIC_PROCESS_ID_LIST) + sizeof(ULONG_PTR) * cap);
     DWORD ret_len = 0;
     if (!QueryInformationJobObject(g_appJob, JobObjectBasicProcessIdList, buf.data(),
                                    static_cast<DWORD>(buf.size()), &ret_len)) {
-        return read_proc_ws(GetCurrentProcess());
+        if (GetLastError() == ERROR_MORE_DATA) {
+            const auto* partial = reinterpret_cast<const JOBOBJECT_BASIC_PROCESS_ID_LIST*>(buf.data());
+            cap = ComputeJobPidListCapacity(partial->NumberOfAssignedProcesses);
+            buf.assign(sizeof(JOBOBJECT_BASIC_PROCESS_ID_LIST) + sizeof(ULONG_PTR) * cap, 0);
+            if (!QueryInformationJobObject(g_appJob, JobObjectBasicProcessIdList, buf.data(),
+                                           static_cast<DWORD>(buf.size()), &ret_len)) {
+                return read_proc_ws(GetCurrentProcess());
+            }
+        } else {
+            return read_proc_ws(GetCurrentProcess());
+        }
     }
     const auto* list = reinterpret_cast<const JOBOBJECT_BASIC_PROCESS_ID_LIST*>(buf.data());
     int64_t total = 0;
@@ -165,7 +176,7 @@ bool AllOtherWindowsClosed(const BrowserWindow* self) {
 int RunAppMessageLoop() {
     MSG msg{};
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
-        if (msg.message == WM_KEYDOWN) {
+        if (msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN) {
             const bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
             const bool shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
             if (BrowserWindow* target = FindBrowserWindowByHwnd(msg.hwnd)) {
@@ -231,7 +242,16 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmd_line, int) {
         HANDLE hMutex = CreateMutexW(nullptr, FALSE, L"Local\\BrowseBaiSingleInstanceMutex");
         if (hMutex && GetLastError() == ERROR_ALREADY_EXISTS) {
             HWND existing = FindWindowW(L"BrowseBaiMainWindow", nullptr);
+            for (int attempt = 0; !existing && attempt < 25; ++attempt) {
+                Sleep(40);
+                existing = FindWindowW(L"BrowseBaiMainWindow", nullptr);
+            }
             if (existing) {
+                DWORD existing_pid = 0;
+                GetWindowThreadProcessId(existing, &existing_pid);
+                if (existing_pid != 0) {
+                    AllowSetForegroundWindow(existing_pid);
+                }
                 if (force_new_window) {
                     COPYDATASTRUCT cds{};
                     cds.dwData = browsebai::kCopyDataNewWindowMagic;
@@ -259,17 +279,21 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmd_line, int) {
 
     // Bind BrowseBai and all child WebView2 processes to a Job Object (with breakaway for updater & Ctrl+N)
     HANDLE hJob = CreateJobObjectW(nullptr, nullptr);
+    bool assigned_to_job = false;
     if (hJob) {
         JOBOBJECT_EXTENDED_LIMIT_INFORMATION info{};
         info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_BREAKAWAY_OK;
-        if (SetInformationJobObject(hJob, JobObjectExtendedLimitInformation, &info, sizeof(info))) {
-            if (AssignProcessToJobObject(hJob, GetCurrentProcess())) {
-                browsebai::g_appJob = hJob;
-            }
+        if (SetInformationJobObject(hJob, JobObjectExtendedLimitInformation, &info, sizeof(info)) &&
+            AssignProcessToJobObject(hJob, GetCurrentProcess())) {
+            browsebai::g_appJob = hJob;
+            assigned_to_job = true;
+        } else {
+            CloseHandle(hJob);
+            hJob = nullptr;
         }
     }
 
-    OleInitialize(nullptr);
+    const bool ole_ok = SUCCEEDED(OleInitialize(nullptr));
     if (!browsebai::HasLocalWebView2LoaderDll()) {
         const auto startup_scan = browsebai::ScanPcRuntimeDependencies();
         if (startup_scan.missing_critical_count > 0) {
@@ -284,9 +308,11 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmd_line, int) {
     browsebai::ShutdownGlobalWorkers();
     browsebai::TabManager::ReleaseSharedEnvironment();
     browsebai::ReleaseSharedD2DFactories();
-    OleUninitialize();
+    if (ole_ok) OleUninitialize();
     browsebai::ReleaseSingleInstanceMutex();
     browsebai::g_appJob = nullptr;
-    if (hJob) CloseHandle(hJob);
+    // Keep assigned KILL_ON_JOB_CLOSE handle open so the kernel closes it after CRT teardown
+    // instead of self-terminating the host process before atexit/static destructors run.
+    if (hJob && !assigned_to_job) CloseHandle(hJob);
     return code;
 }

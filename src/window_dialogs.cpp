@@ -36,11 +36,19 @@ std::wstring ReadHkcuRegString(const wchar_t* subkey, const wchar_t* val_name) {
     wchar_t buf[1024]{};
     DWORD cb = sizeof(buf) - sizeof(wchar_t);
     DWORD type = 0;
-    if (RegGetValueW(HKEY_CURRENT_USER, subkey, val_name, RRF_RT_REG_SZ, &type, buf, &cb) == ERROR_SUCCESS) {
+    if (RegGetValueW(HKEY_CURRENT_USER, subkey, val_name, RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ, &type, buf, &cb) == ERROR_SUCCESS) {
         buf[(sizeof(buf) / sizeof(wchar_t)) - 1] = L'\0';
         return std::wstring(buf);
     }
     return {};
+}
+
+bool OpenClipboardWithRetry(HWND owner) {
+    for (int attempt = 0; attempt < 6; ++attempt) {
+        if (OpenClipboard(owner)) return true;
+        Sleep(15);
+    }
+    return false;
 }
 
 } // namespace
@@ -61,8 +69,10 @@ DefaultBrowserStatus QueryDefaultBrowserStatus() {
                            std::filesystem::exists(std::filesystem::path(Utf8ToWide(reg_exe_u8)), ec) && !ec;
     const bool exe_matches = cur_exe.empty() || (ToLowerAscii(reg_exe_u8) == ToLowerAscii(WideToUtf8(cur_exe)));
 
-    // Auto-repair stale path or missing Windows 10 Startmenu capability silently if already registered
-    if (!reg_app.empty() && (startmenu_val.empty() || !exe_valid || !exe_matches)) {
+    // Auto-repair stale path or missing Windows 10 Startmenu capability once per process if already registered
+    static bool s_autoRepairAttempted = false;
+    if (!s_autoRepairAttempted && !reg_app.empty() && (startmenu_val.empty() || !exe_valid || !exe_matches)) {
+        s_autoRepairAttempted = true;
         RegisterDefaultBrowserUser(false);
         const std::wstring repaired_sm = ReadHkcuRegString(
             L"Software\\Clients\\StartMenuInternet\\BrowseBai\\Capabilities\\Startmenu", L"StartMenuInternet");
@@ -75,12 +85,16 @@ DefaultBrowserStatus QueryDefaultBrowserStatus() {
         st.registered = !reg_app.empty() && !startmenu_val.empty() && exe_valid;
     }
 
-    const std::wstring https_prog = ReadHkcuRegString(
+    const std::wstring https_latest = ReadHkcuRegString(
+        L"Software\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\https\\UserChoiceLatest\\ProgId", L"ProgId");
+    const std::wstring https_legacy = ReadHkcuRegString(
         L"Software\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\https\\UserChoice", L"ProgId");
-    const std::wstring http_prog = ReadHkcuRegString(
+    const std::wstring http_latest = ReadHkcuRegString(
+        L"Software\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\http\\UserChoiceLatest\\ProgId", L"ProgId");
+    const std::wstring http_legacy = ReadHkcuRegString(
         L"Software\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\http\\UserChoice", L"ProgId");
-    st.is_default_https = IsBrowseBaiDefaultProgId(WideToUtf8(https_prog));
-    st.is_default_http = IsBrowseBaiDefaultProgId(WideToUtf8(http_prog));
+    st.is_default_https = IsBrowseBaiDefaultProgId(SelectActiveUserChoiceProgId(WideToUtf8(https_latest), WideToUtf8(https_legacy)));
+    st.is_default_http = IsBrowseBaiDefaultProgId(SelectActiveUserChoiceProgId(WideToUtf8(http_latest), WideToUtf8(http_legacy)));
     return st;
 }
 
@@ -240,6 +254,9 @@ std::filesystem::path BrowseSaveHtml(HWND owner, const wchar_t* title, const wch
     if (FAILED(CoCreateInstance(CLSID_FileSaveDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg))) || !dlg) {
         return {};
     }
+    DWORD opts = 0;
+    dlg->GetOptions(&opts);
+    dlg->SetOptions(opts | FOS_FORCEFILESYSTEM | FOS_OVERWRITEPROMPT | FOS_PATHMUSTEXIST);
     dlg->SetTitle(title);
     dlg->SetFileName(default_name);
     dlg->SetDefaultExtension(L"html");
@@ -394,7 +411,7 @@ void TrimHostWorkingSet() {
 }
 
 void CopyTextToClipboard(HWND owner, const std::wstring& text) {
-    if (text.empty() || !OpenClipboard(owner)) return;
+    if (text.empty() || !OpenClipboardWithRetry(owner)) return;
     EmptyClipboard();
     const size_t bytes = (text.size() + 1) * sizeof(wchar_t);
     HGLOBAL hMem = GlobalAlloc(GMEM_MOVEABLE, bytes);
@@ -403,7 +420,9 @@ void CopyTextToClipboard(HWND owner, const std::wstring& text) {
         if (ptr) {
             std::memcpy(ptr, text.c_str(), bytes);
             GlobalUnlock(hMem);
-            SetClipboardData(CF_UNICODETEXT, hMem);
+            if (!SetClipboardData(CF_UNICODETEXT, hMem)) {
+                GlobalFree(hMem);
+            }
         } else {
             GlobalFree(hMem);
         }
@@ -418,6 +437,9 @@ std::filesystem::path BrowseSaveFile(HWND owner, const wchar_t* title, const wch
     if (FAILED(CoCreateInstance(CLSID_FileSaveDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg))) || !dlg) {
         return {};
     }
+    DWORD opts = 0;
+    dlg->GetOptions(&opts);
+    dlg->SetOptions(opts | FOS_FORCEFILESYSTEM | FOS_OVERWRITEPROMPT | FOS_PATHMUSTEXIST);
     dlg->SetTitle(title);
     dlg->SetFileName(default_name);
     dlg->SetDefaultExtension(def_ext);
@@ -488,7 +510,7 @@ bool CopyPngBytesToClipboard(HWND owner, const std::vector<uint8_t>& png_bytes) 
                     top_down.data() + static_cast<size_t>(row) * stride, stride);
     }
     GlobalUnlock(hMem);
-    if (!OpenClipboard(owner)) {
+    if (!OpenClipboardWithRetry(owner)) {
         GlobalFree(hMem);
         return false;
     }
