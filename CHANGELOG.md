@@ -2,6 +2,13 @@
 
 All notable changes to BrowseBai are documented here.
 
+## v3.7.10
+- Fixed **BrowseBai missing from Windows 10 Default Apps -> Web browser** (`src/window_dialogs.cpp`, `src/core_logic.hpp/.cpp`):
+  - Added the missing `Capabilities\Startmenu` (`StartMenuInternet = "BrowseBai"`) and `InstallInfo` keys under `HKCU\Software\Clients\StartMenuInternet\BrowseBai`.
+  - Added `Application` metadata subkeys (`ApplicationName`, `ApplicationDescription`, `ApplicationIcon`, `AppUserModelId`) to `BrowseBaiURL`, `BrowseBaiHTML`, and `BrowseBaiPDF`, plus `HKCU\Software\Classes\Applications\BrowseBai.exe` registration (cleaned up in `UnregisterDefaultBrowserUser()`).
+  - Updated `QueryDefaultBrowserStatus()` to verify `Capabilities\Startmenu` and the registered `.exe` path via `ExtractExePathFromShellCommand()`, automatically refreshing stale or incomplete registrations silently when BrowseBai moves folders or upgrades.
+- Expanded pure-logic C++20 unit tests to 377 suites (all 374 existing suites preserved intact).
+
 ## v3.7.9
 - Bug Fixes:
   - Fixed **Tools / Bookmarks / Shortcuts Flyout clipping at 386px** (`src/internal_pages.cpp`): raised `.wrap` `max-height` from `386px` to `584px` to match the `596dp` flyout window cap so controls are no longer squashed.

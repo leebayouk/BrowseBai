@@ -481,6 +481,7 @@ bool IsInternalPageUrlWide(std::wstring_view url) noexcept;
 bool IsPrintableStartSearchChar(uint32_t ch) noexcept;
 std::string NormalizeShellLaunchTarget(std::string_view raw_arg);
 bool IsBrowseBaiDefaultProgId(std::string_view prog_id) noexcept;
+std::string ExtractExePathFromShellCommand(std::string_view cmd);
 bool IsPreviewableLinkUrl(std::string_view url) noexcept;
 
 struct StoreInstallRequest {

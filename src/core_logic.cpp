@@ -2185,6 +2185,18 @@ FbStoryDownloadRequest ParseFbStoryDownloadMessage(std::string_view msg, std::st
     return out;
 }
 
+std::string ExtractExePathFromShellCommand(std::string_view cmd) {
+    std::string s = Trim(cmd);
+    if (s.empty()) return {};
+    if (s.front() == '"') {
+        const size_t close = s.find('"', 1);
+        if (close == std::string::npos || close <= 1) return {};
+        return Trim(s.substr(1, close - 1));
+    }
+    const size_t sp = s.find_first_of(" \t");
+    return (sp == std::string::npos) ? s : s.substr(0, sp);
+}
+
 std::string ExtractFacebookStoryIdFromUrl(std::string_view url) {
     const std::string low = ToLowerAscii(url);
     const size_t st = low.find("/stories/");
