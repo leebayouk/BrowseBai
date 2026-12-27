@@ -309,7 +309,7 @@ public:
     void ToggleActiveTabReaderMode();
     void SetActiveTabMediaSpeed(double speed);
     void SetActiveTabVolumeBoost(int pct);
-    void TriggerActiveFbStoryDownload();
+    bool TriggerActiveFbStoryDownload();
     void RecordCompletedNativeDownload(const std::wstring& filename, const std::wstring& url,
                                        const std::wstring& save_path, int64_t total_bytes);
     void SetFbStoryResultHandler(std::function<void(bool, std::wstring&&, std::wstring&&, std::wstring&&, int64_t, std::wstring&&)> cb) { m_onFbStoryResult = std::move(cb); }

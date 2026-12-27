@@ -1987,6 +1987,8 @@ void TabManager::WireNavigationEvents(BrowserTab& tab, int tab_id) {
                             if (!(is_synthetic && t->is_internal_page)) {
                                 t->url = u;
                                 t->is_internal_page = false;
+                                t->media_speed = 1.0;
+                                t->media_boost_pct = 100;
                                 t->cached_page_host = ExtractHost(u8);
                                 SyncAdShieldForTab(*t);
                             }

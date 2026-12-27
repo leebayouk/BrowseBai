@@ -89,6 +89,8 @@ void ChromeRenderer::RecreateTextFormats() {
     m_subFormat.Reset();
     m_cachedBrandTextW = 0.0f;
     m_cachedStartDateWidth = 0.0f;
+    m_cachedGreetHour = -1;
+    m_cachedGreetWidth = 0.0f;
     m_cachedRecentLblW = 0.0f;
     m_pillTextFormat.Reset();
     if (!m_dwrite) return;

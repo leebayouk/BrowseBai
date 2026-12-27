@@ -1056,7 +1056,7 @@ std::string BuildToolbarFlyoutHtml(std::string_view kind, const UiPageSnapshot& 
       << ":root{--bg:#131b29;--card:#161f2e;--card2:#1e293b;--bd:#253247;--tx:#e2e8f0;--mu:#94a3b8;--ac:" << acc << ";--ok:#34d399;--dg:#f43f5e}"
       << R"CSS(*{box-sizing:border-box;margin:0;padding:0;font-family:'Segoe UI',system-ui,sans-serif}
 body{background:var(--bg);color:var(--tx);width:100%;overflow-x:hidden;user-select:none}
-.wrap{display:flex;flex-direction:column;max-height:386px}
+.wrap{display:flex;flex-direction:column;max-height:584px}
 .hd{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:8px 10px;border-bottom:1px solid var(--bd)}
 .hd-title{font-size:12.5px;font-weight:700;display:flex;align-items:center;gap:6px;letter-spacing:.1px}
 .hd-acts{display:flex;align-items:center;gap:4px}
@@ -1108,7 +1108,8 @@ body{background:var(--bg);color:var(--tx);width:100%;overflow-x:hidden;user-sele
 .sel{background:var(--card2);color:var(--tx);border:1px solid var(--bd);border-radius:6px;padding:2px 4px;font-size:10.5px;font-weight:600;outline:none;cursor:pointer}
 .pad-area{width:100%;height:190px;background:#0f1623;color:var(--tx);border:1px solid var(--bd);border-radius:7px;padding:8px;font:12px/1.45 'Segoe UI',system-ui,sans-serif;resize:none;outline:none}
 .pad-area:focus{border-color:var(--ac)}
-.kbd{background:#0f1623;border:1px solid var(--bd);border-radius:5px;padding:1px 6px;font:600 10.5px Consolas,monospace;color:var(--ac);white-space:nowrap})CSS"
+.kbd{background:#0f1623;border:1px solid var(--bd);border-radius:5px;padding:1px 6px;font:600 10.5px Consolas,monospace;color:var(--ac);white-space:nowrap}
+.sec{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.6px;color:var(--mu);padding:4px 2px 1px})CSS"
       << "</style></head><body><div class='wrap' id='app'></div><script>"
       << "let KIND='" << kind_s << "';"
       << "let STATE=" << snap_json << ";"
@@ -1243,7 +1244,7 @@ function render(){
       +`<button class='btn' title='Save page directly as PDF' onclick="send('save_pdf')">PDF</button>`
       +`<button class='btn' title='Print dialog (Ctrl+P)' onclick="send('print_page')">Print</button>`
       +`</div>`
-      +`<div class='hero'><div class='hero-info'><div class='hero-t'>${esc(host)}</div><div class='hero-u'>Clean link, Notes, or Workspaces</div></div><div class='row-acts'><button class='btn' onclick="send('copy_clean_link')">Clean</button><button class='btn' onclick="switchView('bookmarks','notes')">Notes</button></div></div>`
+      +`<div class='hero'><div class='hero-info'><div class='hero-t'>${esc(host)}</div><div class='hero-u'>Quick site &amp; workspace shortcuts</div></div><div class='row-acts'><button class='btn' onclick="send('copy_clean_link')">Clean</button><button class='btn' onclick="switchView('bookmarks','notes')">Notes</button><button class='btn' onclick="switchView('bookmarks','ws')">Spaces</button></div></div>`
       +`<div class='blk-card'><div class='blk-hd'><div class='row-t'>Social Tools &amp; Blocker (FB / IG)</div><div class='row-acts'><button class='btn pri' title='Download active Facebook Story (video/HD DASH/photo)' onclick="send('save_fb_story')">Save Story</button><button class='btn ${seenAll?'pri':''}' onclick="send('toggle_seen_all','${seenAll?'0':'1'}')">${seenAll?'All Off':'All On'}</button></div></div>`
       +`<div class='pill-row'>`
       +`<button class='btn ${sSt?'pri':''}' title='Hide Story Seen' onclick="send('toggle_seen_stories','${sSt?'0':'1'}')">Stories</button>`
@@ -1251,14 +1252,17 @@ function render(){
       +`<button class='btn ${sTy?'pri':''}' title='Hide Typing Indicator' onclick="send('toggle_seen_typing','${sTy?'0':'1'}')">Typing</button>`
       +`</div></div>`
       +`<div class='list'>`
+      +`<div class='sec'>Page &amp; Translation</div>`
       +`<div class='row'><div class='row-main'><div class='row-t'>Translate</div></div><div class='row-acts'><select class='sel' title='Target language' onchange="send('set_translate_lang',this.value)">${langOpts}</select><button class='btn' title='Translate or restore page (scroll-aware)' onclick="send('translate_active_tab')">Go</button><button class='btn ${STATE.auto_translate_english?'pri':''}' onclick="send('toggle_auto_translate','${STATE.auto_translate_english?'0':'1'}')">Auto</button></div></div>`
-      +`<div class='row'><div class='row-main'><div class='row-t'>Video Speed</div></div><div class='row-acts'>${spdBtns}</div></div>`
-      +`<div class='row'><div class='row-main'><div class='row-t'>Volume Boost</div></div><div class='row-acts'>${boostBtns}</div></div>`
       +`<div class='row'><div class='row-main'><div class='row-t'>Page Zoom</div></div><div class='row-acts'><button class='btn' onclick="send('zoom_out')">&minus;</button><button class='btn' onclick="send('zoom_reset')">${zPct}%</button><button class='btn' onclick="send('zoom_in')">+</button></div></div>`
       +`<div class='row'><div class='row-main'><div class='row-t'>Auto-Refresh</div></div><div class='row-acts'>${refBtns}</div></div>`
-      +`<div class='row'><div class='row-main'><div class='row-t'>YouTube Ad Guard</div></div><button class='btn ${STATE.youtube_ad_guard!==false?'pri':''}' onclick="send('toggle_yt_ad_guard','${STATE.youtube_ad_guard!==false?'0':'1'}')">${STATE.youtube_ad_guard!==false?'On':'Off'}</button></div>`
       +`<div class='row'><div class='row-main'><div class='row-t'>Native Dark Mode</div></div><button class='btn ${STATE.active_site_dark_mode?'pri':''}' onclick="send('toggle_site_dark')">${STATE.active_site_dark_mode?'On':'Off'}</button></div>`
       +`<div class='row'><div class='row-main'><div class='row-t'>Copy &amp; Paste Unlock</div></div><button class='btn ${STATE.active_site_copy_unlock?'pri':''}' onclick="send('toggle_site_copy_unlock')">${STATE.active_site_copy_unlock?'Unlocked':'Off'}</button></div>`
+      +`<div class='sec'>Media</div>`
+      +`<div class='row'><div class='row-main'><div class='row-t'>Video Speed</div></div><div class='row-acts'>${spdBtns}</div></div>`
+      +`<div class='row'><div class='row-main'><div class='row-t'>Volume Boost</div></div><div class='row-acts'>${boostBtns}</div></div>`
+      +`<div class='row'><div class='row-main'><div class='row-t'>YouTube Ad Guard</div></div><button class='btn ${STATE.youtube_ad_guard!==false?'pri':''}' onclick="send('toggle_yt_ad_guard','${STATE.youtube_ad_guard!==false?'0':'1'}')">${STATE.youtube_ad_guard!==false?'On':'Off'}</button></div>`
+      +`<div class='sec'>Performance</div>`
       +`<div class='row'><div class='row-main'><div class='row-t'>Boost Mode (HighQoS)</div></div><button class='btn ${STATE.boost_mode?'pri':''}' onclick="send('toggle_boost_mode','${STATE.boost_mode?'0':'1'}')">${STATE.boost_mode?'Boosted':'Off'}</button></div>`
       +`<div class='row'><div class='row-main'><div class='row-t'>Keep Awake (RAM Guard)</div></div><button class='btn ${STATE.active_site_protected?'pri':''}' onclick="send('toggle_site_never_sleep')">${STATE.active_site_protected?'Protected':'Auto'}</button></div>`
       +`</div><div class='ft'><button class='ft-link' onclick="send('clear_site_data')">Clear Site Data &amp; Reload</button>`

@@ -558,7 +558,9 @@ void BrowserWindow::HandleInternalUiAction(const std::string& action, const std:
     }
     if (action == "save_fb_story") {
         m_sounds.Play(UiSoundKind::Click);
-        m_tabs->TriggerActiveFbStoryDownload();
+        if (!m_tabs->TriggerActiveFbStoryDownload()) {
+            ShowToast(L"Open a Facebook Story first, then click Save Story.");
+        }
         return;
     }
     if (action == "mouse_gesture") {
@@ -1404,6 +1406,13 @@ void BrowserWindow::OpenQuickSwitcher() {
                 {L"Trim Background Tab RAM Now", 110},
                 {L"Open Task Manager (Shift+Esc)", 111},
                 {L"Close Duplicate Tabs", 112},
+                {L"Toggle Reader Mode (Alt+R)", 113},
+                {L"Copy Page Screenshot", 114},
+                {L"Save Page as PDF", 115},
+                {L"Open Scratchpad Notes (Ctrl+Shift+M)", 116},
+                {L"Keyboard Shortcuts (Ctrl+/)", 117},
+                {L"Save Active Facebook Story", 118},
+                {L"Toggle Boost Mode (HighQoS)", 119},
             };
             for (const auto& [lbl, cid] : kCmds) {
                 const int sc_v = ScoreQuickSwitcherMatch(q, WideToUtf8(lbl), "command action");
@@ -1429,7 +1438,7 @@ void BrowserWindow::OpenQuickSwitcher() {
                 m_tabs->CreateTab(m_config.bookmarks[static_cast<size_t>(row.payload_id)].url, true, false);
             } else if (row.kind == 3) {
                 if (row.payload_id == 101) ToggleVerticalTabs();
-                else if (row.payload_id == 102) HandleInternalUiAction("toggle_compact", m_config.compact_mode ? "0" : "1");
+                else if (row.payload_id == 102) HandleInternalUiAction("toggle_compact_mode", m_config.compact_mode ? "0" : "1");
                 else if (row.payload_id == 103) m_tabs->CreateTab(m_config.home_url, true, true);
                 else if (row.payload_id == 104) m_tabs->ReopenClosedTab();
                 else if (row.payload_id == 105 && m_tabs->ActiveTab()) {
@@ -1450,6 +1459,20 @@ void BrowserWindow::OpenQuickSwitcher() {
                 } else if (row.payload_id == 112) {
                     const size_t closed_dups = m_tabs->CloseDuplicateTabs();
                     ShowToast(closed_dups > 0 ? (L"Closed " + std::to_wstring(closed_dups) + L" duplicate tab(s).") : L"No duplicate tabs found.");
+                } else if (row.payload_id == 113) {
+                    HandleInternalUiAction("toggle_reader_mode", "");
+                } else if (row.payload_id == 114) {
+                    HandleInternalUiAction("copy_screenshot", "");
+                } else if (row.payload_id == 115) {
+                    HandleInternalUiAction("save_pdf", "");
+                } else if (row.payload_id == 116) {
+                    OpenAnchoredToolbarFlyout("notes");
+                } else if (row.payload_id == 117) {
+                    OpenAnchoredToolbarFlyout("shortcuts");
+                } else if (row.payload_id == 118) {
+                    HandleInternalUiAction("save_fb_story", "");
+                } else if (row.payload_id == 119) {
+                    HandleInternalUiAction("toggle_boost_mode", m_config.boost_mode ? "0" : "1");
                 }
             }
             SetFocus(m_hwnd);

@@ -458,12 +458,20 @@ void ChromeRenderer::DrawStartPage(const ChromeRenderState& state, int left_w, i
 
     // Brand Header Style: Logo (default), Greeting (time-of-day), or Hidden
     if (state.start_header_style == "greeting") {
-        const std::wstring greet = Utf8ToWide(std::string(GetTimeOfDayGreeting(st_now.wHour)));
+        const int cur_hr = static_cast<int>(st_now.wHour);
+        if (cur_hr != m_cachedGreetHour || m_cachedGreetW.empty()) {
+            m_cachedGreetHour = cur_hr;
+            m_cachedGreetW = Utf8ToWide(std::string(GetTimeOfDayGreeting(st_now.wHour)));
+            m_cachedGreetWidth = 0.0f;
+        }
         const float row_cy = base_y + 28.0f * s;
         if (m_brandFormat) {
-            const float gw = MeasureTextWidth(greet, m_brandFormat.Get(), std::max<float>(200.0f * s, swf - 40.0f * s), 60.0f * s);
+            if (m_cachedGreetWidth <= 0.0f) {
+                m_cachedGreetWidth = MeasureTextWidth(m_cachedGreetW, m_brandFormat.Get(), std::max<float>(200.0f * s, swf - 40.0f * s), 60.0f * s);
+            }
+            const float gw = m_cachedGreetWidth;
             const float gx = cx_mid - gw * 0.5f;
-            m_rt->DrawTextW(greet.c_str(), static_cast<UINT32>(greet.size()), m_brandFormat.Get(),
+            m_rt->DrawTextW(m_cachedGreetW.c_str(), static_cast<UINT32>(m_cachedGreetW.size()), m_brandFormat.Get(),
                             D2D1::RectF(gx, row_cy - 30.0f * s, gx + gw + 16.0f * s, row_cy + 28.0f * s),
                             m_brText.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
         }

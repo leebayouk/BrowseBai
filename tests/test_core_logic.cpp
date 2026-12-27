@@ -931,7 +931,7 @@ void RunCoreLogicSuites() {
         assert(dl_fly.find("pick_download_dir") != std::string::npos);
         assert(dl_fly.find("dl_retry") != std::string::npos);
         assert(dl_fly.find("dl_pause") != std::string::npos);
-        assert(dl_fly.find("max-height:386px") != std::string::npos);
+        assert(dl_fly.find("max-height:584px") != std::string::npos);
         const std::string ex_fly = BuildToolbarFlyoutHtml("extensions", sp);
         assert(ex_fly.find("scan_extensions") != std::string::npos);
         assert(ex_fly.find("open_ext_popup") != std::string::npos);

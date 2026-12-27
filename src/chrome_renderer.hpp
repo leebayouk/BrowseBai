@@ -357,6 +357,9 @@ private:
     int m_cachedStartDateKey = -1;
     std::wstring m_cachedStartDateW;
     float m_cachedStartDateWidth = 0.0f;
+    int m_cachedGreetHour = -1;
+    std::wstring m_cachedGreetW;
+    float m_cachedGreetWidth = 0.0f;
     float m_cachedBrandTextW = 0.0f;
     float m_cachedRecentLblW = 0.0f;
     std::string m_cachedExtBannerKey;

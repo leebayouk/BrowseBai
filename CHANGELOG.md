@@ -2,6 +2,19 @@
 
 All notable changes to BrowseBai are documented here.
 
+## v3.7.9
+- Bug Fixes:
+  - Fixed **Tools / Bookmarks / Shortcuts Flyout clipping at 386px** (`src/internal_pages.cpp`): raised `.wrap` `max-height` from `386px` to `584px` to match the `596dp` flyout window cap so controls are no longer squashed.
+  - Fixed **broken "Toggle Compact Mode" command in `Ctrl+K` Quick Switcher** (`src/window_actions.cpp`): corrected action name from `"toggle_compact"` to `"toggle_compact_mode"`.
+  - Fixed **cross-drive Facebook Story save failure** (`src/tab_manager_downloads.cpp`): added `MOVEFILE_COPY_ALLOWED` to `MoveFileExW` when moving temporary remuxed files into custom Downloads folders on another drive.
+  - Fixed **stale Video Speed & Volume Boost state after navigation** (`src/tab_manager_events.cpp`): reset `media_speed` and `media_boost_pct` on `NavigationStarting` so the Tools/Media flyout reflects the new page accurately.
+  - Fixed **silent no-op when clicking "Save Story" outside Facebook** (`src/tab_manager.hpp`, `src/tab_manager_downloads.cpp`, `src/window_actions.cpp`): now shows a clear toast prompt when triggered on a non-Facebook tab.
+- Optimizations & UI Arrangement:
+  - Enabled `MF_SINK_WRITER_DISABLE_THROTTLING` on Media Foundation's `IMFSinkWriter` (`src/tab_manager_downloads.cpp`) so HD Facebook Story DASH remuxing runs at full disk speed instead of real-time throttling.
+  - Eliminated per-frame Start Page greeting string allocations and text measurement at 60fps (`src/chrome_renderer.hpp/.cpp`, `src/chrome_renderer_start.cpp`) by caching `m_cachedGreetW` and `m_cachedGreetWidth` per hour/DPI.
+  - Arranged the **Tools** flyout into scannable **Page & Translation**, **Media**, and **Performance** groups, added a **Spaces** quick button in the host card, and exposed Reader Mode, Screenshot, Save PDF, Scratchpad, Shortcuts, Save FB Story, and Boost Mode inside `Ctrl+K` Quick Switcher.
+- Expanded pure-logic C++20 unit tests to 374 suites (all 371 existing suites preserved intact).
+
 ## v3.7.8
 - Fixed **Facebook Story Downloader Downloading the Wrong Video** (`src/tab_manager_events.cpp`, `src/core_logic.hpp/.cpp`):
   - Replaced blind `storyCache[storyCache.length - 1]` fallback and 45-hop React Fiber bucket traversal (which grabbed the last prefetched story or a background News Feed video) with strict **ID-correlated matching** (`storyById` map indexed by `videoFBID`, `video_id`, and `story_id`).

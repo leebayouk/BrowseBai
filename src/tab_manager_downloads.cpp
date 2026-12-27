@@ -1209,8 +1209,12 @@ bool RemuxMp4VideoAndAudioMF(const std::filesystem::path& video_in,
     if (FAILED(v_reader->SetCurrentMediaType(static_cast<DWORD>(MF_SOURCE_READER_FIRST_VIDEO_STREAM), nullptr, v_type.Get()))) return false;
     if (FAILED(a_reader->SetCurrentMediaType(static_cast<DWORD>(MF_SOURCE_READER_FIRST_AUDIO_STREAM), nullptr, a_type.Get()))) return false;
 
+    ComPtr<IMFAttributes> sink_attrs;
+    if (SUCCEEDED(MFCreateAttributes(sink_attrs.GetAddressOf(), 1)) && sink_attrs) {
+        sink_attrs->SetUINT32(MF_SINK_WRITER_DISABLE_THROTTLING, TRUE);
+    }
     ComPtr<IMFSinkWriter> writer;
-    if (FAILED(MFCreateSinkWriterFromURL(out_mp4.c_str(), nullptr, nullptr, writer.GetAddressOf())) || !writer) return false;
+    if (FAILED(MFCreateSinkWriterFromURL(out_mp4.c_str(), nullptr, sink_attrs.Get(), writer.GetAddressOf())) || !writer) return false;
 
     DWORD out_v = 0, out_a = 0;
     if (FAILED(writer->AddStream(v_type.Get(), &out_v))) return false;
@@ -1297,7 +1301,7 @@ void DownloadFacebookStoryToDisk(const FbStoryDownloadRequest& req,
                 msg_out = L"Saved HD Facebook Story (video + audio): " + filename_out;
             } else {
                 std::filesystem::remove(final_path, ec);
-                if (MoveFileExW(v_tmp.c_str(), final_path.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+                if (MoveFileExW(v_tmp.c_str(), final_path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED)) {
                     bytes_out = v_bytes;
                     ok_out = true;
                     msg_out = L"Saved Facebook Story (video track): " + filename_out;
@@ -1306,7 +1310,7 @@ void DownloadFacebookStoryToDisk(const FbStoryDownloadRequest& req,
                 }
             }
         } else if (v_ok) {
-            if (MoveFileExW(v_tmp.c_str(), final_path.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+            if (MoveFileExW(v_tmp.c_str(), final_path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED)) {
                 bytes_out = v_bytes;
                 ok_out = true;
                 msg_out = L"Saved Facebook Story: " + filename_out;
@@ -1329,10 +1333,13 @@ void DownloadFacebookStoryToDisk(const FbStoryDownloadRequest& req,
     }
 }
 
-void TabManager::TriggerActiveFbStoryDownload() {
+bool TabManager::TriggerActiveFbStoryDownload() {
     BrowserTab* tab = ActiveTab();
-    if (!tab || !tab->webview || tab->is_internal_page || tab->is_native_start) return;
+    if (!tab || !tab->webview || tab->is_internal_page || tab->is_native_start) return false;
+    const std::string host = TabHostUtf8(*tab);
+    if (!IsMetaSocialHost(host)) return false;
     tab->webview->ExecuteScript(L"if (window.__bbSaveFbStory) window.__bbSaveFbStory();", nullptr);
+    return true;
 }
 
 void TabManager::RecordCompletedNativeDownload(const std::wstring& filename, const std::wstring& url,
