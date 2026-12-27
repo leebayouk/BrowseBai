@@ -701,10 +701,20 @@ void TabManager::ActivateTab(int index) {
                 FetchFaviconForTab(tab->id);
             }
             if (tab->webview) {
+                tab->low_mem_target = false;
                 ComPtr<ICoreWebView2_19> wv19;
                 if (SUCCEEDED(tab->webview.As(&wv19)) && wv19) {
                     wv19->put_MemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL);
                 }
+            }
+        } else if (tab->webview && !tab->low_mem_target &&
+                   ShouldApplyLowMemTargetToBgTab(false, tab->is_suspended, tab->is_discarded,
+                                                  tab->is_playing_audio, tab->is_pinned,
+                                                  IsTabProtectedFromSleep(tab.get()))) {
+            ComPtr<ICoreWebView2_19> wv19;
+            if (SUCCEEDED(tab->webview.As(&wv19)) && wv19 &&
+                SUCCEEDED(wv19->put_MemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW))) {
+                tab->low_mem_target = true;
             }
         }
     }
@@ -802,12 +812,15 @@ void TabManager::FetchFaviconForTab(int tab_id) {
 
 void TabManager::PushSnapshotToInternalTabs(bool force) {
     if (!m_snapshotProvider) return;
-    const bool flyout_live = (m_extPopupIsFlyout && !m_flyoutHidden && m_extPopupWebView != nullptr);
+    const bool host_minimized = (m_hwnd && IsIconic(m_hwnd));
+    const bool flyout_live = (!host_minimized && m_extPopupIsFlyout && !m_flyoutHidden &&
+                              m_extPopupHwnd && IsWindowVisible(m_extPopupHwnd) && m_extPopupWebView != nullptr);
     const int active_id = ActiveTab() ? ActiveTab()->id : -1;
     bool has_visible_target = flyout_live;
     for (auto& tab : m_tabs) {
         if (!tab || !tab->webview || !tab->is_internal_page) continue;
-        const bool is_visible = (tab->id == active_id) || (m_splitTabId != -1 && tab->id == m_splitTabId);
+        const bool is_visible = !host_minimized &&
+                                ((tab->id == active_id) || (m_splitTabId != -1 && tab->id == m_splitTabId));
         if (ShouldPushSnapshotToTab(true, is_visible)) {
             has_visible_target = true;
         } else {
@@ -976,6 +989,11 @@ void TabManager::PrewarmPooledController() {
     const bool is_ultralight = (NormalizeMemoryMode(m_config.memory_mode) == "ultralight");
     if (!ShouldPrewarmPooledController(m_envReady && m_env != nullptr, m_pooledCtrl != nullptr,
                                        is_ultralight, IsActiveTabNativeStart(), m_config.boost_mode)) {
+        return;
+    }
+    MEMORYSTATUSEX ms{};
+    ms.dwLength = sizeof(ms);
+    if (GlobalMemoryStatusEx(&ms) && ShouldEvictIdlePoolsUnderRamPressure(ms.dwMemoryLoad)) {
         return;
     }
     auto alive = m_alive;

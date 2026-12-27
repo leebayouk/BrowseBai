@@ -2209,6 +2209,51 @@ bool IsAllowedExtPopupNewWindowUrl(std::string_view url) noexcept {
     return low.starts_with("chrome-extension://") || low.starts_with("extension://") || IsInternalPageUrl(low);
 }
 
+uint64_t ComputeEffectiveSuspendThresholdMs(uint64_t base_suspend_ms, uint32_t mem_load_pct) noexcept {
+    if (base_suspend_ms == 0) return 0;
+    if (mem_load_pct >= 90u) return std::min<uint64_t>(base_suspend_ms, 60ULL * 1000ULL);
+    if (mem_load_pct >= 85u) return std::min<uint64_t>(base_suspend_ms, 180ULL * 1000ULL);
+    return base_suspend_ms;
+}
+
+bool ShouldEvictIdlePoolsUnderRamPressure(uint32_t mem_load_pct) noexcept {
+    return mem_load_pct >= 85u;
+}
+
+bool ShouldApplyLowMemTargetToBgTab(bool is_active_or_split, bool is_suspended, bool is_discarded,
+                                    bool is_audible, bool is_pinned, bool is_protected) noexcept {
+    if (is_active_or_split || is_suspended || is_discarded || is_audible) return false;
+    return is_pinned || is_protected;
+}
+
+bool IsExtensionStoreHost(std::string_view host) noexcept {
+    auto eq_ci = [](std::string_view a, std::string_view b) noexcept {
+        if (a.size() != b.size()) return false;
+        for (size_t i = 0; i < a.size(); ++i) {
+            const char ca = (a[i] >= 'A' && a[i] <= 'Z') ? static_cast<char>(a[i] + ('a' - 'A')) : a[i];
+            if (ca != b[i]) return false;
+        }
+        return true;
+    };
+    return eq_ci(host, "microsoftedge.microsoft.com") ||
+           eq_ci(host, "chromewebstore.google.com") ||
+           eq_ci(host, "chrome.google.com");
+}
+
+bool IsFacebookStoryHost(std::string_view host) noexcept {
+    auto ends_dom = [&](std::string_view dom) noexcept {
+        if (host.size() < dom.size()) return false;
+        const size_t off = host.size() - dom.size();
+        if (off > 0 && host[off - 1] != '.') return false;
+        for (size_t i = 0; i < dom.size(); ++i) {
+            const char c = (host[off + i] >= 'A' && host[off + i] <= 'Z') ? static_cast<char>(host[off + i] + ('a' - 'A')) : host[off + i];
+            if (c != dom[i]) return false;
+        }
+        return true;
+    };
+    return ends_dom("facebook.com") || ends_dom("fb.com");
+}
+
 uint32_t ComputeJobPidListCapacity(uint32_t assigned_processes) noexcept {
     const uint32_t clamped = std::clamp<uint32_t>(assigned_processes, 64u, 512u);
     return std::min<uint32_t>(512u, clamped + 16u);

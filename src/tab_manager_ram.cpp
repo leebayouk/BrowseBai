@@ -13,13 +13,19 @@ namespace browsebai {
 
 void TabManager::CheckIdleSuspension() {
     FlushDirtyConfig();
+    MEMORYSTATUSEX mem_st{};
+    mem_st.dwLength = sizeof(mem_st);
+    const uint32_t mem_load_pct = GlobalMemoryStatusEx(&mem_st) ? static_cast<uint32_t>(mem_st.dwMemoryLoad) : 0u;
+    const bool ram_pressure = ShouldEvictIdlePoolsUnderRamPressure(mem_load_pct);
     const bool is_ultralight = (NormalizeMemoryMode(m_config.memory_mode) == "ultralight");
-    EvictStalePooledController(is_ultralight);
+    EvictStalePooledController(is_ultralight || ram_pressure);
     const uint64_t now = GetTickCount64();
-    if (m_extPopupIsFlyout && m_flyoutHidden && ShouldEvictHiddenFlyout(now, m_flyoutHiddenAtMs, is_ultralight)) {
+    if (m_extPopupIsFlyout && m_flyoutHidden &&
+        (ram_pressure || ShouldEvictHiddenFlyout(now, m_flyoutHiddenAtMs, is_ultralight))) {
         DestroyPooledFlyout();
     }
-    const uint64_t suspend_ms = m_config.idle_suspend_minutes * 60ULL * 1000ULL;
+    const uint64_t base_suspend_ms = m_config.idle_suspend_minutes * 60ULL * 1000ULL;
+    const uint64_t suspend_ms = ComputeEffectiveSuspendThresholdMs(base_suspend_ms, mem_load_pct);
     const uint64_t discard_ms = m_config.hard_discard_minutes * 60ULL * 1000ULL;
     auto alive = m_alive;
 
@@ -29,7 +35,17 @@ void TabManager::CheckIdleSuspension() {
 
         TabSuspendState st{};
         st.is_active = (i == m_activeIndex) || (m_splitTabId != -1 && tab->id == m_splitTabId);
-        if (IsTabProtectedFromSleep(tab.get())) continue;
+        const bool is_prot = IsTabProtectedFromSleep(tab.get());
+        if (tab->webview && !tab->low_mem_target &&
+            ShouldApplyLowMemTargetToBgTab(st.is_active, tab->is_suspended, tab->is_discarded,
+                                           tab->is_playing_audio, tab->is_pinned, is_prot)) {
+            ComPtr<ICoreWebView2_19> wv19;
+            if (SUCCEEDED(tab->webview.As(&wv19)) && wv19 &&
+                SUCCEEDED(wv19->put_MemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW))) {
+                tab->low_mem_target = true;
+            }
+        }
+        if (is_prot) continue;
         st.is_pinned = tab->is_pinned;
         st.is_audible = tab->is_playing_audio;
         st.is_suspended = tab->is_suspended;
@@ -148,6 +164,11 @@ void TabManager::SetWindowMinimized(bool minimized) {
     if (m_splitTabId != -1) {
         apply_mem_level(FindTabById(m_splitTabId));
     }
+    if (!minimized) {
+        if (auto* act = ActiveTab(); act && act->is_internal_page && act->snapshot_dirty) {
+            PushSnapshotToInternalTabs(true);
+        }
+    }
 }
 
 size_t TabManager::DiscardAllBackgroundTabs() {
@@ -172,6 +193,7 @@ size_t TabManager::DiscardAllBackgroundTabs() {
         tab->find_events_wired = false;
         tab->dark_css_injected = false;
         tab->copy_unlock_injected = false;
+        tab->low_mem_target = false;
         tab->helper_script_id.clear();
         tab->media_speed = 1.0;
         tab->media_boost_pct = 100;

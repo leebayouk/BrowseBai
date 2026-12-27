@@ -1014,52 +1014,6 @@ void TabManager::WireNavigationEvents(BrowserTab& tab, int tab_id) {
                     L"    } catch {}"
                     L"  }, true);"
                     L"  const host = (location.hostname || '').toLowerCase();"
-                    L"  const isEdgeStore = host === 'microsoftedge.microsoft.com';"
-                    L"  const isChromeStore = host === 'chromewebstore.google.com' || host === 'chrome.google.com';"
-                    L"  if (isEdgeStore || isChromeStore) {"
-                    L"    let lastHref = '';"
-                    L"    const extractId = (p) => {"
-                    L"      const parts = String(p || '').split('/').filter(Boolean);"
-                    L"      for (let i = parts.length - 1; i >= 0; --i) {"
-                    L"        if (/^[a-p]{32}$/i.test(parts[i])) return parts[i].toLowerCase();"
-                    L"      }"
-                    L"      return '';"
-                    L"    };"
-                    L"    const syncBtn = () => {"
-                    L"      if (location.href === lastHref && document.getElementById('bb-store-install-btn')) return;"
-                    L"      lastHref = location.href;"
-                    L"      const p = (location.pathname || '').toLowerCase();"
-                    L"      const isDetail = isEdgeStore ? p.includes('/addons/detail/') : p.includes('/detail/');"
-                    L"      const extId = isDetail ? extractId(p) : '';"
-                    L"      let btn = document.getElementById('bb-store-install-btn');"
-                    L"      if (!extId) { if (btn) btn.remove(); return; }"
-                    L"      if (!document.body) return;"
-                    L"      if (!btn) {"
-                    L"        btn = document.createElement('button');"
-                    L"        btn.id = 'bb-store-install-btn';"
-                    L"        btn.type = 'button';"
-                    L"        btn.style.cssText = 'position:fixed;bottom:20px;right:20px;z-index:2147483647;display:inline-flex;align-items:center;gap:8px;padding:10px 18px;border-radius:999px;border:1px solid #38bdf8;background:#131b29;color:#f8fafc;font:600 13px Segoe UI,system-ui,sans-serif;cursor:pointer;box-shadow:0 10px 28px rgba(0,0,0,.55);transition:transform .12s,background .12s';"
-                    L"        btn.onmouseenter = () => { btn.style.background = '#1e293b'; btn.style.transform = 'translateY(-1px)'; };"
-                    L"        btn.onmouseleave = () => { btn.style.background = '#131b29'; btn.style.transform = 'none'; };"
-                    L"        btn.onclick = () => {"
-                    L"          const curId = btn.dataset.extId || '';"
-                    L"          if (!curId || !(window.chrome && window.chrome.webview)) return;"
-                    L"          btn.textContent = 'Installing to BrowseBai...';"
-                    L"          btn.style.borderColor = '#fbbf24'; btn.style.color = '#fde68a';"
-                    L"          window.chrome.webview.postMessage('__bb_store_install:' + NONCE + '|' + (isEdgeStore ? 'edge' : 'chrome') + '|' + curId);"
-                    L"        };"
-                    L"        document.body.appendChild(btn);"
-                    L"      }"
-                    L"      if (btn.dataset.extId !== extId) {"
-                    L"        btn.dataset.extId = extId;"
-                    L"        btn.textContent = '+ Add to BrowseBai';"
-                    L"        btn.style.borderColor = '#38bdf8'; btn.style.color = '#f8fafc';"
-                    L"      }"
-                    L"    };"
-                    L"    window.addEventListener('DOMContentLoaded', syncBtn, {once: true});"
-                    L"    window.addEventListener('popstate', syncBtn);"
-                    L"    setInterval(syncBtn, 700);"
-                    L"  }"
                     LR"JS(  if (/(^|\.)(instagram\.com|facebook\.com|messenger\.com|fb\.com)$/.test(host)) {
     window.__bbSeenCfg = window.__bbSeenCfg || {stories:)JS" + std::wstring(m_config.seen_block_stories ? L"true" : L"false") +
                     L",messages:" + std::wstring(m_config.seen_block_messages ? L"true" : L"false") +
@@ -1131,7 +1085,7 @@ void TabManager::WireNavigationEvents(BrowserTab& tab, int tab_id) {
         try {
           const u = typeof input === 'string' ? input : (input && input.url ? input.url : '');
           if (u && /\/api\/graphql/i.test(u) && !isUploadUrl(u) && /(^|\.)(facebook\.com|fb\.com)$/.test(host)) {
-            p.then(r => { if (r && r.ok && window.__bbHarvestFbText) r.clone().text().then(t => { if (t && t.length < 3000000) window.__bbHarvestFbText(t); }).catch(() => {}); }).catch(() => {});
+            p.then(r => { if (r && r.ok) r.clone().text().then(t => { if (!t || t.length >= 3000000) return; if (window.__bbHarvestFbText) window.__bbHarvestFbText(t); else if (t.includes('browser_native_') || t.includes('playable_url') || t.includes('dash_manifest') || t.includes('progressive_url')) { const q = window.__bbFbPendingTexts || (window.__bbFbPendingTexts = []); q.push(t); if (q.length > 10) q.shift(); } }).catch(() => {}); }).catch(() => {});
           }
         } catch {}
         return p;
@@ -1158,7 +1112,7 @@ void TabManager::WireNavigationEvents(BrowserTab& tab, int tab_id) {
       try {
         if (this.__bbUrl && /\/api\/graphql/i.test(String(this.__bbUrl)) && !isUploadUrl(this.__bbUrl) && /(^|\.)(facebook\.com|fb\.com)$/.test(host)) {
           this.addEventListener('load', function() {
-            try { if (this.responseType === '' || this.responseType === 'text') { const t = this.responseText; if (t && t.length < 3000000 && window.__bbHarvestFbText) window.__bbHarvestFbText(t); } } catch {}
+            try { if (this.responseType === '' || this.responseType === 'text') { const t = this.responseText; if (!t || t.length >= 3000000) return; if (window.__bbHarvestFbText) window.__bbHarvestFbText(t); else if (t.includes('browser_native_') || t.includes('playable_url') || t.includes('dash_manifest') || t.includes('progressive_url')) { const q = window.__bbFbPendingTexts || (window.__bbFbPendingTexts = []); q.push(t); if (q.length > 10) q.shift(); } } } catch {}
           }, {once: true});
         }
       } catch {}
@@ -1308,6 +1262,450 @@ void TabManager::WireNavigationEvents(BrowserTab& tab, int tab_id) {
     else { bindYt(); }
     window.addEventListener('yt-navigate-finish', () => { if (window.__bbYtAdGuard) { ensureYtStyle(); skipActiveAd(); } });
   }
+  window.__bbGesturesOn = )JS" + std::wstring(m_config.mouse_gestures ? L"true" : L"false") + LR"JS(;
+  if (!window.__bbGestInstalled) {
+    window.__bbGestInstalled = true;
+    let gDown = false, gSx = 0, gSy = 0, gDir = '', gSuppressCtx = false, gHud = null;
+    const LABELS = {left: '← Back', right: '→ Forward', down: '↓ Close Tab', up: '↑ Reopen Tab'};
+    const hideHud = () => { if (gHud) { gHud.remove(); gHud = null; } };
+    const showHud = (dir) => {
+      if (!dir) { hideHud(); return; }
+      if (!gHud) {
+        gHud = document.createElement('div');
+        gHud.style.cssText = 'position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);z-index:2147483647;padding:10px 18px;border-radius:999px;background:rgba(15,23,42,.92);color:#f8fafc;border:1px solid #38bdf8;font:600 14px "Segoe UI",system-ui,sans-serif;pointer-events:none;box-shadow:0 12px 28px rgba(0,0,0,.5);';
+        (document.body || document.documentElement).appendChild(gHud);
+      }
+      gHud.textContent = LABELS[dir] || '';
+    };
+    window.addEventListener('blur', () => { gDown = false; gDir = ''; hideHud(); });
+    window.addEventListener('mousedown', (e) => {
+      if (!window.__bbGesturesOn || e.button !== 2) return;
+      const tg = e.target;
+      if (tg && (tg.tagName === 'INPUT' || tg.tagName === 'TEXTAREA' || tg.isContentEditable)) return;
+      gDown = true; gSx = e.clientX; gSy = e.clientY; gDir = ''; gSuppressCtx = false;
+    }, true);
+    window.addEventListener('mousemove', (e) => {
+      if (!gDown) return;
+      if ((e.buttons & 2) === 0) { gDown = false; gDir = ''; hideHud(); return; }
+      const dx = e.clientX - gSx, dy = e.clientY - gSy;
+      const adx = Math.abs(dx), ady = Math.abs(dy);
+      let d = '';
+      if (adx >= 42 || ady >= 42) {
+        if (adx >= ady && adx * 2 >= ady * 3) d = dx < 0 ? 'left' : 'right';
+        else if (ady > adx && ady * 2 >= adx * 3) d = dy < 0 ? 'up' : 'down';
+      }
+      if (d !== gDir) { gDir = d; showHud(d); }
+    }, {passive: true, capture: true});
+    window.addEventListener('mouseup', (e) => {
+      if (!gDown || e.button !== 2) return;
+      gDown = false; hideHud();
+      if (gDir && window.chrome && window.chrome.webview) {
+        gSuppressCtx = true;
+        setTimeout(() => { gSuppressCtx = false; }, 350);
+        window.chrome.webview.postMessage('__bb_gesture:' + NONCE + '|' + gDir);
+      }
+      gDir = '';
+    }, true);
+    window.addEventListener('contextmenu', (e) => {
+      if (gSuppressCtx) { gSuppressCtx = false; e.preventDefault(); e.stopImmediatePropagation(); }
+    }, true);
+  }
+})();)JS";
+                tab.webview->AddScriptToExecuteOnDocumentCreated(
+                    helper_script.c_str(),
+                    Callback<ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler>(
+                        [this, alive, tab_id](HRESULT err, LPCWSTR script_id) -> HRESULT {
+                            if (!alive->load(std::memory_order_acquire) || FAILED(err) || !script_id) return S_OK;
+                            if (BrowserTab* t = FindTabById(tab_id)) {
+                                t->helper_script_id = script_id;
+                            }
+                            return S_OK;
+                        }).Get());
+            }
+
+            tab.webview->add_NavigationStarting(
+                Callback<ICoreWebView2NavigationStartingEventHandler>(
+                    [this, alive, tab_id](ICoreWebView2*, ICoreWebView2NavigationStartingEventArgs* args) -> HRESULT {
+                        if (!alive->load(std::memory_order_acquire)) return S_OK;
+                        BrowserTab* t = FindTabById(tab_id);
+                        if (!t) return S_OK;
+                        LPWSTR uri_raw = nullptr;
+                        if (SUCCEEDED(args->get_Uri(&uri_raw)) && uri_raw) {
+                            std::wstring u(uri_raw);
+                            CoTaskMemFree(uri_raw);
+                            const std::string u8 = WideToUtf8(u);
+                            const bool is_synthetic = (u == L"about:blank" || u.starts_with(L"data:"));
+                            if (IsInternalPageUrl(u8)) {
+                                args->put_Cancel(TRUE);
+                                t->url = u;
+                                t->cached_page_host.clear();
+                                SyncAdShieldForTab(*t);
+                                NavigateTabToCurrentUrl(t);
+                                NotifyChanged(true);
+                                return S_OK;
+                            }
+                            if (!(is_synthetic && t->is_internal_page)) {
+                                t->url = u;
+                                t->is_internal_page = false;
+                                t->media_speed = 1.0;
+                                t->media_boost_pct = 100;
+                                t->cached_page_host = ExtractHost(u8);
+                                SyncAdShieldForTab(*t);
+                            }
+                        }
+                        t->is_navigating = true;
+                        t->is_loading = true;
+                        NotifyChanged(true);
+                        return S_OK;
+                    }).Get(), &tab.tokens.nav_start);
+
+            tab.webview->add_NavigationCompleted(
+                Callback<ICoreWebView2NavigationCompletedEventHandler>(
+                    [this, alive, tab_id](ICoreWebView2* sender, ICoreWebView2NavigationCompletedEventArgs* args) -> HRESULT {
+                        if (!alive->load(std::memory_order_acquire)) return S_OK;
+                        BrowserTab* t = FindTabById(tab_id);
+                        if (!t) return S_OK;
+                        t->is_loading = false;
+
+                        if (args && !t->is_internal_page) {
+                            BOOL ok = TRUE;
+                            args->get_IsSuccess(&ok);
+                            if (!ok) {
+                                COREWEBVIEW2_WEB_ERROR_STATUS err_st{};
+                                args->get_WebErrorStatus(&err_st);
+                                int http_status = 0;
+                                ComPtr<ICoreWebView2NavigationCompletedEventArgs2> args2;
+                                if (SUCCEEDED(args->QueryInterface(IID_PPV_ARGS(&args2))) && args2) {
+                                    args2->get_HttpStatusCode(&http_status);
+                                }
+                                const bool skip_err =
+                                    err_st == COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED ||
+                                    err_st == COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_ABORTED ||
+                                    err_st == COREWEBVIEW2_WEB_ERROR_STATUS_VALID_AUTHENTICATION_CREDENTIALS_REQUIRED ||
+                                    err_st == COREWEBVIEW2_WEB_ERROR_STATUS_VALID_PROXY_AUTHENTICATION_REQUIRED;
+                                if (ShouldShowCustomErrorPage(http_status, skip_err)) {
+                                    const std::string failed_url = WideToUtf8(t->url);
+                                    if (failed_url.starts_with("http://") || failed_url.starts_with("https://")) {
+                                        t->is_internal_page = true;
+                                        sender->NavigateToString(
+                                            Utf8ToWide(BuildErrorPageHtml(failed_url, MapWebErrorStatus(err_st))).c_str());
+                                        NotifyChanged(true);
+                                        return S_OK;
+                                    }
+                                }
+                            }
+                        }
+
+                        BOOL back = FALSE, fwd = FALSE;
+                        sender->get_CanGoBack(&back);
+                        sender->get_CanGoForward(&fwd);
+                        t->can_go_back = (back == TRUE);
+                        t->can_go_forward = (fwd == TRUE);
+
+                        std::string page_utf8;
+                        LPWSTR uri_raw = nullptr;
+                        if (SUCCEEDED(sender->get_Source(&uri_raw)) && uri_raw) {
+                            std::wstring src(uri_raw);
+                            CoTaskMemFree(uri_raw);
+                            const bool is_synthetic = (src == L"about:blank" || src.starts_with(L"data:"));
+                            if (!(is_synthetic && t->is_internal_page)) {
+                                t->url = std::move(src);
+                                page_utf8 = WideToUtf8(t->url);
+                                t->is_internal_page = IsInternalPageUrl(page_utf8);
+                            }
+                        }
+                        if (page_utf8.empty() && !t->url.empty()) {
+                            page_utf8 = WideToUtf8(t->url);
+                        }
+
+                        if (!t->is_private && IsRestorableTabUrl(page_utf8)) {
+                            if (m_config.history.empty() || m_config.history.back().url != t->url) {
+                                m_config.history.push_back({t->title, t->url});
+                                if (ShouldTrimRuntimeHistory(m_config.history.size(), kMaxRuntimeHistoryItems)) {
+                                    const size_t excess = m_config.history.size() - kMaxRuntimeHistoryItems;
+                                    m_config.history.erase(m_config.history.begin(),
+                                                           m_config.history.begin() + static_cast<ptrdiff_t>(excess));
+                                }
+                                m_historyDirty = true;
+                            }
+                        }
+
+                        if (!t->is_internal_page && sender) {
+                            t->cached_page_host = ExtractHost(page_utf8);
+                        }
+                        if (!t->is_internal_page) {
+                            ApplySiteDarkMode(*t);
+                            ApplySiteCopyUnlock(*t);
+                            InjectHostSpecificScriptsOnTab(*t);
+                            if (m_config.auto_translate_english && t->webview) {
+                                EnsureTranslatorScriptOnTab(*t, true, false);
+                            }
+                            if (IsYouTubeHost(t->cached_page_host) && t->webview) {
+                                const std::wstring yt_sync = m_config.youtube_ad_guard
+                                    ? L"(() => { window.__bbYtAdGuard = true; if (window.__bbYtSync) window.__bbYtSync(); })();"
+                                    : L"(() => { if (window.__bbYtDisable) window.__bbYtDisable(); else { window.__bbYtAdGuard = false; const el = document.getElementById('bb-yt-ad-guard'); if (el) el.remove(); } })();";
+                                t->webview->ExecuteScript(yt_sync.c_str(), nullptr);
+                            }
+                            if (IsMetaSocialHost(t->cached_page_host) && t->webview) {
+                                SyncAdShieldForTab(*t);
+                                const std::wstring seen_sync =
+                                    L"(() => { window.__bbSeenCfg = {stories:" +
+                                    std::wstring(m_config.seen_block_stories ? L"true" : L"false") +
+                                    L",messages:" + std::wstring(m_config.seen_block_messages ? L"true" : L"false") +
+                                    L",typing:" + std::wstring(m_config.seen_block_typing ? L"true" : L"false") +
+                                    L"}; })();";
+                                t->webview->ExecuteScript(seen_sync.c_str(), nullptr);
+                            }
+                        }
+
+                        if (!t->is_internal_page && t->controller) {
+                            const std::string host = TabHostUtf8(*t);
+                            const double target_z = ResolveZoomForHost(host, m_config.default_zoom, m_config.zoom_by_host);
+                            double actual_z = t->zoom_factor;
+                            t->controller->get_ZoomFactor(&actual_z);
+                            if (std::abs(actual_z - target_z) > 0.005 || std::abs(t->zoom_factor - target_z) > 0.005) {
+                                t->zoom_factor = target_z;
+                                t->suppress_zoom_until_ms = GetTickCount64() + 350;
+                                m_applyingZoom = true;
+                                t->controller->put_ZoomFactor(target_z);
+                                m_applyingZoom = false;
+                            }
+                        }
+                        t->is_navigating = false;
+                        FetchFaviconForTab(tab_id);
+                        NotifyChanged(true);
+                        return S_OK;
+                    }).Get(), &tab.tokens.nav_done);
+
+            // SPA navigation sync (YouTube, GitHub, Gemini, Reddit history.pushState)
+            tab.webview->add_SourceChanged(
+                Callback<ICoreWebView2SourceChangedEventHandler>(
+                    [this, alive, tab_id](ICoreWebView2* sender, ICoreWebView2SourceChangedEventArgs*) -> HRESULT {
+                        if (!alive->load(std::memory_order_acquire)) return S_OK;
+                        BrowserTab* t = FindTabById(tab_id);
+                        if (!t || t->is_internal_page) return S_OK;
+                        LPWSTR src_raw = nullptr;
+                        if (SUCCEEDED(sender->get_Source(&src_raw)) && src_raw) {
+                            std::wstring next_url(src_raw);
+                            CoTaskMemFree(src_raw);
+                            if (!next_url.empty() && next_url != L"about:blank" && next_url != t->url) {
+                                const std::string prev_u8 = WideToUtf8(t->url);
+                                t->url = std::move(next_url);
+                                const std::string next_u8 = WideToUtf8(t->url);
+                                const std::string next_host = ExtractHost(next_u8);
+                                const bool host_changed = (next_host != t->cached_page_host);
+                                t->cached_page_host = next_host;
+                                if (host_changed) {
+                                    SyncAdShieldForTab(*t);
+                                    ApplySiteDarkMode(*t);
+                                    ApplySiteCopyUnlock(*t);
+                                }
+                                if (sender && ShouldTriggerSpaAutoTranslate(prev_u8, next_u8)) {
+                                    if (m_config.auto_translate_english) {
+                                        sender->ExecuteScript(L"(() => { if (window.__bbTrReset) window.__bbTrReset(); window.__bbTrAuto = true; setTimeout(() => { if (window.__bbTrRun) window.__bbTrRun(false); }, 650); })();", nullptr);
+                                    } else {
+                                        sender->ExecuteScript(L"(() => { if (window.__bbTrReset) window.__bbTrReset(); })();", nullptr);
+                                    }
+                                }
+                                BOOL cb = FALSE, cf = FALSE;
+                                sender->get_CanGoBack(&cb);
+                                sender->get_CanGoForward(&cf);
+                                t->can_go_back = (cb == TRUE);
+                                t->can_go_forward = (cf == TRUE);
+                                if (ActiveTab() == t) {
+                                    NotifyChanged(true);
+                                }
+                            }
+                        }
+                        return S_OK;
+                    }).Get(), &tab.tokens.source_changed);
+
+            tab.webview->add_HistoryChanged(
+                Callback<ICoreWebView2HistoryChangedEventHandler>(
+                    [this, alive, tab_id](ICoreWebView2* sender, IUnknown*) -> HRESULT {
+                        if (!alive->load(std::memory_order_acquire)) return S_OK;
+                        BrowserTab* t = FindTabById(tab_id);
+                        if (!t) return S_OK;
+                        BOOL cb = FALSE, cf = FALSE;
+                        sender->get_CanGoBack(&cb);
+                        sender->get_CanGoForward(&cf);
+                        const bool changed = (t->can_go_back != (cb == TRUE)) || (t->can_go_forward != (cf == TRUE));
+                        t->can_go_back = (cb == TRUE);
+                        t->can_go_forward = (cf == TRUE);
+                        if (changed && ActiveTab() == t) {
+                            NotifyChanged(false);
+                        }
+                        return S_OK;
+                    }).Get(), &tab.tokens.history_changed);
+
+            tab.webview->add_DocumentTitleChanged(
+                Callback<ICoreWebView2DocumentTitleChangedEventHandler>(
+                    [this, alive, tab_id](ICoreWebView2* sender, IUnknown*) -> HRESULT {
+                        if (!alive->load(std::memory_order_acquire)) return S_OK;
+                        BrowserTab* t = FindTabById(tab_id);
+                        if (!t) return S_OK;
+                        LPWSTR title_raw = nullptr;
+                        if (SUCCEEDED(sender->get_DocumentTitle(&title_raw)) && title_raw) {
+                            if (!t->is_internal_page && !IsInternalPageUrlWide(t->url)) {
+                                t->title = title_raw[0] ? title_raw : L"New Tab";
+                            }
+                            CoTaskMemFree(title_raw);
+                            if (!t->is_private && !m_config.history.empty() && m_config.history.back().url == t->url) {
+                                m_config.history.back().title = t->title;
+                                m_historyDirty = true;
+                            }
+                            NotifyChanged(false);
+                        }
+                        return S_OK;
+                    }).Get(), &tab.tokens.title);
+
+            tab.webview->add_NewWindowRequested(
+                Callback<ICoreWebView2NewWindowRequestedEventHandler>(
+                    [this, alive, tab_id](ICoreWebView2*, ICoreWebView2NewWindowRequestedEventArgs* args) -> HRESULT {
+                        if (!alive->load(std::memory_order_acquire) || !args) return S_OK;
+                        BrowserTab* t = FindTabById(tab_id);
+                        const bool priv = t ? t->is_private : false;
+                        std::wstring target;
+                        LPWSTR uri_raw = nullptr;
+                        if (SUCCEEDED(args->get_Uri(&uri_raw)) && uri_raw) {
+                            target = uri_raw;
+                            CoTaskMemFree(uri_raw);
+                        }
+                        OpenTabForNewWindowRequest(args, priv, target, tab_id);
+                        return S_OK;
+                    }).Get(), &tab.tokens.new_win);
+
+            tab.webview->add_WindowCloseRequested(
+                Callback<ICoreWebView2WindowCloseRequestedEventHandler>(
+                    [this, alive, tab_id](ICoreWebView2*, IUnknown*) -> HRESULT {
+                        if (!alive->load(std::memory_order_acquire)) return S_OK;
+                        if (m_tabs.size() <= 1) return S_OK;
+                        for (int i = 0; i < static_cast<int>(m_tabs.size()); ++i) {
+                            if (m_tabs[i] && m_tabs[i]->id == tab_id) {
+                                CloseTab(i);
+                                break;
+                            }
+                        }
+                        return S_OK;
+                    }).Get(), &tab.tokens.win_close);
+
+}
+
+void TabManager::OpenTabForNewWindowRequest(ICoreWebView2NewWindowRequestedEventArgs* args,
+                                            bool is_private, const std::wstring& target_url, int parent_tab_id) {
+    if (!args || !m_env) {
+        if (args && !target_url.empty()) {
+            args->put_Handled(TRUE);
+            CreateTab(target_url, true, is_private);
+        }
+        return;
+    }
+
+    // Shift+Click fallback for target=_blank or subframe links -> open in Link Preview Modal
+    if (!target_url.empty() &&
+        (GetKeyState(VK_SHIFT) & 0x8000) != 0 &&
+        (GetKeyState(VK_CONTROL) & 0x8000) == 0 &&
+        (GetKeyState(VK_MENU) & 0x8000) == 0 &&
+        IsPreviewableLinkUrl(WideToUtf8(target_url))) {
+        args->put_Handled(TRUE);
+        OpenLinkPreviewModal(target_url, is_private);
+        return;
+    }
+
+    // Internal browsebai:// links don't need a WindowProxy deferral
+    if (!target_url.empty() && IsInternalPageUrlWide(target_url)) {
+        args->put_Handled(TRUE);
+        CreateTab(target_url, true, is_private);
+        return;
+    }
+
+    // Defer the NewWindowRequested event and attach a fresh, un-navigated WebView2 via put_NewWindow()
+    // so window.open(), POST form targets, Referer-checked download mirrors, and JS second-link redirects all work.
+    ComPtr<ICoreWebView2Deferral> deferral;
+    if (FAILED(args->GetDeferral(&deferral)) || !deferral) {
+        if (!target_url.empty()) {
+            args->put_Handled(TRUE);
+            CreateTab(target_url, true, is_private);
+        }
+        return;
+    }
+
+    ComPtr<ICoreWebView2NewWindowRequestedEventArgs> args_ref(args);
+
+    auto tab = std::make_unique<BrowserTab>();
+    tab->id = m_nextTabId++;
+    tab->parent_tab_id = parent_tab_id;
+    tab->is_private = is_private;
+    tab->url = target_url.empty() ? L"about:blank" : target_url;
+    tab->title = is_private ? L"InPrivate" : L"Loading...";
+    tab->is_loading = true;
+    tab->last_active_ms = GetTickCount64();
+    const int new_tab_id = tab->id;
+    m_tabsById[new_tab_id] = tab.get();
+    m_tabs.push_back(std::move(tab));
+    const int new_idx = static_cast<int>(m_tabs.size()) - 1;
+    ActivateTab(new_idx);
+    NotifyChanged(true);
+
+    auto alive = m_alive;
+    auto on_controller = Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
+        [this, alive, new_tab_id, args_ref, deferral](HRESULT result, ICoreWebView2Controller* controller) -> HRESULT {
+            if (!alive->load(std::memory_order_acquire)) {
+                if (controller) controller->Close();
+                deferral->Complete();
+                return S_OK;
+            }
+            if (FAILED(result) || !controller) {
+                for (int i = 0; i < static_cast<int>(m_tabs.size()); ++i) {
+                    if (m_tabs[i] && m_tabs[i]->id == new_tab_id) {
+                        CloseTab(i);
+                        break;
+                    }
+                }
+                deferral->Complete();
+                return S_OK;
+            }
+            if (!FindTabById(new_tab_id)) {
+                controller->Close();
+                deferral->Complete();
+                return S_OK;
+            }
+            ConfigureAttachedController(new_tab_id, controller, true /*skip_initial_navigate*/);
+            if (BrowserTab* nt = FindTabById(new_tab_id); nt && nt->webview) {
+                args_ref->put_NewWindow(nt->webview.Get());
+                args_ref->put_Handled(TRUE);
+                LayoutVisibleControllers();
+                NotifyChanged(true);
+            }
+            deferral->Complete();
+            return S_OK;
+        });
+
+    if (is_private) {
+        ComPtr<ICoreWebView2Environment10> env10;
+        if (SUCCEEDED(m_env.As(&env10)) && env10) {
+            ComPtr<ICoreWebView2ControllerOptions> ctrl_opts;
+            if (SUCCEEDED(env10->CreateCoreWebView2ControllerOptions(&ctrl_opts)) && ctrl_opts) {
+                ctrl_opts->put_IsInPrivateModeEnabled(TRUE);
+                if (SUCCEEDED(env10->CreateCoreWebView2ControllerWithOptions(m_hwnd, ctrl_opts.Get(), on_controller.Get()))) {
+                    return;
+                }
+            }
+        }
+    }
+    if (FAILED(m_env->CreateCoreWebView2Controller(m_hwnd, on_controller.Get()))) {
+        deferral->Complete();
+    }
+}
+
+
+
+void TabManager::EnsureFbStoryScriptOnTab(BrowserTab& tab, bool trigger_save) {
+    if (!tab.webview || tab.is_internal_page || tab.is_native_start) return;
+    const std::wstring script =
+        L"(() => { if (window !== window.top) return; const NONCE = '" + Utf8ToWide(m_previewNonce) +
+        L"'; const host = (location.hostname || '').toLowerCase();\n" +
+        LR"JS(
   if (/(^|\.)(facebook\.com|fb\.com)$/.test(host) && !window.__bbFbStoryInstalled) {
     window.__bbFbStoryInstalled = true;
     const storyById = new Map();
@@ -1696,60 +2094,57 @@ void TabManager::WireNavigationEvents(BrowserTab& tab, int tab_id) {
       };
       document.body.appendChild(btn);
     };
-    window.addEventListener('DOMContentLoaded', syncFbStoryBtn, {once: true});
-    window.addEventListener('popstate', syncFbStoryBtn);
-    setInterval(syncFbStoryBtn, 900);
-  }
-  window.__bbTrAuto = )JS" + std::wstring(m_config.auto_translate_english ? L"true" : L"false") + LR"JS(;
-  window.__bbTrLang = ')JS" + Utf8ToWide(NormalizeTranslateLangCode(m_config.translate_target_lang)) + LR"JS(';
-  window.__bbGesturesOn = )JS" + std::wstring(m_config.mouse_gestures ? L"true" : L"false") + LR"JS(;
-  if (!window.__bbGestInstalled) {
-    window.__bbGestInstalled = true;
-    let gDown = false, gSx = 0, gSy = 0, gDir = '', gSuppressCtx = false, gHud = null;
-    const LABELS = {left: '← Back', right: '→ Forward', down: '↓ Close Tab', up: '↑ Reopen Tab'};
-    const hideHud = () => { if (gHud) { gHud.remove(); gHud = null; } };
-    const showHud = (dir) => {
-      if (!dir) { hideHud(); return; }
-      if (!gHud) {
-        gHud = document.createElement('div');
-        gHud.style.cssText = 'position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);z-index:2147483647;padding:10px 18px;border-radius:999px;background:rgba(15,23,42,.92);color:#f8fafc;border:1px solid #38bdf8;font:600 14px "Segoe UI",system-ui,sans-serif;pointer-events:none;box-shadow:0 12px 28px rgba(0,0,0,.5);';
-        (document.body || document.documentElement).appendChild(gHud);
-      }
-      gHud.textContent = LABELS[dir] || '';
+    let lastFbPath = '';
+    const scheduleFbSync = () => {
+      if (window.__bbFbSyncT) return;
+      window.__bbFbSyncT = setTimeout(() => { window.__bbFbSyncT = 0; syncFbStoryBtn(); }, 220);
     };
-    window.addEventListener('blur', () => { gDown = false; gDir = ''; hideHud(); });
-    window.addEventListener('mousedown', (e) => {
-      if (!window.__bbGesturesOn || e.button !== 2) return;
-      const tg = e.target;
-      if (tg && (tg.tagName === 'INPUT' || tg.tagName === 'TEXTAREA' || tg.isContentEditable)) return;
-      gDown = true; gSx = e.clientX; gSy = e.clientY; gDir = ''; gSuppressCtx = false;
-    }, true);
-    window.addEventListener('mousemove', (e) => {
-      if (!gDown) return;
-      if ((e.buttons & 2) === 0) { gDown = false; gDir = ''; hideHud(); return; }
-      const dx = e.clientX - gSx, dy = e.clientY - gSy;
-      const adx = Math.abs(dx), ady = Math.abs(dy);
-      let d = '';
-      if (adx >= 42 || ady >= 42) {
-        if (adx >= ady && adx * 2 >= ady * 3) d = dx < 0 ? 'left' : 'right';
-        else if (ady > adx && ady * 2 >= adx * 3) d = dy < 0 ? 'up' : 'down';
+    const hookHistory = (fnName) => {
+      const orig = history[fnName];
+      if (typeof orig === 'function' && !orig.__bbWrappedFb) {
+        const wrapped = function() { const r = orig.apply(this, arguments); scheduleFbSync(); return r; };
+        wrapped.__bbWrappedFb = true;
+        history[fnName] = wrapped;
       }
-      if (d !== gDir) { gDir = d; showHud(d); }
-    }, {passive: true, capture: true});
-    window.addEventListener('mouseup', (e) => {
-      if (!gDown || e.button !== 2) return;
-      gDown = false; hideHud();
-      if (gDir && window.chrome && window.chrome.webview) {
-        gSuppressCtx = true;
-        setTimeout(() => { gSuppressCtx = false; }, 350);
-        window.chrome.webview.postMessage('__bb_gesture:' + NONCE + '|' + gDir);
-      }
-      gDir = '';
-    }, true);
-    window.addEventListener('contextmenu', (e) => {
-      if (gSuppressCtx) { gSuppressCtx = false; e.preventDefault(); e.stopImmediatePropagation(); }
-    }, true);
+    };
+    hookHistory('pushState');
+    hookHistory('replaceState');
+    if (document.body) {
+      const fbObs = new MutationObserver(() => {
+        const p = location.pathname || '';
+        const onStory = /\/stories(\/|$)/i.test(p);
+        if (p !== lastFbPath || (onStory && !document.getElementById('bb-fb-story-save-btn'))) {
+          lastFbPath = p;
+          scheduleFbSync();
+        }
+      });
+      fbObs.observe(document.body, {childList: true, subtree: true});
+    }
+    if (Array.isArray(window.__bbFbPendingTexts)) {
+      const q = window.__bbFbPendingTexts;
+      window.__bbFbPendingTexts = [];
+      for (let i = 0; i < q.length; ++i) window.__bbHarvestFbText(q[i]);
+    }
+    window.addEventListener('popstate', scheduleFbSync);
+    syncFbStoryBtn();
   }
+
+)JS" +
+        (trigger_save ? L"if (window.__bbSaveFbStory) window.__bbSaveFbStory(); })();" : L"})();");
+    tab.webview->ExecuteScript(script.c_str(), nullptr);
+}
+
+void TabManager::EnsureTranslatorScriptOnTab(BrowserTab& tab, bool run_immediately, bool manual) {
+    if (!tab.webview || tab.is_internal_page || tab.is_native_start) return;
+    const std::wstring lang_w = Utf8ToWide(NormalizeTranslateLangCode(m_config.translate_target_lang));
+    const std::wstring tail = manual
+        ? L"if (window.__bbTrToggle) window.__bbTrToggle(); })();"
+        : (run_immediately ? L"setTimeout(() => { if (window.__bbTrRun) window.__bbTrRun(false); }, 450); })();" : L"})();");
+    const std::wstring script =
+        L"(() => { if (window !== window.top) return; const NONCE = '" + Utf8ToWide(m_previewNonce) +
+        L"'; window.__bbTrAuto = " + std::wstring(m_config.auto_translate_english ? L"true" : L"false") +
+        L"; window.__bbTrLang = '" + lang_w + L"';\n" +
+        LR"JS(
   if (!window.__bbTrInstalled) {
     window.__bbTrInstalled = true;
     const SKIP = new Set(['SCRIPT','STYLE','NOSCRIPT','CODE','PRE','TEXTAREA','INPUT','SELECT','OPTION','SVG','MATH','CANVAS','IFRAME']);
@@ -1950,392 +2345,80 @@ void TabManager::WireNavigationEvents(BrowserTab& tab, int tab_id) {
       if (translated) { window.__bbTrRestore(); } else { window.__bbTrRun(true); }
     };
   }
+
+)JS" + tail;
+    tab.webview->ExecuteScript(script.c_str(), nullptr);
+}
+
+void TabManager::InjectHostSpecificScriptsOnTab(BrowserTab& tab) {
+    if (!tab.webview || tab.is_internal_page || tab.is_native_start) return;
+    const std::string host = TabHostUtf8(tab);
+    if (host.empty()) return;
+    if (IsFacebookStoryHost(host)) {
+        EnsureFbStoryScriptOnTab(tab, false);
+        return;
+    }
+    if (IsExtensionStoreHost(host)) {
+        const std::wstring store_js =
+            L"(() => { if (window !== window.top || window.__bbStoreHelperInstalled) return; window.__bbStoreHelperInstalled = true; const NONCE = '" +
+            Utf8ToWide(m_previewNonce) + LR"JS(';
+  const host = (location.hostname || '').toLowerCase();
+  const isEdgeStore = host === 'microsoftedge.microsoft.com';
+  let lastHref = '';
+  const extractId = (p) => {
+    const parts = String(p || '').split('/').filter(Boolean);
+    for (let i = parts.length - 1; i >= 0; --i) { if (/^[a-p]{32}$/i.test(parts[i])) return parts[i].toLowerCase(); }
+    return '';
+  };
+  const syncBtn = () => {
+    if (location.href === lastHref && document.getElementById('bb-store-install-btn')) return;
+    lastHref = location.href;
+    const p = (location.pathname || '').toLowerCase();
+    const isDetail = isEdgeStore ? p.includes('/addons/detail/') : p.includes('/detail/');
+    const extId = isDetail ? extractId(p) : '';
+    let btn = document.getElementById('bb-store-install-btn');
+    if (!extId) { if (btn) btn.remove(); return; }
+    if (!document.body) return;
+    if (!btn) {
+      btn = document.createElement('button');
+      btn.id = 'bb-store-install-btn';
+      btn.type = 'button';
+      btn.style.cssText = 'position:fixed;bottom:20px;right:20px;z-index:2147483647;display:inline-flex;align-items:center;gap:8px;padding:10px 18px;border-radius:999px;border:1px solid #38bdf8;background:#131b29;color:#f8fafc;font:600 13px Segoe UI,system-ui,sans-serif;cursor:pointer;box-shadow:0 10px 28px rgba(0,0,0,.55);transition:transform .12s,background .12s';
+      btn.onmouseenter = () => { btn.style.background = '#1e293b'; btn.style.transform = 'translateY(-1px)'; };
+      btn.onmouseleave = () => { btn.style.background = '#131b29'; btn.style.transform = 'none'; };
+      btn.onclick = () => {
+        const curId = btn.dataset.extId || '';
+        if (!curId || !(window.chrome && window.chrome.webview)) return;
+        btn.textContent = 'Installing to BrowseBai...';
+        btn.style.borderColor = '#fbbf24'; btn.style.color = '#fde68a';
+        window.chrome.webview.postMessage('__bb_store_install:' + NONCE + '|' + (isEdgeStore ? 'edge' : 'chrome') + '|' + curId);
+      };
+      document.body.appendChild(btn);
+    }
+    if (btn.dataset.extId !== extId) {
+      btn.dataset.extId = extId;
+      btn.textContent = '+ Add to BrowseBai';
+      btn.style.borderColor = '#38bdf8'; btn.style.color = '#f8fafc';
+    }
+  };
+  let stT = 0;
+  const sched = () => { if (stT) return; stT = setTimeout(() => { stT = 0; syncBtn(); }, 200); };
+  for (const fn of ['pushState', 'replaceState']) {
+    const orig = history[fn];
+    if (typeof orig === 'function' && !orig.__bbWrappedSt) {
+      const w = function() { const r = orig.apply(this, arguments); sched(); return r; };
+      w.__bbWrappedSt = true; history[fn] = w;
+    }
+  }
+  window.addEventListener('popstate', sched);
+  window.addEventListener('hashchange', sched);
+  if (document.body) {
+    new MutationObserver(() => { if (location.href !== lastHref || !document.getElementById('bb-store-install-btn')) sched(); }).observe(document.body, {childList: true, subtree: true});
+  }
+  syncBtn();
 })();)JS";
-                tab.webview->AddScriptToExecuteOnDocumentCreated(
-                    helper_script.c_str(),
-                    Callback<ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler>(
-                        [this, alive, tab_id](HRESULT err, LPCWSTR script_id) -> HRESULT {
-                            if (!alive->load(std::memory_order_acquire) || FAILED(err) || !script_id) return S_OK;
-                            if (BrowserTab* t = FindTabById(tab_id)) {
-                                t->helper_script_id = script_id;
-                            }
-                            return S_OK;
-                        }).Get());
-            }
-
-            tab.webview->add_NavigationStarting(
-                Callback<ICoreWebView2NavigationStartingEventHandler>(
-                    [this, alive, tab_id](ICoreWebView2*, ICoreWebView2NavigationStartingEventArgs* args) -> HRESULT {
-                        if (!alive->load(std::memory_order_acquire)) return S_OK;
-                        BrowserTab* t = FindTabById(tab_id);
-                        if (!t) return S_OK;
-                        LPWSTR uri_raw = nullptr;
-                        if (SUCCEEDED(args->get_Uri(&uri_raw)) && uri_raw) {
-                            std::wstring u(uri_raw);
-                            CoTaskMemFree(uri_raw);
-                            const std::string u8 = WideToUtf8(u);
-                            const bool is_synthetic = (u == L"about:blank" || u.starts_with(L"data:"));
-                            if (IsInternalPageUrl(u8)) {
-                                args->put_Cancel(TRUE);
-                                t->url = u;
-                                t->cached_page_host.clear();
-                                SyncAdShieldForTab(*t);
-                                NavigateTabToCurrentUrl(t);
-                                NotifyChanged(true);
-                                return S_OK;
-                            }
-                            if (!(is_synthetic && t->is_internal_page)) {
-                                t->url = u;
-                                t->is_internal_page = false;
-                                t->media_speed = 1.0;
-                                t->media_boost_pct = 100;
-                                t->cached_page_host = ExtractHost(u8);
-                                SyncAdShieldForTab(*t);
-                            }
-                        }
-                        t->is_navigating = true;
-                        t->is_loading = true;
-                        NotifyChanged(true);
-                        return S_OK;
-                    }).Get(), &tab.tokens.nav_start);
-
-            tab.webview->add_NavigationCompleted(
-                Callback<ICoreWebView2NavigationCompletedEventHandler>(
-                    [this, alive, tab_id](ICoreWebView2* sender, ICoreWebView2NavigationCompletedEventArgs* args) -> HRESULT {
-                        if (!alive->load(std::memory_order_acquire)) return S_OK;
-                        BrowserTab* t = FindTabById(tab_id);
-                        if (!t) return S_OK;
-                        t->is_loading = false;
-
-                        if (args && !t->is_internal_page) {
-                            BOOL ok = TRUE;
-                            args->get_IsSuccess(&ok);
-                            if (!ok) {
-                                COREWEBVIEW2_WEB_ERROR_STATUS err_st{};
-                                args->get_WebErrorStatus(&err_st);
-                                int http_status = 0;
-                                ComPtr<ICoreWebView2NavigationCompletedEventArgs2> args2;
-                                if (SUCCEEDED(args->QueryInterface(IID_PPV_ARGS(&args2))) && args2) {
-                                    args2->get_HttpStatusCode(&http_status);
-                                }
-                                const bool skip_err =
-                                    err_st == COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED ||
-                                    err_st == COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_ABORTED ||
-                                    err_st == COREWEBVIEW2_WEB_ERROR_STATUS_VALID_AUTHENTICATION_CREDENTIALS_REQUIRED ||
-                                    err_st == COREWEBVIEW2_WEB_ERROR_STATUS_VALID_PROXY_AUTHENTICATION_REQUIRED;
-                                if (ShouldShowCustomErrorPage(http_status, skip_err)) {
-                                    const std::string failed_url = WideToUtf8(t->url);
-                                    if (failed_url.starts_with("http://") || failed_url.starts_with("https://")) {
-                                        t->is_internal_page = true;
-                                        sender->NavigateToString(
-                                            Utf8ToWide(BuildErrorPageHtml(failed_url, MapWebErrorStatus(err_st))).c_str());
-                                        NotifyChanged(true);
-                                        return S_OK;
-                                    }
-                                }
-                            }
-                        }
-
-                        BOOL back = FALSE, fwd = FALSE;
-                        sender->get_CanGoBack(&back);
-                        sender->get_CanGoForward(&fwd);
-                        t->can_go_back = (back == TRUE);
-                        t->can_go_forward = (fwd == TRUE);
-
-                        std::string page_utf8;
-                        LPWSTR uri_raw = nullptr;
-                        if (SUCCEEDED(sender->get_Source(&uri_raw)) && uri_raw) {
-                            std::wstring src(uri_raw);
-                            CoTaskMemFree(uri_raw);
-                            const bool is_synthetic = (src == L"about:blank" || src.starts_with(L"data:"));
-                            if (!(is_synthetic && t->is_internal_page)) {
-                                t->url = std::move(src);
-                                page_utf8 = WideToUtf8(t->url);
-                                t->is_internal_page = IsInternalPageUrl(page_utf8);
-                            }
-                        }
-                        if (page_utf8.empty() && !t->url.empty()) {
-                            page_utf8 = WideToUtf8(t->url);
-                        }
-
-                        if (!t->is_private && IsRestorableTabUrl(page_utf8)) {
-                            if (m_config.history.empty() || m_config.history.back().url != t->url) {
-                                m_config.history.push_back({t->title, t->url});
-                                if (ShouldTrimRuntimeHistory(m_config.history.size(), kMaxRuntimeHistoryItems)) {
-                                    const size_t excess = m_config.history.size() - kMaxRuntimeHistoryItems;
-                                    m_config.history.erase(m_config.history.begin(),
-                                                           m_config.history.begin() + static_cast<ptrdiff_t>(excess));
-                                }
-                                m_historyDirty = true;
-                            }
-                        }
-
-                        if (!t->is_internal_page && sender) {
-                            t->cached_page_host = ExtractHost(page_utf8);
-                        }
-                        if (!t->is_internal_page) {
-                            ApplySiteDarkMode(*t);
-                            ApplySiteCopyUnlock(*t);
-                            if (m_config.auto_translate_english && t->webview) {
-                                t->webview->ExecuteScript(L"(() => { window.__bbTrAuto = true; setTimeout(() => { if (window.__bbTrRun) window.__bbTrRun(false); }, 450); })();", nullptr);
-                            }
-                            if (IsYouTubeHost(t->cached_page_host) && t->webview) {
-                                const std::wstring yt_sync = m_config.youtube_ad_guard
-                                    ? L"(() => { window.__bbYtAdGuard = true; if (window.__bbYtSync) window.__bbYtSync(); })();"
-                                    : L"(() => { if (window.__bbYtDisable) window.__bbYtDisable(); else { window.__bbYtAdGuard = false; const el = document.getElementById('bb-yt-ad-guard'); if (el) el.remove(); } })();";
-                                t->webview->ExecuteScript(yt_sync.c_str(), nullptr);
-                            }
-                            if (IsMetaSocialHost(t->cached_page_host) && t->webview) {
-                                SyncAdShieldForTab(*t);
-                                const std::wstring seen_sync =
-                                    L"(() => { window.__bbSeenCfg = {stories:" +
-                                    std::wstring(m_config.seen_block_stories ? L"true" : L"false") +
-                                    L",messages:" + std::wstring(m_config.seen_block_messages ? L"true" : L"false") +
-                                    L",typing:" + std::wstring(m_config.seen_block_typing ? L"true" : L"false") +
-                                    L"}; })();";
-                                t->webview->ExecuteScript(seen_sync.c_str(), nullptr);
-                            }
-                        }
-
-                        if (!t->is_internal_page && t->controller) {
-                            const std::string host = TabHostUtf8(*t);
-                            const double target_z = ResolveZoomForHost(host, m_config.default_zoom, m_config.zoom_by_host);
-                            double actual_z = t->zoom_factor;
-                            t->controller->get_ZoomFactor(&actual_z);
-                            if (std::abs(actual_z - target_z) > 0.005 || std::abs(t->zoom_factor - target_z) > 0.005) {
-                                t->zoom_factor = target_z;
-                                t->suppress_zoom_until_ms = GetTickCount64() + 350;
-                                m_applyingZoom = true;
-                                t->controller->put_ZoomFactor(target_z);
-                                m_applyingZoom = false;
-                            }
-                        }
-                        t->is_navigating = false;
-                        FetchFaviconForTab(tab_id);
-                        NotifyChanged(true);
-                        return S_OK;
-                    }).Get(), &tab.tokens.nav_done);
-
-            // SPA navigation sync (YouTube, GitHub, Gemini, Reddit history.pushState)
-            tab.webview->add_SourceChanged(
-                Callback<ICoreWebView2SourceChangedEventHandler>(
-                    [this, alive, tab_id](ICoreWebView2* sender, ICoreWebView2SourceChangedEventArgs*) -> HRESULT {
-                        if (!alive->load(std::memory_order_acquire)) return S_OK;
-                        BrowserTab* t = FindTabById(tab_id);
-                        if (!t || t->is_internal_page) return S_OK;
-                        LPWSTR src_raw = nullptr;
-                        if (SUCCEEDED(sender->get_Source(&src_raw)) && src_raw) {
-                            std::wstring next_url(src_raw);
-                            CoTaskMemFree(src_raw);
-                            if (!next_url.empty() && next_url != L"about:blank" && next_url != t->url) {
-                                const std::string prev_u8 = WideToUtf8(t->url);
-                                t->url = std::move(next_url);
-                                const std::string next_u8 = WideToUtf8(t->url);
-                                const std::string next_host = ExtractHost(next_u8);
-                                const bool host_changed = (next_host != t->cached_page_host);
-                                t->cached_page_host = next_host;
-                                if (host_changed) {
-                                    SyncAdShieldForTab(*t);
-                                    ApplySiteDarkMode(*t);
-                                    ApplySiteCopyUnlock(*t);
-                                }
-                                if (sender && ShouldTriggerSpaAutoTranslate(prev_u8, next_u8)) {
-                                    if (m_config.auto_translate_english) {
-                                        sender->ExecuteScript(L"(() => { if (window.__bbTrReset) window.__bbTrReset(); window.__bbTrAuto = true; setTimeout(() => { if (window.__bbTrRun) window.__bbTrRun(false); }, 650); })();", nullptr);
-                                    } else {
-                                        sender->ExecuteScript(L"(() => { if (window.__bbTrReset) window.__bbTrReset(); })();", nullptr);
-                                    }
-                                }
-                                BOOL cb = FALSE, cf = FALSE;
-                                sender->get_CanGoBack(&cb);
-                                sender->get_CanGoForward(&cf);
-                                t->can_go_back = (cb == TRUE);
-                                t->can_go_forward = (cf == TRUE);
-                                if (ActiveTab() == t) {
-                                    NotifyChanged(true);
-                                }
-                            }
-                        }
-                        return S_OK;
-                    }).Get(), &tab.tokens.source_changed);
-
-            tab.webview->add_HistoryChanged(
-                Callback<ICoreWebView2HistoryChangedEventHandler>(
-                    [this, alive, tab_id](ICoreWebView2* sender, IUnknown*) -> HRESULT {
-                        if (!alive->load(std::memory_order_acquire)) return S_OK;
-                        BrowserTab* t = FindTabById(tab_id);
-                        if (!t) return S_OK;
-                        BOOL cb = FALSE, cf = FALSE;
-                        sender->get_CanGoBack(&cb);
-                        sender->get_CanGoForward(&cf);
-                        const bool changed = (t->can_go_back != (cb == TRUE)) || (t->can_go_forward != (cf == TRUE));
-                        t->can_go_back = (cb == TRUE);
-                        t->can_go_forward = (cf == TRUE);
-                        if (changed && ActiveTab() == t) {
-                            NotifyChanged(false);
-                        }
-                        return S_OK;
-                    }).Get(), &tab.tokens.history_changed);
-
-            tab.webview->add_DocumentTitleChanged(
-                Callback<ICoreWebView2DocumentTitleChangedEventHandler>(
-                    [this, alive, tab_id](ICoreWebView2* sender, IUnknown*) -> HRESULT {
-                        if (!alive->load(std::memory_order_acquire)) return S_OK;
-                        BrowserTab* t = FindTabById(tab_id);
-                        if (!t) return S_OK;
-                        LPWSTR title_raw = nullptr;
-                        if (SUCCEEDED(sender->get_DocumentTitle(&title_raw)) && title_raw) {
-                            if (!t->is_internal_page && !IsInternalPageUrlWide(t->url)) {
-                                t->title = title_raw[0] ? title_raw : L"New Tab";
-                            }
-                            CoTaskMemFree(title_raw);
-                            if (!t->is_private && !m_config.history.empty() && m_config.history.back().url == t->url) {
-                                m_config.history.back().title = t->title;
-                                m_historyDirty = true;
-                            }
-                            NotifyChanged(false);
-                        }
-                        return S_OK;
-                    }).Get(), &tab.tokens.title);
-
-            tab.webview->add_NewWindowRequested(
-                Callback<ICoreWebView2NewWindowRequestedEventHandler>(
-                    [this, alive, tab_id](ICoreWebView2*, ICoreWebView2NewWindowRequestedEventArgs* args) -> HRESULT {
-                        if (!alive->load(std::memory_order_acquire) || !args) return S_OK;
-                        BrowserTab* t = FindTabById(tab_id);
-                        const bool priv = t ? t->is_private : false;
-                        std::wstring target;
-                        LPWSTR uri_raw = nullptr;
-                        if (SUCCEEDED(args->get_Uri(&uri_raw)) && uri_raw) {
-                            target = uri_raw;
-                            CoTaskMemFree(uri_raw);
-                        }
-                        OpenTabForNewWindowRequest(args, priv, target, tab_id);
-                        return S_OK;
-                    }).Get(), &tab.tokens.new_win);
-
-            tab.webview->add_WindowCloseRequested(
-                Callback<ICoreWebView2WindowCloseRequestedEventHandler>(
-                    [this, alive, tab_id](ICoreWebView2*, IUnknown*) -> HRESULT {
-                        if (!alive->load(std::memory_order_acquire)) return S_OK;
-                        if (m_tabs.size() <= 1) return S_OK;
-                        for (int i = 0; i < static_cast<int>(m_tabs.size()); ++i) {
-                            if (m_tabs[i] && m_tabs[i]->id == tab_id) {
-                                CloseTab(i);
-                                break;
-                            }
-                        }
-                        return S_OK;
-                    }).Get(), &tab.tokens.win_close);
-
-}
-
-void TabManager::OpenTabForNewWindowRequest(ICoreWebView2NewWindowRequestedEventArgs* args,
-                                            bool is_private, const std::wstring& target_url, int parent_tab_id) {
-    if (!args || !m_env) {
-        if (args && !target_url.empty()) {
-            args->put_Handled(TRUE);
-            CreateTab(target_url, true, is_private);
-        }
-        return;
-    }
-
-    // Shift+Click fallback for target=_blank or subframe links -> open in Link Preview Modal
-    if (!target_url.empty() &&
-        (GetKeyState(VK_SHIFT) & 0x8000) != 0 &&
-        (GetKeyState(VK_CONTROL) & 0x8000) == 0 &&
-        (GetKeyState(VK_MENU) & 0x8000) == 0 &&
-        IsPreviewableLinkUrl(WideToUtf8(target_url))) {
-        args->put_Handled(TRUE);
-        OpenLinkPreviewModal(target_url, is_private);
-        return;
-    }
-
-    // Internal browsebai:// links don't need a WindowProxy deferral
-    if (!target_url.empty() && IsInternalPageUrlWide(target_url)) {
-        args->put_Handled(TRUE);
-        CreateTab(target_url, true, is_private);
-        return;
-    }
-
-    // Defer the NewWindowRequested event and attach a fresh, un-navigated WebView2 via put_NewWindow()
-    // so window.open(), POST form targets, Referer-checked download mirrors, and JS second-link redirects all work.
-    ComPtr<ICoreWebView2Deferral> deferral;
-    if (FAILED(args->GetDeferral(&deferral)) || !deferral) {
-        if (!target_url.empty()) {
-            args->put_Handled(TRUE);
-            CreateTab(target_url, true, is_private);
-        }
-        return;
-    }
-
-    ComPtr<ICoreWebView2NewWindowRequestedEventArgs> args_ref(args);
-
-    auto tab = std::make_unique<BrowserTab>();
-    tab->id = m_nextTabId++;
-    tab->parent_tab_id = parent_tab_id;
-    tab->is_private = is_private;
-    tab->url = target_url.empty() ? L"about:blank" : target_url;
-    tab->title = is_private ? L"InPrivate" : L"Loading...";
-    tab->is_loading = true;
-    tab->last_active_ms = GetTickCount64();
-    const int new_tab_id = tab->id;
-    m_tabsById[new_tab_id] = tab.get();
-    m_tabs.push_back(std::move(tab));
-    const int new_idx = static_cast<int>(m_tabs.size()) - 1;
-    ActivateTab(new_idx);
-    NotifyChanged(true);
-
-    auto alive = m_alive;
-    auto on_controller = Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
-        [this, alive, new_tab_id, args_ref, deferral](HRESULT result, ICoreWebView2Controller* controller) -> HRESULT {
-            if (!alive->load(std::memory_order_acquire)) {
-                if (controller) controller->Close();
-                deferral->Complete();
-                return S_OK;
-            }
-            if (FAILED(result) || !controller) {
-                for (int i = 0; i < static_cast<int>(m_tabs.size()); ++i) {
-                    if (m_tabs[i] && m_tabs[i]->id == new_tab_id) {
-                        CloseTab(i);
-                        break;
-                    }
-                }
-                deferral->Complete();
-                return S_OK;
-            }
-            if (!FindTabById(new_tab_id)) {
-                controller->Close();
-                deferral->Complete();
-                return S_OK;
-            }
-            ConfigureAttachedController(new_tab_id, controller, true /*skip_initial_navigate*/);
-            if (BrowserTab* nt = FindTabById(new_tab_id); nt && nt->webview) {
-                args_ref->put_NewWindow(nt->webview.Get());
-                args_ref->put_Handled(TRUE);
-                LayoutVisibleControllers();
-                NotifyChanged(true);
-            }
-            deferral->Complete();
-            return S_OK;
-        });
-
-    if (is_private) {
-        ComPtr<ICoreWebView2Environment10> env10;
-        if (SUCCEEDED(m_env.As(&env10)) && env10) {
-            ComPtr<ICoreWebView2ControllerOptions> ctrl_opts;
-            if (SUCCEEDED(env10->CreateCoreWebView2ControllerOptions(&ctrl_opts)) && ctrl_opts) {
-                ctrl_opts->put_IsInPrivateModeEnabled(TRUE);
-                if (SUCCEEDED(env10->CreateCoreWebView2ControllerWithOptions(m_hwnd, ctrl_opts.Get(), on_controller.Get()))) {
-                    return;
-                }
-            }
-        }
-    }
-    if (FAILED(m_env->CreateCoreWebView2Controller(m_hwnd, on_controller.Get()))) {
-        deferral->Complete();
+        tab.webview->ExecuteScript(store_js.c_str(), nullptr);
     }
 }
-
 
 } // namespace browsebai

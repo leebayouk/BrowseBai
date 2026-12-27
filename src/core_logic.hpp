@@ -485,6 +485,12 @@ std::string ExtractExePathFromShellCommand(std::string_view cmd);
 std::string SelectActiveUserChoiceProgId(std::string_view latest_prog_id, std::string_view legacy_prog_id);
 uint32_t ComputeJobPidListCapacity(uint32_t assigned_processes) noexcept;
 bool IsAllowedExtPopupNewWindowUrl(std::string_view url) noexcept;
+uint64_t ComputeEffectiveSuspendThresholdMs(uint64_t base_suspend_ms, uint32_t mem_load_pct) noexcept;
+bool ShouldEvictIdlePoolsUnderRamPressure(uint32_t mem_load_pct) noexcept;
+bool ShouldApplyLowMemTargetToBgTab(bool is_active_or_split, bool is_suspended, bool is_discarded,
+                                    bool is_audible, bool is_pinned, bool is_protected) noexcept;
+bool IsExtensionStoreHost(std::string_view host) noexcept;
+bool IsFacebookStoryHost(std::string_view host) noexcept;
 bool IsPreviewableLinkUrl(std::string_view url) noexcept;
 
 struct StoreInstallRequest {

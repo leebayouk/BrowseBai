@@ -116,6 +116,7 @@ struct BrowserTab {
     bool find_events_wired = false;
     bool dark_css_injected = false;
     bool copy_unlock_injected = false;
+    bool low_mem_target = false;
     bool snapshot_dirty = false;
     RECT last_bounds{};
     bool has_last_bounds = false;
@@ -370,6 +371,9 @@ private:
     void HandleBrowserProcessCrash();
     void ApplySiteDarkMode(BrowserTab& tab);
     void ApplySiteCopyUnlock(BrowserTab& tab);
+    void InjectHostSpecificScriptsOnTab(BrowserTab& tab);
+    void EnsureTranslatorScriptOnTab(BrowserTab& tab, bool run_immediately = false, bool manual = false);
+    void EnsureFbStoryScriptOnTab(BrowserTab& tab, bool trigger_save = false);
     static LRESULT CALLBACK LinkPreviewWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
     void RecycleOrCloseController(BrowserTab& tab);
     void EvictStalePooledController(bool force);

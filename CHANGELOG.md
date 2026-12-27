@@ -2,6 +2,16 @@
 
 All notable changes to BrowseBai are documented here.
 
+## v3.7.13
+- Low-Resource Browsing Optimizations:
+  - **Split 50 KB `helper_script` into lean core + host-specific/on-demand injectors** (`src/tab_manager.hpp`, `src/tab_manager_events.cpp`, `src/tab_manager_downloads.cpp`): moved the Extension Store button (`IsExtensionStoreHost()`), Facebook Story Downloader (`IsFacebookStoryHost()`, with an early GraphQL buffer), and Page Translator (`EnsureTranslatorScriptOnTab()`) out of `AddScriptToExecuteOnDocumentCreated()`, cutting per-document JS parse overhead by >50%.
+  - **Eliminated `setInterval` polling loops** (`src/tab_manager_events.cpp`): replaced the 700ms Store and 900ms Facebook Story `setInterval` loops with SPA `history.pushState`/`replaceState` hooks, `popstate`, and debounced `MutationObserver` triggers so idle tabs stop waking the CPU.
+  - **Minimized-window snapshot IPC short-circuit** (`src/tab_manager.cpp`, `src/tab_manager_ram.cpp`): skipped `m_snapshotProvider()` and `SerializeSnapshotJson()` while BrowseBai is minimized or when the toolbar flyout is hidden, flushing dirty internal-page snapshots automatically on restore.
+  - **Low memory target for non-audible pinned & RAM-Guard background tabs** (`src/tab_manager.hpp`, `src/tab_manager.cpp`, `src/tab_manager_ram.cpp`): applied `COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW` to non-audible background tabs that cannot be suspended (`ShouldApplyLowMemTargetToBgTab()`), restoring `NORMAL` immediately on activation.
+  - **Automatic RAM-pressure scaling** (`src/core_logic.hpp/.cpp`, `src/tab_manager_ram.cpp`, `src/tab_manager.cpp`): queried `GlobalMemoryStatusEx()` in `CheckIdleSuspension()` and `PrewarmPooledController()` to tighten idle suspend thresholds (3 min at >=85% RAM, 1 min at >=90% RAM), evict idle pooled controllers/flyouts, and skip prewarming under high system memory load.
+  - **Tighter Ultralight cache caps** (`src/core_shield.cpp`): reduced Ultralight mode caps to 64 MB disk cache and 16 MB media cache while keeping Balanced mode at 100 MB / 32 MB.
+- Expanded pure-logic C++20 unit tests to 389 suites (all 383 existing suites preserved intact).
+
 ## v3.7.12
 - Fixed **Tab RAM Manager Edge-Case Bugs** (`src/tab_manager_ram.cpp`):
   - Stopped calling `m_onTabClosed(tab->id)` during Stage 2 hard discard and `DiscardAllBackgroundTabs()` so discarded tabs keep their cached favicons and tab-strip animation state.

@@ -989,7 +989,7 @@ void TabManager::DeliverTranslationResult(int tab_id, int req_id, const std::str
 void TabManager::TranslateActiveTabToEnglish() {
     BrowserTab* tab = ActiveTab();
     if (!tab || !tab->webview || tab->is_internal_page || tab->is_native_start) return;
-    tab->webview->ExecuteScript(L"window.__bbTrToggle&&window.__bbTrToggle();", nullptr);
+    EnsureTranslatorScriptOnTab(*tab, false, true);
 }
 
 void TabManager::PreconnectOrigin(const std::string& origin) {
@@ -1034,6 +1034,9 @@ void TabManager::SyncAutoTranslateToTabs() {
                             L"'," + std::wstring(m_config.auto_translate_english ? L"true" : L"false") + L"); })();";
     for (auto& tab : m_tabs) {
         if (!tab || !tab->webview || tab->is_internal_page || tab->is_native_start || tab->is_suspended || tab->is_discarded) continue;
+        if (m_config.auto_translate_english) {
+            EnsureTranslatorScriptOnTab(*tab, false, false);
+        }
         tab->webview->ExecuteScript(js.c_str(), nullptr);
     }
 }
@@ -1337,8 +1340,8 @@ bool TabManager::TriggerActiveFbStoryDownload() {
     BrowserTab* tab = ActiveTab();
     if (!tab || !tab->webview || tab->is_internal_page || tab->is_native_start) return false;
     const std::string host = TabHostUtf8(*tab);
-    if (!IsMetaSocialHost(host)) return false;
-    tab->webview->ExecuteScript(L"if (window.__bbSaveFbStory) window.__bbSaveFbStory();", nullptr);
+    if (!IsFacebookStoryHost(host)) return false;
+    EnsureFbStoryScriptOnTab(*tab, true);
     return true;
 }
 
