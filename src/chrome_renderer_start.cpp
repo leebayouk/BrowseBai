@@ -495,12 +495,6 @@ void ChromeRenderer::DrawStartPage(const ChromeRenderState& state, int left_w, i
                             D2D1::RectF(bx + lsz + gap_b, row_cy - 30.0f * s, bx + total_bw + 14.0f * s, row_cy + 28.0f * s),
                             m_brText.Get());
         }
-        if (m_subFormat) {
-            static const std::wstring kSubStr = L"Ultra-light native web browser";
-            m_rt->DrawTextW(kSubStr.c_str(), static_cast<UINT32>(kSubStr.size()), m_subFormat.Get(),
-                            D2D1::RectF(cx_mid - 160.0f * s, row_cy + 26.0f * s, cx_mid + 160.0f * s, row_cy + 44.0f * s),
-                            m_brMuted.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
-        }
     }
 
     auto draw_ql_card = [&](const HitRegion& hreg, bool is_dragged) {
@@ -702,17 +696,6 @@ void ChromeRenderer::DrawStartPage(const ChromeRenderState& state, int left_w, i
     }
     if (dragged_ql_reg) {
         draw_ql_card(*dragged_ql_reg, true);
-    }
-    if (m_subFormat && shf >= 360.0f * s) {
-        wchar_t fbuf[128];
-        const wchar_t* th_lbl = (m_chromeThemeId == "slate") ? L"Classic Slate" : L"Stealth OLED";
-        const int flen = std::swprintf(fbuf, 128, L"BrowseBai v3.8.0  \u00B7  %ls  \u00B7  %llu MB RAM  \u00B7  Privacy Guard Active",
-                                       th_lbl, static_cast<unsigned long long>(state.total_ram_mb));
-        if (flen > 0) {
-            m_rt->DrawTextW(fbuf, static_cast<UINT32>(flen), m_subFormat.Get(),
-                            D2D1::RectF(16.0f * s, shf - 26.0f * s, swf - 16.0f * s, shf - 8.0f * s),
-                            m_brMuted.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
-        }
     }
 }
 

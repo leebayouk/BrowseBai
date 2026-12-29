@@ -57,9 +57,9 @@ void RunChromeUiSuites() {
     // 104. v2.5.0: Version string bumped to 2.5.0 in UiPageSnapshot & Settings page
     {
         UiPageSnapshot s250;
-        assert(s250.app_version == "3.8.0");
+        assert(s250.app_version == "3.8.4");
         const std::string j250 = SerializeSnapshotJson(s250);
-        assert(j250.find("\"app_version\":\"3.8.0\"") != std::string::npos);
+        assert(j250.find("\"app_version\":\"3.8.4\"") != std::string::npos);
     }
 
     // 106. v2.5.0: All 6 toolbar flyouts still emit clean escJsAttr & render()
@@ -1113,8 +1113,8 @@ void RunChromeUiSuites() {
     // 207. v3.4.1: ComputeStartPageGridLayout computes consistent compact 42px pill metrics & centering
     {
         const auto g4 = ComputeStartPageGridLayout(1280.0f, 760.0f, 6, true, 1.0f, 4);
-        assert(g4.cols == 4 && g4.card_h == 42.0f && g4.gap == 10.0f);
-        assert(g4.sb_y == g4.base_y + 78.0f && g4.grid_y == g4.sb_y + 66.0f);
+        assert(g4.cols == 4 && g4.card_h == 42.0f && g4.gap == 12.0f);
+        assert(g4.sb_y == g4.base_y + 72.0f && g4.grid_y == g4.sb_y + 84.0f);
         assert(g4.grid_bottom_y > g4.grid_y);
         assert(std::abs((g4.left_x + g4.max_cw * 0.5f) - g4.cx_mid) < 0.01f);
 

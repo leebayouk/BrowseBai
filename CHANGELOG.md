@@ -2,6 +2,28 @@
 
 All notable changes to BrowseBai are documented here.
 
+## v3.8.4
+- Refined top OLED toolbar styling (`src/chrome_renderer_tabs.cpp`, `src/chrome_layout.cpp`, `src/core_ui_math.hpp/.cpp`):
+  - **Active & hovered tabs:** Added a crisp 2px accent top indicator bar on active tabs (purple for InPrivate), sharpened the active tab rim on OLED, and added a subtle border outline on hovered inactive tabs.
+  - **Boost Mode pill:** Added a soft emerald outer glow when Boost Mode is active, balanced the bolt-and-label centering for both `Boost` and `Boost On`, and added pressed micro-feedback.
+  - **RAM badge:** Added a live color-coded status dot (`ClassifyRamBadgeLevel()`: emerald `<500 MB`, amber `500-999 MB`, rose `>=1000 MB`) with subtle halo, hover border tinting, pressed micro-feedback, and widened the badge to `68dp` so 4-digit MB values never clip.
+- Expanded pure-logic C++20 unit tests to 396 suites.
+
+## v3.8.3
+- Increased vertical spacing between the Start Page search bar and quick-link cards (`src/core_ui_math.cpp`):
+  - Raised `grid_y` from `sb_y + 74dp` to `sb_y + 84dp` (expanding the visual gap below the 44dp search bar from `30dp` to `40dp`) and updated `total_content_h` to `156dp + grid_h` to keep the Start Page centered.
+
+## v3.8.2
+- Refined native Start Page vertical and grid spacing (`src/core_ui_math.cpp`):
+  - Tightened the gap between the `BrowseBai` logo and search bar (`sb_y = base_y + 72dp`, 21dp visual gap) to remove the extra space left after removing the subtitle.
+  - Increased the breathing room between the search bar and the quick-link cards (`grid_y = sb_y + 74dp`, 30dp visual gap) and widened the card grid gap from `10dp` to `12dp`.
+- Expanded pure-logic C++20 unit tests to 395 suites.
+
+## v3.8.1
+- Cleaned up the native Start Page (`src/chrome_renderer_start.cpp`):
+  - Removed the `Ultra-light native web browser` subtitle under the `BrowseBai` logo.
+  - Removed the bottom status line under the `Recent Tabs` button.
+
 ## v3.8.0
 - UI Redesign: **True OLED Stealth + Ambient Start Page** with **OLED Stealth / Classic Slate** Theme Toggle (`src/chrome_layout.hpp/.cpp`, `src/chrome_renderer.hpp/.cpp`, `src/chrome_renderer_tabs.cpp`, `src/chrome_renderer_start.cpp`, `src/chrome_renderer_hits.cpp`, `src/browser_window.hpp/.cpp`, `src/window_actions.cpp`, `src/window_input.cpp`, `src/config.hpp/.cpp`, `src/internal_pages.hpp/.cpp`):
   - Made pitch-black **True OLED Stealth** (`#05070a` base, `#0a0d12` nav bar, `#11161e` elevated pills, `#222934` 1px graphite borders) the default chrome, flyout, and internal-page theme, with `obsidian` as the default Start Page backdrop for fresh installs.

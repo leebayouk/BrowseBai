@@ -152,7 +152,7 @@ ChromeLayoutResult ComputeChromeLayout(const ChromeLayoutInput& in) {
     const bool can_boost = in.show_boost_pill && (static_cast<float>(w) >= 900.0f * s);
     const bool can_ram = in.show_ram_badge && (static_cast<float>(w) >= 1040.0f * s);
     const float boost_w = can_boost ? (82.0f * s) : 0.0f;
-    const float ram_w = can_ram ? (62.0f * s) : 0.0f;
+    const float ram_w = can_ram ? (68.0f * s) : 0.0f;
     const float status_block_w = (can_boost ? (boost_w + gap) : 0.0f) + (can_ram ? (ram_w + gap) : 0.0f);
 
     const float min_url_w = 220.0f * s + right_inline_w + status_block_w;

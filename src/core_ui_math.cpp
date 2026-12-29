@@ -444,6 +444,12 @@ ModalRectPx ClampPopupRectToWorkArea(int desired_left, int desired_top, int widt
     return {left, top, w, h};
 }
 
+int ClassifyRamBadgeLevel(uint64_t ram_mb) noexcept {
+    if (ram_mb >= 1000ULL) return 2;
+    if (ram_mb >= 500ULL) return 1;
+    return 0;
+}
+
 float ComputeHoverCardStatusPillWidth(float card_w, float pad_x, float scale, size_t label_len, bool has_protected_badge) noexcept {
     const float s = std::clamp(scale, 1.0f, 3.0f);
     const float reserved_right = has_protected_badge ? (74.0f * s) : 0.0f;
@@ -1037,7 +1043,7 @@ StartPageGridLayout ComputeStartPageGridLayout(float vp_w, float area_h, int ql_
     g.max_cw = std::min<float>((g.cols == 5 ? 780.0f : 620.0f) * s, w - 48.0f * s);
     g.cx_mid = w * 0.5f;
     g.left_x = g.cx_mid - g.max_cw * 0.5f;
-    g.gap = 10.0f * s;
+    g.gap = 12.0f * s;
     g.card_w = (g.max_cw - g.gap * static_cast<float>(g.cols - 1)) / static_cast<float>(g.cols);
     g.card_h = 42.0f * s;
     g.sb_w = std::min<float>(580.0f * s, g.max_cw);
@@ -1049,10 +1055,10 @@ StartPageGridLayout ComputeStartPageGridLayout(float vp_w, float area_h, int ql_
     const int rows = (slots + g.cols - 1) / g.cols;
     const float grid_h = static_cast<float>(rows) * g.card_h +
                          static_cast<float>(std::max<int>(0, rows - 1)) * g.gap;
-    const float total_content_h = 144.0f * s + grid_h;
+    const float total_content_h = 156.0f * s + grid_h;
     g.base_y = std::max<float>(24.0f * s, (h - total_content_h - 62.0f * s) * 0.44f);
-    g.sb_y = g.base_y + 78.0f * s;
-    g.grid_y = g.sb_y + 66.0f * s;
+    g.sb_y = g.base_y + 72.0f * s;
+    g.grid_y = g.sb_y + 84.0f * s;
     g.grid_bottom_y = g.grid_y + grid_h;
     return g;
 }

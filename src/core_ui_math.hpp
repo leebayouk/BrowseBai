@@ -89,6 +89,7 @@ ModalRectPx ComputeFindBarRect(int owner_client_w, int top_chrome_h,
 ModalRectPx ClampPopupRectToWorkArea(int desired_left, int desired_top, int width, int height,
                                      int work_l, int work_t, int work_r, int work_b,
                                      int margin = 8) noexcept;
+int ClassifyRamBadgeLevel(uint64_t ram_mb) noexcept;
 
 struct SnowParticle {
     float x = 0.0f;
