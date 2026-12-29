@@ -25,65 +25,6 @@ bool StartsWithLowerNeedle(std::string_view text, std::string_view lower_needle)
 
 } // namespace
 
-namespace {
-
-bool IsTrackingParamKey(std::string_view key_lower) {
-    if (key_lower.starts_with("utm_")) return true;
-    static constexpr std::string_view kKeys[] = {
-        "fbclid", "gclid", "dclid", "msclkid", "gbraid", "wbraid",
-        "mc_cid", "mc_eid", "igshid", "si", "yclid", "mkt_tok",
-        "_hsenc", "_hsmi", "ref_src", "ref_url", "spm", "vero_id"
-    };
-    for (auto k : kKeys) {
-        if (key_lower == k) return true;
-    }
-    return false;
-}
-
-}
-std::string StripTrackingParams(std::string_view url) {
-    const std::string s = Trim(url);
-    const size_t qpos = s.find('?');
-    if (qpos == std::string::npos) return s;
-
-    const size_t hash_pos = s.find('#', qpos);
-    const std::string_view base = std::string_view(s).substr(0, qpos);
-    const std::string_view query = (hash_pos == std::string::npos)
-                                       ? std::string_view(s).substr(qpos + 1)
-                                       : std::string_view(s).substr(qpos + 1, hash_pos - qpos - 1);
-    const std::string_view frag = (hash_pos == std::string::npos)
-                                      ? std::string_view{}
-                                      : std::string_view(s).substr(hash_pos);
-
-    std::string kept;
-    size_t pos = 0;
-    while (pos <= query.size()) {
-        const size_t amp = query.find('&', pos);
-        const std::string_view pair = (amp == std::string_view::npos)
-                                          ? query.substr(pos)
-                                          : query.substr(pos, amp - pos);
-        if (!pair.empty()) {
-            const size_t eq = pair.find('=');
-            const std::string key = ToLowerAscii(eq == std::string_view::npos ? pair : pair.substr(0, eq));
-            if (!IsTrackingParamKey(key)) {
-                if (!kept.empty()) kept.push_back('&');
-                kept.append(pair);
-            }
-        }
-        if (amp == std::string_view::npos) break;
-        pos = amp + 1;
-    }
-
-    std::string out(base);
-    if (!kept.empty()) {
-        out.push_back('?');
-        out.append(kept);
-    }
-    out.append(frag);
-    return out;
-}
-
-
 std::string NormalizeBlockDomain(std::string_view raw_input) {
     std::string s = ToLowerAscii(Trim(raw_input));
     if (s.empty()) return {};

@@ -68,12 +68,6 @@ bool BrowserWindow::HandleAccelerator(UINT vk, bool ctrl, bool shift) {
     if (vk == 'F' && !shift && !m_isFullscreen) { OpenFindBar(); return true; }
     if (vk == 'L' && !m_isFullscreen && m_urlEdit) { FocusUrlEdit(); return true; }
     if (((vk == 'K' && !shift) || (vk == 'A' && shift)) && !m_isFullscreen) { OpenQuickSwitcher(); return true; }
-    if (vk == 'C' && shift && m_tabs->ActiveTab()) {
-        const std::string clean = StripTrackingParams(WideToUtf8(m_tabs->ActiveTab()->url));
-        CopyTextToClipboard(m_hwnd, Utf8ToWide(clean));
-        ShowToast(L"Copied clean link to clipboard.");
-        return true;
-    }
     if (vk == 'H' && !m_isFullscreen) { m_tabs->OpenOrFocusInternalTab(kHistoryUrlW); return true; }
     if (vk == 'J' && !m_isFullscreen) { m_tabs->OpenOrFocusInternalTab(kDownloadsUrlW); return true; }
     if (vk == 'B' && shift && !m_isFullscreen) {
@@ -89,7 +83,6 @@ bool BrowserWindow::HandleAccelerator(UINT vk, bool ctrl, bool shift) {
     if (vk == 'D' && !shift) { m_tabs->ToggleActiveTabBookmark(); RebuildBookmarkIcons(); LayoutControls(); return true; }
     if (vk == VK_OEM_COMMA && !m_isFullscreen) { m_tabs->OpenOrFocusInternalTab(kSettingsUrlW); return true; }
     if (vk == VK_OEM_2 && !shift && !m_isFullscreen) { OpenAnchoredToolbarFlyout("shortcuts"); return true; }
-    if (vk == 'M' && shift && !m_isFullscreen) { OpenAnchoredToolbarFlyout("notes"); return true; }
     if (vk == 'R') { m_tabs->ReloadOrStop(); return true; }
     if (vk == VK_OEM_PLUS || vk == VK_ADD) { m_tabs->AdjustZoom(0.10); LayoutControls(); return true; }
     if (vk == VK_OEM_MINUS || vk == VK_SUBTRACT) { m_tabs->AdjustZoom(-0.10); LayoutControls(); return true; }

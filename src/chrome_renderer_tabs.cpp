@@ -10,21 +10,28 @@ void ChromeRenderer::DrawSecurityIcon(UrlSecurityKind sec, const D2D1_RECT_F& r)
     const float s = m_metrics.scale;
     const float cx = (r.left + r.right) * 0.5f;
     const float cy = (r.top + r.bottom) * 0.5f;
+    ID2D1StrokeStyle* st = m_roundStroke.Get();
     if (sec == UrlSecurityKind::SecureHttps) {
-        // Green padlock
+        // Crisp rounded HTTPS padlock with keyhole dot
         m_rt->DrawRoundedRectangle(
-            D2D1::RoundedRect(D2D1::RectF(cx - 4.0f * s, cy - 0.5f * s, cx + 4.0f * s, cy + 5.0f * s), 1.5f * s, 1.5f * s),
-            m_brOk.Get(), 1.4f * s);
-        m_rt->DrawEllipse(D2D1::Ellipse({cx, cy - 2.0f * s}, 2.4f * s, 2.6f * s), m_brOk.Get(), 1.3f * s);
+            D2D1::RoundedRect(D2D1::RectF(cx - 4.1f * s, cy - 0.6f * s, cx + 4.1f * s, cy + 5.1f * s), 1.6f * s, 1.6f * s),
+            m_brOk.Get(), 1.45f * s, st);
+        m_rt->DrawLine({cx - 2.3f * s, cy - 0.8f * s}, {cx - 2.3f * s, cy - 2.8f * s}, m_brOk.Get(), 1.4f * s, st);
+        m_rt->DrawLine({cx + 2.3f * s, cy - 0.8f * s}, {cx + 2.3f * s, cy - 2.8f * s}, m_brOk.Get(), 1.4f * s, st);
+        m_rt->DrawLine({cx - 2.3f * s, cy - 2.8f * s}, {cx, cy - 4.5f * s}, m_brOk.Get(), 1.4f * s, st);
+        m_rt->DrawLine({cx + 2.3f * s, cy - 2.8f * s}, {cx, cy - 4.5f * s}, m_brOk.Get(), 1.4f * s, st);
+        m_rt->FillEllipse(D2D1::Ellipse({cx, cy + 2.2f * s}, 1.0f * s, 1.0f * s), m_brOk.Get());
     } else if (sec == UrlSecurityKind::InsecureHttp) {
-        // Amber warning triangle
-        m_rt->DrawLine({cx, cy - 5.0f * s}, {cx + 5.0f * s, cy + 4.5f * s}, m_brWarn.Get(), 1.4f * s);
-        m_rt->DrawLine({cx + 5.0f * s, cy + 4.5f * s}, {cx - 5.0f * s, cy + 4.5f * s}, m_brWarn.Get(), 1.4f * s);
-        m_rt->DrawLine({cx - 5.0f * s, cy + 4.5f * s}, {cx, cy - 5.0f * s}, m_brWarn.Get(), 1.4f * s);
+        // Crisp amber warning triangle with exclamation mark
+        m_rt->DrawLine({cx, cy - 5.0f * s}, {cx + 5.1f * s, cy + 4.4f * s}, m_brWarn.Get(), 1.45f * s, st);
+        m_rt->DrawLine({cx + 5.1f * s, cy + 4.4f * s}, {cx - 5.1f * s, cy + 4.4f * s}, m_brWarn.Get(), 1.45f * s, st);
+        m_rt->DrawLine({cx - 5.1f * s, cy + 4.4f * s}, {cx, cy - 5.0f * s}, m_brWarn.Get(), 1.45f * s, st);
+        m_rt->DrawLine({cx, cy - 1.5f * s}, {cx, cy + 1.2f * s}, m_brWarn.Get(), 1.35f * s, st);
+        m_rt->FillEllipse(D2D1::Ellipse({cx, cy + 2.9f * s}, 0.85f * s, 0.85f * s), m_brWarn.Get());
     } else {
-        // Subtle search / internal ring
-        m_rt->DrawEllipse(D2D1::Ellipse({cx - 1.0f * s, cy - 1.0f * s}, 3.6f * s, 3.6f * s), m_brMuted.Get(), 1.3f * s);
-        m_rt->DrawLine({cx + 1.8f * s, cy + 1.8f * s}, {cx + 4.6f * s, cy + 4.6f * s}, m_brMuted.Get(), 1.4f * s);
+        // Crisp minimalist search lens
+        m_rt->DrawEllipse(D2D1::Ellipse({cx - 1.0f * s, cy - 1.0f * s}, 3.6f * s, 3.6f * s), m_brMuted.Get(), 1.4f * s, st);
+        m_rt->DrawLine({cx + 1.8f * s, cy + 1.8f * s}, {cx + 4.6f * s, cy + 4.6f * s}, m_brMuted.Get(), 1.45f * s, st);
     }
 }
 
@@ -35,25 +42,23 @@ void ChromeRenderer::DrawShieldBadge(const D2D1_RECT_F& r, bool enabled, bool ho
     }
     const float cx = (r.left + r.right) * 0.5f;
     const float cy = (r.top + r.bottom) * 0.5f;
-    ID2D1Brush* track_br = hovered ? m_brText.Get() : m_brMuted.Get();
-    ID2D1Brush* knob_br = enabled ? m_brAccent.Get() : (hovered ? m_brText.Get() : m_brMuted.Get());
+    ID2D1Brush* rim_br = enabled ? m_brAccent.Get() : (hovered ? m_brText.Get() : m_brMuted.Get());
     ID2D1StrokeStyle* st = m_roundStroke.Get();
-    const float x1 = cx - 5.0f * s;
-    const float x2 = cx + 5.0f * s;
-    const float y_top = cy - 3.6f * s;
-    const float y_mid = cy;
-    const float y_bot = cy + 3.6f * s;
-    const float lw = 1.35f * s;
-    const float kr = 1.65f * s;
 
-    // Crisp 3-slider Tools icon
-    m_rt->DrawLine({x1, y_top}, {x2, y_top}, track_br, lw, st);
-    m_rt->DrawLine({x1, y_mid}, {x2, y_mid}, track_br, lw, st);
-    m_rt->DrawLine({x1, y_bot}, {x2, y_bot}, track_br, lw, st);
-
-    m_rt->FillEllipse(D2D1::Ellipse({cx - 1.8f * s, y_top}, kr, kr), knob_br);
-    m_rt->FillEllipse(D2D1::Ellipse({cx + 2.1f * s, y_mid}, kr, kr), knob_br);
-    m_rt->FillEllipse(D2D1::Ellipse({cx - 1.2f * s, y_bot}, kr, kr), knob_br);
+    // Crisp BrowseBai Shield outline with inner checkmark when active
+    if (m_shieldGeom) {
+        D2D1_MATRIX_3X2_F prev_xf{};
+        m_rt->GetTransform(&prev_xf);
+        m_rt->SetTransform((D2D1::Matrix3x2F::Scale(s, s) * D2D1::Matrix3x2F::Translation(cx, cy)) * prev_xf);
+        m_rt->DrawGeometry(m_shieldGeom.Get(), rim_br, 1.45f, st);
+        if (enabled) {
+            m_rt->DrawLine({-2.2f, 0.1f}, {-0.5f, 1.9f}, m_brAccent.Get(), 1.45f, st);
+            m_rt->DrawLine({-0.5f, 1.9f}, {2.4f, -1.6f}, m_brAccent.Get(), 1.45f, st);
+        } else {
+            m_rt->FillEllipse(D2D1::Ellipse({0.0f, 0.2f}, 1.25f, 1.25f), hovered ? m_brText.Get() : m_brMuted.Get());
+        }
+        m_rt->SetTransform(prev_xf);
+    }
 }
 
 void ChromeRenderer::DrawGlyph(HitKind kind, const D2D1_RECT_F& r, ID2D1Brush* brush, bool state_flag) {
@@ -63,39 +68,38 @@ void ChromeRenderer::DrawGlyph(HitKind kind, const D2D1_RECT_F& r, ID2D1Brush* b
     ID2D1StrokeStyle* st = m_roundStroke.Get();
 
     if (kind == HitKind::Back) {
-        m_rt->DrawLine({cx - 5.0f * s, cy}, {cx + 5.0f * s, cy}, brush, 1.35f * s, st);
-        m_rt->DrawLine({cx - 5.0f * s, cy}, {cx - 0.8f * s, cy - 4.1f * s}, brush, 1.35f * s, st);
-        m_rt->DrawLine({cx - 5.0f * s, cy}, {cx - 0.8f * s, cy + 4.1f * s}, brush, 1.35f * s, st);
+        m_rt->DrawLine({cx - 5.1f * s, cy}, {cx + 5.1f * s, cy}, brush, 1.45f * s, st);
+        m_rt->DrawLine({cx - 5.1f * s, cy}, {cx - 0.9f * s, cy - 4.1f * s}, brush, 1.45f * s, st);
+        m_rt->DrawLine({cx - 5.1f * s, cy}, {cx - 0.9f * s, cy + 4.1f * s}, brush, 1.45f * s, st);
     } else if (kind == HitKind::Forward) {
-        m_rt->DrawLine({cx - 5.0f * s, cy}, {cx + 5.0f * s, cy}, brush, 1.35f * s, st);
-        m_rt->DrawLine({cx + 5.0f * s, cy}, {cx + 0.8f * s, cy - 4.1f * s}, brush, 1.35f * s, st);
-        m_rt->DrawLine({cx + 5.0f * s, cy}, {cx + 0.8f * s, cy + 4.1f * s}, brush, 1.35f * s, st);
+        m_rt->DrawLine({cx - 5.1f * s, cy}, {cx + 5.1f * s, cy}, brush, 1.45f * s, st);
+        m_rt->DrawLine({cx + 5.1f * s, cy}, {cx + 0.9f * s, cy - 4.1f * s}, brush, 1.45f * s, st);
+        m_rt->DrawLine({cx + 5.1f * s, cy}, {cx + 0.9f * s, cy + 4.1f * s}, brush, 1.45f * s, st);
     } else if (kind == HitKind::Reload) {
         if (state_flag) {
-            m_rt->DrawLine({cx - 4.0f * s, cy - 4.0f * s}, {cx + 4.0f * s, cy + 4.0f * s}, brush, 1.4f * s, st);
-            m_rt->DrawLine({cx + 4.0f * s, cy - 4.0f * s}, {cx - 4.0f * s, cy + 4.0f * s}, brush, 1.4f * s, st);
+            m_rt->DrawLine({cx - 4.0f * s, cy - 4.0f * s}, {cx + 4.0f * s, cy + 4.0f * s}, brush, 1.45f * s, st);
+            m_rt->DrawLine({cx + 4.0f * s, cy - 4.0f * s}, {cx - 4.0f * s, cy + 4.0f * s}, brush, 1.45f * s, st);
         } else {
             D2D1_MATRIX_3X2_F prev_xf{};
             m_rt->GetTransform(&prev_xf);
             m_rt->SetTransform((D2D1::Matrix3x2F::Scale(s, s) * D2D1::Matrix3x2F::Translation(cx, cy)) * prev_xf);
-            if (m_reloadArc) m_rt->DrawGeometry(m_reloadArc.Get(), brush, 1.35f, st);
-            m_rt->DrawLine({2.0f, -5.0f}, {5.4f, -5.4f}, brush, 1.35f, st);
-            m_rt->DrawLine({5.4f, -5.4f}, {5.0f, -2.0f}, brush, 1.35f, st);
+            if (m_reloadArc) m_rt->DrawGeometry(m_reloadArc.Get(), brush, 1.45f, st);
+            m_rt->DrawLine({2.0f, -5.0f}, {5.4f, -5.4f}, brush, 1.45f, st);
+            m_rt->DrawLine({5.4f, -5.4f}, {5.0f, -2.0f}, brush, 1.45f, st);
             m_rt->SetTransform(prev_xf);
         }
     } else if (kind == HitKind::Home) {
-        m_rt->DrawLine({cx, cy - 5.4f * s}, {cx - 5.8f * s, cy - 0.6f * s}, brush, 1.35f * s, st);
-        m_rt->DrawLine({cx, cy - 5.4f * s}, {cx + 5.8f * s, cy - 0.6f * s}, brush, 1.35f * s, st);
-        m_rt->DrawLine({cx - 4.3f * s, cy - 0.4f * s}, {cx - 4.3f * s, cy + 5.1f * s}, brush, 1.35f * s, st);
-        m_rt->DrawLine({cx + 4.3f * s, cy - 0.4f * s}, {cx + 4.3f * s, cy + 5.1f * s}, brush, 1.35f * s, st);
-        m_rt->DrawLine({cx - 4.3f * s, cy + 5.1f * s}, {cx - 1.5f * s, cy + 5.1f * s}, brush, 1.35f * s, st);
-        m_rt->DrawLine({cx + 1.5f * s, cy + 5.1f * s}, {cx + 4.3f * s, cy + 5.1f * s}, brush, 1.35f * s, st);
-        m_rt->DrawLine({cx - 1.5f * s, cy + 5.1f * s}, {cx - 1.5f * s, cy + 1.9f * s}, brush, 1.3f * s, st);
-        m_rt->DrawLine({cx + 1.5f * s, cy + 5.1f * s}, {cx + 1.5f * s, cy + 1.9f * s}, brush, 1.3f * s, st);
-        m_rt->DrawLine({cx - 1.5f * s, cy + 1.9f * s}, {cx + 1.5f * s, cy + 1.9f * s}, brush, 1.3f * s, st);
+        m_rt->DrawLine({cx, cy - 5.4f * s}, {cx - 5.6f * s, cy - 0.7f * s}, brush, 1.45f * s, st);
+        m_rt->DrawLine({cx, cy - 5.4f * s}, {cx + 5.6f * s, cy - 0.7f * s}, brush, 1.45f * s, st);
+        m_rt->DrawLine({cx - 4.2f * s, cy - 0.5f * s}, {cx - 4.2f * s, cy + 5.0f * s}, brush, 1.45f * s, st);
+        m_rt->DrawLine({cx + 4.2f * s, cy - 0.5f * s}, {cx + 4.2f * s, cy + 5.0f * s}, brush, 1.45f * s, st);
+        m_rt->DrawLine({cx - 4.2f * s, cy + 5.0f * s}, {cx + 4.2f * s, cy + 5.0f * s}, brush, 1.45f * s, st);
+        m_rt->DrawRoundedRectangle(
+            D2D1::RoundedRect(D2D1::RectF(cx - 1.5f * s, cy + 1.5f * s, cx + 1.5f * s, cy + 5.0f * s), 0.9f * s, 0.9f * s),
+            brush, 1.35f * s, st);
     } else if (kind == HitKind::NewTab) {
-        m_rt->DrawLine({cx - 4.8f * s, cy}, {cx + 4.8f * s, cy}, brush, 1.6f * s, st);
-        m_rt->DrawLine({cx, cy - 4.8f * s}, {cx, cy + 4.8f * s}, brush, 1.6f * s, st);
+        m_rt->DrawLine({cx - 4.8f * s, cy}, {cx + 4.8f * s, cy}, brush, 1.55f * s, st);
+        m_rt->DrawLine({cx, cy - 4.8f * s}, {cx, cy + 4.8f * s}, brush, 1.55f * s, st);
     } else if (kind == HitKind::TabClose) {
         m_rt->DrawLine({cx - 3.4f * s, cy - 3.4f * s}, {cx + 3.4f * s, cy + 3.4f * s}, brush, 1.45f * s, st);
         m_rt->DrawLine({cx + 3.4f * s, cy - 3.4f * s}, {cx - 3.4f * s, cy + 3.4f * s}, brush, 1.45f * s, st);
@@ -132,32 +136,33 @@ void ChromeRenderer::DrawGlyph(HitKind kind, const D2D1_RECT_F& r, ID2D1Brush* b
         }
         m_rt->SetTransform(prev_xf);
     } else if (kind == HitKind::Downloads) {
-        // Down arrow into open U-shaped tray
-        m_rt->DrawLine({cx, cy - 5.8f * s}, {cx, cy + 1.4f * s}, brush, 1.55f * s, st);
-        m_rt->DrawLine({cx - 3.2f * s, cy - 1.4f * s}, {cx, cy + 1.8f * s}, brush, 1.55f * s, st);
-        m_rt->DrawLine({cx + 3.2f * s, cy - 1.4f * s}, {cx, cy + 1.8f * s}, brush, 1.55f * s, st);
-        m_rt->DrawLine({cx - 5.6f * s, cy + 2.4f * s}, {cx - 5.6f * s, cy + 5.5f * s}, brush, 1.55f * s, st);
-        m_rt->DrawLine({cx - 5.6f * s, cy + 5.5f * s}, {cx + 5.6f * s, cy + 5.5f * s}, brush, 1.55f * s, st);
-        m_rt->DrawLine({cx + 5.6f * s, cy + 5.5f * s}, {cx + 5.6f * s, cy + 2.4f * s}, brush, 1.55f * s, st);
+        // Sleek circular ring with centered downward arrow
+        m_rt->DrawEllipse(D2D1::Ellipse({cx, cy}, 5.8f * s, 5.8f * s), brush, 1.45f * s, st);
+        m_rt->DrawLine({cx, cy - 3.0f * s}, {cx, cy + 2.6f * s}, brush, 1.45f * s, st);
+        m_rt->DrawLine({cx - 2.5f * s, cy + 0.4f * s}, {cx, cy + 2.9f * s}, brush, 1.45f * s, st);
+        m_rt->DrawLine({cx + 2.5f * s, cy + 0.4f * s}, {cx, cy + 2.9f * s}, brush, 1.45f * s, st);
     } else if (kind == HitKind::Extensions) {
-        // Classic puzzle piece outline with accent tabs
-        m_rt->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(cx - 5.4f * s, cy - 2.8f * s, cx + 2.6f * s, cy + 5.4f * s), 1.5f * s, 1.5f * s), brush, 1.45f * s, st);
-        m_rt->DrawEllipse(D2D1::Ellipse({cx - 1.4f * s, cy - 4.5f * s}, 1.85f * s, 1.85f * s), m_brAccent.Get(), 1.45f * s, st);
-        m_rt->DrawEllipse(D2D1::Ellipse({cx + 4.3f * s, cy + 1.3f * s}, 1.85f * s, 1.85f * s), m_brAccent.Get(), 1.45f * s, st);
+        // Continuous single-path puzzle piece outline
+        D2D1_MATRIX_3X2_F prev_xf{};
+        m_rt->GetTransform(&prev_xf);
+        m_rt->SetTransform((D2D1::Matrix3x2F::Scale(s, s) * D2D1::Matrix3x2F::Translation(cx, cy)) * prev_xf);
+        if (m_puzzleGeom) {
+            m_rt->DrawGeometry(m_puzzleGeom.Get(), brush, 1.45f, st);
+        }
+        m_rt->SetTransform(prev_xf);
         if (state_flag) {
-            m_rt->FillEllipse(D2D1::Ellipse({r.right - 5.5f * s, r.top + 5.5f * s}, 3.4f * s, 3.4f * s), m_brAccent.Get());
+            m_rt->FillEllipse(D2D1::Ellipse({r.right - 5.5f * s, r.top + 5.5f * s}, 3.1f * s, 3.1f * s), m_brAccent.Get());
         }
     } else if (kind == HitKind::AppMenu) {
-        // Clean 3 equal horizontal bars with crisp contrast
-        m_rt->DrawLine({cx - 6.0f * s, cy - 4.2f * s}, {cx + 6.0f * s, cy - 4.2f * s}, brush, 1.7f * s, st);
-        m_rt->DrawLine({cx - 6.0f * s, cy}, {cx + 6.0f * s, cy}, brush, 1.7f * s, st);
-        m_rt->DrawLine({cx - 6.0f * s, cy + 4.2f * s}, {cx + 6.0f * s, cy + 4.2f * s}, brush, 1.7f * s, st);
+        // Stylized 3-bar menu with crisp rounded strokes
+        m_rt->DrawLine({cx - 5.8f * s, cy - 4.0f * s}, {cx + 5.8f * s, cy - 4.0f * s}, brush, 1.55f * s, st);
+        m_rt->DrawLine({cx - 3.2f * s, cy}, {cx + 5.8f * s, cy}, brush, 1.55f * s, st);
+        m_rt->DrawLine({cx - 5.8f * s, cy + 4.0f * s}, {cx + 5.8f * s, cy + 4.0f * s}, brush, 1.55f * s, st);
         if (state_flag) {
-            m_rt->FillEllipse(D2D1::Ellipse({r.right - 5.5f * s, r.top + 5.5f * s}, 3.4f * s, 3.4f * s), m_brOk.Get());
+            m_rt->FillEllipse(D2D1::Ellipse({r.right - 5.5f * s, r.top + 5.5f * s}, 3.1f * s, 3.1f * s), m_brOk.Get());
         }
     }
 }
-
 
 void ChromeRenderer::DrawTopChrome(const ChromeRenderState& state, const ChromeLayoutResult& lay, int w, int top_h) {
     const float s = m_metrics.scale;

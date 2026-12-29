@@ -245,21 +245,55 @@ void ChromeRenderer::BuildCachedGeometries() {
         }
     }
 
-    // Cached bookmark ribbon polygon centered at (0,0)
+    // Cached crisp notched bookmark ribbon centered at (0,0)
     m_bookmarkGeom.Reset();
     if (SUCCEEDED(m_d2dFactory->CreatePathGeometry(&m_bookmarkGeom)) && m_bookmarkGeom) {
         ComPtr<ID2D1GeometrySink> sink;
         if (SUCCEEDED(m_bookmarkGeom->Open(&sink)) && sink) {
-            sink->BeginFigure({0.0f, -6.2f}, D2D1_FIGURE_BEGIN_FILLED);
-            sink->AddLine({1.85f, -2.05f});
-            sink->AddLine({6.2f, -1.55f});
-            sink->AddLine({2.95f, 1.45f});
-            sink->AddLine({3.85f, 5.8f});
-            sink->AddLine({0.0f, 3.55f});
-            sink->AddLine({-3.85f, 5.8f});
-            sink->AddLine({-2.95f, 1.45f});
-            sink->AddLine({-6.2f, -1.55f});
-            sink->AddLine({-1.85f, -2.05f});
+            sink->BeginFigure({-4.2f, -5.6f}, D2D1_FIGURE_BEGIN_FILLED);
+            sink->AddLine({4.2f, -5.6f});
+            sink->AddLine({4.2f, 5.8f});
+            sink->AddLine({0.0f, 3.0f});
+            sink->AddLine({-4.2f, 5.8f});
+            sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+            sink->Close();
+        }
+    }
+
+    // Cached BrowseBai Shield silhouette centered at (0,0)
+    m_shieldGeom.Reset();
+    if (SUCCEEDED(m_d2dFactory->CreatePathGeometry(&m_shieldGeom)) && m_shieldGeom) {
+        ComPtr<ID2D1GeometrySink> sink;
+        if (SUCCEEDED(m_shieldGeom->Open(&sink)) && sink) {
+            sink->BeginFigure({0.0f, -6.0f}, D2D1_FIGURE_BEGIN_HOLLOW);
+            sink->AddLine({5.0f, -3.9f});
+            sink->AddLine({5.0f, 0.2f});
+            sink->AddBezier(D2D1::BezierSegment({5.0f, 3.5f}, {2.6f, 5.3f}, {0.0f, 6.2f}));
+            sink->AddBezier(D2D1::BezierSegment({-2.6f, 5.3f}, {-5.0f, 3.5f}, {-5.0f, 0.2f}));
+            sink->AddLine({-5.0f, -3.9f});
+            sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+            sink->Close();
+        }
+    }
+
+    // Cached single-path puzzle piece outline for Extensions centered at (0,0)
+    m_puzzleGeom.Reset();
+    if (SUCCEEDED(m_d2dFactory->CreatePathGeometry(&m_puzzleGeom)) && m_puzzleGeom) {
+        ComPtr<ID2D1GeometrySink> sink;
+        if (SUCCEEDED(m_puzzleGeom->Open(&sink)) && sink) {
+            sink->BeginFigure({-5.0f, -3.2f}, D2D1_FIGURE_BEGIN_HOLLOW);
+            sink->AddLine({-2.2f, -3.2f});
+            sink->AddArc(D2D1::ArcSegment({1.0f, -3.2f}, D2D1::SizeF(1.75f, 1.75f), 0.0f,
+                                          D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_LARGE));
+            sink->AddLine({3.4f, -3.2f});
+            sink->AddLine({3.4f, -0.4f});
+            sink->AddArc(D2D1::ArcSegment({3.4f, 2.8f}, D2D1::SizeF(1.75f, 1.75f), 0.0f,
+                                          D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_LARGE));
+            sink->AddLine({3.4f, 5.4f});
+            sink->AddLine({-5.0f, 5.4f});
+            sink->AddLine({-5.0f, 2.5f});
+            sink->AddArc(D2D1::ArcSegment({-5.0f, -0.3f}, D2D1::SizeF(1.45f, 1.45f), 0.0f,
+                                          D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL));
             sink->EndFigure(D2D1_FIGURE_END_CLOSED);
             sink->Close();
         }

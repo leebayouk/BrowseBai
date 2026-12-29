@@ -318,9 +318,6 @@ public:
                                     std::function<void(bool ok, const std::wstring& msg)> on_done);
     void SaveActiveTabAsPdf(const std::filesystem::path& save_path,
                             std::function<void(bool ok, const std::wstring& msg)> on_done);
-    bool SaveCurrentTabsAsWorkspace(const std::wstring& name);
-    bool SwitchToWorkspace(const std::wstring& name);
-    bool DeleteWorkspace(const std::wstring& name);
     void DeliverTranslationResult(int tab_id, int req_id, const std::string& translated_utf8, bool ok);
     void SetTranslateReadyHandler(std::function<void(int tab_id, int req_id, std::string&& translated, bool ok)> cb) { m_onTranslateReady = std::move(cb); }
     void SetDownloadEventHandler(std::function<void(int dl_id, DownloadStatus status, const std::wstring& filename)> cb) { m_onDownloadEvent = std::move(cb); }

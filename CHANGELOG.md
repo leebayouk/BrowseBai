@@ -2,6 +2,13 @@
 
 All notable changes to BrowseBai are documented here.
 
+## v3.8.7
+- **Top Toolbar & Flyout Icon Redesign** (`src/chrome_renderer.hpp`, `src/chrome_renderer.cpp`, `src/chrome_renderer_tabs.cpp`, `src/internal_pages.cpp`):
+  - Replaced toolbar glyphs with crisp 1.45px rounded-stroke vector icons: cached `m_shieldGeom` silhouette with checkmark for Shield/Tools, notched bookmark ribbon `m_bookmarkGeom`, circular ring + downward arrow for Downloads, continuous single-path `m_puzzleGeom` for Extensions, stylized 3-bar App Menu, rounded HTTPS padlock with keyhole dot, and unified navigation/Home strokes.
+  - Added crisp 1.7px stroke inline SVG icons (`FLY_ICO`) across the Tools flyout quick-action strip (`Find`, `Split`, `PiP`, `Reader`, `Shot`, `PNG`, `PDF`, `Print`) and flyout headers (`Bookmarks`, `History`, `Downloads`, `Tools`), and fixed the flyout footer `.ft` background to use `var(--bg)` for seamless OLED Stealth blending.
+- **Removed Clean (Copy Clean Link), Notes (Scratchpad), and Spaces (Workspaces)** across UI, shortcuts, context menus, Quick Switcher, config persistence, and snapshot JSON (`src/core_logic.hpp/.cpp`, `src/core_shield.cpp`, `src/config.hpp/.cpp`, `src/internal_pages.hpp/.cpp`, `src/browser_window.hpp/.cpp`, `src/window_actions.cpp`, `src/window_async.cpp`, `src/window_input.cpp`, `src/tab_manager.hpp`, `src/tab_manager_downloads.cpp`, `src/tab_manager_events.cpp`, `src/tab_manager_flyouts.cpp`).
+- Updated pure-logic C++20 unit tests (400 suites).
+
 ## v3.8.6
 - Full-Codebase Audit Fixes & Performance Optimizations:
   - **Synced `low_mem_target` state across all tab memory transitions** (`src/tab_manager_ram.cpp`, `src/tab_manager_events.cpp`): kept `tab->low_mem_target` accurate in `SetWindowMinimized()`, `ToggleNeverSleepForActiveTab()`, `PreResumeTabById()`, and `AttachWebViewToTab()`, and removed the redundant `MemoryUsageTargetLevel::LOW` COM call right before `TrySuspend()` in `SleepTab()`.

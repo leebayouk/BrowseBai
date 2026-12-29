@@ -266,14 +266,6 @@ AppConfig LoadConfigUnlocked() {
             if (tab != std::string::npos && cfg.reading_list.size() < 100) {
                 cfg.reading_list.push_back({Utf8ToWide(body.substr(0, tab)), Utf8ToWide(body.substr(tab + 1))});
             }
-        } else if (line.starts_with("ws=")) {
-            const auto rec = ParseWorkspaceLine(line.substr(3));
-            if (!rec.name.empty() && !rec.urls.empty() && cfg.workspaces.size() < 12) {
-                SavedWorkspace sw;
-                sw.name = Utf8ToWide(rec.name);
-                for (const auto& u : rec.urls) sw.urls.push_back(Utf8ToWide(u));
-                cfg.workspaces.push_back(std::move(sw));
-            }
         } else if (line.starts_with("bm=")) {
             const auto body = line.substr(3);
             const auto tab = body.find('\t');
@@ -406,13 +398,6 @@ void SaveConfigUnlocked(const AppConfig& cfg) {
         for (const auto& rl : cfg.reading_list) {
             out << "rl=" << sanitize(WideToUtf8(rl.title)) << "\t" << sanitize(WideToUtf8(rl.url)) << "\n";
         }
-        for (const auto& ws : cfg.workspaces) {
-            WorkspaceRecord rec;
-            rec.name = WideToUtf8(ws.name);
-            for (const auto& u : ws.urls) rec.urls.push_back(WideToUtf8(u));
-            const std::string line = SerializeWorkspaceLine(rec);
-            if (!line.empty()) out << "ws=" << line << "\n";
-        }
         for (const auto& bm : cfg.bookmarks) {
             out << "bm=" << sanitize(WideToUtf8(bm.title)) << "\t" << sanitize(WideToUtf8(bm.url)) << "\n";
         }
@@ -491,41 +476,5 @@ bool ImportConfigBackup(const std::filesystem::path& src_path, AppConfig& out_cf
     return true;
 }
 
-
-std::string LoadScratchpadText() {
-    std::lock_guard<std::mutex> lk(ConfigIoMutex());
-    std::error_code ec;
-    const auto p = GetAppDataDir() / L"scratchpad.txt";
-    const auto sz = std::filesystem::file_size(p, ec);
-    if (ec || sz == 0 || sz > 65536u) return {};
-    std::ifstream in(p, std::ios::binary);
-    if (!in.is_open()) return {};
-    std::string content(static_cast<size_t>(sz), '\0');
-    in.read(content.data(), static_cast<std::streamsize>(content.size()));
-    return content;
-}
-
-void SaveScratchpadText(const std::string& text_utf8) {
-    std::lock_guard<std::mutex> lk(ConfigIoMutex());
-    std::error_code ec;
-    const auto dir = GetAppDataDir();
-    const auto tmp = dir / L"scratchpad.txt.tmp";
-    const auto dst = dir / L"scratchpad.txt";
-    const size_t len = std::min<size_t>(text_utf8.size(), 65536u);
-    {
-        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-        if (!out.is_open()) return;
-        if (len > 0) out.write(text_utf8.data(), static_cast<std::streamsize>(len));
-        out.flush();
-        if (!out.good()) {
-            out.close();
-            std::filesystem::remove(tmp, ec);
-            return;
-        }
-    }
-    if (!MoveFileExW(tmp.c_str(), dst.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
-        std::filesystem::remove(tmp, ec);
-    }
-}
 
 } // namespace browsebai

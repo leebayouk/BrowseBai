@@ -57,9 +57,9 @@ void RunChromeUiSuites() {
     // 104. v2.5.0: Version string bumped to 2.5.0 in UiPageSnapshot & Settings page
     {
         UiPageSnapshot s250;
-        assert(s250.app_version == "3.8.6");
+        assert(s250.app_version == "3.8.7");
         const std::string j250 = SerializeSnapshotJson(s250);
-        assert(j250.find("\"app_version\":\"3.8.6\"") != std::string::npos);
+        assert(j250.find("\"app_version\":\"3.8.7\"") != std::string::npos);
     }
 
     // 106. v2.5.0: All 6 toolbar flyouts still emit clean escJsAttr & render()
@@ -283,10 +283,12 @@ void RunChromeUiSuites() {
         assert(FindInlineAutocompleteUrl("github.com", cands).empty()); // exact match = no suffix
     }
 
-    // 124. v2.7.1: StripTrackingParams preserves normal query params while removing trackers
+    // 124. v3.8.7: Clean/Notes/Spaces removed from toolbar flyouts
     {
-        assert(StripTrackingParams("https://example.com/watch?v=abc&utm_source=x&fbclid=123") == "https://example.com/watch?v=abc");
-        assert(StripTrackingParams("https://example.com/auth?code=999&state=xyz") == "https://example.com/auth?code=999&state=xyz");
+        UiPageSnapshot s;
+        const std::string bm = BuildToolbarFlyoutHtml("bookmarks", s);
+        assert(bm.find("save_workspace") == std::string::npos);
+        assert(bm.find("save_scratchpad") == std::string::npos);
     }
 
     // 125. v2.7.1: ClampReorderIndex stays strictly in-bounds during fast bookmark drags
@@ -428,7 +430,6 @@ void RunChromeUiSuites() {
 
     // 140. v2.8.0: Tracking strip preserves clean URLs for Ctrl+Shift+C Quick Copy
     {
-        assert(StripTrackingParams("https://gemini.google.com/app?utm_source=x&fbclid=y") == "https://gemini.google.com/app");
     }
 
     

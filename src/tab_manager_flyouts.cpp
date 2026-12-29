@@ -416,9 +416,9 @@ void TabManager::OpenToolbarFlyout(HINSTANCE hInst, int anchor_right_x, int anch
                                          act == "open_ext_popup" || act == "import_bookmarks" ||
                                          act == "jump_tab" || act == "reopen_tab" || act == "pick_download_dir" ||
                                          act == "open_find_bar" || act == "toggle_split_view" ||
-                                         act == "trigger_pip" || act == "print_page" || act == "copy_clean_link" || act == "translate_active_tab" ||
+                                         act == "trigger_pip" || act == "print_page" || act == "translate_active_tab" ||
                                          act == "copy_screenshot" || act == "save_screenshot" || act == "save_pdf" ||
-                                         act == "toggle_reader_mode" || act == "open_read_later" || act == "switch_workspace" ||
+                                         act == "toggle_reader_mode" || act == "open_read_later" ||
                                          act == "save_fb_story");
                                     if (should_close) {
                                         CloseExtensionPopup();

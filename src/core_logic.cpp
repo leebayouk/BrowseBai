@@ -1918,42 +1918,6 @@ int ClampVolumeBoostPct(int pct) noexcept {
     return std::clamp(pct, 100, 200);
 }
 
-std::string SerializeWorkspaceLine(const WorkspaceRecord& ws) {
-    const std::string clean_name = Trim(SanitizeConfigValue(ws.name));
-    if (clean_name.empty()) return {};
-    std::string out = clean_name;
-    size_t added = 0;
-    for (const auto& u : ws.urls) {
-        const std::string cu = Trim(SanitizeConfigValue(u));
-        if (cu.empty() || !IsRestorableTabUrl(cu)) continue;
-        out.push_back('\t');
-        out.append(cu);
-        if (++added >= 25) break;
-    }
-    return (added > 0) ? out : std::string{};
-}
-
-WorkspaceRecord ParseWorkspaceLine(std::string_view body) {
-    WorkspaceRecord ws;
-    const size_t first_tab = body.find('\t');
-    if (first_tab == std::string_view::npos || first_tab == 0) return ws;
-    ws.name = Trim(body.substr(0, first_tab));
-    if (ws.name.empty()) return ws;
-    size_t pos = first_tab + 1;
-    while (pos < body.size() && ws.urls.size() < 25) {
-        const size_t next = body.find('\t', pos);
-        const std::string_view seg = (next == std::string_view::npos) ? body.substr(pos) : body.substr(pos, next - pos);
-        const std::string u = Trim(seg);
-        if (!u.empty() && IsRestorableTabUrl(u)) {
-            ws.urls.push_back(u);
-        }
-        if (next == std::string_view::npos) break;
-        pos = next + 1;
-    }
-    if (ws.urls.empty()) ws.name.clear();
-    return ws;
-}
-
 bool IsAllowedFacebookMediaUrl(std::string_view url) noexcept {
     if (url.size() < 12 || url.size() > 4096) return false;
     auto low_ch = [](char c) noexcept {

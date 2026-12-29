@@ -1,5 +1,5 @@
 #pragma once
-// bb-internal-rev: 386-leebayouk
+// bb-internal-rev: 387-leebayouk
 
 #include <cstdint>
 #include <filesystem>
@@ -25,11 +25,6 @@ struct HistoryItem {
 struct QuickLinkItem {
     std::wstring title;
     std::wstring url;
-};
-
-struct SavedWorkspace {
-    std::wstring name;
-    std::vector<std::wstring> urls;
 };
 
 struct SavedDownloadItem {
@@ -97,7 +92,6 @@ struct AppConfig {
     std::vector<std::wstring> session_tabs;
     std::vector<SearchKeywordRule> search_keywords;
     std::vector<BookmarkItem> reading_list;
-    std::vector<SavedWorkspace> workspaces;
 };
 
 std::vector<QuickLinkItem> DefaultQuickLinks();
@@ -108,8 +102,6 @@ AppConfig LoadConfig();
 void SaveConfig(const AppConfig& cfg);
 bool ExportConfigBackup(const AppConfig& cfg, const std::filesystem::path& dest_path);
 bool ImportConfigBackup(const std::filesystem::path& src_path, AppConfig& out_cfg);
-std::string LoadScratchpadText();
-void SaveScratchpadText(const std::string& text_utf8);
 
 std::string WideToUtf8(const std::wstring& w);
 std::wstring Utf8ToWide(const std::string& s);

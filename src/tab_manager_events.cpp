@@ -361,7 +361,6 @@ void TabManager::WireContextMenuEvents(BrowserTab& tab) {
                                     std::vector<DarkContextMenuItem> menu_items;
                                     constexpr int kCmdOpenBgTab = -101;
                                     constexpr int kCmdOpenInPrivate = -102;
-                                    constexpr int kCmdCopyClean = -103;
                                     constexpr int kCmdSearchBg = -104;
                                     constexpr int kCmdOpenSplitView = -105;
                                     constexpr int kCmdPreviewLink = -106;
@@ -392,10 +391,6 @@ void TabManager::WireContextMenuEvents(BrowserTab& tab) {
                                         priv.label = L"Open link in InPrivate tab";
                                         menu_items.push_back(std::move(priv));
 
-                                        DarkContextMenuItem clean;
-                                        clean.id = kCmdCopyClean;
-                                        clean.label = L"Copy clean link (strip trackers)";
-                                        menu_items.push_back(std::move(clean));
                                     }
 
                                     if (!sel_text.empty()) {
@@ -507,9 +502,6 @@ void TabManager::WireContextMenuEvents(BrowserTab& tab) {
                                                     OpenLinkPreviewModal(link_url, false);
                                                 } else if (cmd == kCmdOpenInPrivate) {
                                                     CreateTab(link_url, true, true);
-                                                } else if (cmd == kCmdCopyClean) {
-                                                    const std::string cleaned = StripTrackingParams(WideToUtf8(link_url));
-                                                    CopyTextToClipboard(m_hwnd, Utf8ToWide(cleaned));
                                                 } else if (cmd == kCmdSearchBg) {
                                                     const std::string qurl = NormalizeAddressInputWithCustom(
                                                         WideToUtf8(sel_text), m_config.search_engine, m_config.custom_search_url);

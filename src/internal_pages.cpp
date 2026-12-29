@@ -929,7 +929,6 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
         j.append(spbuf);
     }
     j.append(",\"active_media_boost_pct\":"); append_i64(ClampVolumeBoostPct(snap.active_media_boost_pct));
-    j.append(",\"scratchpad_text\":"); append_str(snap.scratchpad_text);
     j.append(",\"search_keywords\":[");
     for (size_t i = 0; i < snap.search_keywords.size(); ++i) {
         if (i) j.push_back(',');
@@ -943,14 +942,6 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
         if (i) j.push_back(',');
         j.append("{\"title\":"); append_str(snap.reading_list[i].title);
         j.append(",\"url\":"); append_str(snap.reading_list[i].url);
-        j.push_back('}');
-    }
-    j.push_back(']');
-    j.append(",\"workspaces\":[");
-    for (size_t i = 0; i < snap.workspaces.size(); ++i) {
-        if (i) j.push_back(',');
-        j.append("{\"name\":"); append_str(snap.workspaces[i].name);
-        j.append(",\"tab_count\":"); append_u64(snap.workspaces[i].tab_count);
         j.push_back('}');
     }
     j.push_back(']');
@@ -1052,7 +1043,7 @@ std::string BuildToolbarFlyoutHtml(std::string_view kind, const UiPageSnapshot& 
     const std::string snap_json = SerializeSnapshotJson(snap);
     std::string kind_s = "bookmarks";
     if (kind == "downloads" || kind == "extensions" || kind == "history" || kind == "shield" ||
-        kind == "media" || kind == "shortcuts" || kind == "notes" || kind == "workspaces") {
+        kind == "media" || kind == "shortcuts") {
         kind_s = std::string(kind);
     }
 
@@ -1107,20 +1098,21 @@ body{background:var(--bg);color:var(--tx);width:100%;overflow-x:hidden;user-sele
 .bar{height:3px;background:#0f172a;border-radius:99px;overflow:hidden;margin-top:4px}
 .bar>div{height:100%;background:var(--ac);border-radius:99px}
 .empty{padding:16px 10px;text-align:center;font-size:11.5px;color:var(--mu)}
-.ft{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 10px;border-top:1px solid var(--bd);background:#101725}
+.ft{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 10px;border-top:1px solid var(--bd);background:var(--bg)}
 .ft-link{background:transparent;border:none;color:var(--ac);font-size:11px;font-weight:600;cursor:pointer;padding:2px 4px;border-radius:5px}
 .ft-link:hover{background:rgba(255,255,255,.06)}
-.subtabs{display:grid;grid-template-columns:repeat(4,1fr);gap:3px;padding:6px 8px 0}
-.subtabs .btn{padding:4px 2px;font-size:10.5px;text-align:center}
+.subtabs{display:grid;grid-template-columns:repeat(2,1fr);gap:4px;padding:6px 8px 0}
+.subtabs .btn{padding:4px 6px;font-size:11px;text-align:center}
 .sel{background:var(--card2);color:var(--tx);border:1px solid var(--bd);border-radius:6px;padding:2px 4px;font-size:10.5px;font-weight:600;outline:none;cursor:pointer}
-.pad-area{width:100%;height:190px;background:#0f1623;color:var(--tx);border:1px solid var(--bd);border-radius:7px;padding:8px;font:12px/1.45 'Segoe UI',system-ui,sans-serif;resize:none;outline:none}
-.pad-area:focus{border-color:var(--ac)}
+.qstrip .btn{display:inline-flex;align-items:center;justify-content:center;gap:4px}
+.svg-ico{width:13px;height:13px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+.hd-ico{width:14px;height:14px;stroke:var(--ac);fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
 .kbd{background:var(--bg);border:1px solid var(--bd);border-radius:5px;padding:1px 6px;font:600 10.5px Consolas,monospace;color:var(--ac);white-space:nowrap}
 .sec{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.6px;color:var(--mu);padding:4px 2px 1px})CSS"
       << "</style></head><body><div class='wrap' id='app'></div><script>"
       << "let KIND='" << kind_s << "';"
       << "let STATE=" << snap_json << ";"
-      << "let FILTER='';let BMTAB='bm';let PAD_TIMER=0;"
+      << "let FILTER='';let BMTAB='bm';"
       << R"JS(
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function escJsAttr(s){return esc(String(s==null?'':s).split('\\').join('\\\\').split("'").join("\\'").split('\r').join('\\r').split('\n').join('\\n'));}
@@ -1154,42 +1146,41 @@ function renderListOnly(){
   }
 }
 function applyFlyTheme(){const r=document.documentElement.style;const sl=(STATE.chrome_theme==='slate');r.setProperty('--bg',sl?'#131b29':'#0a0d12');r.setProperty('--card',sl?'#161f2e':'#0e1218');r.setProperty('--card2',sl?'#1e293b':'#151b23');r.setProperty('--bd',sl?'#253247':'#222934');r.setProperty('--tx',sl?'#e2e8f0':'#e6edf3');r.setProperty('--mu',sl?'#94a3b8':'#8b949e');}
+const FLY_ICO={
+  bm:"<path d='M5 3h10a1 1 0 0 1 1 1v13l-6-3.6L4 17V4a1 1 0 0 1 1-1z'/>",
+  hist:"<path d='M3.5 10a6.5 6.5 0 1 0 1.9-4.6L3.5 7.2'/><path d='M3.5 3.5v3.7h3.7'/><path d='M10 6.5v3.8l2.5 1.5'/>",
+  dl:"<circle cx='10' cy='10' r='7'/><path d='M10 6.5v6.5'/><path d='M7.2 10.4L10 13.2l2.8-2.8'/>",
+  shield:"<path d='M10 2.5l6 2.5v4.5c0 4-2.6 6.7-6 8-3.4-1.3-6-4-6-8V5l6-2.5z'/><path d='M7.5 10.2l1.8 1.8 3.5-3.6'/>",
+  find:"<circle cx='8.8' cy='8.8' r='5.2'/><path d='M16.5 16.5l-3.6-3.6'/>",
+  split:"<rect x='3' y='4' width='14' height='12' rx='2'/><path d='M10 4v12'/>",
+  pip:"<rect x='3' y='4' width='14' height='12' rx='2'/><rect x='10' y='9.5' width='5' height='4' rx='1'/>",
+  reader:"<path d='M3.5 5.2A2.5 2.5 0 0 1 6 4h4v12H6a2.5 2.5 0 0 0-2.5 1.2z'/><path d='M16.5 5.2A2.5 2.5 0 0 0 14 4h-4v12h4a2.5 2.5 0 0 1 2.5 1.2z'/>",
+  shot:"<path d='M4 7h2.4l1.2-2h4.8l1.2 2H16a1.5 1.5 0 0 1 1.5 1.5v6A1.5 1.5 0 0 1 16 16H4a1.5 1.5 0 0 1-1.5-1.5v-6A1.5 1.5 0 0 1 4 7z'/><circle cx='10' cy='11.2' r='2.4'/>",
+  png:"<rect x='3.5' y='4' width='13' height='12' rx='2'/><circle cx='7.5' cy='8' r='1.2'/><path d='M16.5 13l-3.5-3.5-5.5 5.5'/>",
+  pdf:"<path d='M6 3h5.5L15 6.5V16a1.5 1.5 0 0 1-1.5 1.5h-7.5A1.5 1.5 0 0 1 4.5 16V4.5A1.5 1.5 0 0 1 6 3z'/><path d='M11.5 3v3.5H15'/>",
+  print:"<path d='M6 7V3.5h8V7'/><rect x='3.5' y='7' width='13' height='6.5' rx='1.5'/><path d='M6 12h8v4.5H6z'/>",
+};
+function ico(name,cls='svg-ico'){return `<svg class='${cls}' viewBox='0 0 20 20'>${FLY_ICO[name]||''}</svg>`;}
 function render(){
   applyFlyTheme();
   const app=document.getElementById('app'); if(!app) return;
-  if(KIND==='bookmarks'||KIND==='notes'||KIND==='workspaces'){
-    if(KIND==='notes'){BMTAB='notes';KIND='bookmarks';}
-    else if(KIND==='workspaces'){BMTAB='ws';KIND='bookmarks';}
+  if(KIND==='bookmarks'){
     const bms=STATE.bookmarks||[];
     const rls=STATE.reading_list||[];
-    const wss=STATE.workspaces||[];
     const tabsBar=`<div class='subtabs'>`
       +`<button class='btn ${BMTAB==='bm'?'pri':''}' onclick="switchView('bookmarks','bm')">Marks (${bms.length})</button>`
       +`<button class='btn ${BMTAB==='rl'?'pri':''}' onclick="switchView('bookmarks','rl')">Later (${rls.length})</button>`
-      +`<button class='btn ${BMTAB==='ws'?'pri':''}' onclick="switchView('bookmarks','ws')">Spaces (${wss.length})</button>`
-      +`<button class='btn ${BMTAB==='notes'?'pri':''}' onclick="switchView('bookmarks','notes')">Notes</button>`
       +`</div>`;
     if(BMTAB==='rl'){
       const addHero=STATE.active_bookmarkable?`<div class='hero'><div class='hero-info'><div class='hero-t'>${esc(STATE.active_title||STATE.active_url)}</div><div class='hero-u'>Stash to read once &amp; auto-clear</div></div><button class='btn pri' onclick="send('add_read_later')">+ Later</button></div>`:'';
       const rlRows=rls.length?rls.map(r=>`<div class='row'><div class='row-main' onclick="send('open_read_later','${escJsAttr(r.url)}')"><div class='row-t'>${esc(r.title||r.url)}</div><div class='row-sub'>${esc(r.url)}</div></div><button class='ico-btn' title='Remove' onclick="send('delete_read_later','${escJsAttr(r.url)}')">&times;</button></div>`).join(''):`<div class='empty'>Reading list is empty.</div>`;
-      app.innerHTML=`<div class='hd'><div class='hd-title'>Read Later <span class='cnt'>${rls.length}</span></div>`
+      app.innerHTML=`<div class='hd'><div class='hd-title'>${ico('bm','hd-ico')} Read Later <span class='cnt'>${rls.length}</span></div>`
         +(rls.length?`<button class='hd-act' onclick="send('clear_read_later')">Clear</button>`:'')+`</div>`
         +tabsBar+addHero+`<div class='list'>${rlRows}</div>`;
-    } else if(BMTAB==='ws'){
-      const wsRows=wss.length?wss.map(w=>`<div class='row'><div class='row-main' onclick="send('switch_workspace','${escJsAttr(w.name)}')"><div class='row-t'>${esc(w.name)}</div><div class='row-sub'>${w.tab_count} tab${w.tab_count===1?'':'s'} &middot; Click to switch</div></div><button class='ico-btn' title='Delete workspace' onclick="send('delete_workspace','${escJsAttr(w.name)}')">&times;</button></div>`).join(''):`<div class='empty'>Save your current open tabs as a named workspace (e.g. Dev, Gaming).</div>`;
-      app.innerHTML=`<div class='hd'><div class='hd-title'>Workspaces <span class='cnt'>${wss.length}</span></div><span class='cnt'>${STATE.open_tabs||0} open</span></div>`
-        +tabsBar
-        +`<div class='qwrap' style='display:flex;gap:4px'><input id='ws-inp' class='qbox' placeholder='Workspace name (e.g. Dev)...' onkeydown="if(event.key==='Enter'&&this.value.trim()){send('save_workspace',this.value.trim());this.value='';}"><button class='btn pri' onclick="const el=document.getElementById('ws-inp');if(el&&el.value.trim()){send('save_workspace',el.value.trim());el.value='';}">Save</button></div>`
-        +`<div class='list'>${wsRows}</div>`;
-    } else if(BMTAB==='notes'){
-      app.innerHTML=`<div class='hd'><div class='hd-title'>Scratchpad <span class='cnt'>Auto-saved</span></div><div class='hd-acts'><button class='hd-act' onclick="send('scratchpad_insert_url')">+ URL</button><button class='hd-act' onclick="const el=document.getElementById('pad-box');if(el){el.value='';send('save_scratchpad','');}">Clear</button></div></div>`
-        +tabsBar
-        +`<div style='padding:6px 8px'><textarea id='pad-box' class='pad-area' placeholder='Jot down links, commands, or notes...' oninput="clearTimeout(PAD_TIMER);const v=this.value;PAD_TIMER=setTimeout(()=>send('save_scratchpad',v),260);">${esc(STATE.scratchpad_text||'')}</textarea></div>`
-        +`<div class='ft'><button class='ft-link' onclick="const el=document.getElementById('pad-box');if(el)send('copy_scratchpad',el.value)">Copy All</button><span class='cnt'>Local only</span></div>`;
     } else {
       const hero=STATE.active_bookmarkable?`<div class='hero'><div class='hero-info'><div class='hero-t'>${esc(STATE.active_title||STATE.active_url)}</div><div class='hero-u'>${esc(STATE.active_url)}</div></div>`
         +`<div class='row-acts'><button class='btn' title='Add to Read Later' onclick="send('add_read_later')">Later</button><button class='btn ${STATE.active_bookmarked?'dg':'pri'}' onclick="send('toggle_active_bookmark')">${STATE.active_bookmarked?'Remove':'Save'}</button></div></div>`:'';
-      app.innerHTML=`<div class='hd'><div class='hd-title'>Bookmarks <span class='cnt'>${bms.length}</span></div>`
+      app.innerHTML=`<div class='hd'><div class='hd-title'>${ico('bm','hd-ico')} Bookmarks <span class='cnt'>${bms.length}</span></div>`
         +`<button class='hd-act ${STATE.show_bookmarks_bar?'on':''}' onclick="send('toggle_bmbar','${STATE.show_bookmarks_bar?'0':'1'}')">${STATE.show_bookmarks_bar?'Bar On':'Bar Off'}</button></div>`
         +tabsBar+hero+(bms.length>4?`<div class='qwrap'><input class='qbox' placeholder='Filter bookmarks...' value='${esc(FILTER)}' oninput='onFilter(this)'></div>`:'')
         +`<div class='list' id='fly-list'></div>`
@@ -1199,7 +1190,7 @@ function render(){
     }
   } else if(KIND==='history'){
     const hist=STATE.history||[];
-    app.innerHTML=`<div class='hd'><div class='hd-title'>History <span class='cnt'>${hist.length}</span></div>`
+    app.innerHTML=`<div class='hd'><div class='hd-title'>${ico('hist','hd-ico')} History <span class='cnt'>${hist.length}</span></div>`
       +`<button class='hd-act' onclick="send('clear_history')">Clear</button></div>`
       +(hist.length>4?`<div class='qwrap'><input class='qbox' placeholder='Search recent history...' value='${esc(FILTER)}' oninput='onFilter(this)'></div>`:'')
       +`<div class='list' id='fly-list'></div>`
@@ -1224,7 +1215,7 @@ function render(){
         +`<button class='ico-btn' title='Remove' onclick="send('dl_dismiss','${d.id}')">&times;</button></div></div>`;
     }).join(''):`<div class='empty'>No downloads yet.</div>`;
     const liveSpd=dls.find(d=>d.status==='in_progress'&&d.speed_text);
-    app.innerHTML=`<div class='hd'><div class='hd-title'>Downloads <span class='cnt'>${dls.length}</span>${liveSpd?`<span class='cnt' style='color:var(--ac)'>${esc(liveSpd.speed_text)}</span>`:''}</div>`
+    app.innerHTML=`<div class='hd'><div class='hd-title'>${ico('dl','hd-ico')} Downloads <span class='cnt'>${dls.length}</span>${liveSpd?`<span class='cnt' style='color:var(--ac)'>${esc(liveSpd.speed_text)}</span>`:''}</div>`
       +`<div class='hd-acts'><button class='hd-act' onclick="send('pick_download_dir')">Folder</button>`
       +`<button class='hd-act' onclick="send('open_internal','browsebai://downloads')">All</button></div></div>`
       +`<div class='list'>${rows}</div>`
@@ -1237,16 +1228,16 @@ function render(){
     const boostBtns=[[100,'100%'],[150,'150%'],[200,'200%']].map(([v,lbl])=>`<button class='btn ${boost===v?'pri':''}' onclick="send('set_volume_boost','${v}')">${lbl}</button>`).join('');
     const tLang=STATE.translate_target_lang||'en';
     const langOpts=[['en','EN'],['tl','TL'],['es','ES'],['fr','FR'],['de','DE'],['ja','JA'],['ko','KO'],['zh-CN','ZH'],['pt','PT'],['id','ID']].map(([c,l])=>`<option value='${c}' ${tLang===c?'selected':''}>${l}</option>`).join('');
-    app.innerHTML=`<div class='hd'><div class='hd-title'>Tools <span class='cnt'>${seenAny?'Blocker On':'Ready'}</span></div><div class='hd-acts'><button class='hd-act' title='Keyboard Shortcuts (Ctrl+/)' onclick="switchView('shortcuts')">Keys</button><span class='cnt'>${STATE.total_ram_mb||0} MB RAM</span></div></div>`
+    app.innerHTML=`<div class='hd'><div class='hd-title'>${ico('shield','hd-ico')} Tools <span class='cnt'>${seenAny?'Blocker On':'Ready'}</span></div><div class='hd-acts'><button class='hd-act' title='Keyboard Shortcuts (Ctrl+/)' onclick="switchView('shortcuts')">Keys</button><span class='cnt'>${STATE.total_ram_mb||0} MB RAM</span></div></div>`
       +`<div class='qstrip'>`
-      +`<button class='btn' title='Find in page (Ctrl+F)' onclick="send('open_find_bar')">Find</button>`
-      +`<button class='btn ${STATE.split_view_active?'pri':''}' title='Toggle Split View' onclick="send('toggle_split_view')">Split</button>`
-      +`<button class='btn' title='Picture-in-Picture video' onclick="send('trigger_pip')">PiP</button>`
-      +`<button class='btn' title='Clean dark Reader Mode (Alt+R)' onclick="send('toggle_reader_mode')">Reader</button>`
-      +`<button class='btn' title='Copy screenshot to clipboard' onclick="send('copy_screenshot')">Shot</button>`
-      +`<button class='btn' title='Save screenshot as PNG' onclick="send('save_screenshot')">PNG</button>`
-      +`<button class='btn' title='Save page directly as PDF' onclick="send('save_pdf')">PDF</button>`
-      +`<button class='btn' title='Print dialog (Ctrl+P)' onclick="send('print_page')">Print</button>`
+      +`<button class='btn' title='Find in page (Ctrl+F)' onclick="send('open_find_bar')">${ico('find')}Find</button>`
+      +`<button class='btn ${STATE.split_view_active?'pri':''}' title='Toggle Split View' onclick="send('toggle_split_view')">${ico('split')}Split</button>`
+      +`<button class='btn' title='Picture-in-Picture video' onclick="send('trigger_pip')">${ico('pip')}PiP</button>`
+      +`<button class='btn' title='Clean dark Reader Mode (Alt+R)' onclick="send('toggle_reader_mode')">${ico('reader')}Reader</button>`
+      +`<button class='btn' title='Copy screenshot to clipboard' onclick="send('copy_screenshot')">${ico('shot')}Shot</button>`
+      +`<button class='btn' title='Save screenshot as PNG' onclick="send('save_screenshot')">${ico('png')}PNG</button>`
+      +`<button class='btn' title='Save page directly as PDF' onclick="send('save_pdf')">${ico('pdf')}PDF</button>`
+      +`<button class='btn' title='Print dialog (Ctrl+P)' onclick="send('print_page')">${ico('print')}Print</button>`
       +`</div>`
       +`<div class='blk-card'><div class='blk-hd'><div class='row-t'>Social Tools &amp; Blocker (FB / IG)</div><div class='row-acts'><button class='btn pri' title='Download active Facebook Story (video/HD DASH/photo)' onclick="send('save_fb_story')">Save Story</button><button class='btn ${seenAll?'pri':''}' onclick="send('toggle_seen_all','${seenAll?'0':'1'}')">${seenAll?'All Off':'All On'}</button></div></div>`
       +`<div class='pill-row'>`
@@ -1275,7 +1266,6 @@ function render(){
       ['Ctrl + /','Keyboard Shortcuts Cheat Sheet'],
       ['Ctrl + Shift + V','Toggle Split View'],
       ['Ctrl + Shift + Y','Toggle Vertical Tabs'],
-      ['Ctrl + Shift + M','Open Scratchpad Notes'],
       ['Alt + R','Toggle Reader Mode'],
       ['Shift + Click','Link Preview Modal'],
       ['Right-Drag','Mouse Gestures (Back/Fwd/Close/Reopen)'],
@@ -1283,7 +1273,6 @@ function render(){
       ['Ctrl + F','Find in Page'],
       ['Ctrl + Shift + P','Picture-in-Picture Video'],
       ['Ctrl + Shift + U','Copy & Paste Unlock'],
-      ['Ctrl + Shift + C','Copy Clean Link'],
       ['Alt + M','Mute / Unmute Active Tab'],
       ['Shift + Esc','Task Manager']
     ];
@@ -1316,8 +1305,8 @@ function render(){
     renderListOnly();
   }
 }
-window.__bbUpdate=function(next){STATE=next;const ae=document.activeElement;if(ae&&(ae.id==='pad-box'||ae.id==='ws-inp'))return;const q=document.querySelector('.qbox');const hadFocus=q&&(ae===q);if(hadFocus&&document.getElementById('fly-list')){renderListOnly();return;}render();};
-window.__bbSetFlyout=function(k,next){BMTAB=(k==='notes')?'notes':((k==='workspaces')?'ws':'bm');KIND=(k==='notes'||k==='workspaces')?'bookmarks':k;STATE=next;FILTER='';render();};
+window.__bbUpdate=function(next){STATE=next;const ae=document.activeElement;const q=document.querySelector('.qbox');const hadFocus=q&&(ae===q);if(hadFocus&&document.getElementById('fly-list')){renderListOnly();return;}render();};
+window.__bbSetFlyout=function(k,next){BMTAB='bm';KIND=k;STATE=next;FILTER='';render();};
 render();
 )JS"
       << "</script></body></html>";

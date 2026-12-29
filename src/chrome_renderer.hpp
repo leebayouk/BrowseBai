@@ -310,6 +310,8 @@ private:
     Microsoft::WRL::ComPtr<ID2D1PathGeometry> m_speakerArc2;
     Microsoft::WRL::ComPtr<ID2D1PathGeometry> m_reloadArc;
     Microsoft::WRL::ComPtr<ID2D1PathGeometry> m_bookmarkGeom;
+    Microsoft::WRL::ComPtr<ID2D1PathGeometry> m_shieldGeom;
+    Microsoft::WRL::ComPtr<ID2D1PathGeometry> m_puzzleGeom;
     Microsoft::WRL::ComPtr<ID2D1PathGeometry> m_sparkleGeom;
     Microsoft::WRL::ComPtr<ID2D1PathGeometry> m_activeTabFillGeo;
     Microsoft::WRL::ComPtr<ID2D1PathGeometry> m_activeTabRimGeo;

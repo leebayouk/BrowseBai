@@ -168,7 +168,6 @@ void BrowserWindow::HandleRightClickContextMenu(int px, int py) {
                     {1, tab->is_pinned ? L"Unpin Tab" : L"Pin Tab", L"", false, tab->is_pinned, false, false},
                     {2, tab->is_muted ? L"Unmute Tab" : L"Mute Tab", L"", false, tab->is_muted, false, false},
                     {3, L"Duplicate Tab", L"", false, false, false, false},
-                    {8, L"Copy Clean Link", L"Ctrl+Shift+C", false, false, false, false},
                     {17, L"Keep Site Awake (RAM Guard)", L"", false, m_tabs->IsTabProtectedFromSleep(tab.get()), false, false},
                     {7, is_split ? L"Exit Split View" : L"Open in Split View", L"", false, is_split, false, false},
                     {6, L"New InPrivate Tab", L"Ctrl+Shift+N", false, false, false, false},
@@ -211,7 +210,6 @@ void BrowserWindow::HandleRightClickContextMenu(int px, int py) {
                     }
                     else if (cmd == 6) m_tabs->CreateTab(m_config.home_url, true, true);
                     else if (cmd == 7) { m_tabs->ToggleSplitViewWithTab(tidx); LayoutControls(); InvalidateAllChrome(); }
-                    else if (cmd == 8) { CopyTextToClipboard(m_hwnd, Utf8ToWide(StripTrackingParams(WideToUtf8(t->url)))); m_bannerNotice = L"Copied clean link to clipboard."; ShowToast(m_bannerNotice); }
                     else if (cmd == 16) { if (m_tabs->SleepTab(tidx)) ShowToast(L"Tab put to sleep to free RAM."); }
                     else if (cmd == 17) { const bool prot = m_tabs->ToggleSiteProtectedForTab(tidx); ShowToast(prot ? L"Site protected from RAM trimming and sleep." : L"Site returned to automatic RAM management."); }
                     else if (cmd == 20) { m_tabs->SetTabAutoRefresh(tidx, 0); UpdateAutoRefreshTimer(); ShowToast(L"Auto-Refresh disabled."); }

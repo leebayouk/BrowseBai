@@ -24,11 +24,6 @@ struct UiKeywordEntry {
     std::string url_template;
 };
 
-struct UiWorkspaceEntry {
-    std::string name;
-    size_t tab_count = 0;
-};
-
 struct UiHistoryEntry {
     std::string title;
     std::string url;
@@ -95,7 +90,7 @@ struct UiProcessEntry {
 };
 
 struct UiPageSnapshot {
-    std::string app_version = "3.8.6";
+    std::string app_version = "3.8.7";
     std::string search_engine = "google";
     std::string custom_search_url;
     std::string accent_color = "cyan";
@@ -169,10 +164,8 @@ struct UiPageSnapshot {
     int active_auto_refresh_sec = 0;
     double active_media_speed = 1.0;
     int active_media_boost_pct = 100;
-    std::string scratchpad_text;
     std::vector<UiKeywordEntry> search_keywords;
     std::vector<UiBookmarkEntry> reading_list;
-    std::vector<UiWorkspaceEntry> workspaces;
     bool default_browser_registered = false;
     bool is_default_browser = false;
     double default_zoom = 1.0;

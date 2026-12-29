@@ -204,7 +204,6 @@ bool ShouldAutoInstallUpdate(std::string_view current_ver,
 bool DoesExeVersionSatisfyTag(std::string_view exe_file_ver, std::string_view target_tag);
 
 
-std::string StripTrackingParams(std::string_view url);
 float ClampSplitRatio(float ratio);
 
 std::string ExtractReleaseTagFromRedirectUrl(std::string_view location_url);
@@ -365,12 +364,6 @@ std::string ParseMouseGestureMessage(std::string_view msg, std::string_view expe
 std::string NormalizeTranslateLangCode(std::string_view raw_lang);
 double ClampMediaPlaybackSpeed(double speed) noexcept;
 int ClampVolumeBoostPct(int pct) noexcept;
-struct WorkspaceRecord {
-    std::string name;
-    std::vector<std::string> urls;
-};
-std::string SerializeWorkspaceLine(const WorkspaceRecord& ws);
-WorkspaceRecord ParseWorkspaceLine(std::string_view body);
 bool IsAllowedFacebookMediaUrl(std::string_view url) noexcept;
 std::string StripFacebookRangeParams(std::string_view url);
 std::string SanitizeDownloadFilename(std::string_view raw, std::string_view default_ext);

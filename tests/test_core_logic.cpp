@@ -267,9 +267,6 @@ void RunCoreLogicSuites() {
     // 18. v1.6.0: Native Ad & Tracker Shield (3rd-party block + 1st-party safe pass)
 
     // 19. v1.6.0: Clean URL tracker stripping & Split View ratio clamping
-    assert(StripTrackingParams("https://youtu.be/abc?si=12345&t=42&utm_source=share") == "https://youtu.be/abc?t=42");
-    assert(StripTrackingParams("https://example.com/post?fbclid=xyz&gclid=999#top") == "https://example.com/post#top");
-    assert(StripTrackingParams("https://example.com/clean") == "https://example.com/clean");
     assert(std::abs(ClampSplitRatio(0.1f) - 0.25f) < 1e-4f);
     assert(std::abs(ClampSplitRatio(0.9f) - 0.75f) < 1e-4f);
     assert(std::abs(ClampSplitRatio(0.55f) - 0.55f) < 1e-4f);

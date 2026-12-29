@@ -152,7 +152,6 @@ bool BrowserWindow::Create(HINSTANCE hInst, const std::wstring& startup_url, boo
             }
             UpdateLoadingTimer();
             UpdateAutoRefreshTimer();
-            m_scratchpadText = LoadScratchpadText();
     SetHostEcoQoS(false);
     StartNetworkChangeMonitor();
     UpdateStartSnowTimer();
@@ -916,7 +915,7 @@ void BrowserWindow::OpenAnchoredToolbarFlyout(const std::string& flyout_kind) {
     if (!m_hwnd || !m_tabs || m_isMinimized || m_isFullscreen) return;
     m_renderer.EnsureHitsFresh(BuildRenderState());
     D2D1_RECT_F rc{};
-    const HitKind anchor_kind = (flyout_kind == "bookmarks" || flyout_kind == "notes" || flyout_kind == "workspaces")
+    const HitKind anchor_kind = (flyout_kind == "bookmarks")
         ? HitKind::Bookmark : HitKind::ShieldToggle;
     if (!m_renderer.GetHitRect(anchor_kind, rc) && !m_renderer.GetHitRect(HitKind::AppMenu, rc)) return;
     POINT anc{static_cast<LONG>(rc.right), static_cast<LONG>(rc.bottom + 4.0f)};

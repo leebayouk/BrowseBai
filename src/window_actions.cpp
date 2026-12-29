@@ -45,7 +45,6 @@ UiPageSnapshot BrowserWindow::BuildSnapshot() const {
     s.auto_translate_english = m_config.auto_translate_english;
     s.translate_target_lang = NormalizeTranslateLangCode(m_config.translate_target_lang);
     s.mouse_gestures = m_config.mouse_gestures;
-    s.scratchpad_text = m_scratchpadText;
     s.search_keywords.reserve(m_config.search_keywords.size());
     for (const auto& kw : m_config.search_keywords) {
         s.search_keywords.push_back({kw.keyword, kw.url_template});
@@ -53,10 +52,6 @@ UiPageSnapshot BrowserWindow::BuildSnapshot() const {
     s.reading_list.reserve(m_config.reading_list.size());
     for (const auto& rl : m_config.reading_list) {
         s.reading_list.push_back({WideToUtf8(rl.title), WideToUtf8(rl.url)});
-    }
-    s.workspaces.reserve(m_config.workspaces.size());
-    for (const auto& ws : m_config.workspaces) {
-        s.workspaces.push_back({WideToUtf8(ws.name), ws.urls.size()});
     }
     s.boost_mode = m_config.boost_mode;
     s.open_tabs = m_tabs ? m_tabs->Tabs().size() : 0;
@@ -541,18 +536,6 @@ void BrowserWindow::HandleInternalUiAction(const std::string& action, const std:
         m_tabs->ShowPrintDialog();
         return;
     }
-    if (action == "copy_clean_link") {
-        const BrowserTab* tab = m_tabs->ActiveTab();
-        if (tab && !tab->is_internal_page && !tab->is_native_start && !tab->url.empty()) {
-            const std::string cleaned = StripTrackingParams(WideToUtf8(tab->url));
-            CopyTextToClipboard(m_hwnd, Utf8ToWide(cleaned));
-            m_sounds.Play(UiSoundKind::Click);
-            ShowToast(L"Copied clean link to clipboard.");
-        } else {
-            ShowToast(L"No web link to copy on this tab.");
-        }
-        return;
-    }
     if (action == "translate_active_tab") {
         m_sounds.Play(UiSoundKind::Click);
         m_tabs->TranslateActiveTabToEnglish();
@@ -728,57 +711,6 @@ void BrowserWindow::HandleInternalUiAction(const std::string& action, const std:
         ScheduleConfigSave();
         m_sounds.Play(UiSoundKind::Click);
         m_tabs->PushSnapshotToInternalTabs();
-        return;
-    }
-    if (action == "save_workspace") {
-        if (m_tabs->SaveCurrentTabsAsWorkspace(Utf8ToWide(value))) {
-            ScheduleConfigSave();
-            m_sounds.Play(UiSoundKind::Click);
-            ShowToast(L"Saved workspace: " + Utf8ToWide(value));
-        } else {
-            ShowToast(L"Open at least one web tab to save a workspace.");
-        }
-        return;
-    }
-    if (action == "switch_workspace") {
-        if (m_tabs->SwitchToWorkspace(Utf8ToWide(value))) {
-            m_sounds.Play(UiSoundKind::Click);
-            ShowToast(L"Switched to workspace: " + Utf8ToWide(value));
-            LayoutControls();
-            InvalidateAllChrome();
-        }
-        return;
-    }
-    if (action == "delete_workspace") {
-        if (m_tabs->DeleteWorkspace(Utf8ToWide(value))) {
-            ScheduleConfigSave();
-            m_sounds.Play(UiSoundKind::Click);
-        }
-        return;
-    }
-    if (action == "save_scratchpad") {
-        m_scratchpadText = value.size() > 65536u ? value.substr(0, 65536u) : value;
-        const std::string copy_txt = m_scratchpadText;
-        GlobalConfigWorker().Enqueue([copy_txt]() { SaveScratchpadText(copy_txt); });
-        return;
-    }
-    if (action == "scratchpad_insert_url") {
-        const BrowserTab* tab = m_tabs->ActiveTab();
-        if (tab && !tab->is_native_start && !tab->url.empty()) {
-            const std::string line = WideToUtf8(tab->url);
-            if (!m_scratchpadText.empty() && m_scratchpadText.back() != '\n') m_scratchpadText.push_back('\n');
-            m_scratchpadText.append(line);
-            if (m_scratchpadText.size() > 65536u) m_scratchpadText.resize(65536u);
-            const std::string copy_txt = m_scratchpadText;
-            GlobalConfigWorker().Enqueue([copy_txt]() { SaveScratchpadText(copy_txt); });
-            m_tabs->PushSnapshotToInternalTabs(true);
-        }
-        return;
-    }
-    if (action == "copy_scratchpad") {
-        CopyTextToClipboard(m_hwnd, Utf8ToWide(value));
-        m_sounds.Play(UiSoundKind::Click);
-        ShowToast(L"Scratchpad copied to clipboard.");
         return;
     }
     if (action == "toggle_yt_ad_guard") {
@@ -1410,7 +1342,6 @@ void BrowserWindow::OpenQuickSwitcher() {
                 {L"Toggle Compact Mode", 102},
                 {L"New InPrivate Tab", 103},
                 {L"Reopen Closed Tab", 104},
-                {L"Copy Clean Page Link", 105},
                 {L"Mute / Unmute Active Tab", 106},
                 {L"Protect Active Site (Never Sleep)", 107},
                 {L"Open Settings", 108},
@@ -1421,7 +1352,6 @@ void BrowserWindow::OpenQuickSwitcher() {
                 {L"Toggle Reader Mode (Alt+R)", 113},
                 {L"Copy Page Screenshot", 114},
                 {L"Save Page as PDF", 115},
-                {L"Open Scratchpad Notes (Ctrl+Shift+M)", 116},
                 {L"Keyboard Shortcuts (Ctrl+/)", 117},
                 {L"Save Active Facebook Story", 118},
                 {L"Toggle Boost Mode (HighQoS)", 119},
@@ -1453,10 +1383,7 @@ void BrowserWindow::OpenQuickSwitcher() {
                 else if (row.payload_id == 102) HandleInternalUiAction("toggle_compact_mode", m_config.compact_mode ? "0" : "1");
                 else if (row.payload_id == 103) m_tabs->CreateTab(m_config.home_url, true, true);
                 else if (row.payload_id == 104) m_tabs->ReopenClosedTab();
-                else if (row.payload_id == 105 && m_tabs->ActiveTab()) {
-                    CopyTextToClipboard(m_hwnd, Utf8ToWide(StripTrackingParams(WideToUtf8(m_tabs->ActiveTab()->url))));
-                    ShowToast(L"Copied clean link to clipboard.");
-                } else if (row.payload_id == 106) {
+                else if (row.payload_id == 106) {
                     if (m_tabs->ActiveIndex() >= 0) m_tabs->ToggleTabMute(m_tabs->ActiveIndex());
                 } else if (row.payload_id == 107) {
                     HandleInternalUiAction("toggle_site_never_sleep", "");
@@ -1477,8 +1404,6 @@ void BrowserWindow::OpenQuickSwitcher() {
                     HandleInternalUiAction("copy_screenshot", "");
                 } else if (row.payload_id == 115) {
                     HandleInternalUiAction("save_pdf", "");
-                } else if (row.payload_id == 116) {
-                    OpenAnchoredToolbarFlyout("notes");
                 } else if (row.payload_id == 117) {
                     OpenAnchoredToolbarFlyout("shortcuts");
                 } else if (row.payload_id == 118) {

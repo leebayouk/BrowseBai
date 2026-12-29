@@ -420,7 +420,6 @@ private:
     bool m_extensionsWokenOnStartup = false;
     mutable uint64_t m_cachedRamMb = 0;
     std::string m_lastPreconnectOrigin;
-    std::string m_scratchpadText;
     uint64_t m_lastPreconnectMs = 0;
     bool m_updateInProgress = false;
     int m_updatePercent = 0;

@@ -315,7 +315,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.8.6\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.8.7\"") != std::string::npos);
     }
 
     // 245. v3.5.8: NormalizeShellLaunchTarget preserves web/internal URLs and converts local Windows paths to file:/// URIs
@@ -459,7 +459,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.8.6\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.8.7\"") != std::string::npos);
     }
 
     // 259. v3.6.0: NormalizeMemoryMode routes ultralight preset consistently for renderer cap
@@ -547,7 +547,7 @@ void RunV351OptimizationSuites() {
         s.seen_block_messages = true;
         s.seen_block_typing = false;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.8.6\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.8.7\"") != std::string::npos);
         assert(j.find("\"seen_block_stories\":true") != std::string::npos);
         assert(j.find("\"seen_block_messages\":true") != std::string::npos);
         assert(j.find("\"seen_block_typing\":false") != std::string::npos);
@@ -617,7 +617,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.8.6\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.8.7\"") != std::string::npos);
     }
 
     // 275. v3.6.3: NormalizeStartBgPreset & GetStartBgPreset support Winter Snow preset cleanly
@@ -691,7 +691,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.8.6\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.8.7\"") != std::string::npos);
     }
 
     // 281. v3.6.4: IsMetaMessageSendPayload detects Messenger Lightspeed label 46/29/30, otid, and IG/FB send endpoints
@@ -807,7 +807,7 @@ void RunV351OptimizationSuites() {
         s.show_start_clock = false;
         s.show_start_quick_links = false;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.8.6\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.8.7\"") != std::string::npos);
         assert(j.find("\"snow_intensity\":\"heavy\"") != std::string::npos);
         assert(j.find("\"start_card_style\":\"outline\"") != std::string::npos);
         assert(j.find("\"chrome_corner_style\":\"pill\"") != std::string::npos);
@@ -887,7 +887,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.8.6\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.8.7\"") != std::string::npos);
     }
 
     // 297. v3.6.6: Tools flyout renders 4-button Quick Strip (Find, Split, PiP, Print) and Copy Clean Link
@@ -935,7 +935,7 @@ void RunV351OptimizationSuites() {
         s.active_zoom_pct = 125;
         s.active_auto_refresh_sec = 30;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.8.6\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.8.7\"") != std::string::npos);
         assert(j.find("\"split_view_active\":true") != std::string::npos);
         assert(j.find("\"active_zoom_pct\":125") != std::string::npos);
         assert(j.find("\"active_auto_refresh_sec\":30") != std::string::npos);
@@ -997,7 +997,7 @@ void RunV351OptimizationSuites() {
         UiPageSnapshot s;
         s.auto_translate_english = true;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.8.6\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.8.7\"") != std::string::npos);
         assert(j.find("\"auto_translate_english\":true") != std::string::npos);
     }
 
@@ -1080,7 +1080,7 @@ void RunV351OptimizationSuites() {
         UiPageSnapshot s;
         s.boost_mode = true;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.8.6\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.8.7\"") != std::string::npos);
         assert(j.find("\"boost_mode\":true") != std::string::npos);
     }
 
@@ -1144,7 +1144,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.8.6\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.8.7\"") != std::string::npos);
     }
 
     // 323. v3.7.1: IsMetaUploadOrMediaUrl identifies Facebook/Messenger upload endpoints so they bypass Seen Blocker
@@ -1185,7 +1185,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.8.6\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.8.7\"") != std::string::npos);
     }
 
     // 328. v3.7.2: ShouldShowDownloadDoneBadge hides historical downloads (completed_at_ms=0) and expires cleanly
@@ -1236,7 +1236,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.8.6\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.8.7\"") != std::string::npos);
     }
 
     // 334. v3.7.3: IsYouTubeHost matches YouTube domains strictly without false positives on lookalikes
@@ -1288,7 +1288,7 @@ void RunV351OptimizationSuites() {
         UiPageSnapshot s;
         s.youtube_ad_guard = false;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.8.6\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.8.7\"") != std::string::npos);
         assert(j.find("\"youtube_ad_guard\":false") != std::string::npos);
     }
 
@@ -1334,7 +1334,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.8.6\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.8.7\"") != std::string::npos);
     }
 
     // 345. v3.7.4: ResolveSplitPaneUrl preserves custom port origins cleanly
@@ -1381,7 +1381,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.8.6\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.8.7\"") != std::string::npos);
     }
 
     // 351. v3.7.5: ComputeChromeLayout scales top chrome cleanly across 1.0x and 2.0x DPI
@@ -1440,7 +1440,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.8.6\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.8.7\"") != std::string::npos);
     }
 
     // 358. v3.7.7: ResolveSearchKeywordUrl resolves bare & @ built-in prefixes and custom keywords
@@ -1505,18 +1505,16 @@ void RunV351OptimizationSuites() {
         assert(ClampVolumeBoostPct(400) == 200);
     }
 
-    // 364. v3.7.7: SerializeWorkspaceLine and ParseWorkspaceLine round-trip named tab workspaces cleanly
+    // 364. v3.8.7: Redesigned flyout SVG icons render across Tools, Bookmarks, History, and Downloads
     {
-        WorkspaceRecord ws{"Dev Stack", {"https://github.com/leebayouk", "https://cppreference.com/", "browsebai://settings"}};
-        const std::string line = SerializeWorkspaceLine(ws);
-        assert(!line.empty());
-        const WorkspaceRecord parsed = ParseWorkspaceLine(line);
-        assert(parsed.name == "Dev Stack");
-        assert(parsed.urls.size() == 2);
-        assert(parsed.urls[0] == "https://github.com/leebayouk");
-        assert(parsed.urls[1] == "https://cppreference.com/");
-        assert(SerializeWorkspaceLine({"Empty", {"browsebai://newtab"}}).empty());
-        assert(ParseWorkspaceLine("NoUrls").name.empty());
+        UiPageSnapshot s;
+        const std::string fly = BuildToolbarFlyoutHtml("shield", s);
+        assert(fly.find("FLY_ICO") != std::string::npos);
+        assert(fly.find("svg-ico") != std::string::npos);
+        assert(fly.find("hd-ico") != std::string::npos);
+        assert(fly.find("ico('find')") != std::string::npos);
+        assert(fly.find("ico('split')") != std::string::npos);
+        assert(fly.find("ico('shield','hd-ico')") != std::string::npos);
     }
 
     // 365. v3.7.7: Tools flyout exposes Reader, Screenshot, Save PNG, Save PDF, Speed, Boost, Language Picker, and Save Story
@@ -1537,27 +1535,28 @@ void RunV351OptimizationSuites() {
         assert(fly.find("resize_flyout") != std::string::npos);
     }
 
-    // 366. v3.7.7: Bookmarks flyout exposes Read Later, Workspaces, and Scratchpad Notes sub-tabs
+    // 366. v3.8.7: Bookmarks flyout keeps Read Later while removing Workspaces and Scratchpad Notes
     {
         UiPageSnapshot s;
         s.reading_list.push_back({"Docs", "https://example.com/docs"});
-        s.workspaces.push_back({"Gaming", 3});
-        s.scratchpad_text = "todo: ship v3.7.7";
         const std::string fly = BuildToolbarFlyoutHtml("bookmarks", s);
         assert(fly.find("add_read_later") != std::string::npos);
-        assert(fly.find("switch_workspace") != std::string::npos);
-        assert(fly.find("save_scratchpad") != std::string::npos);
-        assert(fly.find("scratchpad_insert_url") != std::string::npos);
+        assert(fly.find("switch_workspace") == std::string::npos);
+        assert(fly.find("save_scratchpad") == std::string::npos);
+        assert(fly.find("scratchpad_insert_url") == std::string::npos);
+        assert(fly.find("grid-template-columns:repeat(2,1fr)") != std::string::npos);
     }
 
-    // 367. v3.7.7: Shortcuts, Notes, and Workspaces cold-open flyout kinds are whitelisted cleanly
+    // 367. v3.8.7: Shortcuts cold-open flyout kind is whitelisted and removed notes/workspaces fall back to bookmarks
     {
         UiPageSnapshot s;
         const std::string fly_sc = BuildToolbarFlyoutHtml("shortcuts", s);
         assert(fly_sc.find("let KIND='shortcuts';") != std::string::npos);
         assert(fly_sc.find("Ctrl + /") != std::string::npos);
-        assert(BuildToolbarFlyoutHtml("notes", s).find("let KIND='notes';") != std::string::npos);
-        assert(BuildToolbarFlyoutHtml("workspaces", s).find("let KIND='workspaces';") != std::string::npos);
+        assert(fly_sc.find("Ctrl + Shift + M") == std::string::npos);
+        assert(fly_sc.find("Ctrl + Shift + C") == std::string::npos);
+        assert(BuildToolbarFlyoutHtml("notes", s).find("let KIND='bookmarks';") != std::string::npos);
+        assert(BuildToolbarFlyoutHtml("workspaces", s).find("let KIND='bookmarks';") != std::string::npos);
     }
 
     // 368. v3.7.7: Settings General exposes Custom Search Keywords and Mouse Gestures toggle
@@ -1576,20 +1575,16 @@ void RunV351OptimizationSuites() {
         s.mouse_gestures = false;
         s.active_media_speed = 1.25;
         s.active_media_boost_pct = 200;
-        s.scratchpad_text = "hello";
         s.search_keywords.push_back({"mdn", "https://developer.mozilla.org/en-US/search?q=%s"});
         s.reading_list.push_back({"Item", "https://example.com/"});
-        s.workspaces.push_back({"Work", 4});
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.8.6\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.8.7\"") != std::string::npos);
         assert(j.find("\"translate_target_lang\":\"ja\"") != std::string::npos);
         assert(j.find("\"mouse_gestures\":false") != std::string::npos);
         assert(j.find("\"active_media_speed\":1.25") != std::string::npos);
         assert(j.find("\"active_media_boost_pct\":200") != std::string::npos);
-        assert(j.find("\"scratchpad_text\":\"hello\"") != std::string::npos);
         assert(j.find("\"search_keywords\":[{\"keyword\":\"mdn\"") != std::string::npos);
         assert(j.find("\"reading_list\":[{\"title\":\"Item\"") != std::string::npos);
-        assert(j.find("\"workspaces\":[{\"name\":\"Work\",\"tab_count\":4}]") != std::string::npos);
     }
 
     // 370. v3.7.7: IsAllowedFacebookMediaUrl restricts downloads strictly to HTTPS Meta CDN hosts
@@ -1682,7 +1677,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.8.6\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.8.7\"") != std::string::npos);
     }
 
     // 379. v3.7.9: Flyout .wrap raises max-height to 584px and arranges Tools into clear Page/Media/Performance sections
@@ -1715,7 +1710,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.8.6\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.8.7\"") != std::string::npos);
     }
 
     // 382. v3.7.10: ExtractExePathFromShellCommand parses quoted and unquoted Windows shell commands cleanly
@@ -1741,7 +1736,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.8.6\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.8.7\"") != std::string::npos);
     }
 
     // 385. v3.7.11: SelectActiveUserChoiceProgId prefers Windows 11 24H2+ UserChoiceLatest over legacy UserChoice
@@ -1764,7 +1759,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.8.6\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.8.7\"") != std::string::npos);
     }
 
     // 388. v3.7.12: ClampPopupRectToWorkArea clamps both right-edge and bottom-edge overflow cleanly
@@ -1793,7 +1788,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.8.6\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.8.7\"") != std::string::npos);
     }
 
     // 391. v3.7.13: ComputeEffectiveSuspendThresholdMs tightens idle threshold automatically under high system RAM load
@@ -1850,7 +1845,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.8.6\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.8.7\"") != std::string::npos);
     }
 
     // 397. v3.8.0: NormalizeChromeTheme defaults to True OLED Stealth and accepts Classic Slate cleanly
@@ -1921,7 +1916,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.8.6\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.8.7\"") != std::string::npos);
         assert(j.find("\"chrome_theme\":\"oled\"") != std::string::npos);
     }
 
@@ -1972,11 +1967,12 @@ void RunV351OptimizationSuites() {
         assert(media_fly.find("set_media_speed") != std::string::npos);
 
         const std::string bm_fly = BuildToolbarFlyoutHtml("bookmarks", s);
-        assert(bm_fly.find("switchView('bookmarks','ws')") != std::string::npos);
-        assert(bm_fly.find("switchView('bookmarks','notes')") != std::string::npos);
+        assert(bm_fly.find("switchView('bookmarks','ws')") == std::string::npos);
+        assert(bm_fly.find("switchView('bookmarks','notes')") == std::string::npos);
+        assert(bm_fly.find("background:var(--bg)") != std::string::npos);
 
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.8.6\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.8.7\"") != std::string::npos);
         assert(j.find("\"active_auto_refresh_sec\":60") != std::string::npos);
     }
 
@@ -2008,7 +2004,7 @@ void RunV351OptimizationSuites() {
         UiPageSnapshot s;
         s.chrome_theme = "slate";
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"3.8.6\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"3.8.7\"") != std::string::npos);
         assert(j.find("\"chrome_theme\":\"slate\"") != std::string::npos);
     }
 }
