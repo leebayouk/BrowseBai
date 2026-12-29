@@ -101,6 +101,7 @@ struct ChromeLayoutResult {
     LayoutRect zoom_pill{};
     LayoutRect shield_pill{};
     bool shield_pill_compact = false;
+    LayoutRect status_capsule{};
     LayoutRect boost_pill{};
     LayoutRect ram_badge{};
     LayoutRect vert_filter_pill{};

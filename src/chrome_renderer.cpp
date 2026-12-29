@@ -82,6 +82,9 @@ void ChromeRenderer::SetChromeTheme(std::string_view theme_id) {
     if (m_brPillBorder) m_brPillBorder->SetColor(D2D1::ColorF(m_theme.border));
     if (m_brText) m_brText->SetColor(D2D1::ColorF(m_theme.text));
     if (m_brMuted) m_brMuted->SetColor(D2D1::ColorF(m_theme.muted));
+    const bool is_slate = (m_chromeThemeId == "slate");
+    if (m_brPromptBg) m_brPromptBg->SetColor(D2D1::ColorF(is_slate ? 0x122536u : 0x0B1520u));
+    if (m_brUpdateBg) m_brUpdateBg->SetColor(D2D1::ColorF(is_slate ? 0x0D2B22u : 0x081B16u));
     RecreateFadeBrushes();
     m_brStartGlow.Reset();
     m_fullRepaintFrames = 2;
@@ -630,8 +633,9 @@ bool ChromeRenderer::EnsureRenderTarget(int w, int h) {
     m_rt->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
     m_rt->CreateSolidColorBrush(D2D1::ColorF(0xF59E0B), m_brWarn.GetAddressOf());
     m_rt->CreateSolidColorBrush(D2D1::ColorF(0x10B981), m_brOk.GetAddressOf());
-    m_rt->CreateSolidColorBrush(D2D1::ColorF(0x122536), m_brPromptBg.GetAddressOf());
-    m_rt->CreateSolidColorBrush(D2D1::ColorF(0x0D2B22), m_brUpdateBg.GetAddressOf());
+    const bool is_slate_init = (m_chromeThemeId == "slate");
+    m_rt->CreateSolidColorBrush(D2D1::ColorF(is_slate_init ? 0x122536u : 0x0B1520u), m_brPromptBg.GetAddressOf());
+    m_rt->CreateSolidColorBrush(D2D1::ColorF(is_slate_init ? 0x0D2B22u : 0x081B16u), m_brUpdateBg.GetAddressOf());
     m_rt->CreateSolidColorBrush(D2D1::ColorF(0x818CF8), m_brDynamic.GetAddressOf());
     RecreateFadeBrushes();
     return true;
@@ -867,7 +871,7 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state, const R
         m_rt->BeginDraw();
         m_rt->SetTransform(D2D1::Matrix3x2F::Identity());
         if (use_dcomp && !dirty_ptr) {
-            m_rt->Clear(D2D1::ColorF(0x0F172Au));
+            m_rt->Clear(D2D1::ColorF(m_theme.base_bg));
         }
 
         if (top_h > 0 && ShouldPaintRegion(0, 0, w, top_h, dirty_ptr)) {

@@ -186,15 +186,15 @@ bool ChromeRenderer::StepTabAnimations(const ChromeRenderState& state, float dt_
         }
     }
 
-    // Smooth 60fps eased hover fade for floating pills & cards
+    // Silky 60fps eased hover fade across toolbar buttons, pills, tabs, and Start Page cards
     if (state.hover.kind != m_lastHoverKind || state.hover.index != m_lastHoverIdx) {
         m_lastHoverKind = state.hover.kind;
         m_lastHoverIdx = state.hover.index;
-        m_hoverAlpha = (state.hover.kind == HitKind::None) ? 0.0f : 0.38f;
+        m_hoverAlpha = (state.hover.kind == HitKind::None) ? 0.0f : 0.22f;
     }
     const float target_hover = (state.hover.kind == HitKind::None) ? 0.0f : 1.0f;
     if (std::abs(m_hoverAlpha - target_hover) > 0.008f) {
-        const float ha = ComputeExpSmoothAlpha(dt_sec, 26.0f);
+        const float ha = ComputeExpSmoothAlpha(dt_sec, 22.0f);
         m_hoverAlpha += (target_hover - m_hoverAlpha) * ha;
         if (std::abs(m_hoverAlpha - target_hover) <= 0.008f) {
             m_hoverAlpha = target_hover;
@@ -503,8 +503,8 @@ void ChromeRenderer::RebuildHitRegions(const ChromeRenderState& state) {
         rx -= (bw + bgap);
     };
     push_right(HitKind::AppMenu, -1, bw30);
-    push_right(HitKind::Extensions, -1, bw30);
     push_right(HitKind::Downloads, -1, bw30);
+    push_right(HitKind::Extensions, -1, bw30);
     if (lay.has_overflow_ext) {
         push_right(HitKind::ExtensionsOverflow, -1, bw30);
     }

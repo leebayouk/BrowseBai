@@ -19,14 +19,14 @@ a{color:var(--accent);text-decoration:none}
 .brand{font-size:15px;font-weight:700;letter-spacing:.2px;display:flex;align-items:center;gap:6px;cursor:pointer}
 .brand span{color:var(--accent)}
 .nav{display:flex;gap:4px;flex-wrap:wrap}
-.nav button{background:transparent;color:var(--muted);border:1px solid transparent;border-radius:7px;padding:5px 10px;font-size:12.5px;font-weight:500;cursor:pointer;transition:.12s;display:inline-flex;align-items:center;gap:5px}
+.nav button{background:transparent;color:var(--muted);border:1px solid transparent;border-radius:7px;padding:5px 10px;font-size:12.5px;font-weight:500;cursor:pointer;transition:background .14s ease,color .14s ease,border-color .14s ease;display:inline-flex;align-items:center;gap:5px}
 .nav button:hover{background:var(--card);color:var(--text)}
 .nav button.active{background:var(--card);color:var(--accent);border-color:var(--border)}
 .container{max-width:960px;margin:20px auto;padding:0 20px 40px}
 .page-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:14px}
 .page-head h1{font-size:19px;font-weight:700;letter-spacing:-.2px}
 .sub{color:var(--muted);font-size:12px;margin-top:2px}
-.banner{background:#122536;border:1px solid #1e4b6e;color:#bae6fd;border-radius:8px;padding:8px 12px;margin-bottom:12px;font-size:12.5px;display:none;align-items:center;justify-content:space-between;gap:10px}
+.banner{background:var(--card);border:1px solid var(--accent);color:var(--text);border-radius:8px;padding:8px 12px;margin-bottom:12px;font-size:12.5px;display:none;align-items:center;justify-content:space-between;gap:10px}
 .banner.show{display:flex}
 .banner-close{background:transparent;border:none;color:#94a3b8;cursor:pointer;font-size:15px;line-height:1;padding:0 4px;border-radius:4px}
 .banner-close:hover{color:#f8fafc;background:rgba(255,255,255,.08)}
@@ -37,16 +37,18 @@ a{color:var(--accent);text-decoration:none}
 .row:last-of-type{padding-bottom:2px}
 .row-title{font-size:13px;font-weight:500;color:#f1f5f9}
 .row-desc{font-size:11.5px;color:var(--muted);margin-top:1px}
-.btn{background:var(--card);color:var(--text);border:1px solid var(--border);border-radius:7px;padding:5px 11px;font-size:12px;font-weight:500;cursor:pointer;transition:.12s;display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.btn{background:var(--card);color:var(--text);border:1px solid var(--border);border-radius:7px;padding:5px 11px;font-size:12px;font-weight:500;cursor:pointer;transition:background .14s ease,border-color .14s ease,color .14s ease,transform .1s ease;display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
 .btn:hover{border-color:var(--accent);background:var(--card2);color:#fff}
+.btn:active{transform:scale(.97)}
 .btn.primary{background:var(--accent);color:#0b111a;border-color:var(--accent);font-weight:600}
 .btn.primary:hover{background:var(--accent-hover)}
 .btn.ok{background:var(--ok);color:#052e1e;border-color:var(--ok);font-weight:600}
 .btn.danger{background:transparent;color:#fda4af;border-color:#4c1d2b}
 .btn.danger:hover{background:var(--danger);color:#fff;border-color:var(--danger)}
 .pills{display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end}
-.pill{background:var(--card);color:var(--muted);border:1px solid var(--border);border-radius:7px;padding:4px 10px;font-size:11.5px;font-weight:500;cursor:pointer;transition:.12s}
+.pill{background:var(--card);color:var(--muted);border:1px solid var(--border);border-radius:7px;padding:4px 10px;font-size:11.5px;font-weight:500;cursor:pointer;transition:background .14s ease,border-color .14s ease,color .14s ease,transform .1s ease}
 .pill:hover{color:var(--text);border-color:var(--accent)}
+.pill:active{transform:scale(.97)}
 .pill.active{background:rgba(56,189,248,.16);color:var(--accent);border-color:var(--accent)}
 .switch{position:relative;width:36px;height:20px;flex-shrink:0}
 .switch input{opacity:0;width:0;height:0}
@@ -134,11 +136,11 @@ std::string BuildNewTabPage(const UiPageSnapshot& snap) {
       << ".dial-ctrls{position:absolute;top:-7px;right:-6px;display:none;gap:4px}"
       << ".dial-wrap:hover .dial-ctrls,.editing .dial-ctrls{display:flex}"
       << ".dial-ctl{width:20px;height:20px;border-radius:999px;border:1px solid var(--border);background:var(--card);color:var(--text);font-size:11px;line-height:1;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}"
-      << ".dial-ctl:hover{border-color:var(--accent);background:#1e293b}"
+      << ".dial-ctl:hover{border-color:var(--accent);background:var(--card2)}"
       << ".dial-ctl.del:hover{background:var(--danger);border-color:var(--danger)}"
       << ".ql-editor{width:100%;max-width:680px;background:var(--panel);border:1px solid var(--accent);border-radius:12px;padding:12px 14px;margin-top:12px;display:none;gap:8px;flex-wrap:wrap;align-items:center}"
       << ".ql-editor.show{display:flex}"
-      << ".detect-bar{width:100%;max-width:680px;background:#122536;border:1px solid #1e4b6e;border-radius:12px;padding:12px 16px;margin-bottom:18px;display:none;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}"
+      << ".detect-bar{width:100%;max-width:680px;background:var(--card);border:1px solid var(--accent);border-radius:12px;padding:12px 16px;margin-bottom:18px;display:none;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}"
       << ".detect-bar.show{display:flex}"
       << "</style></head><body><div class='hero'>"
       << "<div class='hero-brand'>Browse<span>Bai</span></div>"
@@ -1059,14 +1061,15 @@ body{background:var(--bg);color:var(--tx);width:100%;overflow-x:hidden;user-sele
 .hd-title{font-size:12.5px;font-weight:700;display:flex;align-items:center;gap:6px;letter-spacing:.1px}
 .hd-acts{display:flex;align-items:center;gap:4px}
 .cnt{font-size:10.5px;font-weight:600;background:var(--card2);color:var(--mu);padding:1px 6px;border-radius:999px}
-.hd-act{background:transparent;color:var(--mu);border:1px solid var(--bd);border-radius:6px;padding:2px 7px;font-size:11px;font-weight:600;cursor:pointer}
+.hd-act{background:transparent;color:var(--mu);border:1px solid var(--bd);border-radius:6px;padding:2px 7px;font-size:11px;font-weight:600;cursor:pointer;transition:background .14s ease,border-color .14s ease,color .14s ease,transform .1s ease}
 .hd-act:hover{background:var(--card2);color:var(--tx)}
+.hd-act:active{transform:scale(.97)}
 .hd-act.on{border-color:var(--ac);color:var(--ac)}
 .qwrap{padding:6px 8px 0}
 .qbox{width:100%;background:var(--bg);color:var(--tx);border:1px solid var(--bd);border-radius:6px;padding:4px 8px;font-size:11.5px;outline:none}
 .qbox:focus{border-color:var(--ac)}
 .list{flex:1;overflow-y:auto;padding:6px 8px;display:flex;flex-direction:column;gap:4px;max-height:380px}
-.list::-webkit-scrollbar{width:4px}.list::-webkit-scrollbar-thumb{background:#2c3a52;border-radius:99px}
+.list::-webkit-scrollbar{width:4px}.list::-webkit-scrollbar-thumb{background:var(--bd);border-radius:99px}
 .hero{margin:6px 8px 0;background:var(--card);border:1px solid var(--bd);border-radius:7px;padding:7px 9px;display:flex;align-items:center;justify-content:space-between;gap:8px}
 .hero-info{min-width:0;flex:1}.hero-t{font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .hero-u{font-size:10.5px;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
@@ -1080,11 +1083,12 @@ body{background:var(--bg);color:var(--tx);width:100%;overflow-x:hidden;user-sele
 .pill-row .btn{text-align:center;padding:4px 4px;font-size:11px}
 .stat{background:var(--card);border:1px solid var(--bd);border-radius:7px;padding:6px 9px}
 .stat-v{font-size:15px;font-weight:700;color:var(--ac)}.stat-l{font-size:10.5px;color:var(--mu);margin-top:1px}
-.btn{background:var(--card2);color:var(--tx);border:1px solid var(--bd);border-radius:6px;padding:3px 8px;font-size:11px;font-weight:600;cursor:pointer;white-space:nowrap}
-.btn.pri{background:var(--ac);color:#0f172a;border-color:var(--ac)}
+.btn{background:var(--card2);color:var(--tx);border:1px solid var(--bd);border-radius:6px;padding:3px 8px;font-size:11px;font-weight:600;cursor:pointer;white-space:nowrap;transition:background .14s ease,border-color .14s ease,color .14s ease,filter .14s ease,transform .1s ease}
+.btn.pri{background:var(--ac);color:#05070a;border-color:var(--ac)}
 .btn.dg{color:#fda4af;border-color:rgba(244,63,94,.35)}
-.btn:hover{filter:brightness(1.08)}
-.row{background:var(--card);border:1px solid transparent;border-radius:7px;padding:6px 8px;display:flex;align-items:center;gap:6px}
+.btn:hover{filter:brightness(1.1);border-color:var(--ac)}
+.btn:active{transform:scale(.97)}
+.row{background:var(--card);border:1px solid transparent;border-radius:7px;padding:6px 8px;display:flex;align-items:center;gap:6px;transition:background .14s ease,border-color .14s ease}
 .row:hover{background:var(--card2);border-color:var(--bd)}
 .row-main{min-width:0;flex:1;cursor:pointer}
 .row-t{font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.25}
@@ -1095,7 +1099,7 @@ body{background:var(--bg);color:var(--tx);width:100%;overflow-x:hidden;user-sele
 .ico-btn.on{color:var(--ac);border-color:rgba(56,189,248,.38);background:rgba(56,189,248,.12)}
 .dot{width:6px;height:6px;border-radius:50%;flex-shrink:0}
 .dot.on{background:var(--ok)}.dot.off{background:#64748b}
-.bar{height:3px;background:#0f172a;border-radius:99px;overflow:hidden;margin-top:4px}
+.bar{height:3px;background:var(--bg);border-radius:99px;overflow:hidden;margin-top:4px}
 .bar>div{height:100%;background:var(--ac);border-radius:99px}
 .empty{padding:16px 10px;text-align:center;font-size:11.5px;color:var(--mu)}
 .ft{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 10px;border-top:1px solid var(--bd);background:var(--bg)}
@@ -1159,6 +1163,9 @@ const FLY_ICO={
   png:"<rect x='3.5' y='4' width='13' height='12' rx='2'/><circle cx='7.5' cy='8' r='1.2'/><path d='M16.5 13l-3.5-3.5-5.5 5.5'/>",
   pdf:"<path d='M6 3h5.5L15 6.5V16a1.5 1.5 0 0 1-1.5 1.5h-7.5A1.5 1.5 0 0 1 4.5 16V4.5A1.5 1.5 0 0 1 6 3z'/><path d='M11.5 3v3.5H15'/>",
   print:"<path d='M6 7V3.5h8V7'/><rect x='3.5' y='7' width='13' height='6.5' rx='1.5'/><path d='M6 12h8v4.5H6z'/>",
+  ext:"<path d='M4 7.5h3a2 2 0 1 1 4 0h3a1.5 1.5 0 0 1 1.5 1.5v2.2a2 2 0 1 1 0 3.6V16a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 16V9A1.5 1.5 0 0 1 4 7.5z'/>",
+  keys:"<rect x='2.5' y='5' width='15' height='10' rx='2'/><path d='M5.5 8.5h1M9.5 8.5h1M13.5 8.5h1M6.5 12h7'/>",
+  media:"<path d='M4 8.2h2.8L11 4.8v10.4L6.8 11.8H4z'/><path d='M13.8 7.5a3.5 3.5 0 0 1 0 5M16 5.5a6.2 6.2 0 0 1 0 9'/>",
 };
 function ico(name,cls='svg-ico'){return `<svg class='${cls}' viewBox='0 0 20 20'>${FLY_ICO[name]||''}</svg>`;}
 function render(){
@@ -1231,9 +1238,9 @@ function render(){
     app.innerHTML=`<div class='hd'><div class='hd-title'>${ico('shield','hd-ico')} Tools <span class='cnt'>${seenAny?'Blocker On':'Ready'}</span></div><div class='hd-acts'><button class='hd-act' title='Keyboard Shortcuts (Ctrl+/)' onclick="switchView('shortcuts')">Keys</button><span class='cnt'>${STATE.total_ram_mb||0} MB RAM</span></div></div>`
       +`<div class='qstrip'>`
       +`<button class='btn' title='Find in page (Ctrl+F)' onclick="send('open_find_bar')">${ico('find')}Find</button>`
+      +`<button class='btn' title='Clean dark Reader Mode (Alt+R)' onclick="send('toggle_reader_mode')">${ico('reader')}Reader</button>`
       +`<button class='btn ${STATE.split_view_active?'pri':''}' title='Toggle Split View' onclick="send('toggle_split_view')">${ico('split')}Split</button>`
       +`<button class='btn' title='Picture-in-Picture video' onclick="send('trigger_pip')">${ico('pip')}PiP</button>`
-      +`<button class='btn' title='Clean dark Reader Mode (Alt+R)' onclick="send('toggle_reader_mode')">${ico('reader')}Reader</button>`
       +`<button class='btn' title='Copy screenshot to clipboard' onclick="send('copy_screenshot')">${ico('shot')}Shot</button>`
       +`<button class='btn' title='Save screenshot as PNG' onclick="send('save_screenshot')">${ico('png')}PNG</button>`
       +`<button class='btn' title='Save page directly as PDF' onclick="send('save_pdf')">${ico('pdf')}PDF</button>`
@@ -1276,7 +1283,7 @@ function render(){
       ['Alt + M','Mute / Unmute Active Tab'],
       ['Shift + Esc','Task Manager']
     ];
-    app.innerHTML=`<div class='hd'><div class='hd-title'>Shortcuts <span class='cnt'>Ctrl+/</span></div><button class='hd-act' onclick="switchView('shield')">Tools</button></div>`
+    app.innerHTML=`<div class='hd'><div class='hd-title'>${ico('keys','hd-ico')} Shortcuts <span class='cnt'>Ctrl+/</span></div><button class='hd-act' onclick="switchView('shield')">Tools</button></div>`
       +`<div class='list'>`+scs.map(([k,d])=>`<div class='row'><div class='row-main'><div class='row-t'>${esc(d)}</div></div><span class='kbd'>${esc(k)}</span></div>`).join('')+`</div>`;
   } else if(KIND==='media'){
     const mt=STATE.media_tabs||[];
@@ -1289,14 +1296,14 @@ function render(){
       +`<div class='row-sub'>${m.muted?'Muted':'Playing'}</div></div>`
       +`<button class='btn ${m.muted?'pri':''}' onclick="send('toggle_tab_mute','${m.tab_index}')">${m.muted?'Unmute':'Mute'}</button></div>`).join('')
       :`<div class='empty'>No tabs playing audio.</div>`;
-    app.innerHTML=`<div class='hd'><div class='hd-title'>Media <span class='cnt'>${mt.length}</span></div></div>`
+    app.innerHTML=`<div class='hd'><div class='hd-title'>${ico('media','hd-ico')} Media <span class='cnt'>${mt.length}</span></div></div>`
       +`<div class='list'>`
       +`<div class='row'><div class='row-main'><div class='row-t'>Active Speed</div></div><div class='row-acts'>${spdBtns}</div></div>`
       +`<div class='row'><div class='row-main'><div class='row-t'>Volume Boost</div></div><div class='row-acts'>${boostBtns}</div></div>`
       +rows+`</div>`;
   } else {
     const exts=STATE.extensions||[];
-    app.innerHTML=`<div class='hd'><div class='hd-title'>Extensions <span class='cnt'>${exts.length}</span></div>`
+    app.innerHTML=`<div class='hd'><div class='hd-title'>${ico('ext','hd-ico')} Extensions <span class='cnt'>${exts.length}</span></div>`
       +`<div class='hd-acts'><button class='hd-act' onclick="send('scan_extensions')">Scan</button>`
       +`<button class='hd-act' onclick="send('open_url','https://chromewebstore.google.com/')">+ Store</button></div></div>`
       +(exts.length>4?`<div class='qwrap'><input class='qbox' placeholder='Filter extensions...' value='${esc(FILTER)}' oninput='onFilter(this)'></div>`:'')

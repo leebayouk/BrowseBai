@@ -543,7 +543,7 @@ void AppMenuPopup::Paint(HDC dc) {
         const float hf = static_cast<float>(m_height);
 
         m_dcTarget->BeginDraw();
-        m_dcTarget->Clear(D2D1::ColorF(0x121824));
+        m_dcTarget->Clear(D2D1::ColorF(m_theme.bar_bg));
         m_dcTarget->DrawRoundedRectangle(
             D2D1::RoundedRect(D2D1::RectF(0.5f, 0.5f, wf - 0.5f, hf - 0.5f), 8.0f * s, 8.0f * s),
             m_brBorder.Get(), 1.0f);

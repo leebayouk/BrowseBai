@@ -2,6 +2,19 @@
 
 All notable changes to BrowseBai are documented here.
 
+## v3.9.0
+- **Toolbar Button Arrangement & Architectural Symmetry** (`src/chrome_layout.hpp/.cpp`, `src/chrome_renderer_hits.cpp`, `src/chrome_renderer_tabs.cpp`):
+  - Grouped the **Boost Mode** and **Live RAM** pills into a unified **Performance Capsule** (`status_capsule`) with a crisp 1px inner hairline separator mirroring the left **Navigation Capsule** (`Back`, `Forward`, `Reload`, `Home`), plus subtle 1px top specular highlights on capsules and the recessed Omnibox.
+  - Clustered the right-side toolbar logically (`[Pinned Extensions] [Overflow?] [Extensions] [Downloads] [App Menu]`) so extension icons stay right next to the Extensions puzzle button rather than split around Downloads.
+  - Reordered the Tools flyout quick-action grid into Row 1 (`Find`, `Reader`, `Split`, `PiP` — reading & view) and Row 2 (`Shot`, `PNG`, `PDF`, `Print` — capture & export), and added inline SVG header icons to `Extensions`, `Shortcuts`, and `Media` so all 7 flyout views have cohesive vector iconography.
+- **Silky 60fps Hover Animations & Tactile Micro-Interactions** (`src/window_input.cpp`, `src/chrome_renderer_hits.cpp`, `src/chrome_renderer_tabs.cpp`, `src/internal_pages.cpp`):
+  - Fixed a dirty-rect bug in `WM_TIMER` (`kTabAnimTimerId`) where hovering toolbar buttons stepped `m_hoverAlpha` without repainting the hovered nav-bar button; now every toolbar button, capsule item, window control, New Tab button, and bookmark bar item smoothly eases its hover fill/border with surgical dirty-rect invalidation and 0% idle CPU once settled.
+  - Added a soft accent focus halo around the focused Omnibox pill and smooth CSS transitions + subtle `:active { transform: scale(.97); }` press feedback across internal pages and flyouts.
+- **100% True OLED Stealth Surface Consistency & Code Cleanup** (`src/chrome_renderer.cpp`, `src/app_menu.cpp`, `src/tab_manager_flyouts.cpp`, `src/internal_pages.cpp`, `src/browser_window.cpp`):
+  - Fixed the remaining hardcoded Classic Slate clear/fill colors: DirectComposition swapchain clear (`0x0F172A` -> `m_theme.base_bg`), `AppMenuPopup` clear (`0x121824` -> `m_theme.bar_bg`), prompt/update banner brushes, toolbar flyout HWND `WM_ERASEBKGND`, Link Preview header pill buttons/text, and internal page/flyout scrollbar, banner, and progress bar colors.
+  - Removed dead `bot_h = 0` block in `BrowserWindow::InvalidateAllChrome()` and stale legacy comments.
+- Expanded pure-logic C++20 unit tests to 404 suites.
+
 ## v3.8.7
 - **Top Toolbar & Flyout Icon Redesign** (`src/chrome_renderer.hpp`, `src/chrome_renderer.cpp`, `src/chrome_renderer_tabs.cpp`, `src/internal_pages.cpp`):
   - Replaced toolbar glyphs with crisp 1.45px rounded-stroke vector icons: cached `m_shieldGeom` silhouette with checkmark for Shield/Tools, notched bookmark ribbon `m_bookmarkGeom`, circular ring + downward arrow for Downloads, continuous single-path `m_puzzleGeom` for Extensions, stylized 3-bar App Menu, rounded HTTPS padlock with keyhole dot, and unified navigation/Home strokes.

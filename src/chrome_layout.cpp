@@ -141,14 +141,14 @@ ChromeLayoutResult ComputeChromeLayout(const ChromeLayoutInput& in) {
     const float nav_group_r = nav_group_l + btn_w * 4.0f + gap * 3.0f + 6.0f * s;
     const float nav_left = nav_group_r + 8.0f * s;
 
-    // Right toolbar: [Window controls if vertical_tabs] + [Menu, Extensions, Downloads] + [Pinned/Overflow] + [Divider] + [Bookmark, Media?, Zoom?]
+    // Right toolbar: [Pinned/Overflow + Extensions] + [Downloads] + [AppMenu] + [Window controls if vertical_tabs]
     float right_cursor = static_cast<float>(w) - pad;
     if (in.vertical_tabs_enabled) {
         right_cursor = static_cast<float>(w) - win_btn_w * 3.0f - pad;
     }
-    // Core right tools: AppMenu, Extensions, Downloads (3 buttons; Split View lives in App Menu)
+    // Core right tools: Extensions, Downloads, AppMenu (3 uniform 30dp buttons)
     const float tools_fixed_w = (btn_w + gap) * 3.0f;
-    // Unified Omnibox (v3.4.0): Bookmark star + optional Zoom badge + right-side Shield pill inside url_pill
+    // Unified Omnibox: Shield button + optional Zoom pill + Bookmark ribbon inside url_pill
     const float inline_bm_w = 26.0f * s;
     const float inline_zoom_w = in.show_zoom_pill ? (44.0f * s + 3.0f * s) : 0.0f;
     const float right_inline_w = inline_bm_w + inline_zoom_w + 32.0f * s;
@@ -156,9 +156,13 @@ ChromeLayoutResult ComputeChromeLayout(const ChromeLayoutInput& in) {
 
     const bool can_boost = in.show_boost_pill && (static_cast<float>(w) >= 900.0f * s);
     const bool can_ram = in.show_ram_badge && (static_cast<float>(w) >= 1040.0f * s);
-    const float boost_w = can_boost ? (82.0f * s) : 0.0f;
+    const float boost_w = can_boost ? (80.0f * s) : 0.0f;
     const float ram_w = can_ram ? (68.0f * s) : 0.0f;
-    const float status_block_w = (can_boost ? (boost_w + gap) : 0.0f) + (can_ram ? (ram_w + gap) : 0.0f);
+    const float status_inner_gap = (can_boost && can_ram) ? (3.0f * s) : 0.0f;
+    const float status_cap_pad = (can_boost || can_ram) ? (2.0f * s) : 0.0f;
+    const float status_block_w = (can_boost || can_ram)
+        ? (boost_w + ram_w + status_inner_gap + status_cap_pad * 2.0f + 6.0f * s)
+        : 0.0f;
 
     const float min_url_w = 220.0f * s + right_inline_w + status_block_w;
     const float avail_for_pinned = std::max<float>(0.0f, (right_cursor - nav_left) - tools_fixed_w - divider_gap - min_url_w);
@@ -183,13 +187,21 @@ ChromeLayoutResult ComputeChromeLayout(const ChromeLayoutInput& in) {
     const float pill_pad_pre = (in.compact_mode ? 4.0f : 5.0f) * s;
     const float pill_top_pre = static_cast<float>(r.nav_bar_y) + pill_pad_pre;
     const float pill_bot_pre = static_cast<float>(r.nav_bar_y + r.nav_bar_h) - pill_pad_pre;
-    if (can_ram) {
-        r.ram_badge = {pill_right_limit - ram_w, pill_top_pre, pill_right_limit, pill_bot_pre};
-        pill_right_limit = r.ram_badge.left - gap;
-    }
-    if (can_boost) {
-        r.boost_pill = {pill_right_limit - boost_w, pill_top_pre, pill_right_limit, pill_bot_pre};
-        pill_right_limit = r.boost_pill.left - 6.0f * s;
+    if (can_boost || can_ram) {
+        const float cap_r = pill_right_limit;
+        const float cap_l = cap_r - (boost_w + ram_w + status_inner_gap + status_cap_pad * 2.0f);
+        r.status_capsule = {cap_l, pill_top_pre, cap_r, pill_bot_pre};
+        const float sub_t = pill_top_pre + 1.0f * s;
+        const float sub_b = pill_bot_pre - 1.0f * s;
+        float cur_r = cap_r - status_cap_pad;
+        if (can_ram) {
+            r.ram_badge = {cur_r - ram_w, sub_t, cur_r, sub_b};
+            cur_r = r.ram_badge.left - status_inner_gap;
+        }
+        if (can_boost) {
+            r.boost_pill = {cur_r - boost_w, sub_t, cur_r, sub_b};
+        }
+        pill_right_limit = cap_l - 6.0f * s;
     }
 
     const float avail_pill_right = pill_right_limit;
@@ -229,7 +241,7 @@ ChromeLayoutResult ComputeChromeLayout(const ChromeLayoutInput& in) {
         edit_y + edit_h
     };
 
-    // Vertical sidebar filter pill + bottom-anchored workspace pill
+    // Vertical sidebar filter pill
     if (r.left_rail_w > 0) {
         const float lw = static_cast<float>(r.left_rail_w);
         const float vf_t = static_cast<float>(r.rail_top_y) + 42.0f * s;

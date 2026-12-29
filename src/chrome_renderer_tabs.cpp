@@ -38,7 +38,13 @@ void ChromeRenderer::DrawSecurityIcon(UrlSecurityKind sec, const D2D1_RECT_F& r)
 void ChromeRenderer::DrawShieldBadge(const D2D1_RECT_F& r, bool enabled, bool hovered) {
     const float s = m_metrics.scale;
     if (hovered) {
-        m_rt->FillRoundedRectangle(D2D1::RoundedRect(r, 6.0f * s, 6.0f * s), m_brTabActive.Get());
+        const float ha = std::clamp(m_hoverAlpha, 0.25f, 1.0f);
+        if (m_brDynamic) {
+            m_brDynamic->SetColor(D2D1::ColorF(m_theme.hover_bg, 0.92f * ha));
+            m_rt->FillRoundedRectangle(D2D1::RoundedRect(r, 6.0f * s, 6.0f * s), m_brDynamic.Get());
+        } else {
+            m_rt->FillRoundedRectangle(D2D1::RoundedRect(r, 6.0f * s, 6.0f * s), m_brTabActive.Get());
+        }
     }
     const float cx = (r.left + r.right) * 0.5f;
     const float cy = (r.top + r.bottom) * 0.5f;
@@ -170,7 +176,7 @@ void ChromeRenderer::DrawTopChrome(const ChromeRenderState& state, const ChromeL
     const float tab_h = static_cast<float>(lay.tab_bar_h);
     const float chrome_h = static_cast<float>(lay.nav_bar_y + lay.nav_bar_h);
     const BrowserTab* active_tab = state.tabs ? state.tabs->ActiveTab() : nullptr;
-    // v3.5.3 Option 3: Deep navy tab strip (0x0C111C) + unified elevated slate nav bar (0x161F2E)
+    // Unified two-tier chrome: tab strip (base_bg) + elevated nav bar (bar_bg)
     if (m_brDynamic) {
         m_brDynamic->SetColor(D2D1::ColorF(m_theme.base_bg));
         m_rt->FillRectangle(D2D1::RectF(0.0f, 0.0f, wf, static_cast<float>(top_h)), m_brDynamic.Get());
@@ -196,6 +202,30 @@ void ChromeRenderer::DrawTopChrome(const ChromeRenderState& state, const ChromeL
         m_rt->FillRoundedRectangle(ng_pill, m_brDynamic.Get());
         m_brDynamic->SetColor(D2D1::ColorF(m_theme.border, 0.92f));
         m_rt->DrawRoundedRectangle(ng_pill, m_brDynamic.Get(), 1.0f);
+        m_brDynamic->SetColor(D2D1::ColorF(0xFFFFFFu, 0.045f));
+        m_rt->DrawLine({lay.nav_group_pill.left + ng_rad, lay.nav_group_pill.top + 0.8f},
+                       {lay.nav_group_pill.right - ng_rad, lay.nav_group_pill.top + 0.8f}, m_brDynamic.Get(), 1.0f);
+    }
+
+    // Unified Performance Capsule (Boost Mode | Live RAM) mirroring Navigation Capsule
+    if (!lay.status_capsule.Empty() && m_brDynamic) {
+        const float sc_rad = ResolveChromeCornerRadius(cstyle, lay.status_capsule.Height() * 0.5f / s, lay.status_capsule.Height(), s);
+        const D2D1_ROUNDED_RECT sc_pill = D2D1::RoundedRect(
+            D2D1::RectF(lay.status_capsule.left, lay.status_capsule.top, lay.status_capsule.right, lay.status_capsule.bottom),
+            sc_rad, sc_rad);
+        m_brDynamic->SetColor(D2D1::ColorF(m_theme.filter_bg, 0.98f));
+        m_rt->FillRoundedRectangle(sc_pill, m_brDynamic.Get());
+        m_brDynamic->SetColor(D2D1::ColorF(state.boost_mode ? 0x10B981u : m_theme.border, state.boost_mode ? 0.58f : 0.92f));
+        m_rt->DrawRoundedRectangle(sc_pill, m_brDynamic.Get(), 1.0f);
+        m_brDynamic->SetColor(D2D1::ColorF(0xFFFFFFu, 0.045f));
+        m_rt->DrawLine({lay.status_capsule.left + sc_rad, lay.status_capsule.top + 0.8f},
+                       {lay.status_capsule.right - sc_rad, lay.status_capsule.top + 0.8f}, m_brDynamic.Get(), 1.0f);
+        if (!lay.boost_pill.Empty() && !lay.ram_badge.Empty()) {
+            const float sep_x = SnapHalfPx((lay.boost_pill.right + lay.ram_badge.left) * 0.5f);
+            m_brDynamic->SetColor(D2D1::ColorF(m_theme.border, 0.72f));
+            m_rt->DrawLine({sep_x, lay.status_capsule.top + 5.0f * s},
+                           {sep_x, lay.status_capsule.bottom - 5.0f * s}, m_brDynamic.Get(), 1.0f);
+        }
     }
 
     // Smooth 60fps eased navigation progress bar along bottom of nav bar
@@ -217,20 +247,34 @@ void ChromeRenderer::DrawTopChrome(const ChromeRenderState& state, const ChromeL
         }
     }
 
-    // Option 3 Recessed Pill Address Bar with thin accent-tinted border
+    // Unified Recessed Pill Omnibox with silky focus halo and hover sheen
     const float pill_left = lay.url_pill.left;
     const float pill_right = lay.url_pill.right;
     const float pill_rad = ResolveChromeCornerRadius(cstyle, lay.url_pill.Height() * 0.5f / s, lay.url_pill.Height(), s);
     const D2D1_ROUNDED_RECT pill = D2D1::RoundedRect(
         D2D1::RectF(pill_left, lay.url_pill.top, pill_right, lay.url_pill.bottom), pill_rad, pill_rad);
     if (m_brDynamic) {
+        const uint32_t focus_rgb = (active_tab && active_tab->is_private) ? 0xA855F7u : m_accentRgb;
+        if (state.url_focused) {
+            m_brDynamic->SetColor(D2D1::ColorF(focus_rgb, 0.16f));
+            m_rt->DrawRoundedRectangle(
+                D2D1::RoundedRect(D2D1::RectF(pill_left - 2.0f * s, lay.url_pill.top - 2.0f * s,
+                                              pill_right + 2.0f * s, lay.url_pill.bottom + 2.0f * s),
+                                  pill_rad + 2.0f * s, pill_rad + 2.0f * s),
+                m_brDynamic.Get(), 2.4f * s);
+        }
         m_brDynamic->SetColor(D2D1::ColorF(m_theme.filter_bg, 0.98f));
         m_rt->FillRoundedRectangle(pill, m_brDynamic.Get());
-        const uint32_t bd_rgb = state.url_focused
-            ? ((active_tab && active_tab->is_private) ? 0xA855F7u : m_accentRgb)
-            : m_theme.border;
-        m_brDynamic->SetColor(D2D1::ColorF(bd_rgb, state.url_focused ? 0.95f : 0.92f));
+        const bool url_hov = (state.hover.kind == HitKind::UrlBar && !state.url_focused);
+        const uint32_t bd_rgb = state.url_focused ? focus_rgb : m_theme.border;
+        const float bd_alpha = state.url_focused ? 0.95f : (url_hov ? std::clamp(0.92f + 0.08f * m_hoverAlpha, 0.92f, 1.0f) : 0.88f);
+        m_brDynamic->SetColor(D2D1::ColorF(bd_rgb, bd_alpha));
         m_rt->DrawRoundedRectangle(pill, m_brDynamic.Get(), state.url_focused ? 1.4f : 1.0f);
+        if (!state.url_focused) {
+            m_brDynamic->SetColor(D2D1::ColorF(0xFFFFFFu, url_hov ? (0.04f + 0.03f * m_hoverAlpha) : 0.035f));
+            m_rt->DrawLine({pill_left + pill_rad, lay.url_pill.top + 0.8f},
+                           {pill_right - pill_rad, lay.url_pill.top + 0.8f}, m_brDynamic.Get(), 1.0f);
+        }
     } else {
         m_rt->FillRoundedRectangle(pill, m_brPill.Get());
         m_rt->DrawRoundedRectangle(pill, m_brPillBorder.Get(), 1.0f);
@@ -429,7 +473,7 @@ void ChromeRenderer::DrawTopChrome(const ChromeRenderState& state, const ChromeL
                 ((state.hover.kind == HitKind::TabClose || state.hover.kind == HitKind::TabMute) &&
                  state.hover.index == hreg.index);
             if (active) {
-                // v3.5.3 Option 3: Connected rounded-shoulder active tab merging seamlessly into nav bar (0x161F2E)
+                // Connected rounded-shoulder active tab merging seamlessly into nav bar
                 const bool is_dragged = (state.is_dragging_tab && state.drag_tab_index == hreg.index);
                 const float l = hreg.rect.left;
                 const float r = hreg.rect.right;
@@ -575,9 +619,12 @@ void ChromeRenderer::DrawTopChrome(const ChromeRenderState& state, const ChromeL
             }
         } else if (hreg.kind == HitKind::NewTab) {
             if (hovered && m_brDynamic) {
+                const float ha = std::clamp(m_hoverAlpha, 0.25f, 1.0f);
                 const float nrad = (hreg.rect.bottom - hreg.rect.top) * 0.5f;
-                m_brDynamic->SetColor(D2D1::ColorF(m_theme.hover_bg, 0.95f));
+                m_brDynamic->SetColor(D2D1::ColorF(m_theme.hover_bg, 0.94f * ha));
                 m_rt->FillRoundedRectangle(D2D1::RoundedRect(hreg.rect, nrad, nrad), m_brDynamic.Get());
+                m_brDynamic->SetColor(D2D1::ColorF(m_theme.border, 0.65f * ha));
+                m_rt->DrawRoundedRectangle(D2D1::RoundedRect(hreg.rect, nrad, nrad), m_brDynamic.Get(), 1.0f);
             } else if (hovered) {
                 m_rt->FillRoundedRectangle(D2D1::RoundedRect(hreg.rect, 6.0f * s, 6.0f * s), m_brTabHover.Get());
             }
@@ -605,7 +652,13 @@ void ChromeRenderer::DrawTopChrome(const ChromeRenderState& state, const ChromeL
             }
         } else if (hreg.kind == HitKind::Minimize || hreg.kind == HitKind::Maximize || hreg.kind == HitKind::Close) {
             if (hovered) {
-                m_rt->FillRectangle(hreg.rect, hreg.kind == HitKind::Close ? m_brDanger.Get() : m_brTabHover.Get());
+                const float ha = std::clamp(m_hoverAlpha, 0.25f, 1.0f);
+                if (m_brDynamic) {
+                    m_brDynamic->SetColor(D2D1::ColorF(hreg.kind == HitKind::Close ? 0xE11D48u : m_theme.hover_bg, ha));
+                    m_rt->FillRectangle(hreg.rect, m_brDynamic.Get());
+                } else {
+                    m_rt->FillRectangle(hreg.rect, hreg.kind == HitKind::Close ? m_brDanger.Get() : m_brTabHover.Get());
+                }
             }
             DrawGlyph(hreg.kind, hreg.rect, m_brText.Get());
         } else if (hreg.kind == HitKind::Back || hreg.kind == HitKind::Forward || hreg.kind == HitKind::Reload ||
@@ -630,9 +683,14 @@ void ChromeRenderer::DrawTopChrome(const ChromeRenderState& state, const ChromeL
                 m_rt->FillRoundedRectangle(bpill, m_brDynamic.Get());
                 if (!in_nav_capsule) m_rt->DrawRoundedRectangle(bpill, m_brPillBorder.Get(), 1.0f);
             } else if ((hovered && enabled) || flyout_open) {
-                if (in_nav_capsule && m_brDynamic) {
-                    m_brDynamic->SetColor(D2D1::ColorF(m_theme.hover_bg, 0.94f));
+                const float ha = flyout_open ? 1.0f : std::clamp(m_hoverAlpha, 0.25f, 1.0f);
+                if (m_brDynamic) {
+                    m_brDynamic->SetColor(D2D1::ColorF(in_nav_capsule ? m_theme.hover_bg : m_theme.pill_bg, 0.94f * ha));
                     m_rt->FillRoundedRectangle(bpill, m_brDynamic.Get());
+                    if (!in_nav_capsule) {
+                        m_brDynamic->SetColor(D2D1::ColorF(flyout_open ? m_accentRgb : m_theme.border, (flyout_open ? 0.92f : 0.85f) * ha));
+                        m_rt->DrawRoundedRectangle(bpill, m_brDynamic.Get(), flyout_open ? 1.25f : 1.0f);
+                    }
                 } else {
                     m_rt->FillRoundedRectangle(bpill, m_brTabActive.Get());
                     m_rt->DrawRoundedRectangle(bpill, flyout_open ? m_brAccent.Get() : m_brPillBorder.Get(), flyout_open ? 1.25f : 1.0f);
@@ -699,7 +757,13 @@ void ChromeRenderer::DrawTopChrome(const ChromeRenderState& state, const ChromeL
                    hreg.index >= 0 && hreg.index < static_cast<int>(state.bookmarks->size())) {
             const auto& bm = (*state.bookmarks)[static_cast<size_t>(hreg.index)];
             if (hovered) {
-                m_rt->FillRoundedRectangle(D2D1::RoundedRect(hreg.rect, 6.0f * s, 6.0f * s), m_brTabActive.Get());
+                const float ha = std::clamp(m_hoverAlpha, 0.25f, 1.0f);
+                if (m_brDynamic) {
+                    m_brDynamic->SetColor(D2D1::ColorF(m_theme.hover_bg, 0.92f * ha));
+                    m_rt->FillRoundedRectangle(D2D1::RoundedRect(hreg.rect, 6.0f * s, 6.0f * s), m_brDynamic.Get());
+                } else {
+                    m_rt->FillRoundedRectangle(D2D1::RoundedRect(hreg.rect, 6.0f * s, 6.0f * s), m_brTabActive.Get());
+                }
             }
             float bm_ico_off = 0.0f;
             if (state.bookmark_icons && hreg.index < static_cast<int>(state.bookmark_icons->size())) {
@@ -758,30 +822,23 @@ void ChromeRenderer::DrawTopChrome(const ChromeRenderState& state, const ChromeL
                                       hreg.rect, m_brAccent.Get());
             }
         } else if (hreg.kind == HitKind::BoostToggle) {
-            const float brad = ResolveChromeCornerRadius(cstyle, 7.0f, hreg.rect.bottom - hreg.rect.top, s);
+            const float brad = ResolveChromeCornerRadius(cstyle, (hreg.rect.bottom - hreg.rect.top) * 0.5f / s, hreg.rect.bottom - hreg.rect.top, s);
             const D2D1_ROUNDED_RECT brr = D2D1::RoundedRect(hreg.rect, brad, brad);
             const bool on = state.boost_mode;
             const bool pressed = (state.pressed_kind == HitKind::BoostToggle);
+            const float ha = hovered ? std::clamp(m_hoverAlpha, 0.25f, 1.0f) : 0.0f;
             if (m_brDynamic) {
                 if (on) {
-                    m_brDynamic->SetColor(D2D1::ColorF(0x10B981u, hovered ? 0.22f : 0.14f));
-                    m_rt->DrawRoundedRectangle(
-                        D2D1::RoundedRect(D2D1::RectF(hreg.rect.left - 1.5f * s, hreg.rect.top - 1.5f * s,
-                                                      hreg.rect.right + 1.5f * s, hreg.rect.bottom + 1.5f * s),
-                                          brad + 1.5f * s, brad + 1.5f * s),
-                        m_brDynamic.Get(), 2.2f * s);
-                    m_brDynamic->SetColor(D2D1::ColorF(0x10B981u, pressed ? 0.34f : (hovered ? 0.26f : 0.18f)));
+                    m_brDynamic->SetColor(D2D1::ColorF(0x10B981u, pressed ? 0.34f : (0.19f + 0.10f * ha)));
                     m_rt->FillRoundedRectangle(brr, m_brDynamic.Get());
-                    m_brDynamic->SetColor(D2D1::ColorF(0x34D399u, hovered ? 0.96f : 0.82f));
-                    m_rt->DrawRoundedRectangle(brr, m_brDynamic.Get(), 1.15f);
-                } else {
-                    m_brDynamic->SetColor(D2D1::ColorF(pressed ? m_theme.pressed_bg : (hovered ? m_theme.hover_bg : m_theme.filter_bg), 0.96f));
+                    m_brDynamic->SetColor(D2D1::ColorF(0x34D399u, 0.72f + 0.24f * ha));
+                    m_rt->DrawRoundedRectangle(brr, m_brDynamic.Get(), 1.1f);
+                } else if (pressed || hovered) {
+                    m_brDynamic->SetColor(D2D1::ColorF(pressed ? m_theme.pressed_bg : m_theme.hover_bg, pressed ? 0.96f : (0.94f * ha)));
                     m_rt->FillRoundedRectangle(brr, m_brDynamic.Get());
-                    m_brDynamic->SetColor(D2D1::ColorF(hovered ? m_accentRgb : m_theme.border, hovered ? 0.78f : 0.92f));
-                    m_rt->DrawRoundedRectangle(brr, m_brDynamic.Get(), 1.0f);
                 }
             }
-            const float lx = hreg.rect.left + (on ? 10.5f : 15.0f) * s;
+            const float lx = hreg.rect.left + (on ? 10.5f : 14.5f) * s;
             const float cy = (hreg.rect.top + hreg.rect.bottom) * 0.5f;
             ID2D1Brush* bolt_br = on ? m_brOk.Get() : (hovered ? m_brText.Get() : m_brMuted.Get());
             m_rt->DrawLine({lx + 1.5f * s, cy - 4.4f * s}, {lx - 2.1f * s, cy + 0.3f * s}, bolt_br, 1.35f * s, m_roundStroke.Get());
@@ -789,7 +846,7 @@ void ChromeRenderer::DrawTopChrome(const ChromeRenderState& state, const ChromeL
             m_rt->DrawLine({lx + 1.7f * s, cy + 0.3f * s}, {lx - 1.4f * s, cy + 4.6f * s}, bolt_br, 1.35f * s, m_roundStroke.Get());
             if (m_badgeFormat) {
                 const wchar_t* blbl = on ? L"Boost On" : L"Boost";
-                const D2D1_RECT_F trc = D2D1::RectF(hreg.rect.left + (on ? 15.0f : 18.0f) * s, hreg.rect.top, hreg.rect.right - 5.0f * s, hreg.rect.bottom);
+                const D2D1_RECT_F trc = D2D1::RectF(hreg.rect.left + (on ? 15.0f : 17.5f) * s, hreg.rect.top, hreg.rect.right - 4.0f * s, hreg.rect.bottom);
                 if (m_brDynamic && on) {
                     m_brDynamic->SetColor(D2D1::ColorF(0x6EE7B7u));
                     m_rt->DrawTextW(blbl, static_cast<UINT32>(wcslen(blbl)), m_badgeFormat.Get(),
@@ -800,20 +857,21 @@ void ChromeRenderer::DrawTopChrome(const ChromeRenderState& state, const ChromeL
                 }
             }
         } else if (hreg.kind == HitKind::RamBadge) {
-            const float rrad = ResolveChromeCornerRadius(cstyle, 7.0f, hreg.rect.bottom - hreg.rect.top, s);
+            const float rrad = ResolveChromeCornerRadius(cstyle, (hreg.rect.bottom - hreg.rect.top) * 0.5f / s, hreg.rect.bottom - hreg.rect.top, s);
             const D2D1_ROUNDED_RECT rrr = D2D1::RoundedRect(hreg.rect, rrad, rrad);
             const bool pressed = (state.pressed_kind == HitKind::RamBadge);
+            const float ha = hovered ? std::clamp(m_hoverAlpha, 0.25f, 1.0f) : 0.0f;
             const int ram_lvl = ClassifyRamBadgeLevel(state.total_ram_mb);
             const uint32_t dot_rgb = (ram_lvl == 2) ? 0xF43F5Eu : ((ram_lvl == 1) ? 0xF59E0Bu : 0x10B981u);
             if (m_brDynamic) {
-                m_brDynamic->SetColor(D2D1::ColorF(pressed ? m_theme.pressed_bg : (hovered ? m_theme.hover_bg : m_theme.filter_bg), 0.94f));
-                m_rt->FillRoundedRectangle(rrr, m_brDynamic.Get());
-                m_brDynamic->SetColor(D2D1::ColorF(hovered ? dot_rgb : m_theme.border, hovered ? 0.82f : 0.88f));
-                m_rt->DrawRoundedRectangle(rrr, m_brDynamic.Get(), 1.0f);
+                if (pressed || hovered) {
+                    m_brDynamic->SetColor(D2D1::ColorF(pressed ? m_theme.pressed_bg : m_theme.hover_bg, pressed ? 0.96f : (0.94f * ha)));
+                    m_rt->FillRoundedRectangle(rrr, m_brDynamic.Get());
+                }
                 const float dx = hreg.rect.left + 9.0f * s;
                 const float dy = (hreg.rect.top + hreg.rect.bottom) * 0.5f;
-                m_brDynamic->SetColor(D2D1::ColorF(dot_rgb, 0.24f));
-                m_rt->FillEllipse(D2D1::Ellipse({dx, dy}, 4.2f * s, 4.2f * s), m_brDynamic.Get());
+                m_brDynamic->SetColor(D2D1::ColorF(dot_rgb, 0.22f + 0.14f * ha));
+                m_rt->FillEllipse(D2D1::Ellipse({dx, dy}, (4.0f + 0.6f * ha) * s, (4.0f + 0.6f * ha) * s), m_brDynamic.Get());
                 m_brDynamic->SetColor(D2D1::ColorF(dot_rgb, 0.95f));
                 m_rt->FillEllipse(D2D1::Ellipse({dx, dy}, 2.4f * s, 2.4f * s), m_brDynamic.Get());
             }
@@ -844,9 +902,17 @@ void ChromeRenderer::DrawTopChrome(const ChromeRenderState& state, const ChromeL
             const auto& pe = (*state.pinned_extensions)[static_cast<size_t>(hreg.index)];
             const bool is_popup_active = (!state.active_ext_popup_id.empty() && state.active_ext_popup_id == pe.id);
             if (hovered || is_popup_active) {
+                const float ha = is_popup_active ? 1.0f : std::clamp(m_hoverAlpha, 0.25f, 1.0f);
                 const D2D1_ROUNDED_RECT bpill = D2D1::RoundedRect(hreg.rect, 7.0f * s, 7.0f * s);
-                m_rt->FillRoundedRectangle(bpill, m_brTabActive.Get());
-                m_rt->DrawRoundedRectangle(bpill, is_popup_active ? m_brAccent.Get() : m_brPillBorder.Get(), is_popup_active ? 1.3f : 1.0f);
+                if (m_brDynamic) {
+                    m_brDynamic->SetColor(D2D1::ColorF(m_theme.pill_bg, 0.94f * ha));
+                    m_rt->FillRoundedRectangle(bpill, m_brDynamic.Get());
+                    m_brDynamic->SetColor(D2D1::ColorF(is_popup_active ? m_accentRgb : m_theme.border, (is_popup_active ? 0.92f : 0.85f) * ha));
+                    m_rt->DrawRoundedRectangle(bpill, m_brDynamic.Get(), is_popup_active ? 1.3f : 1.0f);
+                } else {
+                    m_rt->FillRoundedRectangle(bpill, m_brTabActive.Get());
+                    m_rt->DrawRoundedRectangle(bpill, is_popup_active ? m_brAccent.Get() : m_brPillBorder.Get(), is_popup_active ? 1.3f : 1.0f);
+                }
             }
             if (ID2D1Bitmap* ext_bmp = GetOrUploadExtIcon(pe)) {
                 const float isz = 19.0f * s;

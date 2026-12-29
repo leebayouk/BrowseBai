@@ -1633,11 +1633,6 @@ void BrowserWindow::InvalidateAllChrome() {
         RECT left_rc{0, rail_top, left_w, rc.bottom};
         InvalidateRect(m_hwnd, &left_rc, FALSE);
     }
-    const int bot_h = 0;
-    if (bot_h > 0) {
-        RECT bot_rc{0, rc.bottom - bot_h, rc.right, rc.bottom};
-        InvalidateRect(m_hwnd, &bot_rc, FALSE);
-    }
     if (m_tabs && m_tabs->HasSplitView()) {
         const int dx = m_tabs->SplitDividerX();
         RECT div_rc{dx - 4, top_h, dx + 4, rc.bottom - bot_h};

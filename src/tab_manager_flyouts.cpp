@@ -784,9 +784,10 @@ LRESULT CALLBACK TabManager::ExtPopupWndProc(HWND hwnd, UINT msg, WPARAM wp, LPA
             HDC dc = reinterpret_cast<HDC>(wp);
             RECT rc{};
             GetClientRect(hwnd, &rc);
-            SetDCBrushColor(dc, RGB(18, 24, 36));
+            const ThemeTokens ft = GetChromeThemeTokens(self ? self->m_config.chrome_theme : "oled");
+            SetDCBrushColor(dc, RGB((ft.bar_bg >> 16) & 0xFFu, (ft.bar_bg >> 8) & 0xFFu, ft.bar_bg & 0xFFu));
             FillRect(dc, &rc, reinterpret_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
-            SetDCBrushColor(dc, RGB(43, 53, 72));
+            SetDCBrushColor(dc, RGB((ft.border >> 16) & 0xFFu, (ft.border >> 8) & 0xFFu, ft.border & 0xFFu));
             FrameRect(dc, &rc, reinterpret_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
             return 1;
         }
@@ -1257,7 +1258,7 @@ LRESULT CALLBACK TabManager::LinkPreviewWndProc(HWND hwnd, UINT msg, WPARAM wp, 
                     label += L"   \u2022   " + Utf8ToWide(host_u8);
                 }
                 HGDIOBJ old_f = self->m_previewFont ? SelectObject(dc, self->m_previewFont) : nullptr;
-                SetTextColor(dc, RGB(226, 232, 240));
+                SetTextColor(dc, RGB((pt.text >> 16) & 0xFFu, (pt.text >> 8) & 0xFFu, pt.text & 0xFFu));
                 RECT trc{txt_l, 0, txt_r, self->m_previewHeaderH - 1};
                 DrawTextW(dc, label.c_str(), static_cast<int>(label.size()), &trc,
                           DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
@@ -1268,15 +1269,18 @@ LRESULT CALLBACK TabManager::LinkPreviewWndProc(HWND hwnd, UINT msg, WPARAM wp, 
                 const int rr = static_cast<int>(std::lround(10.0f * s));
                 auto draw_pill = [&](const RECT& pr, const wchar_t* text, int id, bool accent, bool danger, bool enabled) {
                     const bool hov = enabled && (self->m_previewHoverBtn == id);
-                    COLORREF bg = danger ? (hov ? RGB(225, 29, 72) : RGB(28, 38, 56))
+                    auto to_rgb = [](uint32_t c) -> COLORREF {
+                        return RGB((c >> 16) & 0xFFu, (c >> 8) & 0xFFu, c & 0xFFu);
+                    };
+                    COLORREF bg = danger ? (hov ? RGB(225, 29, 72) : to_rgb(pt.pill_bg))
                                 : accent ? (hov ? RGB(125, 211, 252) : RGB(56, 189, 248))
-                                         : (hov ? RGB(38, 51, 72) : RGB(24, 34, 51));
-                    COLORREF bd = danger ? (hov ? RGB(244, 63, 94) : RGB(43, 57, 78))
+                                         : (hov ? to_rgb(pt.hover_bg) : to_rgb(pt.pill_bg));
+                    COLORREF bd = danger ? (hov ? RGB(244, 63, 94) : to_rgb(pt.border))
                                 : accent ? RGB(56, 189, 248)
-                                         : (hov ? RGB(56, 189, 248) : RGB(43, 57, 78));
-                    COLORREF fg = !enabled ? RGB(92, 107, 130)
-                                : (accent && !danger) ? RGB(12, 17, 28)
-                                                      : RGB(226, 232, 240);
+                                         : (hov ? RGB(56, 189, 248) : to_rgb(pt.border));
+                    COLORREF fg = !enabled ? to_rgb(pt.muted)
+                                : (accent && !danger) ? RGB(10, 13, 18)
+                                                      : to_rgb(pt.text);
                     SetDCBrushColor(dc, bg);
                     SetDCPenColor(dc, bd);
                     RoundRect(dc, pr.left, pr.top, pr.right, pr.bottom, rr, rr);

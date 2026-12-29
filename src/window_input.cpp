@@ -1085,15 +1085,16 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                 }
                 if (sidebar_moving || update_moving || m_isDraggingQuickLink || (scroll_moving && m_config.vertical_tabs_enabled)) {
                     InvalidateAllChrome();
-                } else if (tabs_moving && on_start_page) {
-                    if (m_hover.kind == HitKind::StartQuickLink || m_hover.kind == HitKind::StartSearch || m_hover.kind == HitKind::StartAddQuickLink ||
-                        m_hover.kind == HitKind::StartRecentTabs) {
-                        InvalidateChromeRect(m_hover.rect, 14);
-                    } else {
-                        InvalidateAllChrome();
-                    }
+                } else if (tabs_moving && on_start_page && (m_hover.kind == HitKind::StartQuickLink || m_hover.kind == HitKind::StartSearch || m_hover.kind == HitKind::StartAddQuickLink || m_hover.kind == HitKind::StartRecentTabs)) {
+                    InvalidateChromeRect(m_hover.rect, 14);
                 } else {
-                    InvalidateTabStrip();
+                    const bool hover_in_nav = (m_hover.kind != HitKind::None && m_hover.kind != HitKind::Tab && m_hover.kind != HitKind::TabClose && m_hover.kind != HitKind::TabMute);
+                    if (tabs_moving && hover_in_nav) {
+                        InvalidateChromeRect(m_hover.rect, 12);
+                    }
+                    if (scroll_moving || m_isDraggingTab || !hover_in_nav) {
+                        InvalidateTabStrip();
+                    }
                 }
             } else if (wp == kStartSnowTimerId) {
                 const bool on_start = (m_tabs && m_tabs->IsActiveTabNativeStart() && !m_tabs->HasSplitView());
