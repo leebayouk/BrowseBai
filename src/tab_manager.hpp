@@ -194,6 +194,7 @@ public:
     void SetWindowMinimized(bool minimized);
     void ApplyBackgroundEcoQoS(bool enable_eco);
     void ApplyBoostMode();
+    void ApplyChromeTheme();
     void PreconnectOrigin(const std::string& origin);
     size_t DiscardAllBackgroundTabs();
     void FlushDirtyConfig();
@@ -244,7 +245,6 @@ public:
     // Side-by-Side Split View
     bool HasSplitView() const;
     int SplitTabIndex() const;
-    float SplitRatio() const { return m_splitRatio; }
     int SplitDividerX() const;
     void ToggleSplitViewWithTab(int index);
     void OpenLinkInSplitView(const std::wstring& url, bool is_private = false);

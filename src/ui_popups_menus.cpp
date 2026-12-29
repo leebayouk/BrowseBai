@@ -43,6 +43,11 @@ bool DarkContextMenuPopup::IsVisible() const {
     return m_hwnd && IsWindowVisible(m_hwnd);
 }
 
+void DarkContextMenuPopup::SetChromeTheme(std::string_view theme_id) {
+    m_theme = GetChromeThemeTokens(theme_id);
+    if (m_hwnd && IsWindowVisible(m_hwnd)) InvalidateRect(m_hwnd, nullptr, FALSE);
+}
+
 void DarkContextMenuPopup::Hide() {
     m_fade.Stop(m_hwnd);
     if (m_hwnd && IsWindowVisible(m_hwnd)) {
@@ -291,14 +296,14 @@ void DarkContextMenuPopup::Paint(HDC paint_dc) {
     const float rad = 10.0f * s;
 
     m_dcTarget->BeginDraw();
-    m_dcTarget->Clear(D2D1::ColorF(0x131B29u));
+    m_dcTarget->Clear(D2D1::ColorF(m_theme.bar_bg));
 
     for (int i = 0; i < static_cast<int>(m_rows.size()); ++i) {
         const auto& r = m_rows[static_cast<size_t>(i)];
         const auto& it = m_items[static_cast<size_t>(r.item_index)];
         if (it.is_separator) {
             const float my = (r.top + r.bottom) * 0.5f;
-            m_brDynamic->SetColor(D2D1::ColorF(0x293548u));
+            m_brDynamic->SetColor(D2D1::ColorF(m_theme.border));
             m_dcTarget->DrawLine({10.0f * s, my}, {wf - 10.0f * s, my}, m_brDynamic.Get(), 1.0f);
             continue;
         }
@@ -312,7 +317,7 @@ void DarkContextMenuPopup::Paint(HDC paint_dc) {
         }
         const bool hov = (i == m_hoverRow && !it.is_disabled);
         if (hov) {
-            m_brDynamic->SetColor(D2D1::ColorF(it.is_danger ? 0x3B1622u : 0x223047u));
+            m_brDynamic->SetColor(D2D1::ColorF(it.is_danger ? 0x3B1622u : m_theme.hover_bg));
             m_dcTarget->FillRoundedRectangle(
                 D2D1::RoundedRect(D2D1::RectF(5.0f * s, r.top + 1.0f, wf - 5.0f * s, r.bottom - 1.0f), 6.0f * s, 6.0f * s),
                 m_brDynamic.Get());
@@ -334,17 +339,17 @@ void DarkContextMenuPopup::Paint(HDC paint_dc) {
                                   D2D1::RectF(lx, r.top, rx, r.bottom), m_brDynamic.Get());
         }
         if (!it.children.empty() && m_scFmt) {
-            m_brDynamic->SetColor(D2D1::ColorF(hov ? m_accentRgb : 0x94A3B8u));
+            m_brDynamic->SetColor(D2D1::ColorF(hov ? m_accentRgb : m_theme.muted));
             m_dcTarget->DrawTextW(L"\u203A", 1, m_scFmt.Get(),
                                   D2D1::RectF(wf - 22.0f * s, r.top, wf - 10.0f * s, r.bottom), m_brDynamic.Get());
         } else if (!it.shortcut.empty() && m_scFmt) {
-            m_brDynamic->SetColor(D2D1::ColorF(0x94A3B8u));
+            m_brDynamic->SetColor(D2D1::ColorF(m_theme.muted));
             m_dcTarget->DrawTextW(it.shortcut.c_str(), static_cast<UINT32>(it.shortcut.size()), m_scFmt.Get(),
                                   D2D1::RectF(wf - 70.0f * s, r.top, wf - 10.0f * s, r.bottom), m_brDynamic.Get());
         }
     }
 
-    m_brDynamic->SetColor(D2D1::ColorF(0x28364Bu));
+    m_brDynamic->SetColor(D2D1::ColorF(m_theme.border));
     m_dcTarget->DrawRoundedRectangle(
         D2D1::RoundedRect(D2D1::RectF(0.5f, 0.5f, wf - 0.5f, hf - 0.5f), rad, rad),
         m_brDynamic.Get(), 1.0f);
@@ -374,7 +379,7 @@ LRESULT CALLBACK DarkContextMenuPopup::WndProc(HWND hwnd, UINT msg, WPARAM wp, L
     switch (msg) {
         case WM_TIMER:
             if (self->m_fade.HandleTimer(hwnd, wp)) return 0;
-            break;
+            return DefWindowProcW(hwnd, msg, wp, lp);
         case WM_ERASEBKGND:
             return 1;
         case WM_PAINT: {
@@ -452,6 +457,17 @@ QuickSwitcherPopup::~QuickSwitcherPopup() {
 
 bool QuickSwitcherPopup::IsVisible() const {
     return m_hwnd && IsWindowVisible(m_hwnd);
+}
+
+void QuickSwitcherPopup::SetChromeTheme(std::string_view theme_id) {
+    const bool is_slate = (NormalizeChromeTheme(theme_id) == "slate");
+    m_theme = GetChromeThemeTokens(theme_id);
+    m_editBgColor = is_slate ? RGB(15, 22, 35) : RGB(13, 17, 23);
+    m_editTextColor = is_slate ? RGB(241, 245, 249) : RGB(230, 237, 243);
+    if (m_editBg) { DeleteObject(m_editBg); m_editBg = nullptr; }
+    m_editBg = CreateSolidBrush(m_editBgColor);
+    if (m_edit) InvalidateRect(m_edit, nullptr, TRUE);
+    if (m_hwnd && IsWindowVisible(m_hwnd)) InvalidateRect(m_hwnd, nullptr, FALSE);
 }
 
 void QuickSwitcherPopup::Hide() {
@@ -600,7 +616,7 @@ void QuickSwitcherPopup::Show(HINSTANCE hInst, HWND owner, float dpi_scale, uint
         }
     }
     if (!m_editBg) {
-        m_editBg = CreateSolidBrush(RGB(15, 22, 35));
+        m_editBg = CreateSolidBrush(m_editBgColor);
     }
 
     if (!m_hwnd) {
@@ -676,9 +692,9 @@ void QuickSwitcherPopup::Paint(HDC paint_dc) {
     const float hf = static_cast<float>(m_height);
 
     m_dcTarget->BeginDraw();
-    m_dcTarget->Clear(D2D1::ColorF(0x131B29u));
+    m_dcTarget->Clear(D2D1::ColorF(m_theme.bar_bg));
 
-    m_brDynamic->SetColor(D2D1::ColorF(0x0F1623u));
+    m_brDynamic->SetColor(D2D1::ColorF(m_theme.filter_bg));
     m_dcTarget->FillRoundedRectangle(
         D2D1::RoundedRect(D2D1::RectF(10.0f * s, 8.0f * s, wf - 10.0f * s, 44.0f * s), 9.0f * s, 9.0f * s),
         m_brDynamic.Get());
@@ -691,7 +707,7 @@ void QuickSwitcherPopup::Paint(HDC paint_dc) {
     const float row_h = 40.0f * s;
     if (m_rows.empty()) {
         if (m_subFmt) {
-            m_brDynamic->SetColor(D2D1::ColorF(0x94A3B8u));
+            m_brDynamic->SetColor(D2D1::ColorF(m_theme.muted));
             m_dcTarget->DrawTextW(L"No matching tabs, bookmarks, or commands.", 41, m_subFmt.Get(),
                                   D2D1::RectF(18.0f * s, top0 + 10.0f * s, wf - 18.0f * s, top0 + 32.0f * s), m_brDynamic.Get());
         }
@@ -702,7 +718,7 @@ void QuickSwitcherPopup::Paint(HDC paint_dc) {
             const float y2 = y1 + row_h - 2.0f * s;
             const bool active = (i == m_selected || i == m_hover);
             if (active) {
-                m_brDynamic->SetColor(D2D1::ColorF(0x223047u));
+                m_brDynamic->SetColor(D2D1::ColorF(m_theme.hover_bg));
                 m_dcTarget->FillRoundedRectangle(
                     D2D1::RoundedRect(D2D1::RectF(8.0f * s, y1, wf - 8.0f * s, y2), 7.0f * s, 7.0f * s),
                     m_brDynamic.Get());
@@ -714,12 +730,12 @@ void QuickSwitcherPopup::Paint(HDC paint_dc) {
             const float badge_w = 68.0f * s;
             const float text_r = wf - badge_w - 20.0f * s;
             if (m_titleFmt) {
-                m_brDynamic->SetColor(D2D1::ColorF(0xF1F5F9u));
+                m_brDynamic->SetColor(D2D1::ColorF(m_theme.text));
                 m_dcTarget->DrawTextW(r.title.c_str(), static_cast<UINT32>(r.title.size()), m_titleFmt.Get(),
                                       D2D1::RectF(18.0f * s, y1 + 3.0f * s, text_r, y1 + 20.0f * s), m_brDynamic.Get());
             }
             if (m_subFmt && !r.subtitle.empty()) {
-                m_brDynamic->SetColor(D2D1::ColorF(0x94A3B8u));
+                m_brDynamic->SetColor(D2D1::ColorF(m_theme.muted));
                 m_dcTarget->DrawTextW(r.subtitle.c_str(), static_cast<UINT32>(r.subtitle.size()), m_subFmt.Get(),
                                       D2D1::RectF(18.0f * s, y1 + 20.0f * s, text_r, y2 - 2.0f * s), m_brDynamic.Get());
             }
@@ -738,7 +754,7 @@ void QuickSwitcherPopup::Paint(HDC paint_dc) {
         }
     }
 
-    m_brDynamic->SetColor(D2D1::ColorF(0x28364Bu));
+    m_brDynamic->SetColor(D2D1::ColorF(m_theme.border));
     m_dcTarget->DrawRectangle(D2D1::RectF(0.5f, 0.5f, wf - 0.5f, hf - 0.5f), m_brDynamic.Get(), 1.0f);
 
     const HRESULT hr = m_dcTarget->EndDraw();
@@ -779,13 +795,13 @@ LRESULT CALLBACK QuickSwitcherPopup::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPA
     switch (msg) {
         case WM_TIMER:
             if (self->m_fade.HandleTimer(hwnd, wp)) return 0;
-            break;
+            return DefWindowProcW(hwnd, msg, wp, lp);
         case WM_ERASEBKGND:
             return 1;
         case WM_CTLCOLOREDIT: {
             HDC dc = reinterpret_cast<HDC>(wp);
-            SetTextColor(dc, RGB(241, 245, 249));
-            SetBkColor(dc, RGB(15, 22, 35));
+            SetTextColor(dc, self->m_editTextColor);
+            SetBkColor(dc, self->m_editBgColor);
             return reinterpret_cast<LRESULT>(self->m_editBg);
         }
         case WM_COMMAND:
@@ -858,6 +874,17 @@ FindBarPopup::~FindBarPopup() {
 
 bool FindBarPopup::IsVisible() const {
     return m_hwnd && IsWindowVisible(m_hwnd);
+}
+
+void FindBarPopup::SetChromeTheme(std::string_view theme_id) {
+    const bool is_slate = (NormalizeChromeTheme(theme_id) == "slate");
+    m_theme = GetChromeThemeTokens(theme_id);
+    m_editBgColor = is_slate ? RGB(15, 22, 35) : RGB(13, 17, 23);
+    m_editTextColor = is_slate ? RGB(241, 245, 249) : RGB(230, 237, 243);
+    if (m_editBg) { DeleteObject(m_editBg); m_editBg = nullptr; }
+    m_editBg = CreateSolidBrush(m_editBgColor);
+    if (m_edit) InvalidateRect(m_edit, nullptr, TRUE);
+    if (m_hwnd && IsWindowVisible(m_hwnd)) InvalidateRect(m_hwnd, nullptr, FALSE);
 }
 
 void FindBarPopup::Hide(bool invoke_on_close) {
@@ -1036,7 +1063,7 @@ void FindBarPopup::Show(HINSTANCE hInst, HWND owner, int left, int top, int widt
         }
     }
     if (!m_editBg) {
-        m_editBg = CreateSolidBrush(RGB(15, 22, 35));
+        m_editBg = CreateSolidBrush(m_editBgColor);
     }
 
     if (!m_hwnd) {
@@ -1113,16 +1140,16 @@ void FindBarPopup::Paint(HDC paint_dc) {
     const float hf = static_cast<float>(m_height);
 
     m_dcTarget->BeginDraw();
-    m_dcTarget->Clear(D2D1::ColorF(0x131B29u));
+    m_dcTarget->Clear(D2D1::ColorF(m_theme.bar_bg));
 
     // Recessed input capsule behind EDIT + match counter
     const D2D1_ROUNDED_RECT inp_rr = D2D1::RoundedRect(
         D2D1::RectF(7.0f * s, 6.0f * s, m_rcCase.left - 5.0f * s, hf - 6.0f * s),
         10.0f * s, 10.0f * s);
-    m_brDynamic->SetColor(D2D1::ColorF(0x0F1623u));
+    m_brDynamic->SetColor(D2D1::ColorF(m_theme.filter_bg));
     m_dcTarget->FillRoundedRectangle(inp_rr, m_brDynamic.Get());
     const bool focused = (m_edit && GetFocus() == m_edit);
-    m_brDynamic->SetColor(D2D1::ColorF(focused ? m_accentRgb : 0x28364Bu, focused ? 0.85f : 0.90f));
+    m_brDynamic->SetColor(D2D1::ColorF(focused ? m_accentRgb : m_theme.border, focused ? 0.85f : 0.90f));
     m_dcTarget->DrawRoundedRectangle(inp_rr, m_brDynamic.Get(), 1.0f);
 
     // Match counter ("3 / 12" or "0 / 0")
@@ -1142,7 +1169,7 @@ void FindBarPopup::Paint(HDC paint_dc) {
             m_brDynamic->SetColor(D2D1::ColorF(m_accentRgb, 0.85f));
             m_dcTarget->DrawRoundedRectangle(br, m_brDynamic.Get(), 1.0f);
         } else if (hov) {
-            m_brDynamic->SetColor(D2D1::ColorF(danger ? 0xE11D48u : 0x223047u, danger ? 0.88f : 1.0f));
+            m_brDynamic->SetColor(D2D1::ColorF(danger ? 0xE11D48u : m_theme.hover_bg, danger ? 0.88f : 1.0f));
             m_dcTarget->FillRoundedRectangle(br, m_brDynamic.Get());
         }
         if (m_btnFmt) {
@@ -1158,7 +1185,7 @@ void FindBarPopup::Paint(HDC paint_dc) {
     draw_btn(m_rcNext, L"\u2193", 3, false, false);
     draw_btn(m_rcClose, L"\u2715", 4, false, true);
 
-    m_brDynamic->SetColor(D2D1::ColorF(0x28364Bu));
+    m_brDynamic->SetColor(D2D1::ColorF(m_theme.border));
     m_dcTarget->DrawRectangle(D2D1::RectF(0.5f, 0.5f, wf - 0.5f, hf - 0.5f), m_brDynamic.Get(), 1.0f);
 
     const HRESULT hr = m_dcTarget->EndDraw();
@@ -1221,8 +1248,8 @@ LRESULT CALLBACK FindBarPopup::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
             return 1;
         case WM_CTLCOLOREDIT: {
             HDC dc = reinterpret_cast<HDC>(wp);
-            SetTextColor(dc, RGB(241, 245, 249));
-            SetBkColor(dc, RGB(15, 22, 35));
+            SetTextColor(dc, self->m_editTextColor);
+            SetBkColor(dc, self->m_editBgColor);
             return reinterpret_cast<LRESULT>(self->m_editBg);
         }
         case WM_COMMAND:

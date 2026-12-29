@@ -33,6 +33,18 @@ bool AppMenuPopup::WasHiddenRecently(uint64_t within_ms) const {
     return ShouldSuppressPopupReopen(GetTickCount64(), m_lastHiddenMs, within_ms);
 }
 
+void AppMenuPopup::SetChromeTheme(std::string_view theme_id) {
+    m_theme = GetChromeThemeTokens(theme_id);
+    if (m_brBg) m_brBg->SetColor(D2D1::ColorF(m_theme.bar_bg));
+    if (m_brBorder) m_brBorder->SetColor(D2D1::ColorF(m_theme.border));
+    if (m_brHover) m_brHover->SetColor(D2D1::ColorF(m_theme.hover_bg));
+    if (m_brPill) m_brPill->SetColor(D2D1::ColorF(m_theme.pill_bg));
+    if (m_brText) m_brText->SetColor(D2D1::ColorF(m_theme.text));
+    if (m_brMuted) m_brMuted->SetColor(D2D1::ColorF(m_theme.muted));
+    if (m_brSep) m_brSep->SetColor(D2D1::ColorF(m_theme.border));
+    if (m_hwnd && IsWindowVisible(m_hwnd)) InvalidateRect(m_hwnd, nullptr, FALSE);
+}
+
 void AppMenuPopup::Hide() {
     m_fade.Stop(m_hwnd);
     if (m_hwnd && IsWindowVisible(m_hwnd)) {
@@ -286,17 +298,17 @@ void AppMenuPopup::EnsureD2D() {
             D2D1_FEATURE_LEVEL_DEFAULT);
         if (SUCCEEDED(m_d2dFactory->CreateDCRenderTarget(&props, m_dcTarget.GetAddressOf())) && m_dcTarget) {
             m_dcTarget->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
-            m_dcTarget->CreateSolidColorBrush(D2D1::ColorF(0x121824), m_brBg.GetAddressOf());
-            m_dcTarget->CreateSolidColorBrush(D2D1::ColorF(0x2B3548), m_brBorder.GetAddressOf());
-            m_dcTarget->CreateSolidColorBrush(D2D1::ColorF(0x1E293B), m_brHover.GetAddressOf());
+            m_dcTarget->CreateSolidColorBrush(D2D1::ColorF(m_theme.bar_bg), m_brBg.GetAddressOf());
+            m_dcTarget->CreateSolidColorBrush(D2D1::ColorF(m_theme.border), m_brBorder.GetAddressOf());
+            m_dcTarget->CreateSolidColorBrush(D2D1::ColorF(m_theme.hover_bg), m_brHover.GetAddressOf());
             m_dcTarget->CreateSolidColorBrush(D2D1::ColorF(0x3B1622), m_brDangerHover.GetAddressOf());
             m_dcTarget->CreateSolidColorBrush(D2D1::ColorF(0xF43F5E), m_brDanger.GetAddressOf());
-            m_dcTarget->CreateSolidColorBrush(D2D1::ColorF(0x1A2232), m_brPill.GetAddressOf());
+            m_dcTarget->CreateSolidColorBrush(D2D1::ColorF(m_theme.pill_bg), m_brPill.GetAddressOf());
             m_dcTarget->CreateSolidColorBrush(D2D1::ColorF(m_state.accent_rgb), m_brAccent.GetAddressOf());
             m_dcTarget->CreateSolidColorBrush(D2D1::ColorF(0x10B981), m_brOk.GetAddressOf());
-            m_dcTarget->CreateSolidColorBrush(D2D1::ColorF(0xE2E8F0), m_brText.GetAddressOf());
-            m_dcTarget->CreateSolidColorBrush(D2D1::ColorF(0x94A3B8), m_brMuted.GetAddressOf());
-            m_dcTarget->CreateSolidColorBrush(D2D1::ColorF(0x222D40), m_brSep.GetAddressOf());
+            m_dcTarget->CreateSolidColorBrush(D2D1::ColorF(m_theme.text), m_brText.GetAddressOf());
+            m_dcTarget->CreateSolidColorBrush(D2D1::ColorF(m_theme.muted), m_brMuted.GetAddressOf());
+            m_dcTarget->CreateSolidColorBrush(D2D1::ColorF(m_theme.border), m_brSep.GetAddressOf());
         }
     }
 }

@@ -2,6 +2,29 @@
 
 All notable changes to BrowseBai are documented here.
 
+## v3.8.6
+- Full-Codebase Audit Fixes & Performance Optimizations:
+  - **Synced `low_mem_target` state across all tab memory transitions** (`src/tab_manager_ram.cpp`, `src/tab_manager_events.cpp`): kept `tab->low_mem_target` accurate in `SetWindowMinimized()`, `ToggleNeverSleepForActiveTab()`, `PreResumeTabById()`, and `AttachWebViewToTab()`, and removed the redundant `MemoryUsageTargetLevel::LOW` COM call right before `TrySuspend()` in `SleepTab()`.
+  - **Fixed pending flyout resize timer leak** (`src/tab_manager_flyouts.cpp`): killed resize timer `91` alongside auto-hide timer `94` in `CloseExtensionPopup()` before hiding and suspending the pooled flyout.
+  - **Fixed settings backup import sync & null guard** (`src/window_actions.cpp`): synced `ApplyAccentColor()`, `ApplyChromeTheme()`, and `m_tabs->ApplyBoostMode()` after restoring a backup, and guarded `m_tabs->PushSnapshotToInternalTabs(true)` against null `m_tabs`.
+  - **Fixed `FindBarPopup` destructor fade timer teardown** (`src/ui_popups_menus.cpp`): stopped `m_fade` before destroying the Find Bar HWND so `timeEndPeriod(1)` and timer cleanup match all other fading popups.
+  - **Fixed cross-volume file move in runtime check** (`src/runtime_check.cpp`): added `MOVEFILE_COPY_ALLOWED` to `MoveFileExW()`.
+  - **Scoped Facebook Story `MutationObserver` to `/stories` routes** (`src/tab_manager_events.cpp`): dynamically attaches `fbObs` only while viewing `/stories` and disconnects it automatically on News Feed and Messenger to avoid idle DOM mutation callbacks.
+  - **Removed unused `TabManager::SplitRatio()` declaration** (`src/tab_manager.hpp`).
+- Unified **True OLED Stealth / Classic Slate** Theme Across Every Surface (`src/chrome_layout.hpp/.cpp`, `src/chrome_renderer.cpp`, `src/app_menu.hpp/.cpp`, `src/ui_popups.hpp`, `src/ui_popups.cpp`, `src/ui_popups_menus.cpp`, `src/mru_strip_popup.hpp/.cpp`, `src/tab_manager.hpp/.cpp`, `src/tab_manager_events.cpp`, `src/tab_manager_flyouts.cpp`, `src/browser_window.cpp`):
+  - Propagated `SetChromeTheme()` to all 8 native popups (`AppMenuPopup`, `AutocompletePopup`, `TabHoverCardPopup`, `ToastPopup`, `DarkContextMenuPopup`, `QuickSwitcherPopup`, `FindBarPopup`, `MruStripPopup`), the Split View divider, the flyout/preview GDI frames, and every WebView2 `DefaultBackgroundColor` via `ResolveWebViewBgRgb()`, eliminating blue-slate flashes and mismatched menus in OLED Stealth mode.
+- Expanded pure-logic C++20 unit tests to 400 suites.
+
+## v3.8.5
+- Simplified the **Tools** (`shield`) flyout (`src/internal_pages.cpp`):
+  - Removed the site shortcuts hero card (`host`, `Quick site & workspace shortcuts`, `Clean`, `Notes`, `Spaces`).
+  - Removed the `Auto-Refresh` row (`Off`, `30s`, `1m`, `5m`).
+  - Removed the `Video Speed` row (`1x`, `1.25x`, `1.5x`, `2x`).
+  - Kept the underlying features intact elsewhere (Bookmarks flyout `Spaces`/`Notes`, Media flyout speed controls, tab context menu Auto-Refresh, and keyboard shortcuts).
+- Fixed two MSVC `C4715` missing-return warnings (`src/ui_popups_menus.cpp`):
+  - Changed `case WM_TIMER:` fallback `break;` to `return DefWindowProcW(hwnd, msg, wp, lp);` in `DarkContextMenuPopup::WndProc` and `QuickSwitcherPopup::WndProc`.
+- Updated and expanded pure-logic C++20 unit tests to 397 suites.
+
 ## v3.8.4
 - Refined top OLED toolbar styling (`src/chrome_renderer_tabs.cpp`, `src/chrome_layout.cpp`, `src/core_ui_math.hpp/.cpp`):
   - **Active & hovered tabs:** Added a crisp 2px accent top indicator bar on active tabs (purple for InPrivate), sharpened the active tab rim on OLED, and added a subtle border outline on hovered inactive tabs.

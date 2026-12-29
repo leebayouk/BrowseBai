@@ -30,6 +30,11 @@ ThemeTokens GetChromeThemeTokens(std::string_view theme_id) noexcept {
     return kThemeTokens;
 }
 
+uint32_t ResolveWebViewBgRgb(std::string_view theme_id, bool is_flyout) noexcept {
+    const ThemeTokens t = GetChromeThemeTokens(theme_id);
+    return is_flyout ? t.bar_bg : t.base_bg;
+}
+
 float SnapHalfPx(float value) {
     return std::floor(value) + 0.5f;
 }

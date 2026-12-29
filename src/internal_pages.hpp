@@ -95,7 +95,7 @@ struct UiProcessEntry {
 };
 
 struct UiPageSnapshot {
-    std::string app_version = "3.8.4";
+    std::string app_version = "3.8.6";
     std::string search_engine = "google";
     std::string custom_search_url;
     std::string accent_color = "cyan";

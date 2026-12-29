@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 #include "popup_fade.hpp"
+#include "chrome_layout.hpp"
 #include "dib_buffer.hpp"
 
 namespace browsebai {
@@ -64,6 +65,7 @@ public:
     void Show(HINSTANCE hInst, HWND owner, int anchor_right_screen_x, int anchor_top_screen_y,
               const AppMenuState& state, std::function<void(AppMenuCommand)> on_command);
     void Hide();
+    void SetChromeTheme(std::string_view theme_id);
     void TrimResources() { ReleaseD2D(); }
     bool IsVisible() const;
     bool WasHiddenRecently(uint64_t within_ms = 260) const;
@@ -142,6 +144,7 @@ private:
     uint64_t m_lastHiddenMs = 0;
     HWND m_owner = nullptr;
     AppMenuState m_state{};
+    ThemeTokens m_theme = kThemeTokens;
     std::function<void(AppMenuCommand)> m_onCommand;
     std::vector<QuickTile> m_quickTiles;
     std::vector<MenuRow> m_rows;

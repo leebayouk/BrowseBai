@@ -1,4 +1,5 @@
 #include "tab_manager.hpp"
+#include "chrome_layout.hpp"
 #include "bg_worker.hpp"
 #include <psapi.h>
 #include "core_logic.hpp"
@@ -151,6 +152,7 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
                 ApplyProfileSettingsToTab(tab->webview.Get());
                 if (!tab->is_private) m_profilePrefsApplied = true;
             }
+    tab->low_mem_target = false;
     if (ActiveTab() == tab) {
         ComPtr<ICoreWebView2_19> wv19;
         if (SUCCEEDED(tab->webview.As(&wv19)) && wv19) {
@@ -158,10 +160,11 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
         }
     }
 
-            if (!already_preconfigured) {
+            {
                 ComPtr<ICoreWebView2Controller2> ctrl2;
                 if (SUCCEEDED(controller->QueryInterface(IID_PPV_ARGS(&ctrl2))) && ctrl2) {
-                    COREWEBVIEW2_COLOR dark_bg{255, 15, 23, 42};
+                    const uint32_t rgb = ResolveWebViewBgRgb(m_config.chrome_theme, false);
+                    COREWEBVIEW2_COLOR dark_bg{255, static_cast<BYTE>((rgb >> 16) & 0xFFu), static_cast<BYTE>((rgb >> 8) & 0xFFu), static_cast<BYTE>(rgb & 0xFFu)};
                     ctrl2->put_DefaultBackgroundColor(dark_bg);
                 }
             }
@@ -2094,10 +2097,32 @@ void TabManager::EnsureFbStoryScriptOnTab(BrowserTab& tab, bool trigger_save) {
       };
       document.body.appendChild(btn);
     };
-    let lastFbPath = '';
+    let fbObs = null;
+    let fbObsActive = false;
+    const updateFbObserver = () => {
+      const onStory = /\/stories(\/|$)/i.test(location.pathname || '');
+      if (onStory && !fbObsActive && document.body) {
+        if (!fbObs) {
+          fbObs = new MutationObserver(() => {
+            if (/\/stories(\/|$)/i.test(location.pathname || '') && !document.getElementById('bb-fb-story-save-btn')) {
+              scheduleFbSync();
+            }
+          });
+        }
+        fbObs.observe(document.body, {childList: true, subtree: true});
+        fbObsActive = true;
+      } else if (!onStory && fbObsActive && fbObs) {
+        fbObs.disconnect();
+        fbObsActive = false;
+      }
+    };
     const scheduleFbSync = () => {
       if (window.__bbFbSyncT) return;
-      window.__bbFbSyncT = setTimeout(() => { window.__bbFbSyncT = 0; syncFbStoryBtn(); }, 220);
+      window.__bbFbSyncT = setTimeout(() => {
+        window.__bbFbSyncT = 0;
+        syncFbStoryBtn();
+        updateFbObserver();
+      }, 220);
     };
     const hookHistory = (fnName) => {
       const orig = history[fnName];
@@ -2109,17 +2134,7 @@ void TabManager::EnsureFbStoryScriptOnTab(BrowserTab& tab, bool trigger_save) {
     };
     hookHistory('pushState');
     hookHistory('replaceState');
-    if (document.body) {
-      const fbObs = new MutationObserver(() => {
-        const p = location.pathname || '';
-        const onStory = /\/stories(\/|$)/i.test(p);
-        if (p !== lastFbPath || (onStory && !document.getElementById('bb-fb-story-save-btn'))) {
-          lastFbPath = p;
-          scheduleFbSync();
-        }
-      });
-      fbObs.observe(document.body, {childList: true, subtree: true});
-    }
+    updateFbObserver();
     if (Array.isArray(window.__bbFbPendingTexts)) {
       const q = window.__bbFbPendingTexts;
       window.__bbFbPendingTexts = [];

@@ -42,6 +42,11 @@ void AutocompletePopup::SetAccentRgb(uint32_t rgb) {
     if (IsVisible()) InvalidateRect(m_hwnd, nullptr, FALSE);
 }
 
+void AutocompletePopup::SetChromeTheme(std::string_view theme_id) {
+    m_theme = GetChromeThemeTokens(theme_id);
+    if (IsVisible()) InvalidateRect(m_hwnd, nullptr, FALSE);
+}
+
 bool AutocompletePopup::EnsureD2D() {
     if (!m_d2dFactory) {
         m_d2dFactory = GetSharedD2DFactory();
@@ -202,7 +207,7 @@ void AutocompletePopup::Paint(HDC paint_dc) {
 
         m_dcTarget->BeginDraw();
 
-        m_brDynamic->SetColor(D2D1::ColorF(0x161F2Eu));
+        m_brDynamic->SetColor(D2D1::ColorF(m_theme.bar_bg));
         m_dcTarget->FillRectangle(D2D1::RectF(0, 0, wf, hf), m_brDynamic.Get());
 
         m_brDynamic->SetColor(D2D1::ColorF(0xFFFFFFu, 0.08f));
@@ -219,7 +224,7 @@ void AutocompletePopup::Paint(HDC paint_dc) {
                 const D2D1_ROUNDED_RECT rr = D2D1::RoundedRect(
                     D2D1::RectF(6.0f * s, y1 + 2.0f * s, wf - 6.0f * s, y2 - 2.0f * s),
                     8.0f * s, 8.0f * s);
-                m_brDynamic->SetColor(D2D1::ColorF(selected ? 0x26344Au : 0x1F2C40u));
+                m_brDynamic->SetColor(D2D1::ColorF(selected ? m_theme.hover_bg : m_theme.pill_bg));
                 m_dcTarget->FillRoundedRectangle(rr, m_brDynamic.Get());
                 if (selected) {
                     m_brDynamic->SetColor(D2D1::ColorF(m_accentRgb, 0.95f));
@@ -260,7 +265,7 @@ void AutocompletePopup::Paint(HDC paint_dc) {
             const bool show_sub = !row.url.empty() && row.url != row.title && !is_search;
 
             if (m_titleFmt) {
-                m_brDynamic->SetColor(D2D1::ColorF(selected ? 0xF8FAFCu : 0xE2E8F0u));
+                m_brDynamic->SetColor(D2D1::ColorF(selected ? 0xF8FAFCu : m_theme.text));
                 const D2D1_RECT_F tr = show_sub
                     ? D2D1::RectF(text_x, y1 + 4.0f * s, text_r, y1 + 22.0f * s)
                     : D2D1::RectF(text_x, y1 + 2.0f * s, text_r, y2 - 2.0f * s);
@@ -268,14 +273,14 @@ void AutocompletePopup::Paint(HDC paint_dc) {
                                       m_titleFmt.Get(), tr, m_brDynamic.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
             }
             if (show_sub && m_subFmt) {
-                m_brDynamic->SetColor(D2D1::ColorF(0x94A3B8u));
+                m_brDynamic->SetColor(D2D1::ColorF(m_theme.muted));
                 const D2D1_RECT_F ur = D2D1::RectF(text_x, y1 + 21.0f * s, text_r, y2 - 4.0f * s);
                 m_dcTarget->DrawTextW(row.url.c_str(), static_cast<UINT32>(row.url.size()),
                                       m_subFmt.Get(), ur, m_brDynamic.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
             }
         }
 
-        m_brDynamic->SetColor(D2D1::ColorF(0x28364Bu));
+        m_brDynamic->SetColor(D2D1::ColorF(m_theme.border));
         m_dcTarget->DrawRectangle(D2D1::RectF(0.5f, 0.5f, wf - 0.5f, hf - 0.5f), m_brDynamic.Get(), 1.0f);
         m_brDynamic->SetColor(D2D1::ColorF(0xFFFFFFu, 0.10f));
         m_dcTarget->DrawLine({1.0f, 1.5f}, {wf - 1.0f, 1.5f}, m_brDynamic.Get(), 1.0f);
@@ -465,6 +470,11 @@ void TabHoverCardPopup::Show(HINSTANCE hInst, HWND owner, int anchor_left_x, int
     InvalidateRect(m_hwnd, nullptr, FALSE);
 }
 
+void TabHoverCardPopup::SetChromeTheme(std::string_view theme_id) {
+    m_theme = GetChromeThemeTokens(theme_id);
+    if (m_hwnd && IsWindowVisible(m_hwnd)) InvalidateRect(m_hwnd, nullptr, FALSE);
+}
+
 void TabHoverCardPopup::Hide() {
     if (m_hwnd && IsWindowVisible(m_hwnd)) {
         ShowWindow(m_hwnd, SW_HIDE);
@@ -484,7 +494,7 @@ void TabHoverCardPopup::Paint(HDC paint_dc) {
 
         m_dcTarget->BeginDraw();
 
-        m_brDynamic->SetColor(D2D1::ColorF(0x131B29u));
+        m_brDynamic->SetColor(D2D1::ColorF(m_theme.bar_bg));
         m_dcTarget->FillRectangle(D2D1::RectF(0, 0, wf, hf), m_brDynamic.Get());
 
         m_brDynamic->SetColor(D2D1::ColorF(m_data.is_private ? 0xA855F7u : m_accentRgb, 0.85f));
@@ -492,13 +502,13 @@ void TabHoverCardPopup::Paint(HDC paint_dc) {
 
         const float pad_x = 12.0f * s;
         if (m_titleFmt) {
-            m_brDynamic->SetColor(D2D1::ColorF(0xF1F5F9u));
+            m_brDynamic->SetColor(D2D1::ColorF(m_theme.text));
             const std::wstring& ttl = m_data.title.empty() ? L"New Tab" : m_data.title;
             m_dcTarget->DrawTextW(ttl.c_str(), static_cast<UINT32>(ttl.size()), m_titleFmt.Get(),
                                   D2D1::RectF(pad_x, 9.0f * s, wf - pad_x, 29.0f * s), m_brDynamic.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
         }
         if (m_hostFmt) {
-            m_brDynamic->SetColor(D2D1::ColorF(0x94A3B8u));
+            m_brDynamic->SetColor(D2D1::ColorF(m_theme.muted));
             const std::wstring& hst = m_data.host.empty() ? L"browsebai://newtab" : m_data.host;
             m_dcTarget->DrawTextW(hst.c_str(), static_cast<UINT32>(hst.size()), m_hostFmt.Get(),
                                   D2D1::RectF(pad_x, 29.0f * s, wf - pad_x, 47.0f * s), m_brDynamic.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
@@ -529,7 +539,7 @@ void TabHoverCardPopup::Paint(HDC paint_dc) {
                                   m_pillFmt.Get(), pr.rect, m_brDynamic.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
         }
 
-        m_brDynamic->SetColor(D2D1::ColorF(0x28364Bu));
+        m_brDynamic->SetColor(D2D1::ColorF(m_theme.border));
         m_dcTarget->DrawRectangle(D2D1::RectF(0.5f, 0.5f, wf - 0.5f, hf - 0.5f), m_brDynamic.Get(), 1.0f);
 
         const HRESULT hr = m_dcTarget->EndDraw();
@@ -589,6 +599,11 @@ bool ToastPopup::IsVisible() const {
     return m_hwnd && IsWindowVisible(m_hwnd);
 }
 
+void ToastPopup::SetChromeTheme(std::string_view theme_id) {
+    m_theme = GetChromeThemeTokens(theme_id);
+    if (m_hwnd && IsWindowVisible(m_hwnd)) InvalidateRect(m_hwnd, nullptr, FALSE);
+}
+
 void ToastPopup::Hide() {
     if (m_hwnd) {
         KillTimer(m_hwnd, kToastHideTimerId);
@@ -645,9 +660,9 @@ void ToastPopup::Paint(HDC paint_dc) {
     const float hf = static_cast<float>(m_height);
 
     m_dcTarget->BeginDraw();
-    m_dcTarget->Clear(D2D1::ColorF(0x162033u));
+    m_dcTarget->Clear(D2D1::ColorF(m_theme.bar_bg));
 
-    m_brDynamic->SetColor(D2D1::ColorF(0x182338u));
+    m_brDynamic->SetColor(D2D1::ColorF(m_theme.pill_bg));
     m_dcTarget->FillRectangle(D2D1::RectF(0.0f, 0.0f, wf, hf), m_brDynamic.Get());
 
     m_brDynamic->SetColor(D2D1::ColorF(m_accentRgb));
@@ -656,12 +671,12 @@ void ToastPopup::Paint(HDC paint_dc) {
         m_brDynamic.Get());
 
     if (m_textFmt && !m_message.empty()) {
-        m_brDynamic->SetColor(D2D1::ColorF(0xF1F5F9u));
+        m_brDynamic->SetColor(D2D1::ColorF(m_theme.text));
         m_dcTarget->DrawTextW(m_message.c_str(), static_cast<UINT32>(m_message.size()),
                               m_textFmt.Get(), D2D1::RectF(28.0f * s, 0.0f, wf - 14.0f * s, hf), m_brDynamic.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
     }
 
-    m_brDynamic->SetColor(D2D1::ColorF(0x334766u));
+    m_brDynamic->SetColor(D2D1::ColorF(m_theme.border));
     m_dcTarget->DrawRectangle(D2D1::RectF(0.5f, 0.5f, wf - 0.5f, hf - 0.5f), m_brDynamic.Get(), 1.0f);
     m_brDynamic->SetColor(D2D1::ColorF(0xFFFFFFu, 0.10f));
     m_dcTarget->DrawLine({1.0f, 1.5f}, {wf - 1.0f, 1.5f}, m_brDynamic.Get(), 1.0f);

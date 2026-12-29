@@ -1,4 +1,5 @@
 #include "tab_manager.hpp"
+#include "chrome_layout.hpp"
 #include "bg_worker.hpp"
 #include <psapi.h>
 #include "core_logic.hpp"
@@ -754,6 +755,27 @@ void TabManager::ApplyProfileSettingsToTab(ICoreWebView2* webview) {
 
 }
 
+void TabManager::ApplyChromeTheme() {
+    auto apply_ctrl_bg = [](ICoreWebView2Controller* ctrl, uint32_t rgb) {
+        if (!ctrl) return;
+        ComPtr<ICoreWebView2Controller2> ctrl2;
+        if (SUCCEEDED(ctrl->QueryInterface(IID_PPV_ARGS(&ctrl2))) && ctrl2) {
+            COREWEBVIEW2_COLOR bg{255, static_cast<BYTE>((rgb >> 16) & 0xFFu), static_cast<BYTE>((rgb >> 8) & 0xFFu), static_cast<BYTE>(rgb & 0xFFu)};
+            ctrl2->put_DefaultBackgroundColor(bg);
+        }
+    };
+    const uint32_t tab_rgb = ResolveWebViewBgRgb(m_config.chrome_theme, false);
+    const uint32_t fly_rgb = ResolveWebViewBgRgb(m_config.chrome_theme, true);
+    for (auto& tab : m_tabs) {
+        if (tab && tab->controller) apply_ctrl_bg(tab->controller.Get(), tab_rgb);
+    }
+    apply_ctrl_bg(m_pooledCtrl.Get(), tab_rgb);
+    apply_ctrl_bg(m_extPopupCtrl.Get(), fly_rgb);
+    apply_ctrl_bg(m_previewCtrl.Get(), tab_rgb);
+    if (m_extPopupHwnd && IsWindowVisible(m_extPopupHwnd)) InvalidateRect(m_extPopupHwnd, nullptr, TRUE);
+    if (m_previewHwnd && IsWindowVisible(m_previewHwnd)) InvalidateRect(m_previewHwnd, nullptr, TRUE);
+}
+
 void TabManager::ApplyProfilePreferences() {
     bool applied_default = false;
     for (auto& tab : m_tabs) {
@@ -1012,7 +1034,8 @@ void TabManager::PrewarmPooledController() {
                 controller->put_IsVisible(FALSE);
                 ComPtr<ICoreWebView2Controller2> ctrl2;
                 if (SUCCEEDED(controller->QueryInterface(IID_PPV_ARGS(&ctrl2))) && ctrl2) {
-                    COREWEBVIEW2_COLOR dark_bg{255, 15, 23, 42};
+                    const uint32_t rgb = ResolveWebViewBgRgb(m_config.chrome_theme, false);
+                    COREWEBVIEW2_COLOR dark_bg{255, static_cast<BYTE>((rgb >> 16) & 0xFFu), static_cast<BYTE>((rgb >> 8) & 0xFFu), static_cast<BYTE>(rgb & 0xFFu)};
                     ctrl2->put_DefaultBackgroundColor(dark_bg);
                 }
                 ComPtr<ICoreWebView2> wv;

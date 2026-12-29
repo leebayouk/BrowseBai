@@ -155,9 +155,11 @@ void TabManager::SetWindowMinimized(bool minimized) {
         ComPtr<ICoreWebView2_19> wv19;
         if (SUCCEEDED(tab->webview.As(&wv19)) && wv19) {
             const bool keep_normal = !minimized || tab->is_playing_audio || IsTabProtectedFromSleep(tab);
-            wv19->put_MemoryUsageTargetLevel(
-                keep_normal ? COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL
-                            : COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW);
+            if (SUCCEEDED(wv19->put_MemoryUsageTargetLevel(
+                    keep_normal ? COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL
+                                : COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW))) {
+                tab->low_mem_target = !keep_normal;
+            }
         }
     };
     apply_mem_level(ActiveTab());
@@ -631,6 +633,7 @@ bool TabManager::ToggleSiteProtectedForTab(int index) {
         m_config.never_sleep_sites.insert(host);
         now_protected = true;
         if (tab->webview) {
+            tab->low_mem_target = false;
             ComPtr<ICoreWebView2_19> wv19;
             if (SUCCEEDED(tab->webview.As(&wv19)) && wv19) {
                 wv19->put_MemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL);
@@ -649,10 +652,7 @@ bool TabManager::SleepTab(int index) {
     auto& tab = m_tabs[static_cast<size_t>(index)];
     if (!tab || !tab->webview || tab->is_internal_page || tab->is_native_start || tab->is_suspended || tab->is_discarded ||
         (m_splitTabId != -1 && tab->id == m_splitTabId)) return false;
-    ComPtr<ICoreWebView2_19> wv19;
-    if (SUCCEEDED(tab->webview.As(&wv19)) && wv19) {
-        wv19->put_MemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW);
-    }
+    // WebView2 TrySuspend() lowers memory target internally; avoid a redundant COM call.
     ComPtr<ICoreWebView2_3> wv3;
     if (SUCCEEDED(tab->webview.As(&wv3)) && wv3) {
         auto alive = m_alive;
@@ -963,6 +963,7 @@ bool TabManager::PreResumeTabById(int tab_id) {
     if (!ShouldHoverWakeTab(t->is_suspended, t->is_discarded, is_active, t->is_native_start)) {
         return false;
     }
+    t->low_mem_target = false;
     ComPtr<ICoreWebView2_19> wv19;
     if (SUCCEEDED(t->webview.As(&wv19)) && wv19) {
         wv19->put_MemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL);

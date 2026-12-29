@@ -1,4 +1,5 @@
 #include "tab_manager.hpp"
+#include "chrome_layout.hpp"
 #include "core_logic.hpp"
 #include "core_ui_math.hpp"
 #include "window_dialogs.hpp"
@@ -85,6 +86,7 @@ void TabManager::CloseExtensionPopup() {
     // Fast path: keep toolbar flyout controller pooled & hidden for <10ms re-open
     if (m_extPopupIsFlyout && m_extPopupHwnd && m_extPopupCtrl && m_flyoutLoaded) {
         if (!m_flyoutHidden) {
+            KillTimer(m_extPopupHwnd, 91);
             KillTimer(m_extPopupHwnd, 94);
             m_flyoutAutoPeek = false;
             m_flyoutAutoHideMs = 0;
@@ -378,7 +380,8 @@ void TabManager::OpenToolbarFlyout(HINSTANCE hInst, int anchor_right_x, int anch
 
                 ComPtr<ICoreWebView2Controller2> ctrl2;
                 if (SUCCEEDED(ctrl->QueryInterface(IID_PPV_ARGS(&ctrl2))) && ctrl2) {
-                    COREWEBVIEW2_COLOR dark_bg{255, 20, 28, 43};
+                    const uint32_t rgb = ResolveWebViewBgRgb(m_config.chrome_theme, true);
+                    COREWEBVIEW2_COLOR dark_bg{255, static_cast<BYTE>((rgb >> 16) & 0xFFu), static_cast<BYTE>((rgb >> 8) & 0xFFu), static_cast<BYTE>(rgb & 0xFFu)};
                     ctrl2->put_DefaultBackgroundColor(dark_bg);
                 }
 
@@ -566,7 +569,8 @@ void TabManager::OpenExtensionPopup(HINSTANCE hInst, int anchor_right_x, int anc
 
                 ComPtr<ICoreWebView2Controller2> ctrl2;
                 if (SUCCEEDED(ctrl->QueryInterface(IID_PPV_ARGS(&ctrl2))) && ctrl2) {
-                    COREWEBVIEW2_COLOR dark_bg{255, 18, 24, 36};
+                    const uint32_t rgb = ResolveWebViewBgRgb(m_config.chrome_theme, true);
+                    COREWEBVIEW2_COLOR dark_bg{255, static_cast<BYTE>((rgb >> 16) & 0xFFu), static_cast<BYTE>((rgb >> 8) & 0xFFu), static_cast<BYTE>(rgb & 0xFFu)};
                     ctrl2->put_DefaultBackgroundColor(dark_bg);
                 }
 
@@ -1017,7 +1021,8 @@ void TabManager::OpenLinkPreviewModal(const std::wstring& url, bool is_private) 
 
             ComPtr<ICoreWebView2Controller2> ctrl2;
             if (SUCCEEDED(ctrl->QueryInterface(IID_PPV_ARGS(&ctrl2))) && ctrl2) {
-                COREWEBVIEW2_COLOR bg{255, 15, 23, 42};
+                const uint32_t rgb = ResolveWebViewBgRgb(m_config.chrome_theme, false);
+                COREWEBVIEW2_COLOR bg{255, static_cast<BYTE>((rgb >> 16) & 0xFFu), static_cast<BYTE>((rgb >> 8) & 0xFFu), static_cast<BYTE>(rgb & 0xFFu)};
                 ctrl2->put_DefaultBackgroundColor(bg);
             }
 
@@ -1225,7 +1230,8 @@ LRESULT CALLBACK TabManager::LinkPreviewWndProc(HWND hwnd, UINT msg, WPARAM wp, 
             // Paint outer body background (outside header) + crisp 1px border
             if (ps.rcPaint.bottom > self->m_previewHeaderH) {
                 RECT body{0, self->m_previewHeaderH, w, h};
-                SetDCBrushColor(paint_dc, RGB(15, 23, 42));
+                const ThemeTokens pt = GetChromeThemeTokens(self ? self->m_config.chrome_theme : "oled");
+            SetDCBrushColor(paint_dc, RGB((pt.base_bg >> 16) & 0xFFu, (pt.base_bg >> 8) & 0xFFu, pt.base_bg & 0xFFu));
                 FillRect(paint_dc, &body, reinterpret_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
             }
 
@@ -1233,11 +1239,11 @@ LRESULT CALLBACK TabManager::LinkPreviewWndProc(HWND hwnd, UINT msg, WPARAM wp, 
             if (self->m_previewHeaderBuf.Ensure(paint_dc, w, self->m_previewHeaderH)) {
                 HDC dc = self->m_previewHeaderBuf.dc;
                 RECT hdr{0, 0, w, self->m_previewHeaderH};
-                SetDCBrushColor(dc, RGB(19, 27, 41));
+                SetDCBrushColor(dc, RGB((pt.bar_bg >> 16) & 0xFFu, (pt.bar_bg >> 8) & 0xFFu, pt.bar_bg & 0xFFu));
                 FillRect(dc, &hdr, reinterpret_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
 
                 RECT div{0, self->m_previewHeaderH - 1, w, self->m_previewHeaderH};
-                SetDCBrushColor(dc, RGB(37, 50, 71));
+                SetDCBrushColor(dc, RGB((pt.border >> 16) & 0xFFu, (pt.border >> 8) & 0xFFu, pt.border & 0xFFu));
                 FillRect(dc, &div, reinterpret_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
 
                 const float s = self->m_previewScale;
@@ -1293,7 +1299,7 @@ LRESULT CALLBACK TabManager::LinkPreviewWndProc(HWND hwnd, UINT msg, WPARAM wp, 
                 BitBlt(paint_dc, 0, 0, w, self->m_previewHeaderH, dc, 0, 0, SRCCOPY);
             }
 
-            SetDCBrushColor(paint_dc, RGB(43, 57, 78));
+            SetDCBrushColor(paint_dc, RGB((pt.border >> 16) & 0xFFu, (pt.border >> 8) & 0xFFu, pt.border & 0xFFu));
             FrameRect(paint_dc, &rc, reinterpret_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
 
             EndPaint(hwnd, &ps);

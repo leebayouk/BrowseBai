@@ -31,6 +31,7 @@ inline constexpr ThemeTokens kSlateThemeTokens{
 
 std::string NormalizeChromeTheme(std::string_view raw_id);
 ThemeTokens GetChromeThemeTokens(std::string_view theme_id) noexcept;
+uint32_t ResolveWebViewBgRgb(std::string_view theme_id, bool is_flyout = false) noexcept;
 
 struct LayoutRect {
     float left = 0.0f;

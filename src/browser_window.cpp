@@ -657,6 +657,15 @@ void BrowserWindow::ApplyChromeTheme() {
     const std::string th = NormalizeChromeTheme(m_config.chrome_theme);
     const bool is_slate = (th == "slate");
     m_renderer.SetChromeTheme(th);
+    m_appMenu.SetChromeTheme(th);
+    m_autoPopup.SetChromeTheme(th);
+    m_tabHoverCard.SetChromeTheme(th);
+    m_toast.SetChromeTheme(th);
+    m_ctxMenu.SetChromeTheme(th);
+    m_quickSwitcher.SetChromeTheme(th);
+    m_findBar.SetChromeTheme(th);
+    m_mruStrip.SetChromeTheme(th);
+    if (m_tabs) m_tabs->ApplyChromeTheme();
     m_editBgColor = is_slate ? RGB(15, 22, 35) : RGB(13, 17, 23);
     m_startSearchBgColor = is_slate ? RGB(28, 38, 56) : RGB(17, 22, 30);
     m_editTextColor = is_slate ? RGB(226, 232, 240) : RGB(230, 237, 243);

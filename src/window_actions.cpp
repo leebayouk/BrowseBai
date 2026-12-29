@@ -357,7 +357,8 @@ void BrowserWindow::HandleInternalUiAction(const std::string& action, const std:
             AppConfig restored;
             if (ImportConfigBackup(src, restored)) {
                 m_config = std::move(restored);
-                m_renderer.SetAccentRgb(GetAccentPalette(m_config.accent_color).rgb);
+                ApplyAccentColor();
+                ApplyChromeTheme();
                 m_sounds.SetEnabled(m_config.ui_sounds_enabled);
                 RebuildQuickLinkIcons();
                 RebuildBookmarkIcons();
@@ -365,6 +366,7 @@ void BrowserWindow::HandleInternalUiAction(const std::string& action, const std:
                 if (m_tabs) {
                     m_tabs->SyncAdShieldFilters();
                     m_tabs->ApplyProfilePreferences();
+                    m_tabs->ApplyBoostMode();
                     m_tabs->SetDefaultZoom(m_config.default_zoom);
                 }
                 UpdateAutoRefreshTimer();
@@ -374,7 +376,7 @@ void BrowserWindow::HandleInternalUiAction(const std::string& action, const std:
                 StartTabAnimTimer();
                 LayoutControls();
                 InvalidateAllChrome();
-                m_tabs->PushSnapshotToInternalTabs();
+                if (m_tabs) m_tabs->PushSnapshotToInternalTabs(true);
             } else {
                 m_bannerNotice = L"Invalid BrowseBai backup file.";
                 ShowToast(m_bannerNotice);

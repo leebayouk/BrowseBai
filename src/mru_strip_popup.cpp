@@ -24,6 +24,11 @@ bool MruStripPopup::IsVisible() const {
     return m_hwnd && IsWindowVisible(m_hwnd);
 }
 
+void MruStripPopup::SetChromeTheme(std::string_view theme_id) {
+    m_theme = GetChromeThemeTokens(theme_id);
+    if (m_hwnd && IsWindowVisible(m_hwnd)) InvalidateRect(m_hwnd, nullptr, FALSE);
+}
+
 void MruStripPopup::Hide() {
     m_fade.Stop(m_hwnd);
     if (m_hwnd && IsWindowVisible(m_hwnd)) {
@@ -180,10 +185,10 @@ void MruStripPopup::Paint(HDC paint_dc) {
     const float hf = static_cast<float>(m_height);
 
     m_dcTarget->BeginDraw();
-    m_dcTarget->Clear(D2D1::ColorF(0x131B29u));
+    m_dcTarget->Clear(D2D1::ColorF(m_theme.bar_bg));
 
     if (m_hdrFmt) {
-        m_brDynamic->SetColor(D2D1::ColorF(0x94A3B8u));
+        m_brDynamic->SetColor(D2D1::ColorF(m_theme.muted));
         m_dcTarget->DrawTextW(L"RECENT TABS  (Release Ctrl to switch, Esc to cancel)", 52,
                               m_hdrFmt.Get(), D2D1::RectF(14.0f * s, 6.0f * s, wf - 14.0f * s, 30.0f * s), m_brDynamic.Get());
     }
@@ -196,19 +201,19 @@ void MruStripPopup::Paint(HDC paint_dc) {
         const float y2 = y1 + row_h - 3.0f * s;
         const bool sel = (i == m_selected);
         if (sel) {
-            m_brDynamic->SetColor(D2D1::ColorF(0x223047u));
+            m_brDynamic->SetColor(D2D1::ColorF(m_theme.hover_bg));
             m_dcTarget->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(8.0f * s, y1, wf - 8.0f * s, y2), 7.0f * s, 7.0f * s), m_brDynamic.Get());
             m_brDynamic->SetColor(D2D1::ColorF(e.is_private ? 0xA855F7u : m_accentRgb));
             m_dcTarget->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(8.0f * s, y1 + 7.0f * s, 11.0f * s, y2 - 7.0f * s), 1.5f * s, 1.5f * s), m_brDynamic.Get());
         }
         if (m_titleFmt) {
-            m_brDynamic->SetColor(D2D1::ColorF(sel ? 0xF8FAFCu : 0xCBD5E1u));
+            m_brDynamic->SetColor(D2D1::ColorF(sel ? 0xF8FAFCu : m_theme.text));
             const std::wstring& ttl = e.title.empty() ? L"New Tab" : e.title;
             m_dcTarget->DrawTextW(ttl.c_str(), static_cast<UINT32>(ttl.size()), m_titleFmt.Get(),
                                   D2D1::RectF(18.0f * s, y1 + 3.0f * s, wf - 18.0f * s, y1 + 20.0f * s), m_brDynamic.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
         }
         if (m_subFmt) {
-            m_brDynamic->SetColor(D2D1::ColorF(0x94A3B8u));
+            m_brDynamic->SetColor(D2D1::ColorF(m_theme.muted));
             std::wstring sub = e.host.empty() ? L"Internal Page" : e.host;
             if (e.is_private) sub += L"  (InPrivate)";
             else if (e.is_suspended) sub += L"  (Sleeping)";
@@ -217,7 +222,7 @@ void MruStripPopup::Paint(HDC paint_dc) {
         }
     }
 
-    m_brDynamic->SetColor(D2D1::ColorF(0x28364Bu));
+    m_brDynamic->SetColor(D2D1::ColorF(m_theme.border));
     m_dcTarget->DrawRectangle(D2D1::RectF(0.5f, 0.5f, wf - 0.5f, hf - 0.5f), m_brDynamic.Get(), 1.0f);
 
     const HRESULT hr = m_dcTarget->EndDraw();

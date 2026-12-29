@@ -1230,14 +1230,9 @@ function render(){
       +`<div class='list'>${rows}</div>`
       +`<div class='ft'><button class='ft-link' onclick="send('open_internal','browsebai://downloads')">All Downloads &rarr;</button></div>`;
   } else if(KIND==='shield'){
-    const host=STATE.active_host||'Start Page';
     const sSt=!!STATE.seen_block_stories,sMs=!!STATE.seen_block_messages,sTy=!!STATE.seen_block_typing;
     const seenAny=sSt||sMs||sTy,seenAll=sSt&&sMs&&sTy;
     const zPct=STATE.active_zoom_pct||100;
-    const refSec=STATE.active_auto_refresh_sec||0;
-    const refBtns=[[0,'Off'],[30,'30s'],[60,'1m'],[300,'5m']].map(([sec,lbl])=>`<button class='btn ${refSec===sec?'pri':''}' onclick="send('set_active_refresh','${sec}')">${lbl}</button>`).join('');
-    const spd=STATE.active_media_speed||1;
-    const spdBtns=[[1,'1x'],[1.25,'1.25x'],[1.5,'1.5x'],[2,'2x']].map(([v,lbl])=>`<button class='btn ${Math.abs(spd-v)<0.05?'pri':''}' onclick="send('set_media_speed','${v}')">${lbl}</button>`).join('');
     const boost=STATE.active_media_boost_pct||100;
     const boostBtns=[[100,'100%'],[150,'150%'],[200,'200%']].map(([v,lbl])=>`<button class='btn ${boost===v?'pri':''}' onclick="send('set_volume_boost','${v}')">${lbl}</button>`).join('');
     const tLang=STATE.translate_target_lang||'en';
@@ -1253,7 +1248,6 @@ function render(){
       +`<button class='btn' title='Save page directly as PDF' onclick="send('save_pdf')">PDF</button>`
       +`<button class='btn' title='Print dialog (Ctrl+P)' onclick="send('print_page')">Print</button>`
       +`</div>`
-      +`<div class='hero'><div class='hero-info'><div class='hero-t'>${esc(host)}</div><div class='hero-u'>Quick site &amp; workspace shortcuts</div></div><div class='row-acts'><button class='btn' onclick="send('copy_clean_link')">Clean</button><button class='btn' onclick="switchView('bookmarks','notes')">Notes</button><button class='btn' onclick="switchView('bookmarks','ws')">Spaces</button></div></div>`
       +`<div class='blk-card'><div class='blk-hd'><div class='row-t'>Social Tools &amp; Blocker (FB / IG)</div><div class='row-acts'><button class='btn pri' title='Download active Facebook Story (video/HD DASH/photo)' onclick="send('save_fb_story')">Save Story</button><button class='btn ${seenAll?'pri':''}' onclick="send('toggle_seen_all','${seenAll?'0':'1'}')">${seenAll?'All Off':'All On'}</button></div></div>`
       +`<div class='pill-row'>`
       +`<button class='btn ${sSt?'pri':''}' title='Hide Story Seen' onclick="send('toggle_seen_stories','${sSt?'0':'1'}')">Stories</button>`
@@ -1264,11 +1258,9 @@ function render(){
       +`<div class='sec'>Page &amp; Translation</div>`
       +`<div class='row'><div class='row-main'><div class='row-t'>Translate</div></div><div class='row-acts'><select class='sel' title='Target language' onchange="send('set_translate_lang',this.value)">${langOpts}</select><button class='btn' title='Translate or restore page (scroll-aware)' onclick="send('translate_active_tab')">Go</button><button class='btn ${STATE.auto_translate_english?'pri':''}' onclick="send('toggle_auto_translate','${STATE.auto_translate_english?'0':'1'}')">Auto</button></div></div>`
       +`<div class='row'><div class='row-main'><div class='row-t'>Page Zoom</div></div><div class='row-acts'><button class='btn' onclick="send('zoom_out')">&minus;</button><button class='btn' onclick="send('zoom_reset')">${zPct}%</button><button class='btn' onclick="send('zoom_in')">+</button></div></div>`
-      +`<div class='row'><div class='row-main'><div class='row-t'>Auto-Refresh</div></div><div class='row-acts'>${refBtns}</div></div>`
       +`<div class='row'><div class='row-main'><div class='row-t'>Native Dark Mode</div></div><button class='btn ${STATE.active_site_dark_mode?'pri':''}' onclick="send('toggle_site_dark')">${STATE.active_site_dark_mode?'On':'Off'}</button></div>`
       +`<div class='row'><div class='row-main'><div class='row-t'>Copy &amp; Paste Unlock</div></div><button class='btn ${STATE.active_site_copy_unlock?'pri':''}' onclick="send('toggle_site_copy_unlock')">${STATE.active_site_copy_unlock?'Unlocked':'Off'}</button></div>`
       +`<div class='sec'>Media</div>`
-      +`<div class='row'><div class='row-main'><div class='row-t'>Video Speed</div></div><div class='row-acts'>${spdBtns}</div></div>`
       +`<div class='row'><div class='row-main'><div class='row-t'>Volume Boost</div></div><div class='row-acts'>${boostBtns}</div></div>`
       +`<div class='row'><div class='row-main'><div class='row-t'>YouTube Ad Guard</div></div><button class='btn ${STATE.youtube_ad_guard!==false?'pri':''}' onclick="send('toggle_yt_ad_guard','${STATE.youtube_ad_guard!==false?'0':'1'}')">${STATE.youtube_ad_guard!==false?'On':'Off'}</button></div>`
       +`<div class='sec'>Performance</div>`

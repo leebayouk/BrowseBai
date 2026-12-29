@@ -352,7 +352,7 @@ bool DownloadUrlToFile(const std::wstring& url, const std::filesystem::path& des
         std::filesystem::remove(part_path, ec);
         return false;
     }
-    if (!MoveFileExW(part_path.c_str(), dest_path.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+    if (!MoveFileExW(part_path.c_str(), dest_path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED)) {
         std::filesystem::remove(part_path, ec);
         return false;
     }

@@ -2,6 +2,7 @@
 
 #include "core_logic.hpp"
 #include "popup_fade.hpp"
+#include "chrome_layout.hpp"
 #include "dib_buffer.hpp"
 
 #include <windows.h>
@@ -39,6 +40,7 @@ public:
     int SelectedIndex() const { return m_selectedIndex; }
     void MoveSelection(int delta);
     void SetAccentRgb(uint32_t rgb);
+    void SetChromeTheme(std::string_view theme_id);
 
 private:
     bool EnsureD2D();
@@ -51,6 +53,7 @@ private:
     HWND m_hwnd = nullptr;
     float m_scale = 1.0f;
     uint32_t m_accentRgb = 0x38BDF8u;
+    ThemeTokens m_theme = kThemeTokens;
     int m_width = 400;
     int m_height = 120;
     int m_rowHeight = 42;
@@ -88,6 +91,7 @@ public:
     void Show(HINSTANCE hInst, HWND owner, int anchor_left_x, int anchor_top_y,
               float dpi_scale, uint32_t accent_rgb, const TabHoverCardData& data);
     void Hide();
+    void SetChromeTheme(std::string_view theme_id);
     void TrimResources() { ReleaseD2D(); }
     bool IsVisible() const;
 
@@ -101,6 +105,7 @@ private:
     HWND m_hwnd = nullptr;
     float m_scale = 1.0f;
     uint32_t m_accentRgb = 0x38BDF8u;
+    ThemeTokens m_theme = kThemeTokens;
     int m_width = 276;
     int m_height = 84;
     TabHoverCardData m_data;
@@ -124,6 +129,7 @@ public:
     void Show(HINSTANCE hInst, HWND owner, float dpi_scale, uint32_t accent_rgb,
               const std::wstring& message, int bottom_offset_px = 18);
     void Hide();
+    void SetChromeTheme(std::string_view theme_id);
     void TrimResources() { ReleaseD2D(); }
     bool IsVisible() const;
 
@@ -136,6 +142,7 @@ private:
     HWND m_hwnd = nullptr;
     float m_scale = 1.0f;
     uint32_t m_accentRgb = 0x38BDF8u;
+    ThemeTokens m_theme = kThemeTokens;
     int m_width = 280;
     int m_height = 40;
     std::wstring m_message;
@@ -172,6 +179,7 @@ public:
               std::function<void(int cmd_id)> on_select,
               std::function<void()> on_dismiss = nullptr);
     void Hide();
+    void SetChromeTheme(std::string_view theme_id);
     void TrimResources() { ReleaseD2D(); }
     bool IsVisible() const;
 
@@ -196,6 +204,7 @@ private:
     PopupFadeAnimator m_fade;
     float m_scale = 1.0f;
     uint32_t m_accentRgb = 0x38BDF8u;
+    ThemeTokens m_theme = kThemeTokens;
     int m_width = 210;
     int m_height = 100;
     int m_hoverRow = -1;
@@ -236,6 +245,7 @@ public:
               std::function<std::vector<QuickSwitcherRow>(const std::wstring& query)> on_query,
               std::function<void(const QuickSwitcherRow& row)> on_select);
     void Hide();
+    void SetChromeTheme(std::string_view theme_id);
     void TrimResources() { ReleaseD2D(); }
     bool IsVisible() const;
 
@@ -256,8 +266,11 @@ private:
     WNDPROC m_origEditProc = nullptr;
     HFONT m_editFont = nullptr;
     HBRUSH m_editBg = nullptr;
+    COLORREF m_editBgColor = RGB(13, 17, 23);
+    COLORREF m_editTextColor = RGB(230, 237, 243);
     float m_scale = 1.0f;
     uint32_t m_accentRgb = 0x38BDF8u;
+    ThemeTokens m_theme = kThemeTokens;
     int m_width = 500;
     int m_height = 360;
     int m_selected = 0;
@@ -294,6 +307,7 @@ public:
     void Reposition(int left, int top, int width, int height, float dpi_scale);
     void UpdateMatches(int active_match_1based, int match_count);
     void Hide(bool invoke_on_close = false);
+    void SetChromeTheme(std::string_view theme_id);
     void TrimResources() { ReleaseD2D(); }
     bool IsVisible() const;
 
@@ -314,8 +328,11 @@ private:
     WNDPROC m_origEditProc = nullptr;
     HFONT m_editFont = nullptr;
     HBRUSH m_editBg = nullptr;
+    COLORREF m_editBgColor = RGB(13, 17, 23);
+    COLORREF m_editTextColor = RGB(230, 237, 243);
     float m_scale = 1.0f;
     uint32_t m_accentRgb = 0x38BDF8u;
+    ThemeTokens m_theme = kThemeTokens;
     int m_width = 372;
     int m_height = 42;
     bool m_matchCase = false;

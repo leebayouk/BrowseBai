@@ -861,7 +861,7 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state, const R
         if (state.has_split_view && m_brDynamic &&
             ShouldPaintRegion(state.split_divider_x - 4, top_h, state.split_divider_x + 4, h - bot_h, dirty_ptr)) {
             const bool div_hov = (state.hover.kind == HitKind::SplitDivider);
-            m_brDynamic->SetColor(D2D1::ColorF(div_hov ? m_accentRgb : 0x243044u));
+            m_brDynamic->SetColor(D2D1::ColorF(div_hov ? m_accentRgb : m_theme.border));
             m_rt->FillRectangle(D2D1::RectF(static_cast<float>(state.split_divider_x - 3), static_cast<float>(top_h),
                                             static_cast<float>(state.split_divider_x + 3), static_cast<float>(h - bot_h)),
                                 m_brDynamic.Get());

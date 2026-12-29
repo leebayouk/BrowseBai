@@ -10,6 +10,7 @@
 #include <vector>
 #include "popup_fade.hpp"
 #include "dib_buffer.hpp"
+#include "chrome_layout.hpp"
 
 namespace browsebai {
 
@@ -31,6 +32,7 @@ public:
     void Step(bool reverse);
     int CommitAndHide();
     void Hide();
+    void SetChromeTheme(std::string_view theme_id);
     void TrimResources() { ReleaseD2D(); }
     bool IsVisible() const;
 
@@ -44,6 +46,7 @@ private:
     PopupFadeAnimator m_fade;
     float m_scale = 1.0f;
     uint32_t m_accentRgb = 0x38BDF8u;
+    ThemeTokens m_theme = kThemeTokens;
     int m_width = 460;
     int m_height = 240;
     int m_selected = 0;
