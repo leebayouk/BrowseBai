@@ -95,12 +95,13 @@ struct UiProcessEntry {
 };
 
 struct UiPageSnapshot {
-    std::string app_version = "3.7.13";
+    std::string app_version = "3.8.0";
     std::string search_engine = "google";
     std::string custom_search_url;
     std::string accent_color = "cyan";
     std::string memory_mode = "balanced";
-    std::string start_bg_preset = "winter";
+    std::string chrome_theme = "oled";
+    std::string start_bg_preset = "obsidian";
     std::string snow_intensity = "normal";
     std::string start_card_style = "glass";
     std::string chrome_corner_style = "rounded";

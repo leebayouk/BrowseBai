@@ -490,6 +490,12 @@ void ChromeRenderer::RebuildHitRegions(const ChromeRenderState& state) {
     if (state.show_zoom_pill) {
         m_hits.push_back({HitKind::ZoomReset, -1, D2D1::RectF(lay.zoom_pill.left, lay.zoom_pill.top, lay.zoom_pill.right, lay.zoom_pill.bottom)});
     }
+    if (!lay.boost_pill.Empty()) {
+        m_hits.push_back({HitKind::BoostToggle, -1, D2D1::RectF(lay.boost_pill.left, lay.boost_pill.top, lay.boost_pill.right, lay.boost_pill.bottom)});
+    }
+    if (!lay.ram_badge.Empty()) {
+        m_hits.push_back({HitKind::RamBadge, -1, D2D1::RectF(lay.ram_badge.left, lay.ram_badge.top, lay.ram_badge.right, lay.ram_badge.bottom)});
+    }
 
     float rx = state.vertical_tabs_enabled ? (static_cast<float>(w) - win_w * 3.0f - 8.0f * s) : (static_cast<float>(w) - 8.0f * s);
     auto push_right = [&](HitKind k, int idx, float bw) {
@@ -800,6 +806,8 @@ const wchar_t* ChromeRenderer::TooltipForHit(HitKind kind) const {
         case HitKind::Reload: return L"Reload / Stop (F5)";
         case HitKind::Home: return L"Start Page";
         case HitKind::ShieldToggle: return L"Tools & Social Seen Blocker";
+        case HitKind::BoostToggle: return L"Boost Mode (Click to toggle HighQoS)";
+        case HitKind::RamBadge: return L"Live RAM Usage (Click for Task Manager, Right-click to trim RAM)";
         case HitKind::TabGroupPill: return L"Tab Group (Click to collapse / expand)";
         case HitKind::SplitDivider: return L"Drag to resize Split View";
         case HitKind::StartSearch: return L"Search or enter URL (Ctrl+L)";

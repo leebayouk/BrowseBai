@@ -48,6 +48,8 @@ enum class HitKind {
     Reload,
     Home,
     ShieldToggle,
+    BoostToggle,
+    RamBadge,
     ZoomReset,
     Bookmark,
     Downloads,
@@ -152,6 +154,8 @@ struct ChromeRenderState {
     int split_divider_x = 0;
     bool show_native_start = false;
     uint64_t total_ram_mb = 0;
+    bool boost_mode = false;
+    std::string_view chrome_theme = "oled";
     bool is_dragging_tab = false;
     int drag_tab_index = -1;
     float drag_tab_x = -1.0f;
@@ -209,6 +213,7 @@ public:
     void Initialize(HWND hwnd, UINT dpi);
     void SetDpi(UINT dpi);
     void SetAccentRgb(uint32_t rgb);
+    void SetChromeTheme(std::string_view theme_id);
     void ReleaseResources();
     void ReleaseOffscreenStrips();
     void TrimCaches();
@@ -253,6 +258,7 @@ private:
     bool BindSwapChainTargetBitmap();
     void BuildCachedGeometries();
     void RecreateTextFormats();
+    void RecreateFadeBrushes();
     void PaintStripCached(HDC paint_dc, OffscreenStrip& strip, int dest_y, int w, int strip_h,
                           const std::function<void()>& draw_fn);
     void DrawGlyph(HitKind kind, const D2D1_RECT_F& r, ID2D1Brush* brush, bool state_flag = false);
@@ -427,6 +433,8 @@ private:
     int m_fullRepaintFrames = 2;
     RECT m_prevDirtyRect{};
     uint32_t m_accentRgb = 0x38BDF8u;
+    std::string m_chromeThemeId = "oled";
+    ThemeTokens m_theme = kThemeTokens;
 };
 
 } // namespace browsebai

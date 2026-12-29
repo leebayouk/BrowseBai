@@ -12,6 +12,24 @@ int ScaleLayoutPx(int base_px, float scale) {
 }
 } // namespace
 
+std::string NormalizeChromeTheme(std::string_view raw_id) {
+    std::string low;
+    low.reserve(raw_id.size());
+    for (char c : raw_id) {
+        if (c == ' ' || c == '\t' || c == '\r' || c == '\n') continue;
+        low.push_back((c >= 'A' && c <= 'Z') ? static_cast<char>(c + ('a' - 'A')) : c);
+    }
+    if (low == "slate" || low == "classic" || low == "navy") return "slate";
+    return "oled";
+}
+
+ThemeTokens GetChromeThemeTokens(std::string_view theme_id) noexcept {
+    if (theme_id == "slate" || theme_id == "Slate" || theme_id == "SLATE") {
+        return kSlateThemeTokens;
+    }
+    return kThemeTokens;
+}
+
 float SnapHalfPx(float value) {
     return std::floor(value) + 0.5f;
 }
@@ -131,7 +149,13 @@ ChromeLayoutResult ComputeChromeLayout(const ChromeLayoutInput& in) {
     const float right_inline_w = inline_bm_w + inline_zoom_w + 32.0f * s;
     const float divider_gap = 8.0f * s;
 
-    const float min_url_w = 220.0f * s + right_inline_w;
+    const bool can_boost = in.show_boost_pill && (static_cast<float>(w) >= 900.0f * s);
+    const bool can_ram = in.show_ram_badge && (static_cast<float>(w) >= 1040.0f * s);
+    const float boost_w = can_boost ? (82.0f * s) : 0.0f;
+    const float ram_w = can_ram ? (62.0f * s) : 0.0f;
+    const float status_block_w = (can_boost ? (boost_w + gap) : 0.0f) + (can_ram ? (ram_w + gap) : 0.0f);
+
+    const float min_url_w = 220.0f * s + right_inline_w + status_block_w;
     const float avail_for_pinned = std::max<float>(0.0f, (right_cursor - nav_left) - tools_fixed_w - divider_gap - min_url_w);
     const int max_pinned = std::min<int>(6, static_cast<int>(in.pinned_ext_count));
     const float ext_slot = 30.0f * s + gap;
@@ -150,7 +174,20 @@ ChromeLayoutResult ComputeChromeLayout(const ChromeLayoutInput& in) {
     const float divider_x = right_cursor - tools_fixed_w - pinned_block_w - 4.0f * s;
     r.toolbar_divider_x = SnapHalfPx(divider_x);
 
-    const float avail_pill_right = divider_x - 6.0f * s;
+    float pill_right_limit = divider_x - 6.0f * s;
+    const float pill_pad_pre = (in.compact_mode ? 4.0f : 5.0f) * s;
+    const float pill_top_pre = static_cast<float>(r.nav_bar_y) + pill_pad_pre;
+    const float pill_bot_pre = static_cast<float>(r.nav_bar_y + r.nav_bar_h) - pill_pad_pre;
+    if (can_ram) {
+        r.ram_badge = {pill_right_limit - ram_w, pill_top_pre, pill_right_limit, pill_bot_pre};
+        pill_right_limit = r.ram_badge.left - gap;
+    }
+    if (can_boost) {
+        r.boost_pill = {pill_right_limit - boost_w, pill_top_pre, pill_right_limit, pill_bot_pre};
+        pill_right_limit = r.boost_pill.left - 6.0f * s;
+    }
+
+    const float avail_pill_right = pill_right_limit;
     const float pill_right = std::min<float>(divider_x - 4.0f * s, std::max<float>(nav_left + 16.0f * s, avail_pill_right));
     const float pill_pad = (in.compact_mode ? 4.0f : 5.0f) * s;
     const float pill_top = static_cast<float>(r.nav_bar_y) + pill_pad;

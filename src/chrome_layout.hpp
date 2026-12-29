@@ -20,7 +20,17 @@ struct ThemeTokens {
     uint32_t muted = 0x94A3B8u;         // Secondary / muted foreground
 };
 
-inline constexpr ThemeTokens kThemeTokens{};
+inline constexpr ThemeTokens kThemeTokens{
+    0x05070Au, 0x080B0Fu, 0x0A0D12u, 0x11161Eu, 0x0D1117u,
+    0x171D26u, 0x0E131Au, 0x222934u, 0xE6EDF3u, 0x8B949Eu
+};
+inline constexpr ThemeTokens kSlateThemeTokens{
+    0x0C111Cu, 0x141C2Bu, 0x161F2Eu, 0x223047u, 0x0F1623u,
+    0x24334Du, 0x1A263Bu, 0x293548u, 0xE2E8F0u, 0x94A3B8u
+};
+
+std::string NormalizeChromeTheme(std::string_view raw_id);
+ThemeTokens GetChromeThemeTokens(std::string_view theme_id) noexcept;
 
 struct LayoutRect {
     float left = 0.0f;
@@ -54,6 +64,8 @@ struct ChromeLayoutInput {
     bool has_prompt_bar = false;
     bool has_download_bar = false;
     bool show_zoom_pill = false;
+    bool show_boost_pill = false;
+    bool show_ram_badge = false;
     bool shield_enabled = true;
     int blocked_count = 0;
     size_t pinned_ext_count = 0;
@@ -88,6 +100,8 @@ struct ChromeLayoutResult {
     LayoutRect zoom_pill{};
     LayoutRect shield_pill{};
     bool shield_pill_compact = false;
+    LayoutRect boost_pill{};
+    LayoutRect ram_badge{};
     LayoutRect vert_filter_pill{};
     LayoutRect vert_filter_edit{};
     LayoutRect viewport{};

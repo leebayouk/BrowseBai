@@ -827,7 +827,7 @@ void SaveCachedFaviconPbgra(const std::string& host,
         if (!out) return;
         out.write(reinterpret_cast<const char*>(encoded.data()), static_cast<std::streamsize>(encoded.size()));
     }
-    MoveFileExW(tmp.c_str(), dst.c_str(), MOVEFILE_REPLACE_EXISTING);
+    MoveFileExW(tmp.c_str(), dst.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED);
 
     static uint32_t s_saveOps = 0;
     if ((++s_saveOps & 31u) == 0u) {

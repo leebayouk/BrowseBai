@@ -52,6 +52,41 @@ void ChromeRenderer::SetAccentRgb(uint32_t rgb) {
     m_brStartGlow.Reset();
 }
 
+void ChromeRenderer::RecreateFadeBrushes() {
+    if (!m_rt) return;
+    auto make_fade_brush = [&](uint32_t bg_rgb, ComPtr<ID2D1LinearGradientBrush>& out_br) {
+        out_br.Reset();
+        D2D1_GRADIENT_STOP stops[2] = {
+            {0.0f, D2D1::ColorF(bg_rgb, 0.0f)},
+            {1.0f, D2D1::ColorF(bg_rgb, 0.96f)},
+        };
+        ComPtr<ID2D1GradientStopCollection> coll;
+        if (SUCCEEDED(m_rt->CreateGradientStopCollection(stops, 2, coll.GetAddressOf())) && coll) {
+            m_rt->CreateLinearGradientBrush(
+                D2D1::LinearGradientBrushProperties({0.0f, 0.0f}, {14.0f, 0.0f}),
+                coll.Get(), out_br.GetAddressOf());
+        }
+    };
+    make_fade_brush(m_theme.bar_bg, m_brFadeActive);
+    make_fade_brush(m_theme.hover_bg, m_brFadeHover);
+    make_fade_brush(m_theme.base_bg, m_brFadeIdle);
+}
+
+void ChromeRenderer::SetChromeTheme(std::string_view theme_id) {
+    m_chromeThemeId = NormalizeChromeTheme(theme_id);
+    m_theme = GetChromeThemeTokens(m_chromeThemeId);
+    if (m_brNav) m_brNav->SetColor(D2D1::ColorF(m_theme.bar_bg));
+    if (m_brTabActive) m_brTabActive->SetColor(D2D1::ColorF(m_theme.pill_bg));
+    if (m_brTabHover) m_brTabHover->SetColor(D2D1::ColorF(m_theme.hover_bg));
+    if (m_brPill) m_brPill->SetColor(D2D1::ColorF(m_theme.pill_bg));
+    if (m_brPillBorder) m_brPillBorder->SetColor(D2D1::ColorF(m_theme.border));
+    if (m_brText) m_brText->SetColor(D2D1::ColorF(m_theme.text));
+    if (m_brMuted) m_brMuted->SetColor(D2D1::ColorF(m_theme.muted));
+    RecreateFadeBrushes();
+    m_brStartGlow.Reset();
+    m_fullRepaintFrames = 2;
+}
+
 void ChromeRenderer::SetDpi(UINT dpi) {
     m_metrics = ChromeLayoutMetrics::ForDpi(dpi);
     m_qlAnimPos.clear();
@@ -548,15 +583,15 @@ bool ChromeRenderer::EnsureRenderTarget(int w, int h) {
         m_rt = m_dcTarget;
     }
 
-    m_rt->CreateSolidColorBrush(D2D1::ColorF(0x1B2434), m_brNav.GetAddressOf());
-    m_rt->CreateSolidColorBrush(D2D1::ColorF(0x263348), m_brTabActive.GetAddressOf());
-    m_rt->CreateSolidColorBrush(D2D1::ColorF(0x182131), m_brTabHover.GetAddressOf());
-    m_rt->CreateSolidColorBrush(D2D1::ColorF(kThemeTokens.pill_bg), m_brPill.GetAddressOf());
-    m_rt->CreateSolidColorBrush(D2D1::ColorF(0x364761), m_brPillBorder.GetAddressOf());
+    m_rt->CreateSolidColorBrush(D2D1::ColorF(m_theme.bar_bg), m_brNav.GetAddressOf());
+    m_rt->CreateSolidColorBrush(D2D1::ColorF(m_theme.pill_bg), m_brTabActive.GetAddressOf());
+    m_rt->CreateSolidColorBrush(D2D1::ColorF(m_theme.hover_bg), m_brTabHover.GetAddressOf());
+    m_rt->CreateSolidColorBrush(D2D1::ColorF(m_theme.pill_bg), m_brPill.GetAddressOf());
+    m_rt->CreateSolidColorBrush(D2D1::ColorF(m_theme.border), m_brPillBorder.GetAddressOf());
     m_rt->CreateSolidColorBrush(D2D1::ColorF(m_accentRgb), m_brAccent.GetAddressOf());
     m_rt->CreateSolidColorBrush(D2D1::ColorF(0xA855F7), m_brPrivate.GetAddressOf());
-    m_rt->CreateSolidColorBrush(D2D1::ColorF(0xE2E8F0), m_brText.GetAddressOf());
-    m_rt->CreateSolidColorBrush(D2D1::ColorF(0x94A3B8), m_brMuted.GetAddressOf());
+    m_rt->CreateSolidColorBrush(D2D1::ColorF(m_theme.text), m_brText.GetAddressOf());
+    m_rt->CreateSolidColorBrush(D2D1::ColorF(m_theme.muted), m_brMuted.GetAddressOf());
     m_rt->CreateSolidColorBrush(D2D1::ColorF(0xE11D48), m_brDanger.GetAddressOf());
     m_rt->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
     m_rt->CreateSolidColorBrush(D2D1::ColorF(0xF59E0B), m_brWarn.GetAddressOf());
@@ -564,21 +599,7 @@ bool ChromeRenderer::EnsureRenderTarget(int w, int h) {
     m_rt->CreateSolidColorBrush(D2D1::ColorF(0x122536), m_brPromptBg.GetAddressOf());
     m_rt->CreateSolidColorBrush(D2D1::ColorF(0x0D2B22), m_brUpdateBg.GetAddressOf());
     m_rt->CreateSolidColorBrush(D2D1::ColorF(0x818CF8), m_brDynamic.GetAddressOf());
-    auto make_fade_brush = [&](uint32_t bg_rgb, ComPtr<ID2D1LinearGradientBrush>& out_br) {
-        D2D1_GRADIENT_STOP stops[2] = {
-            {0.0f, D2D1::ColorF(bg_rgb, 0.0f)},
-            {1.0f, D2D1::ColorF(bg_rgb, 0.96f)},
-        };
-        ComPtr<ID2D1GradientStopCollection> coll;
-        if (SUCCEEDED(m_rt->CreateGradientStopCollection(stops, 2, coll.GetAddressOf())) && coll) {
-            m_rt->CreateLinearGradientBrush(
-                D2D1::LinearGradientBrushProperties({0.0f, 0.0f}, {14.0f, 0.0f}),
-                coll.Get(), out_br.GetAddressOf());
-        }
-    };
-    make_fade_brush(0x161F2Eu, m_brFadeActive);
-    make_fade_brush(0x182233u, m_brFadeHover);
-    make_fade_brush(0x0C111Cu, m_brFadeIdle);
+    RecreateFadeBrushes();
     return true;
 }
 
@@ -612,6 +633,8 @@ ChromeLayoutResult ChromeRenderer::ComputeLayout(const ChromeRenderState& state,
     in.has_prompt_bar = state.has_prompt_bar;
     in.has_download_bar = false;
     in.show_zoom_pill = state.show_zoom_pill;
+    in.show_boost_pill = true;
+    in.show_ram_badge = (state.total_ram_mb > 0);
     in.shield_enabled = state.shield_enabled;
     in.pinned_ext_count = state.pinned_extensions ? state.pinned_extensions->size() : 0;
     in.edit_text_height_px = edit_h_px;

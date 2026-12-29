@@ -725,6 +725,11 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
 
         case WM_RBUTTONUP: {
             if (m_isFullscreen || !m_tabs) return 0;
+            const auto rhit = m_renderer.HitTestPoint(static_cast<float>(GET_X_LPARAM(lp)), static_cast<float>(GET_Y_LPARAM(lp)));
+            if (rhit.kind == HitKind::RamBadge) {
+                HandleInternalUiAction("trim_ram_now", "");
+                return 0;
+            }
             HandleRightClickContextMenu(GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
             return 0;
         }
@@ -851,6 +856,8 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
             else if (hit.kind == HitKind::Reload && m_tabs) m_tabs->ReloadOrStop();
             else if (hit.kind == HitKind::Home && m_tabs) { m_tabs->NavigateActive(kNewTabUrlW); FocusNewTabSearch(); }
             else if (hit.kind == HitKind::ZoomReset && m_tabs) { m_tabs->ResetZoom(); LayoutControls(); }
+            else if (hit.kind == HitKind::BoostToggle) { HandleInternalUiAction("toggle_boost_mode", m_config.boost_mode ? "0" : "1"); }
+            else if (hit.kind == HitKind::RamBadge && m_tabs) { m_sounds.Play(UiSoundKind::Click); m_tabs->OpenOrFocusInternalTab(kTasksUrlW); }
             else if (hit.kind == HitKind::Bookmark && m_tabs) {
                 POINT anc{static_cast<LONG>(hit.rect.right), static_cast<LONG>(hit.rect.bottom + 4.0f)};
                 ClientToScreen(m_hwnd, &anc);
@@ -966,16 +973,16 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
         case WM_CTLCOLORLISTBOX: {
             HDC hdc = reinterpret_cast<HDC>(wp);
             HWND ctrl = reinterpret_cast<HWND>(lp);
-            SetTextColor(hdc, RGB(226, 232, 240));
+            SetTextColor(hdc, m_editTextColor);
             if (ctrl == m_vertFilterEdit && m_filterBgBrush) {
-                SetBkColor(hdc, RGB(15, 22, 35));
+                SetBkColor(hdc, m_editBgColor);
                 return reinterpret_cast<LRESULT>(m_filterBgBrush.Get());
             }
             if (ctrl == m_startSearchEdit && m_startSearchBgBrush) {
-                SetBkColor(hdc, RGB(28, 38, 56));
+                SetBkColor(hdc, m_startSearchBgColor);
                 return reinterpret_cast<LRESULT>(m_startSearchBgBrush.Get());
             }
-            SetBkColor(hdc, RGB(15, 22, 35));
+            SetBkColor(hdc, m_editBgColor);
             return reinterpret_cast<LRESULT>(m_editBgBrush.Get());
         }
 

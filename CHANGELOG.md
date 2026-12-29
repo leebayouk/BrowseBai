@@ -2,6 +2,17 @@
 
 All notable changes to BrowseBai are documented here.
 
+## v3.8.0
+- UI Redesign: **True OLED Stealth + Ambient Start Page** with **OLED Stealth / Classic Slate** Theme Toggle (`src/chrome_layout.hpp/.cpp`, `src/chrome_renderer.hpp/.cpp`, `src/chrome_renderer_tabs.cpp`, `src/chrome_renderer_start.cpp`, `src/chrome_renderer_hits.cpp`, `src/browser_window.hpp/.cpp`, `src/window_actions.cpp`, `src/window_input.cpp`, `src/config.hpp/.cpp`, `src/internal_pages.hpp/.cpp`):
+  - Made pitch-black **True OLED Stealth** (`#05070a` base, `#0a0d12` nav bar, `#11161e` elevated pills, `#222934` 1px graphite borders) the default chrome, flyout, and internal-page theme, with `obsidian` as the default Start Page backdrop for fresh installs.
+  - Added a live **Chrome Theme** (`OLED Stealth` / `Classic Slate`) toggle in **Settings -> Appearance -> Theme & Layout** that updates Direct2D brushes, fade gradients, Win32 `EDIT` controls, Quick Link popup brushes, toolbar flyouts, and internal `browsebai://` pages immediately without restart.
+  - Added an inline **Boost Mode** pill (glowing emerald when HighQoS is active) and live **RAM** readout pill to the top toolbar (auto-collapsing on narrow windows so the URL bar stays spacious). Left-clicking RAM opens `browsebai://tasks`; right-clicking trims background tab RAM immediately.
+  - Refined the native Start Page with the `Ultra-light native web browser` subtitle, `[Ctrl + K]` search hint, and a subtle bottom status line showing the active theme, RAM usage, and Privacy Guard status.
+- Full-Codebase Audit Fixes:
+  - Fixed Direct2D tab text fade-out gradients (`m_brFadeActive`, `m_brFadeHover`, `m_brFadeIdle`) and all hardcoded slate hex colors across tabs, bookmarks bar, vertical sidebar, Start Page cards, and flyout `.qbox`/`.kbd` styles so switching between OLED Stealth and Classic Slate leaves zero mismatched color seams.
+  - Added `MOVEFILE_COPY_ALLOWED` to `MoveFileExW()` in `src/extension_store.cpp` when atomically saving cached extension icons across drives.
+- Expanded pure-logic C++20 unit tests to 394 suites (all 389 existing suites preserved intact).
+
 ## v3.7.13
 - Low-Resource Browsing Optimizations:
   - **Split 50 KB `helper_script` into lean core + host-specific/on-demand injectors** (`src/tab_manager.hpp`, `src/tab_manager_events.cpp`, `src/tab_manager_downloads.cpp`): moved the Extension Store button (`IsExtensionStoreHost()`), Facebook Story Downloader (`IsFacebookStoryHost()`, with an early GraphQL buffer), and Page Translator (`EnsureTranslatorScriptOnTab()`) out of `AddScriptToExecuteOnDocumentCreated()`, cutting per-document JS parse overhead by >50%.

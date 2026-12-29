@@ -1,4 +1,5 @@
 #include "internal_pages.hpp"
+#include "chrome_layout.hpp"
 #include <charconv>
 #include <cmath>
 #include "core_logic.hpp"
@@ -11,10 +12,10 @@ namespace {
 
 constexpr const char* kSharedCss = R"CSS(
 *{box-sizing:border-box;margin:0;padding:0;font-family:'Segoe UI',system-ui,-apple-system,sans-serif}
-:root{--bg:#0c111c;--panel:#131b29;--card:#161f2e;--card2:#1e293b;--border:#253247;--accent:#38bdf8;--accent-hover:#7dd3fc;--ok:#10b981;--warn:#f59e0b;--danger:#e11d48;--text:#e2e8f0;--muted:#94a3b8}
+:root{--bg:#05070a;--panel:#0a0d12;--card:#0e1218;--card2:#151b23;--border:#222934;--accent:#38bdf8;--accent-hover:#7dd3fc;--ok:#10b981;--warn:#f59e0b;--danger:#e11d48;--text:#e6edf3;--muted:#8b949e}
 body{background:var(--bg);color:var(--text);min-height:100vh;line-height:1.4;font-size:13px}
 a{color:var(--accent);text-decoration:none}
-.topbar{position:sticky;top:0;z-index:20;background:rgba(12,17,28,.92);backdrop-filter:blur(10px);border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;padding:8px 20px;gap:12px}
+.topbar{position:sticky;top:0;z-index:20;background:var(--panel);backdrop-filter:blur(10px);border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;padding:8px 20px;gap:12px}
 .brand{font-size:15px;font-weight:700;letter-spacing:.2px;display:flex;align-items:center;gap:6px;cursor:pointer}
 .brand span{color:var(--accent)}
 .nav{display:flex;gap:4px;flex-wrap:wrap}
@@ -95,7 +96,7 @@ std::string SharedBridgeScript(const UiPageSnapshot& snap) {
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function escJsAttr(s){return esc(String(s==null?'':s).split('\\').join('\\\\').split("'").join("\\'").split('\r').join('\\r').split('\n').join('\\n'));}
 const ACCENTS={cyan:['#38bdf8','#7dd3fc'],frost:['#7dd3fc','#bae6fd'],neon:['#22d3ee','#c084fc'],indigo:['#818cf8','#a5b4fc'],violet:['#a855f7','#c084fc'],emerald:['#34d399','#6ee7b7'],amber:['#fbbf24','#fde68a'],rose:['#fb7185','#fda4af']};
-function applyAccent(){const a=ACCENTS[STATE.accent_color]||ACCENTS.cyan;document.documentElement.style.setProperty('--accent',a[0]);document.documentElement.style.setProperty('--accent-hover',a[1]);}
+function applyAccent(){const a=ACCENTS[STATE.accent_color]||ACCENTS.cyan;const r=document.documentElement.style;r.setProperty('--accent',a[0]);r.setProperty('--accent-hover',a[1]);const isSlate=(STATE.chrome_theme==='slate');r.setProperty('--bg',isSlate?'#0c111c':'#05070a');r.setProperty('--panel',isSlate?'#131b29':'#0a0d12');r.setProperty('--card',isSlate?'#161f2e':'#0e1218');r.setProperty('--card2',isSlate?'#1e293b':'#151b23');r.setProperty('--border',isSlate?'#253247':'#222934');r.setProperty('--text',isSlate?'#e2e8f0':'#e6edf3');r.setProperty('--muted',isSlate?'#94a3b8':'#8b949e');}
 applyAccent();
 window.__bbUpdate=function(next){STATE=next;applyAccent();if(typeof render==='function')render();};)JS") +
            "</script>";
@@ -329,6 +330,7 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
       // 2. APPEARANCE
       << "<div class='set-pane' data-pane='appearance'>"
       << "<section class='card'><h2>Theme &amp; Layout</h2>"
+      << "<div class='row set-row'><div><div class='row-title'>Chrome Theme</div><div class='row-desc'>Switch between pitch-black True OLED Stealth and Classic Slate chrome, flyouts, and internal pages.</div></div><div class='pills' id='chrome-theme-pills'></div></div>"
       << "<div class='row set-row'><div><div class='row-title'>Accent Color</div><div class='row-desc'>Tabs, focus ring, menu, and internal pages</div></div><div id='accent-pills' class='pills'></div></div>"
       << "<div class='row set-row'><div><div class='row-title'>Tab &amp; Chrome Corner Style</div><div class='row-desc'>Adjust corner roundness across tabs, URL bar, and Start Page cards</div></div><div id='corner-style-pills' class='pills'></div></div>"
       << "<div class='row set-row'><div><div class='row-title'>Compact Mode</div><div class='row-desc'>Ultra-slim tab strip, nav bar, bookmarks bar, and vertical rail</div></div><label class='switch'><input id='chk-compact' type='checkbox' onchange=\"send('toggle_compact_mode',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
@@ -409,6 +411,7 @@ const MEM_MODES=[['balanced','Balanced'],['ultralight','Ultra-Light']];
 const START_BGS=[['winter','Winter Snow'],['aurora','Aurora'],['sakura','Sakura'],['forest','Pine'],['slate','Slate'],['indigo','Indigo'],['emerald','Emerald'],['crimson','Crimson'],['obsidian','OLED']];
 const SNOW_INTS=[['off','Off'],['gentle','Gentle'],['normal','Normal'],['heavy','Rich']];
 const CARD_STYLES=[['glass','Glass'],['solid','Solid'],['outline','Outline']];
+const CHROME_THEMES=[['oled','OLED Stealth'],['slate','Classic Slate']];
 const CORNER_STYLES=[['sharp','Sharp'],['rounded','Rounded'],['pill','Pill']];
 const HEADER_STYLES=[['logo','Logo'],['greeting','Greeting'],['hidden','Hidden']];
 const ZOOM_OPTS=[80,90,100,110,125,150];
@@ -501,6 +504,7 @@ function render(){
   const bgEl=document.getElementById('startbg-pills'); if(bgEl) bgEl.innerHTML=START_BGS.map(([id,lbl])=>`<button class="pill ${(STATE.start_bg_preset||'winter')===id?'active':''}" onclick="send('set_start_bg','${id}')">${lbl}</button>`).join('');
   const snEl=document.getElementById('snow-int-pills'); if(snEl) snEl.innerHTML=SNOW_INTS.map(([id,lbl])=>`<button class="pill ${(STATE.snow_intensity||'normal')===id?'active':''}" onclick="send('set_snow_intensity','${id}')">${lbl}</button>`).join('');
   const csEl=document.getElementById('card-style-pills'); if(csEl) csEl.innerHTML=CARD_STYLES.map(([id,lbl])=>`<button class="pill ${(STATE.start_card_style||'glass')===id?'active':''}" onclick="send('set_start_card_style','${id}')">${lbl}</button>`).join('');
+  const ctEl=document.getElementById('chrome-theme-pills'); if(ctEl) ctEl.innerHTML=CHROME_THEMES.map(([id,lbl])=>`<button class="pill ${(STATE.chrome_theme||'oled')===id?'active':''}" onclick="send('set_chrome_theme','${id}')">${lbl}</button>`).join('');
   const cnEl=document.getElementById('corner-style-pills'); if(cnEl) cnEl.innerHTML=CORNER_STYLES.map(([id,lbl])=>`<button class="pill ${(STATE.chrome_corner_style||'rounded')===id?'active':''}" onclick="send('set_chrome_corner_style','${id}')">${lbl}</button>`).join('');
   const hsEl=document.getElementById('header-style-pills'); if(hsEl) hsEl.innerHTML=HEADER_STYLES.map(([id,lbl])=>`<button class="pill ${(STATE.start_header_style||'logo')===id?'active':''}" onclick="send('set_start_header_style','${id}')">${lbl}</button>`).join('');
   const scEl=document.getElementById('chk-start-clock'); if(scEl) scEl.checked=(STATE.show_start_clock!==false);
@@ -753,6 +757,7 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
     j.append(",\"start_bg_preset\":"); append_str(snap.start_bg_preset);
     j.append(",\"snow_intensity\":"); append_str(NormalizeSnowIntensity(snap.snow_intensity));
     j.append(",\"start_card_style\":"); append_str(NormalizeStartCardStyle(snap.start_card_style));
+    j.append(",\"chrome_theme\":"); append_str(NormalizeChromeTheme(snap.chrome_theme));
     j.append(",\"chrome_corner_style\":"); append_str(NormalizeChromeCornerStyle(snap.chrome_corner_style));
     j.append(",\"start_header_style\":"); append_str(NormalizeStartHeaderStyle(snap.start_header_style));
     j.append(",\"show_start_clock\":"); append_bool(snap.show_start_clock);
@@ -1052,8 +1057,10 @@ std::string BuildToolbarFlyoutHtml(std::string_view kind, const UiPageSnapshot& 
     }
 
     std::ostringstream h;
+    const bool is_slate = (NormalizeChromeTheme(snap.chrome_theme) == "slate");
     h << "<!doctype html><html lang='en'><head><meta charset='utf-8'><style>"
-      << ":root{--bg:#131b29;--card:#161f2e;--card2:#1e293b;--bd:#253247;--tx:#e2e8f0;--mu:#94a3b8;--ac:" << acc << ";--ok:#34d399;--dg:#f43f5e}"
+      << (is_slate ? ":root{--bg:#131b29;--card:#161f2e;--card2:#1e293b;--bd:#253247;--tx:#e2e8f0;--mu:#94a3b8;--ac:"
+                   : ":root{--bg:#0a0d12;--card:#0e1218;--card2:#151b23;--bd:#222934;--tx:#e6edf3;--mu:#8b949e;--ac:") << acc << ";--ok:#34d399;--dg:#f43f5e}"
       << R"CSS(*{box-sizing:border-box;margin:0;padding:0;font-family:'Segoe UI',system-ui,sans-serif}
 body{background:var(--bg);color:var(--tx);width:100%;overflow-x:hidden;user-select:none}
 .wrap{display:flex;flex-direction:column;max-height:584px}
@@ -1065,7 +1072,7 @@ body{background:var(--bg);color:var(--tx);width:100%;overflow-x:hidden;user-sele
 .hd-act:hover{background:var(--card2);color:var(--tx)}
 .hd-act.on{border-color:var(--ac);color:var(--ac)}
 .qwrap{padding:6px 8px 0}
-.qbox{width:100%;background:#0f1623;color:var(--tx);border:1px solid var(--bd);border-radius:6px;padding:4px 8px;font-size:11.5px;outline:none}
+.qbox{width:100%;background:var(--bg);color:var(--tx);border:1px solid var(--bd);border-radius:6px;padding:4px 8px;font-size:11.5px;outline:none}
 .qbox:focus{border-color:var(--ac)}
 .list{flex:1;overflow-y:auto;padding:6px 8px;display:flex;flex-direction:column;gap:4px;max-height:380px}
 .list::-webkit-scrollbar{width:4px}.list::-webkit-scrollbar-thumb{background:#2c3a52;border-radius:99px}
@@ -1108,7 +1115,7 @@ body{background:var(--bg);color:var(--tx);width:100%;overflow-x:hidden;user-sele
 .sel{background:var(--card2);color:var(--tx);border:1px solid var(--bd);border-radius:6px;padding:2px 4px;font-size:10.5px;font-weight:600;outline:none;cursor:pointer}
 .pad-area{width:100%;height:190px;background:#0f1623;color:var(--tx);border:1px solid var(--bd);border-radius:7px;padding:8px;font:12px/1.45 'Segoe UI',system-ui,sans-serif;resize:none;outline:none}
 .pad-area:focus{border-color:var(--ac)}
-.kbd{background:#0f1623;border:1px solid var(--bd);border-radius:5px;padding:1px 6px;font:600 10.5px Consolas,monospace;color:var(--ac);white-space:nowrap}
+.kbd{background:var(--bg);border:1px solid var(--bd);border-radius:5px;padding:1px 6px;font:600 10.5px Consolas,monospace;color:var(--ac);white-space:nowrap}
 .sec{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.6px;color:var(--mu);padding:4px 2px 1px})CSS"
       << "</style></head><body><div class='wrap' id='app'></div><script>"
       << "let KIND='" << kind_s << "';"
@@ -1146,7 +1153,9 @@ function renderListOnly(){
       :`<div class='empty'>${FILTER?'No matching extensions.':'No extensions installed yet.'}</div>`;
   }
 }
+function applyFlyTheme(){const r=document.documentElement.style;const sl=(STATE.chrome_theme==='slate');r.setProperty('--bg',sl?'#131b29':'#0a0d12');r.setProperty('--card',sl?'#161f2e':'#0e1218');r.setProperty('--card2',sl?'#1e293b':'#151b23');r.setProperty('--bd',sl?'#253247':'#222934');r.setProperty('--tx',sl?'#e2e8f0':'#e6edf3');r.setProperty('--mu',sl?'#94a3b8':'#8b949e');}
 function render(){
+  applyFlyTheme();
   const app=document.getElementById('app'); if(!app) return;
   if(KIND==='bookmarks'||KIND==='notes'||KIND==='workspaces'){
     if(KIND==='notes'){BMTAB='notes';KIND='bookmarks';}

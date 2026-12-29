@@ -894,11 +894,15 @@ void RunCoreLogicSuites() {
         assert(nr.url_pill.Width() >= 120.0f);
     }
 
-    // 84. v2.3.0: Unified ThemeTokens 4-tier dark slate elevation hierarchy
-    assert(kThemeTokens.base_bg == 0x0F172Au);
-    assert(kThemeTokens.rail_bg == 0x141C2Bu);
-    assert(kThemeTokens.bar_bg == 0x182234u);
-    assert(kThemeTokens.pill_bg == 0x223047u);
+    // 84. v3.8.0: Unified ThemeTokens 4-tier elevation hierarchy (OLED Stealth default + Classic Slate)
+    assert(kThemeTokens.base_bg == 0x05070Au);
+    assert(kThemeTokens.rail_bg == 0x080B0Fu);
+    assert(kThemeTokens.bar_bg == 0x0A0D12u);
+    assert(kThemeTokens.pill_bg == 0x11161Eu);
+    assert(kSlateThemeTokens.base_bg == 0x0C111Cu);
+    assert(kSlateThemeTokens.rail_bg == 0x141C2Bu);
+    assert(kSlateThemeTokens.bar_bg == 0x161F2Eu);
+    assert(kSlateThemeTokens.pill_bg == 0x223047u);
 
     
     // 85. v2.3.1: Verify emitted escJsAttr JS across ALL internal pages & ALL toolbar flyouts has NO broken regex or raw CR/LF

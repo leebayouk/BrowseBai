@@ -565,6 +565,8 @@ ChromeRenderState BrowserWindow::BuildRenderState() const {
     st.split_divider_x = m_tabs ? m_tabs->SplitDividerX() : 0;
     st.show_native_start = (m_tabs && m_tabs->IsActiveTabNativeStart() && !st.has_split_view);
     st.total_ram_mb = m_cachedRamMb;
+    st.boost_mode = m_config.boost_mode;
+    st.chrome_theme = m_config.chrome_theme;
     st.vertical_tabs_enabled = m_config.vertical_tabs_enabled;
     st.sidebar_collapsed = m_config.sidebar_collapsed;
     st.compact_mode = m_config.compact_mode;
@@ -649,6 +651,25 @@ void BrowserWindow::ApplyAccentColor() {
     const auto pal = GetAccentPalette(m_config.accent_color);
     m_renderer.SetAccentRgb(pal.rgb);
     m_autoPopup.SetAccentRgb(pal.rgb);
+}
+
+void BrowserWindow::ApplyChromeTheme() {
+    const std::string th = NormalizeChromeTheme(m_config.chrome_theme);
+    const bool is_slate = (th == "slate");
+    m_renderer.SetChromeTheme(th);
+    m_editBgColor = is_slate ? RGB(15, 22, 35) : RGB(13, 17, 23);
+    m_startSearchBgColor = is_slate ? RGB(28, 38, 56) : RGB(17, 22, 30);
+    m_editTextColor = is_slate ? RGB(226, 232, 240) : RGB(230, 237, 243);
+    m_editBgBrush.Reset(CreateSolidBrush(m_editBgColor));
+    m_filterBgBrush.Reset(CreateSolidBrush(m_editBgColor));
+    m_startSearchBgBrush.Reset(CreateSolidBrush(m_startSearchBgColor));
+    m_hoverBgBrush.Reset(CreateSolidBrush(is_slate ? RGB(20, 26, 36) : RGB(10, 13, 18)));
+    m_qlBgBrush.Reset(CreateSolidBrush(is_slate ? RGB(22, 30, 44) : RGB(10, 13, 18)));
+    m_qlFieldBrush.Reset(CreateSolidBrush(is_slate ? RGB(35, 47, 68) : RGB(17, 22, 30)));
+    m_qlBorderPen.Reset(CreatePen(PS_SOLID, 1, is_slate ? RGB(58, 76, 104) : RGB(34, 41, 52)));
+    if (m_urlEdit) InvalidateRect(m_urlEdit, nullptr, TRUE);
+    if (m_vertFilterEdit) InvalidateRect(m_vertFilterEdit, nullptr, TRUE);
+    if (m_startSearchEdit) InvalidateRect(m_startSearchEdit, nullptr, TRUE);
 }
 
 void BrowserWindow::ScheduleConfigSave() {
@@ -982,10 +1003,7 @@ void BrowserWindow::UpdateAutoRefreshTimer() {
 }
 
 void BrowserWindow::CreateChildControls() {
-    m_editBgBrush.Reset(CreateSolidBrush(RGB(15, 22, 35)));
-    m_filterBgBrush.Reset(CreateSolidBrush(RGB(15, 22, 35)));
-    m_startSearchBgBrush.Reset(CreateSolidBrush(RGB(28, 38, 56)));
-    m_hoverBgBrush.Reset(CreateSolidBrush(RGB(20, 26, 36)));
+    ApplyChromeTheme();
     RecreateEditFonts();
 
     m_urlEdit = CreateWindowExW(

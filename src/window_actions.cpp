@@ -12,6 +12,7 @@ UiPageSnapshot BrowserWindow::BuildSnapshot() const {
     s.start_bg_preset = NormalizeStartBgPreset(m_config.start_bg_preset);
     s.snow_intensity = NormalizeSnowIntensity(m_config.snow_intensity);
     s.start_card_style = NormalizeStartCardStyle(m_config.start_card_style);
+    s.chrome_theme = NormalizeChromeTheme(m_config.chrome_theme);
     s.chrome_corner_style = NormalizeChromeCornerStyle(m_config.chrome_corner_style);
     s.start_header_style = NormalizeStartHeaderStyle(m_config.start_header_style);
     s.show_start_clock = m_config.show_start_clock;
@@ -1040,6 +1041,15 @@ void BrowserWindow::HandleInternalUiAction(const std::string& action, const std:
         ScheduleConfigSave();
         InvalidateAllChrome();
         m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "set_chrome_theme") {
+        m_config.chrome_theme = NormalizeChromeTheme(value);
+        m_sounds.Play(UiSoundKind::Click);
+        ApplyChromeTheme();
+        ScheduleConfigSave();
+        InvalidateAllChrome();
+        if (m_tabs) m_tabs->PushSnapshotToInternalTabs(true);
         return;
     }
     if (action == "set_chrome_corner_style") {

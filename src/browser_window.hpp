@@ -259,6 +259,7 @@ private:
     void ShowToast(const std::wstring& message);
 
     void ApplyAccentColor();
+    void ApplyChromeTheme();
 
     void ScheduleConfigSave();
 
@@ -399,6 +400,9 @@ private:
     ScopedBrush m_editBgBrush;
     ScopedBrush m_filterBgBrush;
     ScopedBrush m_startSearchBgBrush;
+    COLORREF m_editBgColor = RGB(13, 17, 23);
+    COLORREF m_startSearchBgColor = RGB(17, 22, 30);
+    COLORREF m_editTextColor = RGB(230, 237, 243);
     ScopedBrush m_hoverBgBrush;
     ScopedFont m_editFont;
     UINT m_dpi = 96;

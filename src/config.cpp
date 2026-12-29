@@ -1,5 +1,6 @@
 #include "config.hpp"
 #include "core_logic.hpp"
+#include "chrome_layout.hpp"
 
 #include <windows.h>
 #include <shlobj.h>
@@ -160,6 +161,8 @@ AppConfig LoadConfigUnlocked() {
             cfg.snow_intensity = NormalizeSnowIntensity(line.substr(15));
         } else if (line.starts_with("start_card_style=")) {
             cfg.start_card_style = NormalizeStartCardStyle(line.substr(17));
+        } else if (line.starts_with("chrome_theme=")) {
+            cfg.chrome_theme = NormalizeChromeTheme(line.substr(13));
         } else if (line.starts_with("chrome_corner_style=")) {
             cfg.chrome_corner_style = NormalizeChromeCornerStyle(line.substr(20));
         } else if (line.starts_with("start_header_style=")) {
@@ -331,6 +334,7 @@ void SaveConfigUnlocked(const AppConfig& cfg) {
         out << "start_bg=" << NormalizeStartBgPreset(cfg.start_bg_preset) << "\n";
         out << "snow_intensity=" << NormalizeSnowIntensity(cfg.snow_intensity) << "\n";
         out << "start_card_style=" << NormalizeStartCardStyle(cfg.start_card_style) << "\n";
+        out << "chrome_theme=" << NormalizeChromeTheme(cfg.chrome_theme) << "\n";
         out << "chrome_corner_style=" << NormalizeChromeCornerStyle(cfg.chrome_corner_style) << "\n";
         out << "start_header_style=" << NormalizeStartHeaderStyle(cfg.start_header_style) << "\n";
         out << "show_start_clock=" << (cfg.show_start_clock ? "1" : "0") << "\n";
