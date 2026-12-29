@@ -1635,7 +1635,7 @@ void BrowserWindow::InvalidateAllChrome() {
     }
     if (m_tabs && m_tabs->HasSplitView()) {
         const int dx = m_tabs->SplitDividerX();
-        RECT div_rc{dx - 4, top_h, dx + 4, rc.bottom - bot_h};
+        RECT div_rc{dx - 4, top_h, dx + 4, rc.bottom};
         InvalidateRect(m_hwnd, &div_rc, FALSE);
     }
 }
