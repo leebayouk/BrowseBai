@@ -1227,11 +1227,12 @@ LRESULT CALLBACK TabManager::LinkPreviewWndProc(HWND hwnd, UINT msg, WPARAM wp, 
             const int h = std::max<int>(1, rc.bottom - rc.top);
             layout_buttons(w);
 
+            const ThemeTokens pt = GetChromeThemeTokens(self ? self->m_config.chrome_theme : "oled");
+
             // Paint outer body background (outside header) + crisp 1px border
             if (ps.rcPaint.bottom > self->m_previewHeaderH) {
                 RECT body{0, self->m_previewHeaderH, w, h};
-                const ThemeTokens pt = GetChromeThemeTokens(self ? self->m_config.chrome_theme : "oled");
-            SetDCBrushColor(paint_dc, RGB((pt.base_bg >> 16) & 0xFFu, (pt.base_bg >> 8) & 0xFFu, pt.base_bg & 0xFFu));
+                SetDCBrushColor(paint_dc, RGB((pt.base_bg >> 16) & 0xFFu, (pt.base_bg >> 8) & 0xFFu, pt.base_bg & 0xFFu));
                 FillRect(paint_dc, &body, reinterpret_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
             }
 
