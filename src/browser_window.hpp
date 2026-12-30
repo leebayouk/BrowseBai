@@ -264,6 +264,9 @@ private:
     void SaveQuickLinkFromPopup();
 
     void UpdateLoadingTimer();
+    void SyncRamPollTimer();
+    bool EffectiveBookmarksBarVisible() const;
+    bool ShouldShowDownloadsButton() const;
 
 
     void StartNetworkChangeMonitor();
@@ -485,6 +488,10 @@ private:
     bool m_urlSuppressInline = false;
     bool m_lastShowZoomPill = false;
     bool m_lastNativeStartVisible = false;
+    bool m_lastCanGoForward = false;
+    bool m_lastBookmarksBarVisible = false;
+    bool m_lastDownloadsBtnVisible = true;
+    uint32_t m_ramPollIntervalMs = 0;
     UiSoundEngine m_sounds;
     AppConfig& m_config;
     std::string m_profileName;

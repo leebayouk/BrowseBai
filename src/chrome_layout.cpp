@@ -98,9 +98,9 @@ ChromeLayoutResult ComputeChromeLayout(const ChromeLayoutInput& in) {
         return r;
     }
 
-    // Single-row merged top bar when Vertical Tabs are enabled; extra-slim when Compact Mode is on
-    const int base_tab_h = in.compact_mode ? 30 : 34;
-    const int base_nav_h = in.vertical_tabs_enabled ? (in.compact_mode ? 36 : 40) : (in.compact_mode ? 34 : 38);
+    // Single-row merged top bar when Vertical Tabs are enabled; 56px ultra-slim horizontal chrome in Compact Mode
+    const int base_tab_h = in.compact_mode ? 26 : 34;
+    const int base_nav_h = in.vertical_tabs_enabled ? (in.compact_mode ? 32 : 40) : (in.compact_mode ? 30 : 38);
     r.tab_bar_h = in.vertical_tabs_enabled ? 0 : ScaleLayoutPx(base_tab_h, s);
     r.nav_bar_y = r.tab_bar_h;
     r.nav_bar_h = ScaleLayoutPx(base_nav_h, s);
@@ -132,16 +132,19 @@ ChromeLayoutResult ComputeChromeLayout(const ChromeLayoutInput& in) {
     r.bottom_h = in.has_download_bar ? ScaleLayoutPx(in.compact_mode ? 34 : 38, s) : 0;
     r.left_rail_w = std::max<int>(0, in.sidebar_width_px);
 
-    // 4px spacing grid on the nav bar
-    const float pad = 8.0f * s;
-    const float gap = 4.0f * s;
-    const float btn_w = 30.0f * s;
+    // 4px spacing grid on the nav bar (26dp buttons in Compact Mode, 30dp normal)
+    const float pad = (in.compact_mode ? 6.0f : 8.0f) * s;
+    const float gap = (in.compact_mode ? 3.0f : 4.0f) * s;
+    const float btn_w = (in.compact_mode ? 26.0f : 30.0f) * s;
+    r.toolbar_btn_w = btn_w;
     const float win_btn_w = static_cast<float>(ScaleLayoutPx(42, s));
+    const int nav_btn_count = 2 + (in.show_forward_btn ? 1 : 0) + (in.show_home_btn ? 1 : 0);
     const float nav_group_l = pad;
-    const float nav_group_r = nav_group_l + btn_w * 4.0f + gap * 3.0f + 6.0f * s;
-    const float nav_left = nav_group_r + 8.0f * s;
+    const float nav_group_r = nav_group_l + btn_w * static_cast<float>(nav_btn_count)
+                            + gap * static_cast<float>(std::max<int>(0, nav_btn_count - 1)) + 6.0f * s;
+    const float nav_left = nav_group_r + (in.compact_mode ? 6.0f : 8.0f) * s;
 
-    // Right toolbar: [Pinned/Overflow + Extensions] + [Downloads] + [Profile] + [AppMenu] + [Window controls if vertical_tabs]
+    // Right toolbar: [Pinned/Overflow + Extensions] + [Downloads?] + [Profile] + [AppMenu] + [Window controls if vertical_tabs]
     float right_cursor = static_cast<float>(w) - pad;
     if (in.vertical_tabs_enabled) {
         right_cursor = static_cast<float>(w) - win_btn_w * 3.0f - pad;
@@ -150,18 +153,20 @@ ChromeLayoutResult ComputeChromeLayout(const ChromeLayoutInput& in) {
         ? std::clamp(static_cast<float>(in.profile_label_len) * 6.5f * s + 24.0f * s, 52.0f * s, 92.0f * s)
         : btn_w;
     r.profile_pill_w = prof_w;
-    // Core right tools: Extensions, Downloads, Profile Switcher, AppMenu
-    const float tools_fixed_w = (btn_w + gap) * 3.0f + (prof_w + gap);
+    const int fixed_btn_cnt = 2 + (in.show_downloads_btn ? 1 : 0); // Extensions, AppMenu, optional Downloads
+    const float tools_fixed_w = (btn_w + gap) * static_cast<float>(fixed_btn_cnt) + (prof_w + gap);
     // Unified Omnibox: Shield button + optional Zoom pill + Bookmark ribbon inside url_pill
     const float inline_bm_w = 26.0f * s;
     const float inline_zoom_w = in.show_zoom_pill ? (44.0f * s + 3.0f * s) : 0.0f;
     const float right_inline_w = inline_bm_w + inline_zoom_w + 32.0f * s;
     const float divider_gap = 8.0f * s;
 
-    const bool can_boost = in.show_boost_pill && (static_cast<float>(w) >= 900.0f * s);
-    const bool can_ram = in.show_ram_badge && (static_cast<float>(w) >= 1040.0f * s);
+    const bool merge_perf = in.compact_mode && in.show_ram_badge && (static_cast<float>(w) >= 860.0f * s);
+    r.merged_perf_pill = merge_perf;
+    const bool can_boost = !merge_perf && in.show_boost_pill && (static_cast<float>(w) >= 900.0f * s);
+    const bool can_ram = merge_perf || (in.show_ram_badge && (static_cast<float>(w) >= 1040.0f * s));
     const float boost_w = can_boost ? (80.0f * s) : 0.0f;
-    const float ram_w = can_ram ? (68.0f * s) : 0.0f;
+    const float ram_w = can_ram ? ((merge_perf ? 76.0f : 68.0f) * s) : 0.0f;
     const float status_inner_gap = (can_boost && can_ram) ? (3.0f * s) : 0.0f;
     const float status_cap_pad = (can_boost || can_ram) ? (2.0f * s) : 0.0f;
     const float status_block_w = (can_boost || can_ram)
@@ -171,7 +176,7 @@ ChromeLayoutResult ComputeChromeLayout(const ChromeLayoutInput& in) {
     const float min_url_w = 220.0f * s + right_inline_w + status_block_w;
     const float avail_for_pinned = std::max<float>(0.0f, (right_cursor - nav_left) - tools_fixed_w - divider_gap - min_url_w);
     const int max_pinned = std::min<int>(6, static_cast<int>(in.pinned_ext_count));
-    const float ext_slot = 30.0f * s + gap;
+    const float ext_slot = btn_w + gap;
     int fit_count = static_cast<int>(std::floor(avail_for_pinned / ext_slot));
     if (fit_count >= max_pinned) {
         r.visible_pinned_ext_count = max_pinned;

@@ -1979,6 +1979,46 @@ std::string FormatProfileWindowTitle(std::string_view profile_name) {
     return norm.empty() ? std::string("BrowseBai") : ("BrowseBai - " + norm);
 }
 
+std::string NormalizeBookmarksBarMode(std::string_view raw) {
+    const std::string low = ToLowerAscii(Trim(raw));
+    if (low == "always" || low == "1" || low == "on") return "always";
+    if (low == "newtab" || low == "start" || low == "startpage") return "newtab";
+    return "hidden";
+}
+
+bool ShouldShowBookmarksBar(std::string_view mode, bool on_native_start) noexcept {
+    if (mode == "always") return true;
+    if (mode == "newtab") return on_native_start;
+    return false;
+}
+
+std::string FormatIdleOmniboxUrl(std::string_view url) {
+    const std::string u_str = Trim(url);
+    const std::string_view u(u_str);
+    if (u.empty()) return {};
+    if (u.starts_with("https://")) {
+        std::string_view rest = u.substr(8);
+        const size_t end = rest.find_first_of("/?#");
+        std::string_view host = (end == std::string_view::npos) ? rest : rest.substr(0, end);
+        if (host.starts_with("www.") && host.size() > 4) host.remove_prefix(4);
+        return std::string(host.empty() ? u : host);
+    }
+    if (u.starts_with("http://")) {
+        std::string_view rest = u.substr(7);
+        const size_t end = rest.find_first_of("/?#");
+        std::string_view host = (end == std::string_view::npos) ? rest : rest.substr(0, end);
+        if (host.empty()) return std::string(u);
+        return "http://" + std::string(host);
+    }
+    return std::string(u);
+}
+
+uint32_t ComputeRamPollIntervalMs(bool window_active, bool window_minimized, bool boost_mode) noexcept {
+    if (window_minimized) return 0u;
+    if (!window_active) return 25000u;
+    return boost_mode ? 5000u : 8000u;
+}
+
 bool IsExtensionStoreHost(std::string_view host) noexcept {
     auto eq_ci = [](std::string_view a, std::string_view b) noexcept {
         if (a.size() != b.size()) return false;

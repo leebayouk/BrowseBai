@@ -79,7 +79,7 @@ struct UiProcessEntry {
 };
 
 struct UiPageSnapshot {
-    std::string app_version = "4.0.3";
+    std::string app_version = "4.1.0";
     std::string active_profile;
     std::vector<std::string> profiles;
     std::string search_engine = "google";
@@ -104,6 +104,10 @@ struct UiPageSnapshot {
     bool clear_on_exit = false;
     bool auto_detect_extensions = true;
     bool show_bookmarks_bar = false;
+    std::string bookmarks_bar_mode = "hidden";
+    bool minimal_url_bar = true;
+    bool show_home_button = true;
+    bool auto_hide_downloads_btn = false;
     bool ui_sounds_enabled = true;
     bool vertical_tabs_enabled = false;
     bool compact_mode = false;

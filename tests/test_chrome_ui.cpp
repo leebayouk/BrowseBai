@@ -49,9 +49,9 @@ void RunChromeUiSuites() {
     // 104. v2.5.0: Version string bumped to 2.5.0 in UiPageSnapshot & Settings page
     {
         UiPageSnapshot s250;
-        assert(s250.app_version == "4.0.3");
+        assert(s250.app_version == "4.1.0");
         const std::string j250 = SerializeSnapshotJson(s250);
-        assert(j250.find("\"app_version\":\"4.0.3\"") != std::string::npos);
+        assert(j250.find("\"app_version\":\"4.1.0\"") != std::string::npos);
     }
 
     // 106. v2.5.0: All 6 toolbar flyouts still emit clean escJsAttr & render()
@@ -119,15 +119,15 @@ void RunChromeUiSuites() {
         h_cmp.width = 1280; h_cmp.height = 800; h_cmp.scale = 1.0f;
         h_cmp.compact_mode = true;
         const auto hr = ComputeChromeLayout(h_cmp);
-        assert(hr.tab_bar_h == 30 && hr.nav_bar_h == 34 && hr.top_total_h == 64);
-        assert(hr.viewport.top == 64.0f);
+        assert(hr.tab_bar_h == 26 && hr.nav_bar_h == 30 && hr.top_total_h == 56);
+        assert(hr.viewport.top == 56.0f);
 
         ChromeLayoutInput v_cmp = h_cmp;
         v_cmp.vertical_tabs_enabled = true;
         v_cmp.sidebar_width_px = 196;
         const auto vr = ComputeChromeLayout(v_cmp);
-        assert(vr.tab_bar_h == 0 && vr.nav_bar_h == 36 && vr.rail_top_y == 36);
-        assert(vr.viewport.top == 36.0f && vr.viewport.left == 196.0f);
+        assert(vr.tab_bar_h == 0 && vr.nav_bar_h == 32 && vr.rail_top_y == 32);
+        assert(vr.viewport.top == 32.0f && vr.viewport.left == 196.0f);
     }
 
     // 113. v2.6.0: Popup toggle bounce suppression handles exact boundary timestamps and clock safety

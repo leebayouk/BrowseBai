@@ -406,6 +406,10 @@ void ChromeRenderer::PruneTab(int tab_id) {
     m_hitsDirty = true;
 }
 
+void ChromeRenderer::EvictTabFavicon(int tab_id) {
+    m_faviconCache.erase(tab_id);
+}
+
 void ChromeRenderer::PruneExtensionIcon(const std::wstring& ext_id) {
     m_extIconCache.erase(ext_id);
     m_hitsDirty = true;
@@ -647,8 +651,8 @@ int ChromeRenderer::TopChromeTotalHeight(bool is_fullscreen, bool show_bm, bool 
                                          bool vertical_tabs, bool compact_mode) const {
     if (is_fullscreen) return 0;
     int h = vertical_tabs
-        ? ScalePx(compact_mode ? 36 : 40, m_metrics.scale)
-        : (compact_mode ? (ScalePx(30, m_metrics.scale) + ScalePx(34, m_metrics.scale)) : m_metrics.chrome_h);
+        ? ScalePx(compact_mode ? 32 : 40, m_metrics.scale)
+        : (compact_mode ? (ScalePx(26, m_metrics.scale) + ScalePx(30, m_metrics.scale)) : m_metrics.chrome_h);
     if (show_bm) h += ScalePx(compact_mode ? 24 : 28, m_metrics.scale);
     if (has_update) h += m_metrics.update_bar_h;
     if (has_perm) h += m_metrics.perm_bar_h;
@@ -674,6 +678,9 @@ ChromeLayoutResult ChromeRenderer::ComputeLayout(const ChromeRenderState& state,
     in.show_zoom_pill = state.show_zoom_pill;
     in.show_boost_pill = true;
     in.show_ram_badge = (state.total_ram_mb > 0);
+    in.show_forward_btn = state.show_forward_btn;
+    in.show_home_btn = state.show_home_btn;
+    in.show_downloads_btn = state.show_downloads_btn;
     in.shield_enabled = state.shield_enabled;
     in.pinned_ext_count = state.pinned_extensions ? state.pinned_extensions->size() : 0;
     in.profile_label_len = state.active_profile_name.size();

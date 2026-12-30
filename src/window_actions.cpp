@@ -34,7 +34,11 @@ UiPageSnapshot BrowserWindow::BuildSnapshot() const {
     }
     std::sort(s.site_zooms.begin(), s.site_zooms.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
     s.auto_detect_extensions = m_config.auto_detect_extensions;
-    s.show_bookmarks_bar = m_config.show_bookmarks_bar;
+    s.show_bookmarks_bar = (m_config.bookmarks_bar_mode != "hidden");
+    s.bookmarks_bar_mode = NormalizeBookmarksBarMode(m_config.bookmarks_bar_mode);
+    s.minimal_url_bar = m_config.minimal_url_bar;
+    s.show_home_button = m_config.show_home_button;
+    s.auto_hide_downloads_btn = m_config.auto_hide_downloads_btn;
     s.ui_sounds_enabled = m_config.ui_sounds_enabled;
     s.vertical_tabs_enabled = m_config.vertical_tabs_enabled;
     s.compact_mode = m_config.compact_mode;
@@ -537,6 +541,7 @@ if (action == "toggle_yt_ad_guard") {
         ScheduleConfigSave();
         SetHostEcoQoS(false);
         m_tabs->ApplyBoostMode();
+        SyncRamPollTimer();
         ShowToast(m_config.boost_mode ? L"Boost Mode enabled (HighQoS & fast prewarm)." : L"Boost Mode disabled.");
         m_tabs->PushSnapshotToInternalTabs();
         return;
@@ -789,8 +794,45 @@ if (action == "set_start_card_style") {
         m_sounds.PlayForce(UiSoundKind::Notify);
         return;
     }
+    if (action == "set_bmbar_mode") {
+        m_config.bookmarks_bar_mode = NormalizeBookmarksBarMode(value);
+        m_config.show_bookmarks_bar = (m_config.bookmarks_bar_mode != "hidden");
+        m_sounds.Play(UiSoundKind::Click);
+        ScheduleConfigSave();
+        LayoutControls();
+        InvalidateAllChrome();
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "toggle_minimal_url_bar") {
+        m_config.minimal_url_bar = (value == "1");
+        m_sounds.Play(UiSoundKind::Click);
+        ScheduleConfigSave();
+        InvalidateAllChrome();
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "toggle_home_button") {
+        m_config.show_home_button = (value == "1");
+        m_sounds.Play(UiSoundKind::Click);
+        ScheduleConfigSave();
+        LayoutControls();
+        InvalidateAllChrome();
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "toggle_auto_hide_downloads") {
+        m_config.auto_hide_downloads_btn = (value == "1");
+        m_sounds.Play(UiSoundKind::Click);
+        ScheduleConfigSave();
+        LayoutControls();
+        InvalidateAllChrome();
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
     if (action == "toggle_bmbar") {
         m_config.show_bookmarks_bar = (value == "1");
+        m_config.bookmarks_bar_mode = m_config.show_bookmarks_bar ? "always" : "hidden";
         ScheduleConfigSave();
         LayoutControls();
         InvalidateAllChrome();

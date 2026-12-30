@@ -280,6 +280,7 @@ public:
     void DeliverTranslationResult(int tab_id, int req_id, const std::string& translated_utf8, bool ok);
     void SetTranslateReadyHandler(std::function<void(int tab_id, int req_id, std::string&& translated, bool ok)> cb) { m_onTranslateReady = std::move(cb); }
     void SetDownloadEventHandler(std::function<void(int dl_id, DownloadStatus status, const std::wstring& filename)> cb) { m_onDownloadEvent = std::move(cb); }
+    void SetTabDiscardedHandler(std::function<void(int tab_id)> cb) { m_onTabDiscarded = std::move(cb); }
 
     // Extensions
     void InstallExtensionFromFolder(const std::filesystem::path& folder_path,
@@ -427,6 +428,7 @@ private:
     std::function<void(int, int)> m_onFindMatches;
     std::function<void(int, int, std::string&&, bool)> m_onTranslateReady;
     std::function<void(int, DownloadStatus, const std::wstring&)> m_onDownloadEvent;
+    std::function<void(int)> m_onTabDiscarded;
 };
 
 } // namespace browsebai

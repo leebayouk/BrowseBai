@@ -459,6 +459,10 @@ struct LiveTabCandidate {
 int SelectLruDiscardCandidateIndex(const std::vector<LiveTabCandidate>& candidates, size_t max_live_tabs) noexcept;
 std::string NormalizeProfileName(std::string_view raw);
 std::string FormatProfileWindowTitle(std::string_view profile_name);
+std::string NormalizeBookmarksBarMode(std::string_view raw);
+bool ShouldShowBookmarksBar(std::string_view mode, bool on_native_start) noexcept;
+std::string FormatIdleOmniboxUrl(std::string_view url);
+uint32_t ComputeRamPollIntervalMs(bool window_active, bool window_minimized, bool boost_mode) noexcept;
 bool IsExtensionStoreHost(std::string_view host) noexcept;
 
 struct StoreInstallRequest {

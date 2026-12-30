@@ -1,5 +1,5 @@
 #pragma once
-// bb-internal-rev: 403-leebayouk
+// bb-internal-rev: 410-leebayouk
 
 #include <cstdint>
 #include <filesystem>
@@ -45,6 +45,10 @@ struct AppConfig {
     bool quick_links_customized = false;
     bool never_sleep_customized = false;
     bool show_bookmarks_bar = false;
+    std::string bookmarks_bar_mode = "hidden"; // hidden | newtab | always
+    bool minimal_url_bar = true;
+    bool show_home_button = true;
+    bool auto_hide_downloads_btn = false;
     bool auto_install_updates = true;
     bool seen_block_stories = false;
     bool seen_block_messages = false;

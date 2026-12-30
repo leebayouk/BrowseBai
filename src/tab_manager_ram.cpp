@@ -203,6 +203,12 @@ void TabManager::DiscardTabController(BrowserTab& tab) {
     tab.find_events_wired = false;
     tab.low_mem_target = false;
     tab.helper_script_id.clear();
+    tab.favicon.bgra.clear();
+    tab.favicon.bgra.shrink_to_fit();
+    tab.favicon.width = 0;
+    tab.favicon.height = 0;
+    ++tab.favicon.generation;
+    if (m_onTabDiscarded) m_onTabDiscarded(tab.id);
 }
 
 size_t TabManager::DiscardAllBackgroundTabs() {

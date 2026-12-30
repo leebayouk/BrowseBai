@@ -2,6 +2,20 @@
 
 All notable changes to BrowseBai are documented here.
 
+## v4.1.0
+- **Ultra-Compact Mode & Merged Performance Pill** (`src/chrome_layout.hpp/.cpp`, `src/chrome_renderer.cpp`, `src/chrome_renderer_hits.cpp`, `src/chrome_renderer_tabs.cpp`, `src/window_input.cpp`):
+  - Trimmed horizontal Compact Mode from 64px to **56px** (26px tab strip + 30px nav bar), vertical-tabs Compact Mode to **32px**, and compact toolbar buttons from 30dp to **26dp**.
+  - Merged the separate Boost and RAM badges into one compact 76dp pill in Compact Mode (left-click opens `browsebai://tasks`, right-click trims RAM, middle-click toggles Boost Mode with an inline emerald bolt indicator), reclaiming >100dp of omnibox width.
+- **Minimalist Progressive Toolbar & Start-Page Bookmarks Bar** (`src/core_logic.hpp/.cpp`, `src/config.hpp/.cpp`, `src/chrome_renderer_tabs.cpp`, `src/browser_window.hpp/.cpp`, `src/window_actions.cpp`, `src/internal_pages.hpp/.cpp`):
+  - Added **Clean Domain-Only Address Bar** (`FormatIdleOmniboxUrl`) showing only the clean host when idle and expanding to the full URL on hover or click.
+  - Auto-hides the Forward button whenever `can_go_forward` is false, plus Settings toggles to hide the Home button and auto-hide the Downloads icon when idle.
+  - Added 3-way **Bookmarks Bar** mode (`Hidden`, `Start Page`, `Always`) so bookmarks can appear automatically on the Native Start Page and disappear on web pages.
+- **Idle CPU & Memory Optimizations** (`src/browser_window.hpp/.cpp`, `src/window_input.cpp`, `src/tab_manager.hpp`, `src/tab_manager_ram.cpp`, `src/internal_pages.cpp`):
+  - Adaptive RAM polling (`ComputeRamPollIntervalMs`): 5s in Boost Mode, 8s active, 25s when unfocused, and paused when minimized.
+  - Cleared `tab.favicon.bgra` and evicted GPU favicon bitmaps (`ChromeRenderer::EvictTabFavicon`) whenever `DiscardTabController()` tears down a sleeping tab.
+  - Stripped 7 unused SVG icons from `FLY_ICO` and dead Read Later subtabs from the Bookmarks flyout, and synced `README.md` to the streamlined v4.1.0 architecture.
+- Expanded pure-logic C++20 unit tests to 354 suites.
+
 ## v4.0.3
 - **Deep Minimalist Debloat & Dead-Code Cleanup** (5251 lines and 4 standalone files removed across `src/`):
   - Deleted `src/mru_strip_popup.hpp/.cpp` (keeping direct `Ctrl+Tab` / `Ctrl+Shift+Tab` switching via `CycleMruTab()`) and `src/runtime_check.hpp/.cpp` (6-point PC runtime scanner), and removed unused Media Foundation link libraries (`mfplat`, `mfreadwrite`, `mfuuid`) from `CMakeLists.txt`.

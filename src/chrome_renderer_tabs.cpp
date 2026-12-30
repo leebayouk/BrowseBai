@@ -285,23 +285,27 @@ void ChromeRenderer::DrawTopChrome(const ChromeRenderState& state, const ChromeL
                      D2D1::RectF(pill_left + 8.0f * s, lay.url_pill.top, pill_left + 28.0f * s, lay.url_pill.bottom),
                      state.url_focused);
 
-    // Unfocused URL domain highlighting (cached split & drawing effects)
+    // Unfocused URL display: clean domain-only when minimal_url_bar is on (expands on hover/focus)
     if (!state.url_focused && !state.show_native_start && !state.active_url_text.empty() && m_textFormat && m_dwrite) {
-        if (m_cachedUrlText != state.active_url_text) {
-            m_cachedUrlText.assign(state.active_url_text);
+        const bool copy_visible = (state.hover.kind == HitKind::UrlBar || state.hover.kind == HitKind::CopyUrl);
+        const bool use_domain_only = state.minimal_url_bar && !copy_visible;
+        const std::wstring disp_url = use_domain_only
+            ? Utf8ToWide(FormatIdleOmniboxUrl(WideToUtf8(state.active_url_text)))
+            : std::wstring(state.active_url_text);
+        if (m_cachedUrlText != disp_url) {
+            m_cachedUrlText = disp_url;
             const auto parts = SplitUrlForDomainHighlight(WideToUtf8(m_cachedUrlText));
             m_cachedUrlPrefLen = static_cast<UINT32>(Utf8ToWide(parts.prefix).size());
             m_cachedUrlDomLen = static_cast<UINT32>(Utf8ToWide(parts.domain).size());
             m_cachedUrlLayoutPtr = nullptr;
         }
-        const bool copy_visible = (state.hover.kind == HitKind::UrlBar || state.hover.kind == HitKind::CopyUrl);
         const float tx_l = lay.url_edit.left;
         const float tx_r = copy_visible ? std::max<float>(tx_l + 20.0f, lay.url_edit.right - 24.0f * s) : lay.url_edit.right;
         const float tx_w = std::max<float>(20.0f, tx_r - tx_l);
         const float tx_h = lay.url_pill.Height();
-        if (IDWriteTextLayout* ul = GetOrCreateTextLayout(state.active_url_text, m_textFormat.Get(), tx_w, tx_h)) {
+        if (IDWriteTextLayout* ul = GetOrCreateTextLayout(m_cachedUrlText, m_textFormat.Get(), tx_w, tx_h)) {
             if (ul != m_cachedUrlLayoutPtr) {
-                const UINT32 total_len = static_cast<UINT32>(state.active_url_text.size());
+                const UINT32 total_len = static_cast<UINT32>(m_cachedUrlText.size());
                 if (m_cachedUrlPrefLen > 0) ul->SetDrawingEffect(m_brMuted.Get(), {0, m_cachedUrlPrefLen});
                 if (m_cachedUrlDomLen > 0) ul->SetDrawingEffect(m_brText.Get(), {m_cachedUrlPrefLen, m_cachedUrlDomLen});
                 if (m_cachedUrlPrefLen + m_cachedUrlDomLen < total_len) {
@@ -882,12 +886,19 @@ void ChromeRenderer::DrawTopChrome(const ChromeRenderState& state, const ChromeL
                     m_brDynamic->SetColor(D2D1::ColorF(pressed ? m_theme.pressed_bg : m_theme.hover_bg, pressed ? 0.96f : (0.94f * ha)));
                     m_rt->FillRoundedRectangle(rrr, m_brDynamic.Get());
                 }
-                const float dx = hreg.rect.left + 9.0f * s;
+                const float dx = hreg.rect.left + 9.5f * s;
                 const float dy = (hreg.rect.top + hreg.rect.bottom) * 0.5f;
-                m_brDynamic->SetColor(D2D1::ColorF(dot_rgb, 0.22f + 0.14f * ha));
-                m_rt->FillEllipse(D2D1::Ellipse({dx, dy}, (4.0f + 0.6f * ha) * s, (4.0f + 0.6f * ha) * s), m_brDynamic.Get());
-                m_brDynamic->SetColor(D2D1::ColorF(dot_rgb, 0.95f));
-                m_rt->FillEllipse(D2D1::Ellipse({dx, dy}, 2.4f * s, 2.4f * s), m_brDynamic.Get());
+                if (lay.merged_perf_pill && state.boost_mode) {
+                    m_brDynamic->SetColor(D2D1::ColorF(0x34D399u, 0.95f));
+                    m_rt->DrawLine({dx + 1.2f * s, dy - 4.0f * s}, {dx - 1.8f * s, dy + 0.2f * s}, m_brDynamic.Get(), 1.35f * s, m_roundStroke.Get());
+                    m_rt->DrawLine({dx - 1.8f * s, dy + 0.2f * s}, {dx + 1.5f * s, dy + 0.2f * s}, m_brDynamic.Get(), 1.35f * s, m_roundStroke.Get());
+                    m_rt->DrawLine({dx + 1.5f * s, dy + 0.2f * s}, {dx - 1.2f * s, dy + 4.2f * s}, m_brDynamic.Get(), 1.35f * s, m_roundStroke.Get());
+                } else {
+                    m_brDynamic->SetColor(D2D1::ColorF(dot_rgb, 0.22f + 0.14f * ha));
+                    m_rt->FillEllipse(D2D1::Ellipse({dx, dy}, (4.0f + 0.6f * ha) * s, (4.0f + 0.6f * ha) * s), m_brDynamic.Get());
+                    m_brDynamic->SetColor(D2D1::ColorF(dot_rgb, 0.95f));
+                    m_rt->FillEllipse(D2D1::Ellipse({dx, dy}, 2.4f * s, 2.4f * s), m_brDynamic.Get());
+                }
             }
             wchar_t rbuf[24];
             const int rlen = std::swprintf(rbuf, 24, L"%llu MB", static_cast<unsigned long long>(state.total_ram_mb));

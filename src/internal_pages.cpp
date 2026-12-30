@@ -337,9 +337,12 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
       << "<div class='row set-row'><div><div class='row-title'>Chrome Theme</div><div class='row-desc'>Switch between pitch-black True OLED Stealth and Classic Slate chrome, flyouts, and internal pages.</div></div><div class='pills' id='chrome-theme-pills'></div></div>"
       << "<div class='row set-row'><div><div class='row-title'>Accent Color</div><div class='row-desc'>Tabs, focus ring, menu, and internal pages</div></div><div id='accent-pills' class='pills'></div></div>"
       << "<div class='row set-row'><div><div class='row-title'>Tab &amp; Chrome Corner Style</div><div class='row-desc'>Adjust corner roundness across tabs, URL bar, and Start Page cards</div></div><div id='corner-style-pills' class='pills'></div></div>"
-      << "<div class='row set-row'><div><div class='row-title'>Compact Mode</div><div class='row-desc'>Ultra-slim tab strip, nav bar, bookmarks bar, and vertical rail</div></div><label class='switch'><input id='chk-compact' type='checkbox' onchange=\"send('toggle_compact_mode',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
+      << "<div class='row set-row'><div><div class='row-title'>Ultra-Compact Mode</div><div class='row-desc'>56px slim chrome, 26dp toolbar buttons, and merged mini RAM/Boost pill</div></div><label class='switch'><input id='chk-compact' type='checkbox' onchange=\"send('toggle_compact_mode',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
+      << "<div class='row set-row'><div><div class='row-title'>Clean Domain-Only Address Bar</div><div class='row-desc'>Shows only the clean domain when idle; expands to the full URL on hover or click</div></div><label class='switch'><input id='chk-min-url' type='checkbox' onchange=\"send('toggle_minimal_url_bar',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
+      << "<div class='row set-row'><div><div class='row-title'>Show Home Button</div><div class='row-desc'>Display the Home button inside the navigation capsule</div></div><label class='switch'><input id='chk-home-btn' type='checkbox' onchange=\"send('toggle_home_button',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
+      << "<div class='row set-row'><div><div class='row-title'>Auto-Hide Downloads Button</div><div class='row-desc'>Show the toolbar Downloads icon only while a download is active or recently finished</div></div><label class='switch'><input id='chk-autohide-dl' type='checkbox' onchange=\"send('toggle_auto_hide_downloads',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
       << "<div class='row set-row'><div><div class='row-title'>Vertical Tabs Sidebar (Ctrl+Shift+Y)</div><div class='row-desc'>Single-row top bar with a collapsible left tab rail</div></div><label class='switch'><input id='chk-vtabs' type='checkbox' onchange=\"send('toggle_vertical_tabs',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
-      << "<div class='row set-row'><div><div class='row-title'>Show Bookmarks Bar (Ctrl+Shift+B)</div><div class='row-desc'>Compact bookmarks strip below the address bar</div></div><label class='switch'><input id='chk-bmbar' type='checkbox' onchange=\"send('toggle_bmbar',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
+      << "<div class='row set-row'><div><div class='row-title'>Bookmarks Bar (Ctrl+Shift+B)</div><div class='row-desc'>Hide completely, show only on the Start Page, or keep always visible</div></div><div id='bm-mode-pills' class='pills'></div></div>"
       << "<div class='row set-row'><div><div class='row-title'>Prefer Dark Theme on Websites</div><div class='row-desc'>Request dark mode from websites that support it</div></div><label class='switch'><input id='chk-darkweb' type='checkbox' onchange=\"send('toggle_darkweb',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
       << "<div class='row set-row'><div><div class='row-title'>UI Sound Effects</div><div class='row-desc'>Subtle chimes for tabs and toolbar actions</div></div><div class='actions'><button class='btn' onclick=\"send('test_ui_sound')\">Test</button><label class='switch'><input id='chk-sounds' type='checkbox' onchange=\"send('toggle_ui_sounds',this.checked?'1':'0')\"><span class='slider'></span></label></div></div>"
       << "</section>"
@@ -404,7 +407,7 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
 
       // 7. ABOUT
       << "<div class='set-pane' data-pane='about'>"
-      << "<section class='card'><h2>About BrowseBai <span id='about-ver-badge' class='badge'>v4.0.3</span></h2>"
+      << "<section class='card'><h2>About BrowseBai <span id='about-ver-badge' class='badge'>v4.1.0</span></h2>"
       << "<div class='row set-row' style='flex-direction:column;align-items:stretch;gap:6px'>"
       << "<div class='row-title'>Built by leebayouk &amp; Gemini</div>"
       << "<div class='row-desc'>BrowseBai is a personal, no-bloat Windows browser crafted by leebayouk in collaboration with Gemini. Every update was shaped by real daily driving, benchmarking, and iterative refinement to keep browsing fast, quiet, and visually clean.</div>"
@@ -519,7 +522,10 @@ function render(){
     }).join('');
   }
   document.getElementById('accent-pills').innerHTML=ACCENT_OPTS.map(([id,lbl,hex])=>`<button class="pill ${STATE.accent_color===id?'active':''}" onclick="send('set_accent','${id}')"><span style="display:inline-block;width:8px;height:8px;border-radius:999px;background:${hex};margin-right:5px;vertical-align:middle"></span>${lbl}</button>`).join('');
-  document.getElementById('chk-bmbar').checked=!!STATE.show_bookmarks_bar;
+  const bmEl=document.getElementById('bm-mode-pills'); if(bmEl) bmEl.innerHTML=[['hidden','Hidden'],['newtab','Start Page'],['always','Always']].map(([id,lbl])=>`<button class="pill ${(STATE.bookmarks_bar_mode||(STATE.show_bookmarks_bar?'always':'hidden'))===id?'active':''}" onclick="send('set_bmbar_mode','${id}')">${lbl}</button>`).join('');
+  const muEl=document.getElementById('chk-min-url'); if(muEl) muEl.checked=(STATE.minimal_url_bar!==false);
+  const hbEl=document.getElementById('chk-home-btn'); if(hbEl) hbEl.checked=(STATE.show_home_button!==false);
+  const adlEl=document.getElementById('chk-autohide-dl'); if(adlEl) adlEl.checked=!!STATE.auto_hide_downloads_btn;
   const cmpEl=document.getElementById('chk-compact'); if(cmpEl) cmpEl.checked=!!STATE.compact_mode;
   const sndEl=document.getElementById('chk-sounds'); if(sndEl) sndEl.checked=!!STATE.ui_sounds_enabled;
   const vtEl=document.getElementById('chk-vtabs'); if(vtEl) vtEl.checked=!!STATE.vertical_tabs_enabled;
@@ -826,6 +832,10 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
     j.append(",\"clear_on_exit\":"); append_bool(snap.clear_on_exit);
     j.append(",\"auto_detect_extensions\":"); append_bool(snap.auto_detect_extensions);
     j.append(",\"show_bookmarks_bar\":"); append_bool(snap.show_bookmarks_bar);
+    j.append(",\"bookmarks_bar_mode\":"); append_str(NormalizeBookmarksBarMode(snap.bookmarks_bar_mode));
+    j.append(",\"minimal_url_bar\":"); append_bool(snap.minimal_url_bar);
+    j.append(",\"show_home_button\":"); append_bool(snap.show_home_button);
+    j.append(",\"auto_hide_downloads_btn\":"); append_bool(snap.auto_hide_downloads_btn);
     j.append(",\"ui_sounds_enabled\":"); append_bool(snap.ui_sounds_enabled);
     j.append(",\"vertical_tabs_enabled\":"); append_bool(snap.vertical_tabs_enabled);
     j.append(",\"compact_mode\":"); append_bool(snap.compact_mode);
@@ -1126,16 +1136,9 @@ const FLY_ICO={
   dl:"<circle cx='10' cy='10' r='7'/><path d='M10 6.5v6.5'/><path d='M7.2 10.4L10 13.2l2.8-2.8'/>",
   shield:"<path d='M10 2.5l6 2.5v4.5c0 4-2.6 6.7-6 8-3.4-1.3-6-4-6-8V5l6-2.5z'/><path d='M7.5 10.2l1.8 1.8 3.5-3.6'/>",
   find:"<circle cx='8.8' cy='8.8' r='5.2'/><path d='M16.5 16.5l-3.6-3.6'/>",
-  split:"<rect x='3' y='4' width='14' height='12' rx='2'/><path d='M10 4v12'/>",
   pip:"<rect x='3' y='4' width='14' height='12' rx='2'/><rect x='10' y='9.5' width='5' height='4' rx='1'/>",
-  reader:"<path d='M3.5 5.2A2.5 2.5 0 0 1 6 4h4v12H6a2.5 2.5 0 0 0-2.5 1.2z'/><path d='M16.5 5.2A2.5 2.5 0 0 0 14 4h-4v12h4a2.5 2.5 0 0 1 2.5 1.2z'/>",
-  shot:"<path d='M4 7h2.4l1.2-2h4.8l1.2 2H16a1.5 1.5 0 0 1 1.5 1.5v6A1.5 1.5 0 0 1 16 16H4a1.5 1.5 0 0 1-1.5-1.5v-6A1.5 1.5 0 0 1 4 7z'/><circle cx='10' cy='11.2' r='2.4'/>",
-  png:"<rect x='3.5' y='4' width='13' height='12' rx='2'/><circle cx='7.5' cy='8' r='1.2'/><path d='M16.5 13l-3.5-3.5-5.5 5.5'/>",
-  pdf:"<path d='M6 3h5.5L15 6.5V16a1.5 1.5 0 0 1-1.5 1.5h-7.5A1.5 1.5 0 0 1 4.5 16V4.5A1.5 1.5 0 0 1 6 3z'/><path d='M11.5 3v3.5H15'/>",
   print:"<path d='M6 7V3.5h8V7'/><rect x='3.5' y='7' width='13' height='6.5' rx='1.5'/><path d='M6 12h8v4.5H6z'/>",
   ext:"<path d='M4 7.5h3a2 2 0 1 1 4 0h3a1.5 1.5 0 0 1 1.5 1.5v2.2a2 2 0 1 1 0 3.6V16a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 16V9A1.5 1.5 0 0 1 4 7.5z'/>",
-  keys:"<rect x='2.5' y='5' width='15' height='10' rx='2'/><path d='M5.5 8.5h1M9.5 8.5h1M13.5 8.5h1M6.5 12h7'/>",
-  media:"<path d='M4 8.2h2.8L11 4.8v10.4L6.8 11.8H4z'/><path d='M13.8 7.5a3.5 3.5 0 0 1 0 5M16 5.5a6.2 6.2 0 0 1 0 9'/>",
 };
 function ico(name,cls='svg-ico'){return `<svg class='${cls}' viewBox='0 0 20 20'>${FLY_ICO[name]||''}</svg>`;}
 function render(){
@@ -1143,28 +1146,15 @@ function render(){
   const app=document.getElementById('app'); if(!app) return;
   if(KIND==='bookmarks'){
     const bms=STATE.bookmarks||[];
-    const rls=[];
-    const tabsBar=`<div class='subtabs'>`
-      +`<button class='btn ${BMTAB==='bm'?'pri':''}' onclick="switchView('bookmarks','bm')">Marks (${bms.length})</button>`
-      +`<button class='btn ${BMTAB==='rl'?'pri':''}' onclick="switchView('bookmarks','rl')">Later (${rls.length})</button>`
-      +`</div>`;
-    if(BMTAB==='rl'){
-      const addHero=STATE.active_bookmarkable?`<div class='hero'><div class='hero-info'><div class='hero-t'>${esc(STATE.active_title||STATE.active_url)}</div><div class='hero-u'>Stash to read once &amp; auto-clear</div></div><button class='btn pri' onclick="send('add_read_later')">+ Later</button></div>`:'';
-      const rlRows=rls.length?rls.map(r=>`<div class='row'><div class='row-main' onclick="send('open_read_later','${escJsAttr(r.url)}')"><div class='row-t'>${esc(r.title||r.url)}</div><div class='row-sub'>${esc(r.url)}</div></div><button class='ico-btn' title='Remove' onclick="send('delete_read_later','${escJsAttr(r.url)}')">&times;</button></div>`).join(''):`<div class='empty'>Reading list is empty.</div>`;
-      app.innerHTML=`<div class='hd'><div class='hd-title'>${ico('bm','hd-ico')} Read Later <span class='cnt'>${rls.length}</span></div>`
-        +(rls.length?`<button class='hd-act' onclick="send('clear_read_later')">Clear</button>`:'')+`</div>`
-        +tabsBar+addHero+`<div class='list'>${rlRows}</div>`;
-    } else {
-      const hero=STATE.active_bookmarkable?`<div class='hero'><div class='hero-info'><div class='hero-t'>${esc(STATE.active_title||STATE.active_url)}</div><div class='hero-u'>${esc(STATE.active_url)}</div></div>`
-        +`<div class='row-acts'><button class='btn' title='Add to Read Later' onclick="send('add_read_later')">Later</button><button class='btn ${STATE.active_bookmarked?'dg':'pri'}' onclick="send('toggle_active_bookmark')">${STATE.active_bookmarked?'Remove':'Save'}</button></div></div>`:'';
-      app.innerHTML=`<div class='hd'><div class='hd-title'>${ico('bm','hd-ico')} Bookmarks <span class='cnt'>${bms.length}</span></div>`
-        +`<button class='hd-act ${STATE.show_bookmarks_bar?'on':''}' onclick="send('toggle_bmbar','${STATE.show_bookmarks_bar?'0':'1'}')">${STATE.show_bookmarks_bar?'Bar On':'Bar Off'}</button></div>`
-        +tabsBar+hero+(bms.length>4?`<div class='qwrap'><input class='qbox' placeholder='Filter bookmarks...' value='${esc(FILTER)}' oninput='onFilter(this)'></div>`:'')
-        +`<div class='list' id='fly-list'></div>`
-        +`<div class='ft'><button class='ft-link' onclick="send('open_internal','browsebai://bookmarks')">All Bookmarks &rarr;</button>`
-        +`<button class='ft-link' onclick="send('import_bookmarks')">Import</button></div>`;
-      renderListOnly();
-    }
+    const hero=STATE.active_bookmarkable?`<div class='hero'><div class='hero-info'><div class='hero-t'>${esc(STATE.active_title||STATE.active_url)}</div><div class='hero-u'>${esc(STATE.active_url)}</div></div>`
+      +`<div class='row-acts'><button class='btn ${STATE.active_bookmarked?'dg':'pri'}' onclick="send('toggle_active_bookmark')">${STATE.active_bookmarked?'Remove':'Save'}</button></div></div>`:'';
+    app.innerHTML=`<div class='hd'><div class='hd-title'>${ico('bm','hd-ico')} Bookmarks <span class='cnt'>${bms.length}</span></div>`
+      +`<button class='hd-act ${STATE.show_bookmarks_bar?'on':''}' onclick="send('toggle_bmbar','${STATE.show_bookmarks_bar?'0':'1'}')">${STATE.show_bookmarks_bar?'Bar On':'Bar Off'}</button></div>`
+      +hero+(bms.length>4?`<div class='qwrap'><input class='qbox' placeholder='Filter bookmarks...' value='${esc(FILTER)}' oninput='onFilter(this)'></div>`:'')
+      +`<div class='list' id='fly-list'></div>`
+      +`<div class='ft'><button class='ft-link' onclick="send('open_internal','browsebai://bookmarks')">All Bookmarks &rarr;</button>`
+      +`<button class='ft-link' onclick="send('import_bookmarks')">Import</button></div>`;
+    renderListOnly();
   } else if(KIND==='history'){
     const hist=STATE.history||[];
     app.innerHTML=`<div class='hd'><div class='hd-title'>${ico('hist','hd-ico')} History <span class='cnt'>${hist.length}</span></div>`

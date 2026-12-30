@@ -315,7 +315,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"4.0.3\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"4.1.0\"") != std::string::npos);
     }
 
     // 245. v3.5.8: NormalizeShellLaunchTarget preserves web/internal URLs and converts local Windows paths to file:/// URIs
@@ -421,7 +421,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"4.0.3\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"4.1.0\"") != std::string::npos);
     }
 
     // 259. v3.6.0: NormalizeMemoryMode routes ultralight preset consistently for renderer cap
@@ -494,7 +494,7 @@ void RunV351OptimizationSuites() {
         s.seen_block_messages = true;
         s.seen_block_typing = false;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"4.0.3\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"4.1.0\"") != std::string::npos);
         assert(j.find("\"seen_block_stories\":true") != std::string::npos);
         assert(j.find("\"seen_block_messages\":true") != std::string::npos);
         assert(j.find("\"seen_block_typing\":false") != std::string::npos);
@@ -551,7 +551,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"4.0.3\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"4.1.0\"") != std::string::npos);
     }
 
     // 275. v3.6.3: NormalizeStartBgPreset & GetStartBgPreset support Winter Snow preset cleanly
@@ -587,7 +587,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"4.0.3\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"4.1.0\"") != std::string::npos);
     }
 
     // 281. v3.6.4: IsMetaMessageSendPayload detects Messenger Lightspeed label 46/29/30, otid, and IG/FB send endpoints
@@ -669,7 +669,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"4.0.3\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"4.1.0\"") != std::string::npos);
     }
 
 
@@ -740,7 +740,7 @@ void RunV351OptimizationSuites() {
         UiPageSnapshot s;
         s.auto_translate_english = true;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"4.0.3\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"4.1.0\"") != std::string::npos);
         assert(j.find("\"auto_translate_english\":true") != std::string::npos);
     }
 
@@ -817,7 +817,7 @@ void RunV351OptimizationSuites() {
         UiPageSnapshot s;
         s.boost_mode = true;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"4.0.3\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"4.1.0\"") != std::string::npos);
         assert(j.find("\"boost_mode\":true") != std::string::npos);
     }
 
@@ -857,7 +857,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"4.0.3\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"4.1.0\"") != std::string::npos);
     }
 
     // 323. v3.7.1: IsMetaUploadOrMediaUrl identifies Facebook/Messenger upload endpoints so they bypass Seen Blocker
@@ -887,7 +887,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"4.0.3\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"4.1.0\"") != std::string::npos);
     }
 
     // 328. v3.7.2: ShouldShowDownloadDoneBadge hides historical downloads (completed_at_ms=0) and expires cleanly
@@ -938,7 +938,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"4.0.3\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"4.1.0\"") != std::string::npos);
     }
 
     // 334. v3.7.3: IsYouTubeHost matches YouTube domains strictly without false positives on lookalikes
@@ -982,7 +982,7 @@ void RunV351OptimizationSuites() {
         UiPageSnapshot s;
         s.youtube_ad_guard = false;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"4.0.3\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"4.1.0\"") != std::string::npos);
         assert(j.find("\"youtube_ad_guard\":false") != std::string::npos);
     }
 
@@ -1028,7 +1028,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"4.0.3\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"4.1.0\"") != std::string::npos);
     }
 
     // 345. v3.7.4: ResolveSplitPaneUrl preserves custom port origins cleanly
@@ -1075,7 +1075,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"4.0.3\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"4.1.0\"") != std::string::npos);
     }
 
     // 351. v3.7.5: ComputeChromeLayout scales top chrome cleanly across 1.0x and 2.0x DPI
@@ -1134,7 +1134,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"4.0.3\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"4.1.0\"") != std::string::npos);
     }
 
 
@@ -1187,7 +1187,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"4.0.3\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"4.1.0\"") != std::string::npos);
     }
 
     // 379. v3.7.9: Flyout .wrap raises max-height to 584px and arranges Tools into clear Page/Media/Performance sections
@@ -1220,7 +1220,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"4.0.3\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"4.1.0\"") != std::string::npos);
     }
 
     // 382. v3.7.10: ExtractExePathFromShellCommand parses quoted and unquoted Windows shell commands cleanly
@@ -1246,7 +1246,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"4.0.3\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"4.1.0\"") != std::string::npos);
     }
 
     // 385. v3.7.11: SelectActiveUserChoiceProgId prefers Windows 11 24H2+ UserChoiceLatest over legacy UserChoice
@@ -1269,7 +1269,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"4.0.3\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"4.1.0\"") != std::string::npos);
     }
 
     // 388. v3.7.12: ClampPopupRectToWorkArea clamps both right-edge and bottom-edge overflow cleanly
@@ -1298,7 +1298,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"4.0.3\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"4.1.0\"") != std::string::npos);
     }
 
     // 391. v3.7.13: ComputeEffectiveSuspendThresholdMs tightens idle threshold automatically under high system RAM load
@@ -1345,7 +1345,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"4.0.3\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"4.1.0\"") != std::string::npos);
     }
 
     // 397. v3.8.0: NormalizeChromeTheme defaults to True OLED Stealth and accepts Classic Slate cleanly
@@ -1416,7 +1416,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"4.0.3\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"4.1.0\"") != std::string::npos);
         assert(j.find("\"chrome_theme\":\"oled\"") != std::string::npos);
     }
 
@@ -1475,7 +1475,7 @@ void RunV351OptimizationSuites() {
         UiPageSnapshot s;
         s.chrome_theme = "slate";
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"4.0.3\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"4.1.0\"") != std::string::npos);
         assert(j.find("\"chrome_theme\":\"slate\"") != std::string::npos);
     }
 
@@ -1520,7 +1520,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"4.0.3\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"4.1.0\"") != std::string::npos);
     }
 
     // 412. v3.9.3: FormatRamBadgeTooltip formats live RAM, tab count pluralization, and sleeping tabs cleanly
@@ -1535,7 +1535,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"4.0.3\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"4.1.0\"") != std::string::npos);
     }
 
     // 414. v3.9.3: ShouldAutoTrimHostUnderRamPressure enforces >=88% RAM threshold and 3-min cooldown
@@ -1613,7 +1613,7 @@ void RunV351OptimizationSuites() {
         s.active_profile = "Dev";
         s.profiles = {"Dev", "Gaming"};
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"4.0.3\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"4.1.0\"") != std::string::npos);
         assert(j.find("\"active_profile\":\"Dev\"") != std::string::npos);
         assert(j.find("\"profiles\":[\"Dev\",\"Gaming\"]") != std::string::npos);
     }
@@ -1656,7 +1656,7 @@ void RunV351OptimizationSuites() {
         assert(!ShouldInvalidateLoadingBar(false, false, false)); // idle
     }
 
-    // 425. v4.0.3: Settings About tab renders creator description, architecture overview, and repo links
+    // 425. v4.1.0: Settings About tab renders creator description, architecture overview, and repo links
     {
         UiPageSnapshot s;
         const std::string html = BuildInternalPageHtml("browsebai://settings", s);
@@ -1664,5 +1664,95 @@ void RunV351OptimizationSuites() {
         assert(html.find("data-pane='about'") != std::string::npos);
         assert(html.find("Built by leebayouk &amp; Gemini") != std::string::npos);
         assert(html.find("How BrowseBai Was Made") != std::string::npos);
+    }
+
+    // 426. v4.1.0: NormalizeBookmarksBarMode & ShouldShowBookmarksBar handle hidden, newtab, and always
+    {
+        assert(NormalizeBookmarksBarMode("always") == "always");
+        assert(NormalizeBookmarksBarMode("1") == "always");
+        assert(NormalizeBookmarksBarMode("newtab") == "newtab");
+        assert(NormalizeBookmarksBarMode("StartPage") == "newtab");
+        assert(NormalizeBookmarksBarMode("hidden") == "hidden");
+        assert(NormalizeBookmarksBarMode("bogus") == "hidden");
+        assert(ShouldShowBookmarksBar("always", false));
+        assert(ShouldShowBookmarksBar("always", true));
+        assert(ShouldShowBookmarksBar("newtab", true));
+        assert(!ShouldShowBookmarksBar("newtab", false));
+        assert(!ShouldShowBookmarksBar("hidden", true));
+    }
+
+    // 427. v4.1.0: FormatIdleOmniboxUrl strips scheme/www/path for HTTPS and preserves HTTP/internal URLs
+    {
+        assert(FormatIdleOmniboxUrl("https://www.github.com/leebayouk/BrowseBai?tab=1") == "github.com");
+        assert(FormatIdleOmniboxUrl("https://youtube.com/watch?v=abc123") == "youtube.com");
+        assert(FormatIdleOmniboxUrl("http://localhost:8080/api/test") == "http://localhost:8080");
+        assert(FormatIdleOmniboxUrl("browsebai://settings") == "browsebai://settings");
+        assert(FormatIdleOmniboxUrl("").empty());
+    }
+
+    // 428. v4.1.0: ComputeRamPollIntervalMs slows polling when unfocused and pauses when minimized
+    {
+        assert(ComputeRamPollIntervalMs(true, true, true) == 0u);
+        assert(ComputeRamPollIntervalMs(false, true, false) == 0u);
+        assert(ComputeRamPollIntervalMs(false, false, false) == 25000u);
+        assert(ComputeRamPollIntervalMs(false, false, true) == 25000u);
+        assert(ComputeRamPollIntervalMs(true, false, false) == 8000u);
+        assert(ComputeRamPollIntervalMs(true, false, true) == 5000u);
+    }
+
+    // 429. v4.1.0: Ultra-Compact Mode uses 56px chrome, 26dp buttons, merged mini RAM/Boost pill, and progressive buttons
+    {
+        ChromeLayoutInput cmp;
+        cmp.width = 1280; cmp.height = 800; cmp.scale = 1.0f;
+        cmp.compact_mode = true;
+        cmp.show_boost_pill = true; cmp.show_ram_badge = true;
+        cmp.show_forward_btn = false; cmp.show_home_btn = false; cmp.show_downloads_btn = false;
+        const auto r = ComputeChromeLayout(cmp);
+        assert(r.tab_bar_h == 26);
+        assert(r.nav_bar_h == 30);
+        assert(r.top_total_h == 56);
+        assert(std::abs(r.toolbar_btn_w - 26.0f) < 0.1f);
+        assert(r.merged_perf_pill);
+        assert(r.boost_pill.Empty());
+        assert(!r.ram_badge.Empty());
+        assert(r.url_pill.Width() >= 850.0f);
+
+        ChromeLayoutInput norm;
+        norm.width = 1280; norm.height = 800; norm.scale = 1.0f;
+        norm.compact_mode = false;
+        norm.show_boost_pill = true; norm.show_ram_badge = true;
+        const auto rn = ComputeChromeLayout(norm);
+        assert(rn.top_total_h == 72);
+        assert(!rn.merged_perf_pill);
+        assert(!rn.boost_pill.Empty());
+        assert(!rn.ram_badge.Empty());
+        assert(r.url_pill.Width() > rn.url_pill.Width() + 100.0f);
+    }
+
+    // 430. v4.1.0: Settings Appearance & Bookmarks flyout reflect v4.1.0 minimal controls and dead SVG cleanup
+    {
+        UiPageSnapshot s;
+        s.bookmarks_bar_mode = "newtab";
+        s.minimal_url_bar = true;
+        s.show_home_button = false;
+        s.auto_hide_downloads_btn = true;
+        const std::string j = SerializeSnapshotJson(s);
+        assert(j.find("\"bookmarks_bar_mode\":\"newtab\"") != std::string::npos);
+        assert(j.find("\"minimal_url_bar\":true") != std::string::npos);
+        assert(j.find("\"show_home_button\":false") != std::string::npos);
+        assert(j.find("\"auto_hide_downloads_btn\":true") != std::string::npos);
+
+        const std::string set_html = BuildInternalPageHtml("browsebai://settings", s);
+        assert(set_html.find("Ultra-Compact Mode") != std::string::npos);
+        assert(set_html.find("set_bmbar_mode") != std::string::npos);
+        assert(set_html.find("toggle_minimal_url_bar") != std::string::npos);
+        assert(set_html.find("toggle_home_button") != std::string::npos);
+        assert(set_html.find("toggle_auto_hide_downloads") != std::string::npos);
+
+        const std::string fly = BuildToolbarFlyoutHtml("bookmarks", s);
+        assert(fly.find("add_read_later") == std::string::npos);
+        assert(fly.find("FLY_ICO") != std::string::npos);
+        assert(fly.find("reader:\"") == std::string::npos);
+        assert(fly.find("split:\"") == std::string::npos);
     }
 }

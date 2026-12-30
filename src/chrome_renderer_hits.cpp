@@ -413,15 +413,19 @@ void ChromeRenderer::RebuildHitRegions(const ChromeRenderState& state) {
     const float btn_h = (state.compact_mode ? 26.0f : 30.0f) * s;
     const float ny1 = nav_y + (static_cast<float>(lay.nav_bar_h) - btn_h) * 0.5f;
     const float ny2 = ny1 + btn_h;
-    const float bw30 = 30.0f * s;
-    const float bgap = 4.0f * s;
+    const float bw30 = (lay.toolbar_btn_w > 0.0f) ? lay.toolbar_btn_w : (30.0f * s);
+    const float bgap = (state.compact_mode ? 3.0f : 4.0f) * s;
     const float ng_top = lay.nav_group_pill.top + 1.0f * s;
     const float ng_bot = lay.nav_group_pill.bottom - 1.0f * s;
     float lx = lay.nav_group_pill.left + 3.0f * s;
     m_hits.push_back({HitKind::Back, -1, D2D1::RectF(lx, ng_top, lx + bw30, ng_bot)}); lx += bw30 + bgap;
-    m_hits.push_back({HitKind::Forward, -1, D2D1::RectF(lx, ng_top, lx + bw30, ng_bot)}); lx += bw30 + bgap;
+    if (state.show_forward_btn) {
+        m_hits.push_back({HitKind::Forward, -1, D2D1::RectF(lx, ng_top, lx + bw30, ng_bot)}); lx += bw30 + bgap;
+    }
     m_hits.push_back({HitKind::Reload, -1, D2D1::RectF(lx, ng_top, lx + bw30, ng_bot)}); lx += bw30 + bgap;
-    m_hits.push_back({HitKind::Home, -1, D2D1::RectF(lx, ng_top, lx + bw30, ng_bot)});
+    if (state.show_home_btn) {
+        m_hits.push_back({HitKind::Home, -1, D2D1::RectF(lx, ng_top, lx + bw30, ng_bot)});
+    }
 
     m_hits.push_back({HitKind::ShieldToggle, -1, D2D1::RectF(lay.shield_pill.left, lay.shield_pill.top, lay.shield_pill.right, lay.shield_pill.bottom)});
     float url_hit_r = std::max<float>(lay.url_pill.left + 24.0f * s, lay.shield_pill.left - 2.0f * s);
@@ -442,14 +446,17 @@ void ChromeRenderer::RebuildHitRegions(const ChromeRenderState& state) {
         m_hits.push_back({HitKind::RamBadge, -1, D2D1::RectF(lay.ram_badge.left, lay.ram_badge.top, lay.ram_badge.right, lay.ram_badge.bottom)});
     }
 
-    float rx = state.vertical_tabs_enabled ? (static_cast<float>(w) - win_w * 3.0f - 8.0f * s) : (static_cast<float>(w) - 8.0f * s);
+    const float rpad = (state.compact_mode ? 6.0f : 8.0f) * s;
+    float rx = state.vertical_tabs_enabled ? (static_cast<float>(w) - win_w * 3.0f - rpad) : (static_cast<float>(w) - rpad);
     auto push_right = [&](HitKind k, int idx, float bw) {
         m_hits.push_back({k, idx, D2D1::RectF(rx - bw, ny1, rx, ny2)});
         rx -= (bw + bgap);
     };
     push_right(HitKind::AppMenu, -1, bw30);
     push_right(HitKind::ProfileSwitcher, -1, lay.profile_pill_w > 0.0f ? lay.profile_pill_w : bw30);
-    push_right(HitKind::Downloads, -1, bw30);
+    if (state.show_downloads_btn) {
+        push_right(HitKind::Downloads, -1, bw30);
+    }
     push_right(HitKind::Extensions, -1, bw30);
     if (lay.has_overflow_ext) {
         push_right(HitKind::ExtensionsOverflow, -1, bw30);

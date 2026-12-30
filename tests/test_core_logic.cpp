@@ -187,7 +187,7 @@ void RunCoreLogicSuites() {
     snap.permissions.push_back({"youtube.com|notifications", "youtube.com", "Notifications", false});
     const std::string st14 = BuildInternalPageHtml(kSettingsUrl, snap);
     assert(st14.find("Auto-Update on Every Launch") != std::string::npos);
-    assert(st14.find("Show Bookmarks Bar") != std::string::npos);
+    assert(st14.find("Bookmarks Bar") != std::string::npos);
     assert(st14.find("upd-prog-fill") != std::string::npos);
 
     
@@ -971,8 +971,8 @@ void RunCoreLogicSuites() {
         vcmp.compact_mode = true;
         vcmp.sidebar_width_px = 196;
         const auto vr = ComputeChromeLayout(vcmp);
-        assert(vr.tab_bar_h == 0 && vr.nav_bar_h == 36 && vr.rail_top_y == 36);
-        assert(vr.viewport.left == 196.0f && vr.viewport.top == 36.0f);
+        assert(vr.tab_bar_h == 0 && vr.nav_bar_h == 32 && vr.rail_top_y == 32);
+        assert(vr.viewport.left == 196.0f && vr.viewport.top == 32.0f);
     }
 
     // 92. v2.4.0: Settings page JS still passes escJsAttr integrity check

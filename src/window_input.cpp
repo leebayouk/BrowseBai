@@ -230,6 +230,7 @@ if (m_hover.kind == HitKind::StartSearch || m_hover.kind == HitKind::UrlBar) {
                 SetHostEcoQoS(false);
                 if (m_tabs) m_tabs->SetWindowMinimized(false);
             }
+            SyncRamPollTimer();
             break;
         }
 
@@ -254,7 +255,7 @@ if (m_dlBadgeTimerActive) {
                         m_tabAnimIntervalMs = 0;
                     }
                     KillTimer(m_hwnd, kHoverWakeTimerId);
-                    KillTimer(m_hwnd, kRamPollTimerId);
+                    SyncRamPollTimer();
                     KillTimer(m_hwnd, kRamBurstTimerId);
                     KillTimer(m_hwnd, kRamFlashTimerId);
                     KillTimer(m_hwnd, TabManager::kSnapshotFlushTimerId);
@@ -302,7 +303,7 @@ if (m_dlBadgeTimerActive) {
                     StartWallpaperDecodeAsync();
                 }
                 RefreshCachedRamMbAsync();
-                SetTimer(m_hwnd, kRamPollTimerId, 5000, nullptr);
+                SyncRamPollTimer();
                 UpdateLoadingTimer();
                     if (m_tabs) {
                     const auto* dl = m_tabs->LatestDownload();
@@ -733,12 +734,14 @@ if (m_dragBookmarkIndex >= 0 && (wp & MK_LBUTTON)) {
             } else if (hit.kind == HitKind::StartQuickLink && hit.index >= 0 &&
                        hit.index < static_cast<int>(m_config.quick_links.size())) {
                 m_tabs->CreateTab(m_config.quick_links[static_cast<size_t>(hit.index)].url, false, false);
+            } else if (hit.kind == HitKind::RamBadge) {
+                HandleInternalUiAction("toggle_boost_mode", m_config.boost_mode ? "0" : "1");
             } else if (hit.kind == HitKind::Home) {
                 m_tabs->CreateTab(kNewTabUrlW, false, false);
             } else if (hit.kind == HitKind::Back || hit.kind == HitKind::Forward || hit.kind == HitKind::Reload) {
                 if (m_tabs->ActiveIndex() >= 0) m_tabs->DuplicateTab(m_tabs->ActiveIndex());
             } else if (!m_config.vertical_tabs_enabled && hit.kind == HitKind::None &&
-                       my < (m_config.compact_mode ? 30.0f : 34.0f) * m_renderer.Metrics().scale) {
+                       my < (m_config.compact_mode ? 26.0f : 34.0f) * m_renderer.Metrics().scale) {
                 m_tabs->CreateTab(m_config.home_url, true, false);
                 FocusNewTabSearch();
             }

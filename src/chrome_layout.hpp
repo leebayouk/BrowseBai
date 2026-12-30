@@ -67,6 +67,9 @@ struct ChromeLayoutInput {
     bool show_zoom_pill = false;
     bool show_boost_pill = false;
     bool show_ram_badge = false;
+    bool show_forward_btn = true;
+    bool show_home_btn = true;
+    bool show_downloads_btn = true;
     bool shield_enabled = true;
     int blocked_count = 0;
     size_t pinned_ext_count = 0;
@@ -95,6 +98,8 @@ struct ChromeLayoutResult {
     bool has_overflow_ext = false;
     float toolbar_divider_x = 0.0f;
     float profile_pill_w = 0.0f;
+    float toolbar_btn_w = 30.0f;
+    bool merged_perf_pill = false;
 
     LayoutRect nav_group_pill{};
     LayoutRect url_pill{};

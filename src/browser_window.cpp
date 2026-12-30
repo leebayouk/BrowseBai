@@ -124,6 +124,10 @@ bool BrowserWindow::Create(HINSTANCE hInst, const std::wstring& startup_url, boo
         if (!alive->load(std::memory_order_acquire)) return;
         HandleDownloadEvent(dl_id, status, filename);
     });
+    m_tabs->SetTabDiscardedHandler([this, alive = m_alive](int tab_id) {
+        if (!alive->load(std::memory_order_acquire)) return;
+        m_renderer.EvictTabFavicon(tab_id);
+    });
     m_tabs->Initialize(
         [this](bool sync_url) {
             const bool perm_now = (m_tabs->ActivePermissionPrompt() != nullptr);
@@ -131,16 +135,25 @@ bool BrowserWindow::Create(HINSTANCE hInst, const std::wstring& startup_url, boo
             const size_t tab_n = m_tabs->Tabs().size();
             const bool zoom_now = ShowZoomPill();
             const bool native_start_now = m_tabs->IsActiveTabNativeStart();
+            const bool fwd_now = (m_tabs->ActiveTab() && m_tabs->ActiveTab()->can_go_forward);
+            const bool bm_now = EffectiveBookmarksBarVisible();
+            const bool dl_now = ShouldShowDownloadsButton();
             const bool tabs_dropped = (tab_n < m_lastTabCount);
             if (perm_now != m_lastPermBannerVisible ||
                 aud_now != m_lastAudibleVisible || tab_n != m_lastTabCount ||
                 zoom_now != m_lastShowZoomPill ||
-                native_start_now != m_lastNativeStartVisible) {
+                native_start_now != m_lastNativeStartVisible ||
+                fwd_now != m_lastCanGoForward ||
+                bm_now != m_lastBookmarksBarVisible ||
+                dl_now != m_lastDownloadsBtnVisible) {
                 m_lastPermBannerVisible = perm_now;
                 m_lastAudibleVisible = aud_now;
                 m_lastTabCount = tab_n;
                 m_lastShowZoomPill = zoom_now;
                 m_lastNativeStartVisible = native_start_now;
+                m_lastCanGoForward = fwd_now;
+                m_lastBookmarksBarVisible = bm_now;
+                m_lastDownloadsBtnVisible = dl_now;
                 LayoutControls();
                 StartTabAnimTimer();
                 if (tabs_dropped && m_hwnd && !m_isMinimized) {
@@ -221,7 +234,7 @@ bool BrowserWindow::Create(HINSTANCE hInst, const std::wstring& startup_url, boo
 
     m_cachedRamMb = static_cast<uint64_t>(std::max<int64_t>(0, QueryCombinedJobRamBytes() / (1024LL * 1024LL)));
     SetTimer(m_hwnd, kSuspendTimerId, 30000, nullptr);
-    SetTimer(m_hwnd, kRamPollTimerId, 5000, nullptr);
+    SyncRamPollTimer();
     return true;
 }
 
@@ -376,7 +389,7 @@ void BrowserWindow::OpenFindBar() {
     RECT wrc{0, 0, 1920, 1040};
     if (GetMonitorInfoW(mon, &mi)) wrc = mi.rcWork;
     const float sc = m_renderer.Metrics().scale;
-    const int top_h = m_renderer.TopChromeTotalHeight(false, m_config.show_bookmarks_bar, HasUpdateBanner(),
+    const int top_h = m_renderer.TopChromeTotalHeight(false, EffectiveBookmarksBarVisible(), HasUpdateBanner(),
                                                       HasPermissionBanner(), HasExtensionPromptBar(),
                                                       m_config.vertical_tabs_enabled, m_config.compact_mode);
     const auto fr = ComputeFindBarRect(crc.right - crc.left, top_h, org.x, org.y,
@@ -422,7 +435,7 @@ void BrowserWindow::RepositionFindBar() {
     RECT wrc{0, 0, 1920, 1040};
     if (GetMonitorInfoW(mon, &mi)) wrc = mi.rcWork;
     const float sc = m_renderer.Metrics().scale;
-    const int top_h = m_renderer.TopChromeTotalHeight(false, m_config.show_bookmarks_bar, HasUpdateBanner(),
+    const int top_h = m_renderer.TopChromeTotalHeight(false, EffectiveBookmarksBarVisible(), HasUpdateBanner(),
                                                       HasPermissionBanner(), HasExtensionPromptBar(),
                                                       m_config.vertical_tabs_enabled, m_config.compact_mode);
     const auto fr = ComputeFindBarRect(crc.right - crc.left, top_h, org.x, org.y,
@@ -494,7 +507,7 @@ ChromeRenderState BrowserWindow::BuildRenderState() const {
     st.width = std::max<int>(320, rc.right - rc.left);
     st.height = std::max<int>(200, rc.bottom - rc.top);
     st.is_fullscreen = m_isFullscreen;
-    st.show_bookmarks_bar = m_config.show_bookmarks_bar;
+    st.show_bookmarks_bar = EffectiveBookmarksBarVisible();
     st.bookmarks = &m_config.bookmarks;
     st.has_update_banner = HasUpdateBanner();
     st.update_in_progress = m_updateInProgress;
@@ -565,6 +578,10 @@ ChromeRenderState BrowserWindow::BuildRenderState() const {
     st.vertical_tabs_enabled = m_config.vertical_tabs_enabled;
     st.sidebar_collapsed = m_config.sidebar_collapsed;
     st.compact_mode = m_config.compact_mode;
+    st.minimal_url_bar = m_config.minimal_url_bar;
+    st.show_forward_btn = (m_tabs && m_tabs->ActiveTab() && m_tabs->ActiveTab()->can_go_forward);
+    st.show_home_btn = m_config.show_home_button;
+    st.show_downloads_btn = ShouldShowDownloadsButton();
     st.sidebar_width_override = m_config.vertical_tabs_enabled ? static_cast<int>(std::lround(m_sidebarAnimW)) : -1;
     st.vert_tab_filter = m_vertTabFilter;
     st.vert_filter_focused = (m_vertFilterEdit && GetFocus() == m_vertFilterEdit);
@@ -790,7 +807,7 @@ void BrowserWindow::ShowAppMenuAt(const D2D1_RECT_F& btn_rect) {
     ClientToScreen(m_hwnd, &pt);
 
     AppMenuState st;
-    st.bookmarks_bar_visible = m_config.show_bookmarks_bar;
+    st.bookmarks_bar_visible = (m_config.bookmarks_bar_mode != "hidden");
     st.vertical_tabs_enabled = m_config.vertical_tabs_enabled;
     st.compact_mode = m_config.compact_mode;
     st.update_available = m_lastUpdate.update_available;
@@ -827,6 +844,7 @@ void BrowserWindow::HandleAppMenuCommand(AppMenuCommand cmd) {
             break;
         case AppMenuCommand::ToggleBookmarksBarOn:
             m_config.show_bookmarks_bar = true;
+            m_config.bookmarks_bar_mode = "always";
             ScheduleConfigSave();
             LayoutControls();
             InvalidateAllChrome();
@@ -834,6 +852,7 @@ void BrowserWindow::HandleAppMenuCommand(AppMenuCommand cmd) {
             break;
         case AppMenuCommand::ToggleBookmarksBarOff:
             m_config.show_bookmarks_bar = false;
+            m_config.bookmarks_bar_mode = "hidden";
             ScheduleConfigSave();
             LayoutControls();
             InvalidateAllChrome();
@@ -932,12 +951,41 @@ void BrowserWindow::UpdateLoadingTimer() {
     }
 }
 
+void BrowserWindow::SyncRamPollTimer() {
+    if (!m_hwnd) return;
+    const uint32_t target = ComputeRamPollIntervalMs(m_isWindowActive, m_isMinimized, m_config.boost_mode);
+    if (target == m_ramPollIntervalMs) return;
+    if (target == 0) {
+        KillTimer(m_hwnd, kRamPollTimerId);
+    } else {
+        SetTimer(m_hwnd, kRamPollTimerId, target, nullptr);
+    }
+    m_ramPollIntervalMs = target;
+}
+
+bool BrowserWindow::EffectiveBookmarksBarVisible() const {
+    const bool on_start = (m_tabs && m_tabs->IsActiveTabNativeStart());
+    return ShouldShowBookmarksBar(m_config.bookmarks_bar_mode, on_start);
+}
+
+bool BrowserWindow::ShouldShowDownloadsButton() const {
+    if (!m_config.auto_hide_downloads_btn) return true;
+    if (!m_tabs) return false;
+    for (const auto& d : m_tabs->Downloads()) {
+        if (d && (d->status == DownloadStatus::InProgress || d->status == DownloadStatus::Paused)) return true;
+    }
+    if (const auto* dl = m_tabs->LatestDownload()) {
+        if (dl->status == DownloadStatus::Completed && ShouldShowDownloadDoneBadge(dl->completed_at_ms, GetTickCount64())) return true;
+    }
+    return false;
+}
+
 void BrowserWindow::InvalidateStartPageArea() {
     if (!m_hwnd || m_isFullscreen || m_isMinimized) return;
     RECT rc{};
     GetClientRect(m_hwnd, &rc);
     const int left_w = static_cast<int>(std::lround(m_sidebarAnimW));
-    const int top_h = m_renderer.TopChromeTotalHeight(false, m_config.show_bookmarks_bar, HasUpdateBanner(),
+    const int top_h = m_renderer.TopChromeTotalHeight(false, EffectiveBookmarksBarVisible(), HasUpdateBanner(),
                                                       HasPermissionBanner(), HasExtensionPromptBar(),
                                                       m_config.vertical_tabs_enabled, m_config.compact_mode);
     RECT start_rc{left_w, top_h, rc.right, rc.bottom};
@@ -1586,7 +1634,7 @@ void BrowserWindow::InvalidateAllChrome() {
     }
     RECT rc{};
     GetClientRect(m_hwnd, &rc);
-    const int top_h = m_renderer.TopChromeTotalHeight(false, m_config.show_bookmarks_bar, HasUpdateBanner(), HasPermissionBanner(), HasExtensionPromptBar(), m_config.vertical_tabs_enabled, m_config.compact_mode);
+    const int top_h = m_renderer.TopChromeTotalHeight(false, EffectiveBookmarksBarVisible(), HasUpdateBanner(), HasPermissionBanner(), HasExtensionPromptBar(), m_config.vertical_tabs_enabled, m_config.compact_mode);
     RECT top_rc{0, 0, rc.right, top_h};
     InvalidateRect(m_hwnd, &top_rc, FALSE);
     const int left_w = static_cast<int>(std::lround(m_sidebarAnimW));
@@ -1676,7 +1724,7 @@ void BrowserWindow::LayoutControls() {
     const float max_hs = m_renderer.MaxTabScrollX(w, m_tabs.get());
     m_tabScrollX = std::clamp(m_tabScrollX, 0.0f, max_hs);
     m_tabScrollTargetX = std::clamp(m_tabScrollTargetX, 0.0f, max_hs);
-    const int v_top_h = m_renderer.TopChromeTotalHeight(m_isFullscreen, m_config.show_bookmarks_bar, HasUpdateBanner(), HasPermissionBanner(), HasExtensionPromptBar(), m_config.vertical_tabs_enabled, m_config.compact_mode);
+    const int v_top_h = m_renderer.TopChromeTotalHeight(m_isFullscreen, EffectiveBookmarksBarVisible(), HasUpdateBanner(), HasPermissionBanner(), HasExtensionPromptBar(), m_config.vertical_tabs_enabled, m_config.compact_mode);
     const int v_bot_h = 0;
     const float max_vs = m_renderer.MaxVerticalTabScrollY(std::max<int>(1, h - v_top_h - v_bot_h), m_tabs.get());
     m_vertTabScrollY = std::clamp(m_vertTabScrollY, 0.0f, max_vs);

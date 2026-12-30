@@ -131,6 +131,16 @@ AppConfig LoadConfigUnlocked() {
             cfg.never_sleep_customized = (line.substr(19) == "1");
         } else if (line.starts_with("bookmarks_bar=")) {
             cfg.show_bookmarks_bar = (line.substr(14) == "1");
+            if (cfg.bookmarks_bar_mode == "hidden" && cfg.show_bookmarks_bar) cfg.bookmarks_bar_mode = "always";
+        } else if (line.starts_with("bookmarks_bar_mode=")) {
+            cfg.bookmarks_bar_mode = NormalizeBookmarksBarMode(line.substr(19));
+            cfg.show_bookmarks_bar = (cfg.bookmarks_bar_mode != "hidden");
+        } else if (line.starts_with("minimal_url_bar=")) {
+            cfg.minimal_url_bar = (line.substr(16) != "0");
+        } else if (line.starts_with("show_home_button=")) {
+            cfg.show_home_button = (line.substr(17) != "0");
+        } else if (line.starts_with("auto_hide_downloads=")) {
+            cfg.auto_hide_downloads_btn = (line.substr(20) == "1");
         } else if (line.starts_with("auto_update=")) {
             cfg.auto_install_updates = (line.substr(12) != "0");
         } else if (line.starts_with("seen_block_stories=")) {
@@ -295,6 +305,10 @@ void SaveConfigUnlocked(const AppConfig& cfg) {
         out << "ql_custom=" << (cfg.quick_links_customized ? "1" : "0") << "\n";
         out << "never_sleep_custom=" << (cfg.never_sleep_customized ? "1" : "0") << "\n";
         out << "bookmarks_bar=" << (cfg.show_bookmarks_bar ? "1" : "0") << "\n";
+        out << "bookmarks_bar_mode=" << NormalizeBookmarksBarMode(cfg.bookmarks_bar_mode) << "\n";
+        out << "minimal_url_bar=" << (cfg.minimal_url_bar ? "1" : "0") << "\n";
+        out << "show_home_button=" << (cfg.show_home_button ? "1" : "0") << "\n";
+        out << "auto_hide_downloads=" << (cfg.auto_hide_downloads_btn ? "1" : "0") << "\n";
         out << "auto_update=" << (cfg.auto_install_updates ? "1" : "0") << "\n";
         out << "seen_block_stories=" << (cfg.seen_block_stories ? "1" : "0") << "\n";
         out << "seen_block_messages=" << (cfg.seen_block_messages ? "1" : "0") << "\n";

@@ -166,6 +166,10 @@ struct ChromeRenderState {
     bool vertical_tabs_enabled = false;
     bool sidebar_collapsed = false;
     bool compact_mode = false;
+    bool minimal_url_bar = true;
+    bool show_forward_btn = true;
+    bool show_home_btn = true;
+    bool show_downloads_btn = true;
     int sidebar_width_override = -1;
     std::wstring_view vert_tab_filter;
     bool vert_filter_focused = false;
@@ -231,6 +235,7 @@ public:
     void MarkHitsDirty() { m_hitsDirty = true; }
     void EnsureHitsFresh(const ChromeRenderState& state) { if (m_hitsDirty) RebuildHitRegions(state); }
     void PruneTab(int tab_id);
+    void EvictTabFavicon(int tab_id);
     void PruneExtensionIcon(const std::wstring& ext_id);
     bool StepTabAnimations(const ChromeRenderState& state, float dt_sec = 0.016f);
     void RebuildHitRegions(const ChromeRenderState& state);

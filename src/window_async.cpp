@@ -158,7 +158,7 @@ void BrowserWindow::HandleRightClickContextMenu(int px, int py) {
         return;
     }
     if (hit.kind == HitKind::None && m_tabs->IsActiveTabNativeStart()) {
-        const int top_h = m_renderer.TopChromeTotalHeight(false, m_config.show_bookmarks_bar, HasUpdateBanner(),
+        const int top_h = m_renderer.TopChromeTotalHeight(false, EffectiveBookmarksBarVisible(), HasUpdateBanner(),
                                                           HasPermissionBanner(), HasExtensionPromptBar(),
                                                           m_config.vertical_tabs_enabled, m_config.compact_mode);
         const int left_w = static_cast<int>(std::lround(m_sidebarAnimW));

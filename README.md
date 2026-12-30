@@ -23,28 +23,26 @@ BrowseBai strips away Chromium browser bloat by pairing a custom, hardware-accel
 
 ## Highlights
 
-### True OLED Stealth Interface & Motion
-- **D3D11 + DirectComposition Flip-Model Chrome:** Frameless True OLED Stealth UI (with Classic Slate option), unified Navigation and Performance Capsules, 1px specular highlights, surgical DXGI dirty-rect hover repaints, and 60fps eased transitions.
-- **Horizontal & Vertical Tabs (`Ctrl+Shift+Y`):** Collapsible left tab rail with live tab search, Compact Mode, Split View (`Ctrl+Shift+V`), animated 60fps favicon loading rings, tab groups, smooth wheel inertia, visual detach cues, and a `Ctrl+Tab` MRU switcher.
-- **Smart Omnibox & Quick Switcher (`Ctrl+K`):** Accent focus halo, hover-only one-click Copy URL button, custom search keywords (`yt`, `gh`, `rd`, `w`), and clickable or `Tab`-cycled Quick Switcher filter chips (`All`, `Audio`, `Sleeping`, `Bookmarks`).
-- **Native Start Page:** Up to 16 shortcuts (4- or 5-column grid) with 2D spring drag-to-arrange, custom wallpapers with Light/Medium/Deep dimmer presets, and ambient background effects.
-- **Layered Native Popups:** 75ms ease-out entrance fades across the App Menu, dark context menus, Quick Switcher, MRU strip, Tab Hover Cards, and toasts.
+### Ultra-Compact True OLED Interface
+- **D3D11 + DirectComposition Flip-Model Chrome:** Frameless True OLED Stealth UI (with Classic Slate option), 1px specular highlights, surgical DXGI dirty-rect repaints, and 60fps eased transitions.
+- **Ultra-Compact Mode (56px Chrome):** Slim 26px tab strip + 30px nav bar (or a single 32px top bar with Vertical Tabs `Ctrl+Shift+Y`), 26dp toolbar buttons, and a merged mini RAM/Boost pill.
+- **Minimalist Progressive Toolbar:** Domain-only idle address bar (expands on hover or click), auto-hiding Forward button, optional Home/Downloads auto-hide, and 3-way Bookmarks Bar (`Hidden`, `Start Page`, `Always`).
+- **Window-Level Isolated Profiles:** Separate cookies, logins, and storage per profile inside one shared WebView2 process, with a compact toolbar profile switcher pill and **Settings -> General -> Isolated Profiles**.
+- **Smart Omnibox & Quick Switcher (`Ctrl+K`):** Accent focus halo, hover-only one-click Copy URL button, built-in bang shortcuts (`@yt`, `@gh`, `@rd`, `@w`), and filterable Quick Switcher (`All`, `Audio`, `Sleeping`, `Bookmarks`).
+- **Native Start Page:** Up to 16 shortcuts (4- or 5-column grid) with 2D spring drag-to-arrange and custom wallpapers with Light/Medium/Deep dimmer presets.
 
 ### Active RAM & Performance Engine
-- **Instant Low-Memory Background Tabs:** Non-audible background tabs drop to WebView2 `MemoryUsageTargetLevel::LOW` immediately on tab switch, followed by Stage 1 `TrySuspend()` (preserving scroll and form state) and Stage 2 hard-discard, with a per-site **Never Sleep** exception list.
-- **LRU Live-Tab Cap & Pressure Auto-Trim:** Automatically hard-discards the oldest eligible idle tab when live WebView2 controllers exceed the cap (default 10), and automatically trims host + GPU/D2D caches when system RAM reaches 88%+ (with a 3-minute cooldown).
-- **Live Performance Capsule & Task Manager (`Shift+Esc`):** One-click **Boost Mode (HighQoS)** and a live 5-second **RAM Badge** with hover breakdown (click for `browsebai://tasks`, right-click to trim RAM and GPU caches immediately with visual pulse feedback).
-- **Fullscreen Game Auto-EcoQoS:** Detects external fullscreen apps and games (`SHQueryUserNotificationState`) to pause Start Page effects, drop background tabs to `LOW`, and enable host EcoQoS automatically until you switch back.
-- **Memory Modes & Fast Caching:** Switch between **Balanced** and **Ultralight** right inside the Tools flyout, backed by an async binary `.bbic` favicon disk cache and coalesced WebView2 IPC snapshot updates.
+- **Zero-Cost Native Start Launch:** Defers WebView2 environment creation until you open a web or internal HTML tab.
+- **Instant Low-Memory Background Tabs:** Non-audible background tabs drop to WebView2 `MemoryUsageTargetLevel::LOW` immediately on tab switch, followed by Stage 1 `TrySuspend()` and Stage 2 hard-discard (also freeing decoded favicon RAM and GPU bitmaps), with a per-site **Never Sleep** exception list.
+- **LRU Live-Tab Cap & Adaptive Polling:** Automatically hard-discards the oldest eligible idle tab past the live cap (default 10), trims host + GPU/D2D caches under memory pressure, and scales RAM polling from 5s/8s active down to 25s unfocused and paused when minimized.
+- **Live Performance Capsule & Task Manager (`Shift+Esc`):** One-click **Boost Mode (HighQoS)** and a live **RAM Badge** (click for `browsebai://tasks`, right-click to trim RAM/GPU caches, middle-click to toggle Boost).
+- **Fullscreen Game Auto-EcoQoS:** Detects external fullscreen apps and games (`SHQueryUserNotificationState`) to drop background tabs to `LOW` and enable host EcoQoS automatically until you switch back.
 
-### Privacy, Media, Downloads & Extensions
-- **Built-in Ad Shield & YouTube Ad Guard:** Native third-party ad/tracker request blocking, custom domain blocklist, cosmetic ad hiding, and toggleable YouTube Ad Guard.
-- **Tools Flyout & Social Utilities:** Quick access to Find, Reader Mode (`Alt+R`), Split View, Picture-in-Picture (`Ctrl+Shift+P`), Screenshot/PNG/PDF/Print, Volume Boost (100%/150%/200%), Page Translation, Native Dark Mode, Copy & Paste Unlock (`Ctrl+Shift+U`), and FB/IG Seen Blocker + Facebook Story saver.
-- **Native Chromium Extensions:** Install directly from the Chrome Web Store or Microsoft Edge Add-ons (URL or ID), `.zip` archives, or unpacked folders, with automatic local extension detection.
-- **Downloads & IDM Handoff:** Built-in download manager with custom folder support and optional automatic handoff to Internet Download Manager (auto-detected via Windows Registry) with size and file-type filters.
-
-### System Health & Verified Updates
-- **Async 6-Point PC Runtime Health:** Non-blocking scanner in **Settings -> System & Updates** that verifies WebView2 Evergreen, `WebView2Loader.dll`, Visual C++ v14 x64, D3D11/DirectComposition/Direct2D, WinHTTP/BCrypt, and Profile Storage writability.
+### Privacy, Translation, Downloads & Extensions
+- **Social Seen Blocker (FB / IG / Messenger) & YouTube Ad Guard:** Toggleable story seen, message read receipt, and typing indicator blocking alongside YouTube Ad Guard right in the Tools flyout and Settings.
+- **Built-in Page Translator:** One-click and automatic full-page translation with target language selection in the Tools flyout.
+- **Native Chromium Extensions:** Install from Chrome Web Store or Microsoft Edge Add-ons (URL or ID), `.zip` archives, or unpacked folders, with toolbar pinning.
+- **Downloads & IDM Handoff:** Built-in download manager with custom folder support and optional automatic handoff to Internet Download Manager.
 - **SHA-256 Verified Auto-Updater:** Checks GitHub Releases on launch and verifies downloads against `SHA256SUMS.txt` using Windows CNG before updating.
 
 ## Download & Quick Start
@@ -87,7 +85,7 @@ BrowseBai uses CMake, C++20, and MSVC x64 (Visual Studio 2022/2026) with the Mic
 cmake -S . -B build -A x64
 cmake --build build --config Release --parallel
 
-# 3. Run all 349 pure-logic C++20 unit test suites
+# 3. Run all 354 pure-logic C++20 unit test suites
 ctest --test-dir build -C Release --output-on-failure
 ```
 
