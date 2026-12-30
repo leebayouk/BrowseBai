@@ -538,7 +538,7 @@ ChromeRenderState BrowserWindow::BuildRenderState() const {
     st.drag_tab_index = m_dragTabIndex;
     st.drag_tab_x = m_isDraggingTab ? (m_dragPointerX - m_dragGrabOffsetX) : -1.0f;
     st.drag_tab_y = m_isDraggingTab ? (m_dragPointerY - m_dragGrabOffsetY) : -1.0f;
-    const float tab_strip_bot_st = (m_config.compact_mode ? 30.0f : 34.0f) * m_renderer.Metrics().scale;
+    const float tab_strip_bot_st = (m_config.compact_mode ? 26.0f : 34.0f) * m_renderer.Metrics().scale;
     st.is_dragging_ql = m_isDraggingQuickLink;
     st.drag_ql_index = m_dragQuickLinkIndex;
     st.drag_ql_x = m_isDraggingQuickLink ? (m_dragQlPointerX - m_dragQlGrabOffsetX) : -1.0f;
@@ -1639,7 +1639,7 @@ void BrowserWindow::InvalidateAllChrome() {
     InvalidateRect(m_hwnd, &top_rc, FALSE);
     const int left_w = static_cast<int>(std::lround(m_sidebarAnimW));
     if (left_w > 0) {
-        const int rail_top = m_config.vertical_tabs_enabled ? static_cast<int>(std::lround((m_config.compact_mode ? 36.0f : 40.0f) * m_renderer.Metrics().scale)) : static_cast<int>(std::lround((m_config.compact_mode ? 64.0f : 72.0f) * m_renderer.Metrics().scale));
+        const int rail_top = m_config.vertical_tabs_enabled ? static_cast<int>(std::lround((m_config.compact_mode ? 32.0f : 40.0f) * m_renderer.Metrics().scale)) : static_cast<int>(std::lround((m_config.compact_mode ? 56.0f : 72.0f) * m_renderer.Metrics().scale));
         RECT left_rc{0, rail_top, left_w, rc.bottom};
         InvalidateRect(m_hwnd, &left_rc, FALSE);
     }
@@ -1692,12 +1692,12 @@ void BrowserWindow::InvalidateTabStrip() {
     if (m_config.vertical_tabs_enabled) {
         const int left_w = static_cast<int>(std::lround(m_sidebarAnimW));
         if (left_w > 0) {
-            const int rail_top = static_cast<int>(std::lround((m_config.compact_mode ? 36.0f : 40.0f) * m_renderer.Metrics().scale));
+            const int rail_top = static_cast<int>(std::lround((m_config.compact_mode ? 32.0f : 40.0f) * m_renderer.Metrics().scale));
             RECT rail_rc{0, rail_top, left_w, rc.bottom};
             InvalidateRect(m_hwnd, &rail_rc, FALSE);
         }
     } else {
-        const int tab_h = static_cast<int>(std::lround((m_config.compact_mode ? 30.0f : 34.0f) * m_renderer.Metrics().scale)) + 2;
+        const int tab_h = static_cast<int>(std::lround((m_config.compact_mode ? 26.0f : 34.0f) * m_renderer.Metrics().scale)) + 2;
         RECT strip_rc{0, 0, rc.right, tab_h};
         InvalidateRect(m_hwnd, &strip_rc, FALSE);
     }

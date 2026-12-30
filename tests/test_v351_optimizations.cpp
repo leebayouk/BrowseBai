@@ -1526,9 +1526,9 @@ void RunV351OptimizationSuites() {
     // 412. v3.9.3: FormatRamBadgeTooltip formats live RAM, tab count pluralization, and sleeping tabs cleanly
     {
         const std::string t1 = FormatRamBadgeTooltip(412, 6, 2);
-        assert(t1 == "412 MB across 6 tabs (2 sleeping) | Click for Task Manager, Right-click to trim RAM");
+        assert(t1 == "412 MB across 6 tabs (2 sleeping) | Click for Task Manager, Right-click to trim RAM, Middle-click for Boost");
         const std::string t2 = FormatRamBadgeTooltip(180, 1, 0);
-        assert(t2 == "180 MB across 1 tab | Click for Task Manager, Right-click to trim RAM");
+        assert(t2 == "180 MB across 1 tab | Click for Task Manager, Right-click to trim RAM, Middle-click for Boost");
     }
 
     // 413. v3.9.3: SerializeSnapshotJson includes v3.9.3 cleanly

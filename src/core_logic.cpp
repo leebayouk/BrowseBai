@@ -1922,7 +1922,7 @@ std::string FormatRamBadgeTooltip(uint64_t ram_mb, size_t total_tabs, size_t sle
     if (sleeping_tabs > 0) {
         out += " (" + std::to_string(sleeping_tabs) + " sleeping)";
     }
-    out += " | Click for Task Manager, Right-click to trim RAM";
+    out += " | Click for Task Manager, Right-click to trim RAM, Middle-click for Boost";
     return out;
 }
 

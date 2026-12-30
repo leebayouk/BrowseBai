@@ -59,7 +59,9 @@ if (vk == 'Y' && shift && !m_isFullscreen) { ToggleVerticalTabs(); return true; 
     if (vk == 'H' && !m_isFullscreen) { m_tabs->OpenOrFocusInternalTab(kHistoryUrlW); return true; }
     if (vk == 'J' && !m_isFullscreen) { m_tabs->OpenOrFocusInternalTab(kDownloadsUrlW); return true; }
     if (vk == 'B' && shift && !m_isFullscreen) {
-        m_config.show_bookmarks_bar = !m_config.show_bookmarks_bar;
+        const bool turn_on = (m_config.bookmarks_bar_mode == "hidden");
+        m_config.bookmarks_bar_mode = turn_on ? "always" : "hidden";
+        m_config.show_bookmarks_bar = turn_on;
         ScheduleConfigSave();
         LayoutControls();
         InvalidateAllChrome();
@@ -70,7 +72,6 @@ if (vk == 'Y' && shift && !m_isFullscreen) { ToggleVerticalTabs(); return true; 
     if (vk == 'B' && !shift && !m_isFullscreen) { m_tabs->OpenOrFocusInternalTab(kBookmarksUrlW); return true; }
     if (vk == 'D' && !shift) { m_tabs->ToggleActiveTabBookmark(); RebuildBookmarkIcons(); LayoutControls(); return true; }
     if (vk == VK_OEM_COMMA && !m_isFullscreen) { m_tabs->OpenOrFocusInternalTab(kSettingsUrlW); return true; }
-    if (vk == VK_OEM_2 && !shift && !m_isFullscreen) { OpenAnchoredToolbarFlyout("shortcuts"); return true; }
     if (vk == 'R') { m_tabs->ReloadOrStop(); return true; }
     if (vk == VK_OEM_PLUS || vk == VK_ADD) { m_tabs->AdjustZoom(0.10); LayoutControls(); return true; }
     if (vk == VK_OEM_MINUS || vk == VK_SUBTRACT) { m_tabs->AdjustZoom(-0.10); LayoutControls(); return true; }
@@ -207,7 +208,7 @@ if (m_hover.kind == HitKind::StartSearch || m_hover.kind == HitKind::UrlBar) {
                 if (top) return HTTOP;
                 if (bottom) return HTBOTTOM;
             }
-            const int cap_h = m_config.vertical_tabs_enabled ? static_cast<int>(std::lround((m_config.compact_mode ? 36.0f : 40.0f) * m_renderer.Metrics().scale)) : static_cast<int>(std::lround((m_config.compact_mode ? 30.0f : 34.0f) * m_renderer.Metrics().scale));
+            const int cap_h = m_config.vertical_tabs_enabled ? static_cast<int>(std::lround((m_config.compact_mode ? 32.0f : 40.0f) * m_renderer.Metrics().scale)) : static_cast<int>(std::lround((m_config.compact_mode ? 26.0f : 34.0f) * m_renderer.Metrics().scale));
             if (pt.y < cap_h) {
                 m_renderer.EnsureHitsFresh(BuildRenderState());
                 const auto hit = m_renderer.HitTestPoint(static_cast<float>(pt.x), static_cast<float>(pt.y));
@@ -332,7 +333,7 @@ if (m_dlBadgeTimerActive) {
             RECT rc{};
             GetClientRect(m_hwnd, &rc);
             const int left_w = m_renderer.LeftChromeWidth(false, m_config.vertical_tabs_enabled, m_config.sidebar_collapsed, m_config.compact_mode);
-            const int rail_top = m_config.vertical_tabs_enabled ? static_cast<int>(std::lround((m_config.compact_mode ? 36.0f : 40.0f) * m_renderer.Metrics().scale)) : static_cast<int>(std::lround((m_config.compact_mode ? 64.0f : 72.0f) * m_renderer.Metrics().scale));
+            const int rail_top = m_config.vertical_tabs_enabled ? static_cast<int>(std::lround((m_config.compact_mode ? 32.0f : 40.0f) * m_renderer.Metrics().scale)) : static_cast<int>(std::lround((m_config.compact_mode ? 56.0f : 72.0f) * m_renderer.Metrics().scale));
             const int bot_h = 0;
             if (left_w > 0 && pt.x >= 0 && pt.x < left_w && pt.y >= rail_top && pt.y < (rc.bottom - rc.top - bot_h)) {
                 const float max_v = m_renderer.MaxVerticalTabScrollY(std::max<int>(1, (rc.bottom - rc.top) - rail_top - bot_h), m_tabs.get());
@@ -341,7 +342,7 @@ if (m_dlBadgeTimerActive) {
                 StartTabAnimTimer(16);
                 return 0;
             }
-            const int h_tab_h = static_cast<int>(std::lround((m_config.compact_mode ? 30.0f : 34.0f) * m_renderer.Metrics().scale));
+            const int h_tab_h = static_cast<int>(std::lround((m_config.compact_mode ? 26.0f : 34.0f) * m_renderer.Metrics().scale));
             if (!m_config.vertical_tabs_enabled && pt.y >= 0 && pt.y < h_tab_h) {
                 const float max_scroll = m_renderer.MaxTabScrollX(rc.right - rc.left, m_tabs.get());
                 const int delta = GET_WHEEL_DELTA_WPARAM(wp);
@@ -520,7 +521,7 @@ if (m_dragBookmarkIndex >= 0 && (wp & MK_LBUTTON)) {
                 if (m_isDraggingTab) {
                     m_dragPointerX = px;
                     m_dragPointerY = py;
-                    const float tab_strip_bot = (m_config.compact_mode ? 30.0f : 34.0f) * m_renderer.Metrics().scale;
+                    const float tab_strip_bot = (m_config.compact_mode ? 26.0f : 34.0f) * m_renderer.Metrics().scale;
                     if (ShouldDetachDraggedTab(py, tab_strip_bot, m_renderer.Metrics().scale,
                                                static_cast<int>(m_tabs->Tabs().size()), m_config.vertical_tabs_enabled)) {
                         const int detach_idx = m_dragTabIndex;
@@ -752,7 +753,7 @@ if (m_dragBookmarkIndex >= 0 && (wp & MK_LBUTTON)) {
             if (m_isFullscreen || !m_tabs) return 0;
             const float py = static_cast<float>(GET_Y_LPARAM(lp));
             const float px = static_cast<float>(GET_X_LPARAM(lp));
-            const float dbl_tab_h = (m_config.compact_mode ? 30.0f : 34.0f) * m_renderer.Metrics().scale;
+            const float dbl_tab_h = (m_config.compact_mode ? 26.0f : 34.0f) * m_renderer.Metrics().scale;
             if (!m_config.vertical_tabs_enabled && py < dbl_tab_h && m_renderer.HitTestPoint(px, py).kind == HitKind::None) {
                 m_tabs->CreateTab(m_config.home_url, true, false);
                 FocusNewTabSearch();

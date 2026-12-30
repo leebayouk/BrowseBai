@@ -882,6 +882,11 @@ void ChromeRenderer::DrawTopChrome(const ChromeRenderState& state, const ChromeL
                     m_rt->FillRoundedRectangle(rrr, m_brDynamic.Get());
                     m_brDynamic->SetColor(D2D1::ColorF(0x34D399u, 0.85f));
                     m_rt->DrawRoundedRectangle(rrr, m_brDynamic.Get(), 1.15f);
+                } else if (lay.merged_perf_pill && state.boost_mode) {
+                    m_brDynamic->SetColor(D2D1::ColorF(0x10B981u, pressed ? 0.32f : (0.16f + 0.08f * ha)));
+                    m_rt->FillRoundedRectangle(rrr, m_brDynamic.Get());
+                    m_brDynamic->SetColor(D2D1::ColorF(0x34D399u, 0.65f + 0.25f * ha));
+                    m_rt->DrawRoundedRectangle(rrr, m_brDynamic.Get(), 1.05f);
                 } else if (pressed || hovered) {
                     m_brDynamic->SetColor(D2D1::ColorF(pressed ? m_theme.pressed_bg : m_theme.hover_bg, pressed ? 0.96f : (0.94f * ha)));
                     m_rt->FillRoundedRectangle(rrr, m_brDynamic.Get());
