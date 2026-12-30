@@ -666,7 +666,7 @@ void TabManager::ActivateTab(int index) {
 for (int i = 0; i < static_cast<int>(m_tabs.size()); ++i) {
         auto& tab = m_tabs[i];
         const bool active = (i == m_activeIndex);
-                if (active || is_split) {
+        if (active) {
             tab->last_active_ms = now;
             bool resumed_now = false;
             if (tab->is_suspended || tab->is_discarded) {

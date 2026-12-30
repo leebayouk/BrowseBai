@@ -142,11 +142,6 @@ s.boost_mode = m_config.boost_mode;
         s.active_site_protected = m_tabs->IsActiveSiteProtected();
         s.active_zoom_pct = static_cast<int>(std::lround(m_tabs->ActiveZoomFactor() * 100.0));
     }
-    if (m_tabs) {
-        for (int i = 0; i < static_cast<int>(m_tabs->Tabs().size()); ++i) {
-            const auto& t = m_tabs->Tabs()[i];
-}
-    }
     s.never_sleep_sites.assign(m_config.never_sleep_sites.begin(), m_config.never_sleep_sites.end());
     std::sort(s.never_sleep_sites.begin(), s.never_sleep_sites.end());
     return s;

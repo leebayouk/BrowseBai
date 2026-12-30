@@ -83,8 +83,6 @@ if (vk == 'Y' && shift && !m_isFullscreen) { ToggleVerticalTabs(); return true; 
         }
     }
     if (vk == VK_TAB && m_tabs->Tabs().size() > 1) {
-        const float sc = m_renderer.Metrics().scale;
-        const uint32_t acc = GetAccentPalette(m_config.accent_color).rgb;
         m_tabs->CycleMruTab(shift);
         return true;
     }

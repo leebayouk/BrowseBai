@@ -397,18 +397,16 @@ void BrowserWindow::ShowAddQuickLinkPopup() {
     GetWindowRect(m_hwnd, &rc);
     const int x = rc.left + std::max<int>(12, ((rc.right - rc.left) - pw) / 2);
     const int y = rc.top + std::max<int>(90, ((rc.bottom - rc.top) - ph) / 2);
-else {
-        ShowWindow(m_qlUrlEdit, SW_SHOW);
-        if (m_editingBookmarkIndex >= 0 && m_editingBookmarkIndex < static_cast<int>(m_config.bookmarks.size())) {
-            SetWindowTextW(m_qlTitleEdit, m_config.bookmarks[static_cast<size_t>(m_editingBookmarkIndex)].title.c_str());
-            SetWindowTextW(m_qlUrlEdit, m_config.bookmarks[static_cast<size_t>(m_editingBookmarkIndex)].url.c_str());
-        } else if (m_editingQuickLinkIndex >= 0 && m_editingQuickLinkIndex < static_cast<int>(m_config.quick_links.size())) {
-            SetWindowTextW(m_qlTitleEdit, m_config.quick_links[static_cast<size_t>(m_editingQuickLinkIndex)].title.c_str());
-            SetWindowTextW(m_qlUrlEdit, m_config.quick_links[static_cast<size_t>(m_editingQuickLinkIndex)].url.c_str());
-        } else {
-            SetWindowTextW(m_qlTitleEdit, L"");
-            SetWindowTextW(m_qlUrlEdit, L"");
-        }
+    ShowWindow(m_qlUrlEdit, SW_SHOW);
+    if (m_editingBookmarkIndex >= 0 && m_editingBookmarkIndex < static_cast<int>(m_config.bookmarks.size())) {
+        SetWindowTextW(m_qlTitleEdit, m_config.bookmarks[static_cast<size_t>(m_editingBookmarkIndex)].title.c_str());
+        SetWindowTextW(m_qlUrlEdit, m_config.bookmarks[static_cast<size_t>(m_editingBookmarkIndex)].url.c_str());
+    } else if (m_editingQuickLinkIndex >= 0 && m_editingQuickLinkIndex < static_cast<int>(m_config.quick_links.size())) {
+        SetWindowTextW(m_qlTitleEdit, m_config.quick_links[static_cast<size_t>(m_editingQuickLinkIndex)].title.c_str());
+        SetWindowTextW(m_qlUrlEdit, m_config.quick_links[static_cast<size_t>(m_editingQuickLinkIndex)].url.c_str());
+    } else {
+        SetWindowTextW(m_qlTitleEdit, L"");
+        SetWindowTextW(m_qlUrlEdit, L"");
     }
     SetWindowPos(m_qlAddWnd, HWND_TOPMOST, x, y, pw, ph, SWP_SHOWWINDOW);
     InvalidateRect(m_qlAddWnd, nullptr, TRUE);
@@ -504,19 +502,34 @@ LRESULT CALLBACK BrowserWindow::QuickLinkAddWndProc(HWND hwnd, UINT msg, WPARAM 
         SelectObject(dc, self->m_qlFieldBrush ? self->m_qlFieldBrush.Get() : self->m_editBgBrush.Get());
         const int r_px = static_cast<int>(std::lround(10.0f * s));
         RoundRect(dc, static_cast<int>(18 * s), static_cast<int>(78 * s), rc.right - static_cast<int>(18 * s), static_cast<int>(112 * s), r_px, r_px);
-;
-            : (self->m_editingBookmarkIndex >= 0 ? L"Edit Bookmark"
+        RoundRect(dc, static_cast<int>(18 * s), static_cast<int>(136 * s), rc.right - static_cast<int>(18 * s), static_cast<int>(170 * s), r_px, r_px);
+        SelectObject(dc, old_br);
+        SelectObject(dc, old_pen);
+
+        SetBkMode(dc, TRANSPARENT);
+        HFONT title_font = self->m_qlTitleFont.Get();
+        HFONT lbl_font = self->m_qlLabelFont.Get();
+
+        HGDIOBJ old_f = SelectObject(dc, title_font ? title_font : self->m_editFont.Get());
+        SetTextColor(dc, RGB(241, 245, 249));
+        RECT tr{static_cast<int>(18 * s), static_cast<int>(14 * s), rc.right - static_cast<int>(18 * s), static_cast<int>(36 * s)};
+        const wchar_t* hdr_t = (self->m_editingBookmarkIndex >= 0 ? L"Edit Bookmark"
             : (self->m_editingQuickLinkIndex >= 0 ? L"Edit Quick Link" : L"Add Start Page Shortcut"));
         DrawTextW(dc, hdr_t, -1, &tr, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
 
         SelectObject(dc, lbl_font ? lbl_font : self->m_editFont.Get());
         SetTextColor(dc, RGB(148, 163, 184));
         RECT subr{static_cast<int>(18 * s), static_cast<int>(36 * s), rc.right - static_cast<int>(18 * s), static_cast<int>(54 * s)};
+        DrawTextW(dc, L"Enter details below  (Enter to save)", -1, &subr, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
 
         SetTextColor(dc, RGB(203, 213, 225));
         RECT l1{static_cast<int>(18 * s), static_cast<int>(58 * s), rc.right - static_cast<int>(18 * s), static_cast<int>(76 * s)};
+        DrawTextW(dc, L"Name", -1, &l1, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
 
-SelectObject(dc, old_f);
+        RECT l2{static_cast<int>(18 * s), static_cast<int>(116 * s), rc.right - static_cast<int>(18 * s), static_cast<int>(134 * s)};
+        DrawTextW(dc, L"Website URL", -1, &l2, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+
+        SelectObject(dc, old_f);
         EndPaint(hwnd, &ps);
         return 0;
     }
@@ -551,7 +564,7 @@ SelectObject(dc, old_f);
             SetBkMode(dc, TRANSPARENT);
             SetTextColor(dc, is_save ? RGB(11, 15, 23) : RGB(226, 232, 240));
             HGDIOBJ old_f = SelectObject(dc, self->m_editFont.Get());
-                : (self->m_editingBookmarkIndex >= 0 ? L"Save Bookmark"
+            const wchar_t* save_lbl = (self->m_editingBookmarkIndex >= 0 ? L"Save Bookmark"
                 : (self->m_editingQuickLinkIndex >= 0 ? L"Save Quick Link" : L"Save Shortcut"));
             DrawTextW(dc, is_save ? save_lbl : L"Cancel", -1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
             SelectObject(dc, old_f);

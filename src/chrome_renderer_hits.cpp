@@ -15,7 +15,6 @@ bool ChromeRenderer::StepTabAnimations(const ChromeRenderState& state, float dt_
     const float win_w = static_cast<float>(m_metrics.win_btn_w);
     const float strip_right_limit = static_cast<float>(state.width) - win_w * 3.0f - 40.0f * s;
     const float strip_avail = std::max<float>(120.0f, strip_right_limit - 8.0f * s);
-    const int active_idx = state.tabs->ActiveIndex();
 
     int pinned_count = 0, normal_count = 0;
     const int tab_count = static_cast<int>(state.tabs->Tabs().size());
@@ -216,7 +215,6 @@ float ChromeRenderer::MaxTabScrollX(int client_w, const TabManager* tabs) const 
     if (!tabs) return 0.0f;
     const float s = m_metrics.scale;
     const float strip_avail = std::max<float>(120.0f, static_cast<float>(client_w - m_metrics.win_btn_w * 3) - 48.0f * s);
-    const int active_idx = tabs->ActiveIndex();
     const int tab_count = static_cast<int>(tabs->Tabs().size());
 
     int pinned_count = 0;
@@ -227,13 +225,13 @@ float ChromeRenderer::MaxTabScrollX(int client_w, const TabManager* tabs) const 
         else ++normal_count;
     }
     const float pinned_total = static_cast<float>(pinned_count * m_metrics.pinned_tab_w);
-    const float normal_avail = std::max<float>(0.0f, strip_avail - pinned_total - group_pills_w);
+    const float normal_avail = std::max<float>(0.0f, strip_avail - pinned_total);
     const float normal_w = normal_count > 0
                                ? std::clamp(normal_avail / static_cast<float>(normal_count),
                                             static_cast<float>(m_metrics.tab_min_w),
                                             static_cast<float>(m_metrics.tab_max_w))
                                : static_cast<float>(m_metrics.tab_max_w);
-    const float total_w = group_pills_w + pinned_total + normal_w * static_cast<float>(normal_count);
+    const float total_w = pinned_total + normal_w * static_cast<float>(normal_count);
     return std::max<float>(0.0f, total_w - strip_avail);
 }
 

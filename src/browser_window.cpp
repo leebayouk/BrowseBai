@@ -433,7 +433,7 @@ void BrowserWindow::RepositionFindBar() {
 void BrowserWindow::FocusNewTabSearch() {
     if (m_isFullscreen) return;
     const bool is_start = (m_tabs && m_tabs->IsActiveTabNativeStart());
-    if (ShouldFocusStartSearchOnNewTab(is_start, has_split, m_isFullscreen) && m_startSearchEdit) {
+    if (ShouldFocusStartSearchOnNewTab(is_start, m_isFullscreen) && m_startSearchEdit) {
         m_suppressAutoChange = true;
         SetWindowTextW(m_startSearchEdit, L"");
         m_suppressAutoChange = false;
