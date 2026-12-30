@@ -254,6 +254,7 @@ struct NavProgressState {
 };
 
 bool StepNavProgress(NavProgressState& st, bool is_loading, float dt_sec);
+bool ShouldInvalidateLoadingBar(bool had_bar, bool bar_anim, bool active_loading) noexcept;
 float ComputeExpSmoothAlpha(float dt_sec, float rate = 18.0f);
 int ComputeNextMruTabId(const std::vector<int>& mru_ids, int active_id, bool reverse);
 std::string UrlEncodeQueryComponent(std::string_view text);

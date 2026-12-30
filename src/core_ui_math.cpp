@@ -182,6 +182,10 @@ bool StepNavProgress(NavProgressState& st, bool is_loading, float dt_sec) {
     return true;
 }
 
+bool ShouldInvalidateLoadingBar(bool had_bar, bool bar_anim, bool active_loading) noexcept {
+    return had_bar || bar_anim || active_loading;
+}
+
 
 float ComputeExpSmoothAlpha(float dt_sec, float rate) {
     const float dt = std::clamp(dt_sec, 0.001f, 0.05f);

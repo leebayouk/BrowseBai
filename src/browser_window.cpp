@@ -1768,6 +1768,8 @@ void BrowserWindow::InvalidateLoadingProgressBar() {
     if (!dr.Empty()) {
         RECT r{dr.left, dr.top, dr.right, dr.bottom};
         InvalidateRect(m_hwnd, &r, FALSE);
+    } else {
+        InvalidateAllChrome();
     }
 }
 

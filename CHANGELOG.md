@@ -2,6 +2,12 @@
 
 All notable changes to BrowseBai are documented here.
 
+## v4.0.1
+- **Fix Frozen Navigation Loading Progress Bar** (`src/window_input.cpp`, `src/browser_window.cpp`, `src/core_logic.hpp`, `src/core_ui_math.cpp`):
+  - Fixed `kLoadAnimTimerId` skipping `InvalidateLoadingProgressBar()` on the final fade-out tick when `StepNavProgress()` returned `false`, which left the blue progress bar stuck on screen after a page finished loading.
+  - Added `ShouldInvalidateLoadingBar()`, forced a 2-frame flip-chain repaint (`m_renderer.ForceFullRepaint()`) when the bar clears so both DXGI swapchain buffers stay clean, reset `m_navAnim` on window minimize, and added an `InvalidateAllChrome()` fallback if the cached nav-bar rect is empty.
+- Expanded pure-logic C++20 unit tests to 417 suites.
+
 ## v4.0.0
 - **Window-Level Isolated Profiles (Zero Extra Browser Processes)** (`src/core_logic.hpp/.cpp`, `src/config.hpp/.cpp`, `src/tab_manager.hpp/.cpp`, `src/tab_manager_events.cpp`, `src/tab_manager_flyouts.cpp`, `src/browser_window.hpp/.cpp`, `src/main.cpp`, `src/app_menu.hpp/.cpp`, `src/internal_pages.hpp/.cpp`, `src/window_actions.cpp`):
   - Unified all WebView2 controller creation paths through `TabManager::CreateControllerForProfile()` using `ICoreWebView2Environment10::CreateCoreWebView2ControllerOptions` + `put_ProfileName()` so multiple isolated profiles share a single WebView2 environment and browser process with isolated cookies, logins, caches, and site data.

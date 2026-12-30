@@ -265,6 +265,7 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                         KillTimer(m_hwnd, kLoadAnimTimerId);
                         m_loadTimerActive = false;
                     }
+                    m_navAnim = {};
                     if (m_snowTimerActive) {
                         KillTimer(m_hwnd, kStartSnowTimerId);
                         m_snowTimerActive = false;
@@ -1088,6 +1089,7 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                     }
                 }
                 const bool active_loading = (m_tabs && m_tabs->ActiveTab() && m_tabs->ActiveTab()->is_loading);
+                const bool had_bar = (m_navAnim.progress > 0.0f || m_navAnim.alpha > 0.0f);
                 const bool bar_anim = StepNavProgress(m_navAnim, active_loading, dt);
                 if (any_loading) {
                     m_loadSpinDeg = std::fmod(m_loadSpinDeg + dt * 360.0f, 360.0f);
@@ -1097,7 +1099,12 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                     m_loadTimerActive = false;
                     SyncAnimTimerPrecision();
                 }
-                if (bar_anim || active_loading) InvalidateLoadingProgressBar();
+                if (had_bar && !bar_anim) {
+                    m_renderer.ForceFullRepaint();
+                }
+                if (ShouldInvalidateLoadingBar(had_bar, bar_anim, active_loading)) {
+                    InvalidateLoadingProgressBar();
+                }
                 if (any_loading) InvalidateTabStrip();
             } else if (wp == kConfigSaveTimerId) {
                 FlushConfigSave();
