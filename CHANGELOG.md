@@ -2,6 +2,26 @@
 
 All notable changes to BrowseBai are documented here.
 
+## v3.9.3
+- **Live RAM Engine Upgrades** (`src/core_logic.hpp/.cpp`, `src/browser_window.hpp/.cpp`, `src/window_input.cpp`, `src/window_actions.cpp`):
+  - Extended `ShouldApplyLowMemTargetToBgTab()` to apply `MemoryUsageTargetLevel::LOW` to all non-audible, non-suspended background tabs immediately on tab switch (keeping scripts alive until idle `TrySuspend()` kicks in).
+  - Added a 5-second visible RAM polling timer (`kRamPollTimerId`, paused automatically when minimized) plus a 1.5-second post-close/trim burst refresh (`kRamBurstTimerId`) so the toolbar RAM readout reflects real drops promptly.
+  - Wired `m_renderer.TrimCaches()` and `TrimSharedGpuMemory()` into manual `trim_ram_now` / `discard_all_bg` alongside host working-set trimming.
+  - Added live RAM badge tooltips (`FormatRamBadgeTooltip()`) showing current MB, open tab count, and sleeping tab count on hover.
+- **UI Polish** (`src/chrome_renderer.hpp`, `src/chrome_renderer_tabs.cpp`, `src/app_menu.cpp`, `src/ui_popups.cpp`, `src/ui_popups_menus.cpp`):
+  - Added smooth `m_hoverAlpha` fade to inactive tab close (`×`) buttons and a 650ms emerald pulse flash (`kRamFlashTimerId`) on the RAM badge when trimming RAM.
+  - Brightened the Omnibox search lens icon with the active accent color when focused.
+  - Added a subtle 1px top specular highlight across `AppMenuPopup`, `TabHoverCardPopup`, `DarkContextMenuPopup`, and `QuickSwitcherPopup`.
+  - Added automatic background host working-set and GPU/D2D cache trimming when system RAM reaches 88%+ (`ShouldAutoTrimHostUnderRamPressure()`, 3-minute cooldown, skipped in Boost Mode).
+  - Added a one-click `Balanced` / `Ultralight` Memory Mode toggle inside the Tools flyout Performance section (`src/internal_pages.cpp`, `src/window_actions.cpp`).
+  - Enabled WebView2 IPC snapshot coalescing (`PushSnapshotToInternalTabs(bool force = false)`) with a 160ms trailing flush timer (`TabManager::kSnapshotFlushTimerId`) so burst updates never drop the final state.
+  - Surfaced `Low Mem` and `Pinned (Low Mem)` status pills on `TabHoverCardPopup`, and unified vertical/pinned tab eased hover and mute pill polish (`src/chrome_renderer_tabs.cpp`).
+  - Added automatic fullscreen app EcoQoS (`SHQueryUserNotificationState`, `ShouldPauseForExternalFullscreen()`) to pause Start Page effects, drop background tabs to `LOW`, and enable host EcoQoS while another fullscreen app or game runs.
+  - Added LRU live-tab cap (`max_live_tabs = 10`, configurable 0 or 4..32) to auto-discard the oldest eligible idle tab when opening/waking new tabs.
+  - Upgraded `browsebai://tasks` with `Low Mem` tab badges, live/sleeping/discarded summary counters, and highest-RAM-first process sorting.
+  - Added a 60fps rotating accent favicon loading ring on loading tabs (horizontal and vertical), a hover-only one-click Copy URL button inside the Omnibox (`HitKind::CopyUrl`), and clickable/Tab-cycled filter chips (`All`, `Audio`, `Sleeping`, `Bookmarks`) in Quick Switcher (`Ctrl+K`).
+- Expanded pure-logic C++20 unit tests to 412 suites.
+
 ## v3.9.2
 - **DXGI Flip-Model Dirty-Rect Contract Fix** (`src/chrome_renderer.cpp`):
   - Updated `Present1()` to submit `draw_arr` (the actual union rect updated in the back buffer) as `pDirtyRects` while continuing to save `present_arr` into `m_prevDirtyRect` for the next frame, keeping 2-buffer incremental presents aligned with Microsoft's DXGI flip-model contract.

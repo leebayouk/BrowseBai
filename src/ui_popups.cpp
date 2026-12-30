@@ -499,6 +499,8 @@ void TabHoverCardPopup::Paint(HDC paint_dc) {
 
         m_brDynamic->SetColor(D2D1::ColorF(m_data.is_private ? 0xA855F7u : m_accentRgb, 0.85f));
         m_dcTarget->FillRectangle(D2D1::RectF(0, 0, wf, 2.2f * s), m_brDynamic.Get());
+        m_brDynamic->SetColor(D2D1::ColorF(0xFFFFFFu, 0.06f));
+        m_dcTarget->DrawLine({6.0f * s, 2.6f * s}, {wf - 6.0f * s, 2.6f * s}, m_brDynamic.Get(), 1.0f);
 
         const float pad_x = 12.0f * s;
         if (m_titleFmt) {

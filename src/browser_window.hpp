@@ -57,6 +57,9 @@ constexpr UINT_PTR kMruCtrlTimerId = 7;
 constexpr UINT_PTR kHoverWakeTimerId = 8;
 constexpr UINT_PTR kStartSnowTimerId = 9;
 constexpr UINT_PTR kDownloadBadgeTimerId = 10;
+constexpr UINT_PTR kRamPollTimerId = 11;
+constexpr UINT_PTR kRamBurstTimerId = 12;
+constexpr UINT_PTR kRamFlashTimerId = 13;
 constexpr int kUrlEditId = 2001;
 constexpr int kVertFilterEditId = 2004;
 constexpr int kStartSearchEditId = 2005;
@@ -411,6 +414,7 @@ private:
     bool m_isFullscreen = false;
     bool m_isMinimized = false;
     bool m_isWindowActive = true;
+    bool m_externalFullscreen = false;
     bool m_clearingBeforeExit = false;
     bool m_updateBannerDismissed = false;
     bool m_skipAutoUpdate = false;
@@ -419,6 +423,8 @@ private:
     int m_savedExtsRestoring = 0;
     bool m_extensionsWokenOnStartup = false;
     mutable uint64_t m_cachedRamMb = 0;
+    bool m_ramTrimFlash = false;
+    uint64_t m_lastAutoTrimMs = 0;
     std::string m_lastPreconnectOrigin;
     uint64_t m_lastPreconnectMs = 0;
     bool m_updateInProgress = false;
@@ -441,6 +447,7 @@ private:
     uint64_t m_lastNetRecoveryMs = 0;
     double m_lastSnowAnimSec = 0.0;
     float m_snowElapsedSec = 0.0f;
+    float m_loadSpinDeg = 0.0f;
     bool m_suppressAutoChange = false;
     bool m_urlSelectAllOnMouseUp = false;
     bool m_isDraggingTab = false;

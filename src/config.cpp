@@ -115,6 +115,8 @@ AppConfig LoadConfigUnlocked() {
             try { cfg.idle_suspend_minutes = ClampIdleMinutes(std::stoull(line.substr(12))); } catch (...) {}
         } else if (line.starts_with("hard_discard_min=")) {
             try { cfg.hard_discard_minutes = ClampIdleMinutes(std::stoull(line.substr(17))); } catch (...) {}
+        } else if (line.starts_with("max_live_tabs=")) {
+            try { cfg.max_live_tabs = ClampMaxLiveTabs(static_cast<size_t>(std::stoull(line.substr(14)))); } catch (...) {}
         } else if (line.starts_with("prefer_dark=")) {
             cfg.prefer_dark_web = (line.substr(12) != "0");
         } else if (line.starts_with("restore_session=")) {
@@ -303,6 +305,7 @@ void SaveConfigUnlocked(const AppConfig& cfg) {
 
         out << "suspend_min=" << ClampIdleMinutes(cfg.idle_suspend_minutes) << "\n";
         out << "hard_discard_min=" << ClampIdleMinutes(cfg.hard_discard_minutes) << "\n";
+        out << "max_live_tabs=" << ClampMaxLiveTabs(cfg.max_live_tabs) << "\n";
         out << "prefer_dark=" << (cfg.prefer_dark_web ? "1" : "0") << "\n";
         out << "restore_session=" << (cfg.restore_session ? "1" : "0") << "\n";
         out << "clear_on_exit=" << (cfg.clear_on_exit ? "1" : "0") << "\n";

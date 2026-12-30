@@ -793,6 +793,7 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
         j.append(",\"is_protected\":"); append_bool(t.is_protected);
         j.append(",\"suspended\":"); append_bool(t.suspended);
         j.append(",\"discarded\":"); append_bool(t.discarded);
+        j.append(",\"low_mem\":"); append_bool(t.low_mem);
         j.append(",\"is_private\":"); append_bool(t.is_private);
         j.append(",\"audible\":"); append_bool(t.audible);
         j.push_back('}');
@@ -991,10 +992,14 @@ std::string BuildTasksPage(const UiPageSnapshot& snap) {
 function renderPage(){
   const tabs=STATE.task_tabs||[];
   const procs=STATE.processes||[];
+  let liveCnt=0,sleepCnt=0,discCnt=0;
+  tabs.forEach(t=>{if(t.discarded)discCnt++;else if(t.suspended)sleepCnt++;else liveCnt++;});
+  const sumEl=document.getElementById('tm-summary');
+  if(sumEl) sumEl.textContent=`${liveCnt} live · ${sleepCnt} sleeping · ${discCnt} discarded · processes sorted by highest RAM`;
   const kpiEl=document.getElementById('tm-kpis');
   if(kpiEl){
     kpiEl.innerHTML=`<div class='ram-card'><div class='ram-val'>${STATE.total_ram_mb||0} MB</div><div class='ram-lbl'>Total Working Set</div></div>`
-      +`<div class='ram-card'><div class='ram-val'>${tabs.length}</div><div class='ram-lbl'>Window Tabs</div></div>`
+      +`<div class='ram-card'><div class='ram-val'>${liveCnt}/${tabs.length}</div><div class='ram-lbl'>Live Tabs</div></div>`
       +`<div class='ram-card'><div class='ram-val'>${procs.length}</div><div class='ram-lbl'>Engine Processes</div></div>`
       +`<div class='ram-card'><div class='ram-val'>${STATE.open_windows||1}</div><div class='ram-lbl'>Open Windows</div></div>`;
   }
@@ -1008,6 +1013,7 @@ function renderPage(){
       if(t.audible) badges.push('Audio');
       if(t.discarded) badges.push('Discarded');
       else if(t.suspended) badges.push('Sleeping');
+      else if(t.low_mem) badges.push('Low Mem');
       const sub=(t.host||'Internal Page')+(badges.length?(' · '+badges.join(' · ')):'');
       return `<div class='row'><div class='row-main'><div class='row-title'>${esc(t.title||'New Tab')}</div><div class='row-desc'>${esc(sub)}</div></div>`
         +`<div class='actions'>`
@@ -1263,6 +1269,7 @@ function render(){
       +`<div class='row'><div class='row-main'><div class='row-t'>YouTube Ad Guard</div></div><button class='btn ${STATE.youtube_ad_guard!==false?'pri':''}' onclick="send('toggle_yt_ad_guard','${STATE.youtube_ad_guard!==false?'0':'1'}')">${STATE.youtube_ad_guard!==false?'On':'Off'}</button></div>`
       +`<div class='sec'>Performance</div>`
       +`<div class='row'><div class='row-main'><div class='row-t'>Boost Mode (HighQoS)</div></div><button class='btn ${STATE.boost_mode?'pri':''}' onclick="send('toggle_boost_mode','${STATE.boost_mode?'0':'1'}')">${STATE.boost_mode?'Boosted':'Off'}</button></div>`
+      +`<div class='row'><div class='row-main'><div class='row-t'>Memory Mode</div></div><div class='row-acts'><button class='btn ${STATE.memory_mode!=='ultralight'?'pri':''}' onclick="send('set_memory_mode','balanced')">Balanced</button><button class='btn ${STATE.memory_mode==='ultralight'?'pri':''}' onclick="send('set_memory_mode','ultralight')">Ultralight</button></div></div>`
       +`<div class='row'><div class='row-main'><div class='row-t'>Keep Awake (RAM Guard)</div></div><button class='btn ${STATE.active_site_protected?'pri':''}' onclick="send('toggle_site_never_sleep')">${STATE.active_site_protected?'Protected':'Auto'}</button></div>`
       +`</div><div class='ft'><button class='ft-link' onclick="send('clear_site_data')">Clear Site Data &amp; Reload</button>`
       +`<button class='ft-link' onclick="send('open_internal','browsebai://settings')">Settings &rarr;</button></div>`;

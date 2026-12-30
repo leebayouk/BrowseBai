@@ -85,6 +85,7 @@ UiPageSnapshot BrowserWindow::BuildSnapshot() const {
             te.is_protected = m_tabs->IsTabProtectedFromSleep(t.get());
             te.suspended = t->is_suspended;
             te.discarded = t->is_discarded;
+            te.low_mem = t->low_mem_target;
             te.is_private = t->is_private;
             te.audible = t->is_playing_audio;
             s.task_tabs.push_back(std::move(te));
@@ -396,23 +397,34 @@ void BrowserWindow::HandleInternalUiAction(const std::string& action, const std:
         m_config.memory_mode = NormalizeMemoryMode(value);
         ScheduleConfigSave();
         if (m_config.memory_mode == "ultralight") {
-            m_tabs->DestroyPooledFlyout();
+            if (m_tabs->ActiveExtensionPopupId().empty()) {
+                m_tabs->DestroyPooledFlyout();
+            }
+            m_tabs->EvictStalePooledController(true);
             TrimHostWorkingSet();
             RefreshCachedRamMb();
             m_bannerNotice = L"Memory Mode set to Ultra-Light (standby pools disabled).";
         } else {
             m_bannerNotice = L"Memory Mode set to Balanced.";
         }
-        m_tabs->PushSnapshotToInternalTabs();
+        ShowToast(m_bannerNotice);
+        m_tabs->PushSnapshotToInternalTabs(true);
         return;
     }
     if (action == "discard_all_bg" || action == "trim_ram_now") {
         const size_t n = m_tabs->DiscardAllBackgroundTabs();
+        m_renderer.TrimCaches();
+        TrimSharedGpuMemory();
         TrimHostWorkingSet();
         RefreshCachedRamMb();
+        m_ramTrimFlash = true;
+        if (m_hwnd) {
+            SetTimer(m_hwnd, kRamFlashTimerId, 650, nullptr);
+            SetTimer(m_hwnd, kRamBurstTimerId, 1500, nullptr);
+        }
         m_bannerNotice = n > 0
-            ? (L"Discarded " + std::to_wstring(n) + L" background tab(s) and trimmed host RAM.")
-            : L"No eligible background tabs to discard; trimmed host RAM.";
+            ? (L"Discarded " + std::to_wstring(n) + L" background tab(s) and trimmed RAM + GPU caches.")
+            : L"Trimmed host RAM and GPU caches.";
         ShowToast(m_bannerNotice);
         InvalidateAllChrome();
         m_tabs->PushSnapshotToInternalTabs();
@@ -1303,37 +1315,44 @@ void BrowserWindow::OpenQuickSwitcher() {
 
     m_quickSwitcher.Show(
         m_hInst, m_hwnd, sc, acc,
-        [this](const std::wstring& q_w) -> std::vector<QuickSwitcherRow> {
+        [this](const std::wstring& q_w, int filter_mode) -> std::vector<QuickSwitcherRow> {
             const std::string q = WideToUtf8(q_w);
             struct Scored { int score; QuickSwitcherRow row; };
             std::vector<Scored> items;
-            if (m_tabs) {
+            if (m_tabs && filter_mode != 3) {
                 const auto& tabs = m_tabs->Tabs();
                 for (int i = 0; i < static_cast<int>(tabs.size()); ++i) {
                     const auto& t = tabs[static_cast<size_t>(i)];
                     if (!t) continue;
+                    if (filter_mode == 1 && !t->is_playing_audio && !t->is_muted) continue;
+                    if (filter_mode == 2 && !t->is_suspended && !t->is_discarded) continue;
                     const std::string tu = WideToUtf8(t->title);
                     const std::string uu = WideToUtf8(t->url);
                     const int sc_v = ScoreQuickSwitcherMatch(q, tu, uu);
                     if (sc_v > 0) {
-                        std::wstring bdg = (i == m_tabs->ActiveIndex()) ? L"Active" : (t->is_suspended ? L"Sleeping" : L"Tab");
+                        std::wstring bdg = (i == m_tabs->ActiveIndex()) ? L"Active"
+                            : (t->is_discarded ? L"Discarded" : (t->is_suspended ? L"Sleeping" : (t->is_playing_audio ? L"Audio" : L"Tab")));
                         items.push_back({sc_v + 40, {t->title.empty() ? L"New Tab" : t->title, t->url, bdg, i, 0}});
                     }
                 }
-                const auto& closed = m_tabs->ClosedTabs();
-                for (int i = static_cast<int>(closed.size()) - 1; i >= 0 && i >= static_cast<int>(closed.size()) - 5; --i) {
-                    const std::string uu = WideToUtf8(closed[static_cast<size_t>(i)]);
-                    const int sc_v = ScoreQuickSwitcherMatch(q, uu, "recently closed");
-                    if (sc_v > 0 && !q.empty()) {
-                        items.push_back({sc_v + 15, {L"Reopen: " + closed[static_cast<size_t>(i)], closed[static_cast<size_t>(i)], L"Closed", i, 1}});
+                if (filter_mode == 0) {
+                    const auto& closed = m_tabs->ClosedTabs();
+                    for (int i = static_cast<int>(closed.size()) - 1; i >= 0 && i >= static_cast<int>(closed.size()) - 5; --i) {
+                        const std::string uu = WideToUtf8(closed[static_cast<size_t>(i)]);
+                        const int sc_v = ScoreQuickSwitcherMatch(q, uu, "recently closed");
+                        if (sc_v > 0 && !q.empty()) {
+                            items.push_back({sc_v + 15, {L"Reopen: " + closed[static_cast<size_t>(i)], closed[static_cast<size_t>(i)], L"Closed", i, 1}});
+                        }
                     }
                 }
             }
-            for (int i = 0; i < static_cast<int>(m_config.bookmarks.size()); ++i) {
-                const auto& bm = m_config.bookmarks[static_cast<size_t>(i)];
-                const int sc_v = ScoreQuickSwitcherMatch(q, WideToUtf8(bm.title), WideToUtf8(bm.url));
-                if (sc_v > 0 && (!q.empty() || i < 3)) {
-                    items.push_back({sc_v + 20, {bm.title.empty() ? bm.url : bm.title, bm.url, L"Bookmark", i, 2}});
+            if (filter_mode == 0 || filter_mode == 3) {
+                for (int i = 0; i < static_cast<int>(m_config.bookmarks.size()); ++i) {
+                    const auto& bm = m_config.bookmarks[static_cast<size_t>(i)];
+                    const int sc_v = ScoreQuickSwitcherMatch(q, WideToUtf8(bm.title), WideToUtf8(bm.url));
+                    if (sc_v > 0 && (!q.empty() || filter_mode == 3 || i < 3)) {
+                        items.push_back({sc_v + 20, {bm.title.empty() ? bm.url : bm.title, bm.url, L"Bookmark", i, 2}});
+                    }
                 }
             }
             static const std::pair<const wchar_t*, int> kCmds[] = {
@@ -1355,10 +1374,12 @@ void BrowserWindow::OpenQuickSwitcher() {
                 {L"Save Active Facebook Story", 118},
                 {L"Toggle Boost Mode (HighQoS)", 119},
             };
-            for (const auto& [lbl, cid] : kCmds) {
-                const int sc_v = ScoreQuickSwitcherMatch(q, WideToUtf8(lbl), "command action");
-                if (sc_v > 0 && (!q.empty() || cid <= 103)) {
-                    items.push_back({sc_v + 10, {lbl, L"Quick Command", L"Command", cid, 3}});
+            if (filter_mode == 0) {
+                for (const auto& [lbl, cid] : kCmds) {
+                    const int sc_v = ScoreQuickSwitcherMatch(q, WideToUtf8(lbl), "command action");
+                    if (sc_v > 0 && (!q.empty() || cid <= 103)) {
+                        items.push_back({sc_v + 10, {lbl, L"Quick Command", L"Command", cid, 3}});
+                    }
                 }
             }
             std::stable_sort(items.begin(), items.end(), [](const Scored& a, const Scored& b) { return a.score > b.score; });

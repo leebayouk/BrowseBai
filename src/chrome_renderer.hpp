@@ -48,6 +48,7 @@ enum class HitKind {
     Reload,
     Home,
     ShieldToggle,
+    CopyUrl,
     BoostToggle,
     RamBadge,
     ZoomReset,
@@ -145,6 +146,7 @@ struct ChromeRenderState {
     float nav_progress = 0.0f;
     float nav_progress_alpha = 0.0f;
     float nav_progress_shimmer = 0.0f;
+    float load_spin_deg = 0.0f;
     std::wstring_view active_ext_popup_id;
     bool app_menu_open = false;
     UrlSecurityKind url_security = UrlSecurityKind::Internal;
@@ -154,6 +156,7 @@ struct ChromeRenderState {
     int split_divider_x = 0;
     bool show_native_start = false;
     uint64_t total_ram_mb = 0;
+    bool ram_trim_flash = false;
     bool boost_mode = false;
     std::string_view chrome_theme = "oled";
     bool is_dragging_tab = false;
@@ -267,7 +270,7 @@ private:
     void DrawStartPage(const ChromeRenderState& state, int left_w, int top_h, int start_w, int start_h);
     IDWriteTextLayout* GetOrCreateTextLayout(std::wstring_view text, IDWriteTextFormat* fmt, float max_w, float max_h);
     float MeasureTextWidth(std::wstring_view text, IDWriteTextFormat* fmt, float max_w, float max_h);
-    void DrawSecurityIcon(UrlSecurityKind sec, const D2D1_RECT_F& r);
+    void DrawSecurityIcon(UrlSecurityKind sec, const D2D1_RECT_F& r, bool url_focused = false);
     void DrawShieldBadge(const D2D1_RECT_F& r, bool enabled, bool hovered);
     ID2D1Bitmap* GetOrUploadFavicon(int tab_id, const TabFavicon& fav);
     ID2D1Bitmap* GetOrUploadExtIcon(const PinnedExtBadge& badge);

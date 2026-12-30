@@ -2184,10 +2184,56 @@ bool ShouldEvictIdlePoolsUnderRamPressure(uint32_t mem_load_pct) noexcept {
     return mem_load_pct >= 85u;
 }
 
+bool ShouldAutoTrimHostUnderRamPressure(uint32_t mem_load_pct, uint64_t now_ms,
+                                        uint64_t last_auto_trim_ms, uint64_t cooldown_ms) noexcept {
+    if (mem_load_pct < 88u) return false;
+    if (last_auto_trim_ms == 0) return true;
+    return now_ms >= last_auto_trim_ms && (now_ms - last_auto_trim_ms) >= cooldown_ms;
+}
+
 bool ShouldApplyLowMemTargetToBgTab(bool is_active_or_split, bool is_suspended, bool is_discarded,
                                     bool is_audible, bool is_pinned, bool is_protected) noexcept {
-    if (is_active_or_split || is_suspended || is_discarded || is_audible) return false;
-    return is_pinned || is_protected;
+    (void)is_pinned;
+    (void)is_protected;
+    return !is_active_or_split && !is_suspended && !is_discarded && !is_audible;
+}
+
+std::string FormatRamBadgeTooltip(uint64_t ram_mb, size_t total_tabs, size_t sleeping_tabs) {
+    std::string out = std::to_string(ram_mb) + " MB across " + std::to_string(total_tabs)
+        + (total_tabs == 1 ? " tab" : " tabs");
+    if (sleeping_tabs > 0) {
+        out += " (" + std::to_string(sleeping_tabs) + " sleeping)";
+    }
+    out += " | Click for Task Manager, Right-click to trim RAM";
+    return out;
+}
+
+bool ShouldPauseForExternalFullscreen(int quns_state, bool is_window_active, bool is_minimized, bool boost_mode) noexcept {
+    if (is_window_active || is_minimized || boost_mode) return false;
+    return (quns_state == 2 /*QUNS_BUSY*/ || quns_state == 3 /*QUNS_RUNNING_D3D_FULL_SCREEN*/);
+}
+
+size_t ClampMaxLiveTabs(size_t raw_cap) noexcept {
+    if (raw_cap == 0) return 0;
+    return std::clamp<size_t>(raw_cap, 4u, 32u);
+}
+
+int SelectLruDiscardCandidateIndex(const std::vector<LiveTabCandidate>& candidates, size_t max_live_tabs) noexcept {
+    if (max_live_tabs == 0) return -1;
+    size_t live_count = 0;
+    int victim = -1;
+    uint64_t oldest_ms = UINT64_MAX;
+    for (size_t i = 0; i < candidates.size(); ++i) {
+        const auto& c = candidates[i];
+        if (!c.has_controller || c.is_native_start) continue;
+        ++live_count;
+        if (c.is_active_or_split || c.is_pinned || c.is_audible || c.is_protected) continue;
+        if (victim == -1 || c.last_active_ms < oldest_ms) {
+            oldest_ms = c.last_active_ms;
+            victim = static_cast<int>(i);
+        }
+    }
+    return (live_count > max_live_tabs) ? victim : -1;
 }
 
 bool IsExtensionStoreHost(std::string_view host) noexcept {

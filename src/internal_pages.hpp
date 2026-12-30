@@ -78,6 +78,7 @@ struct UiTaskTabEntry {
     bool is_protected = false;
     bool suspended = false;
     bool discarded = false;
+    bool low_mem = false;
     bool is_private = false;
     bool audible = false;
 };
@@ -90,7 +91,7 @@ struct UiProcessEntry {
 };
 
 struct UiPageSnapshot {
-    std::string app_version = "3.9.2";
+    std::string app_version = "3.9.3";
     std::string search_engine = "google";
     std::string custom_search_url;
     std::string accent_color = "cyan";

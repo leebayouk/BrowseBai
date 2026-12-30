@@ -1,5 +1,5 @@
 #pragma once
-// bb-internal-rev: 392-leebayouk
+// bb-internal-rev: 393-leebayouk
 
 #include <cstdint>
 #include <filesystem>
@@ -37,6 +37,7 @@ struct SavedDownloadItem {
 struct AppConfig {
     uint64_t idle_suspend_minutes = 10; // 0 = off
     uint64_t hard_discard_minutes = 30; // 0 = off (Stage 2 full controller close)
+    size_t max_live_tabs = 10; // 0 = unlimited; LRU auto-discard cap (4..32)
     bool prefer_dark_web = true;
     bool restore_session = false;
     bool clear_on_exit = false;

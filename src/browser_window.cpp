@@ -134,6 +134,7 @@ bool BrowserWindow::Create(HINSTANCE hInst, const std::wstring& startup_url, boo
             const bool zoom_now = ShowZoomPill();
             const bool split_now = m_tabs->HasSplitView();
             const bool native_start_now = m_tabs->IsActiveTabNativeStart();
+            const bool tabs_dropped = (tab_n < m_lastTabCount);
             if (perm_now != m_lastPermBannerVisible ||
                 aud_now != m_lastAudibleVisible || tab_n != m_lastTabCount ||
                 zoom_now != m_lastShowZoomPill ||
@@ -147,6 +148,9 @@ bool BrowserWindow::Create(HINSTANCE hInst, const std::wstring& startup_url, boo
                 m_lastNativeStartVisible = native_start_now;
                 LayoutControls();
                 StartTabAnimTimer();
+                if (tabs_dropped && m_hwnd && !m_isMinimized) {
+                    SetTimer(m_hwnd, kRamBurstTimerId, 1500, nullptr);
+                }
             } else {
                 m_renderer.MarkHitsDirty();
             }
@@ -226,6 +230,7 @@ bool BrowserWindow::Create(HINSTANCE hInst, const std::wstring& startup_url, boo
 
     m_cachedRamMb = static_cast<uint64_t>(std::max<int64_t>(0, QueryCombinedJobRamBytes() / (1024LL * 1024LL)));
     SetTimer(m_hwnd, kSuspendTimerId, 30000, nullptr);
+    SetTimer(m_hwnd, kRamPollTimerId, 5000, nullptr);
     return true;
 }
 
@@ -542,6 +547,7 @@ ChromeRenderState BrowserWindow::BuildRenderState() const {
     st.nav_progress = m_navAnim.progress;
     st.nav_progress_alpha = m_navAnim.alpha;
     st.nav_progress_shimmer = m_navAnim.shimmer;
+    st.load_spin_deg = m_loadSpinDeg;
     st.active_ext_popup_id = m_tabs ? m_tabs->ActiveExtensionPopupId() : std::wstring_view{};
     st.app_menu_open = m_appMenu.IsVisible();
     if (const auto* tab = m_tabs ? m_tabs->ActiveTab() : nullptr) {
@@ -564,6 +570,7 @@ ChromeRenderState BrowserWindow::BuildRenderState() const {
     st.split_divider_x = m_tabs ? m_tabs->SplitDividerX() : 0;
     st.show_native_start = (m_tabs && m_tabs->IsActiveTabNativeStart() && !st.has_split_view);
     st.total_ram_mb = m_cachedRamMb;
+    st.ram_trim_flash = m_ramTrimFlash;
     st.boost_mode = m_config.boost_mode;
     st.chrome_theme = m_config.chrome_theme;
     st.vertical_tabs_enabled = m_config.vertical_tabs_enabled;
@@ -863,7 +870,13 @@ void BrowserWindow::HandleAppMenuCommand(AppMenuCommand cmd) {
 }
 
 void BrowserWindow::UpdateLoadingTimer() {
-    const bool loading = (!m_isMinimized && m_tabs && m_tabs->ActiveTab() && m_tabs->ActiveTab()->is_loading);
+    bool any_loading = false;
+    if (!m_isMinimized && m_tabs) {
+        for (const auto& t : m_tabs->Tabs()) {
+            if (t && t->is_loading) { any_loading = true; break; }
+        }
+    }
+    const bool loading = any_loading;
     const bool finishing = (!m_isMinimized && (m_navAnim.progress > 0.0f || m_navAnim.alpha > 0.0f));
     if ((loading || finishing) && !m_loadTimerActive && m_hwnd) {
         m_lastLoadAnimSec = QueryNowSec();
@@ -882,7 +895,7 @@ void BrowserWindow::UpdateStartSnowTimer() {
     if (!m_hwnd) return;
     const bool on_start = (m_tabs && m_tabs->IsActiveTabNativeStart() && !m_tabs->HasSplitView());
     const bool effect_on = (ResolveSnowParticleCount(m_config.snow_intensity) > 0);
-    const bool want = ShouldAnimateStartBgEffect(on_start, m_isMinimized, m_isFullscreen, m_isWindowActive, effect_on);
+    const bool want = ShouldAnimateStartBgEffect(on_start, m_isMinimized || m_externalFullscreen, m_isFullscreen, m_isWindowActive, effect_on);
     if (want && !m_snowTimerActive) {
         m_lastSnowAnimSec = QueryNowSec();
         const UINT ms = static_cast<UINT>(ComputeAnimTimerIntervalMs(m_monitorHz, false));

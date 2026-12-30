@@ -297,6 +297,8 @@ void DarkContextMenuPopup::Paint(HDC paint_dc) {
 
     m_dcTarget->BeginDraw();
     m_dcTarget->Clear(D2D1::ColorF(m_theme.bar_bg));
+    m_brDynamic->SetColor(D2D1::ColorF(0xFFFFFFu, 0.055f));
+    m_dcTarget->DrawLine({rad, 1.2f}, {wf - rad, 1.2f}, m_brDynamic.Get(), 1.0f);
 
     for (int i = 0; i < static_cast<int>(m_rows.size()); ++i) {
         const auto& r = m_rows[static_cast<size_t>(i)];
@@ -543,12 +545,12 @@ void QuickSwitcherPopup::RefreshRows() {
         GetWindowTextW(m_edit, buf, 256);
         q = buf;
     }
-    m_rows = m_onQuery ? m_onQuery(q) : std::vector<QuickSwitcherRow>{};
+    m_rows = m_onQuery ? m_onQuery(q, m_filterMode) : std::vector<QuickSwitcherRow>{};
     if (m_rows.size() > 8) m_rows.resize(8);
     m_selected = m_rows.empty() ? -1 : 0;
     m_hover = -1;
     const float s = m_scale;
-    const float header_h = 52.0f * s;
+    const float header_h = 80.0f * s;
     const float row_h = 40.0f * s;
     const int content_rows = std::max<int>(1, static_cast<int>(m_rows.size()));
     m_height = static_cast<int>(std::lround(header_h + static_cast<float>(content_rows) * row_h + 10.0f * s));
@@ -562,12 +564,32 @@ void QuickSwitcherPopup::RefreshRows() {
 
 int QuickSwitcherPopup::HitRow(float y) const {
     const float s = m_scale;
-    const float top0 = 52.0f * s;
+    const float top0 = 80.0f * s;
     const float row_h = 40.0f * s;
     if (y < top0) return -1;
     const int idx = static_cast<int>((y - top0) / row_h);
     if (idx >= 0 && idx < static_cast<int>(m_rows.size())) return idx;
     return -1;
+}
+
+int QuickSwitcherPopup::HitFilterChip(float x, float y) const {
+    const float s = m_scale;
+    const float cy1 = 50.0f * s;
+    const float cy2 = 72.0f * s;
+    if (y < cy1 || y > cy2) return -1;
+    static constexpr float kChipW[4] = {46.0f, 58.0f, 72.0f, 84.0f};
+    float cx = 10.0f * s;
+    for (int i = 0; i < 4; ++i) {
+        const float w = kChipW[i] * s;
+        if (x >= cx && x <= cx + w) return i;
+        cx += w + 6.0f * s;
+    }
+    return -1;
+}
+
+void QuickSwitcherPopup::CycleFilter(int delta) {
+    m_filterMode = (m_filterMode + delta + 4) % 4;
+    RefreshRows();
 }
 
 void QuickSwitcherPopup::MoveSelection(int delta) {
@@ -587,8 +609,10 @@ void QuickSwitcherPopup::AcceptSelected() {
 }
 
 void QuickSwitcherPopup::Show(HINSTANCE hInst, HWND owner, float dpi_scale, uint32_t accent_rgb,
-                              std::function<std::vector<QuickSwitcherRow>(const std::wstring& query)> on_query,
+                              std::function<std::vector<QuickSwitcherRow>(const std::wstring& query, int filter_mode)> on_query,
                               std::function<void(const QuickSwitcherRow& row)> on_select) {
+    m_filterMode = 0;
+    m_hoverChip = -1;
     const float next_s = std::clamp(dpi_scale, 1.0f, 3.0f);
     bool font_dirty = !m_editFont;
     if (std::abs(next_s - m_scale) > 0.01f) {
@@ -693,6 +717,8 @@ void QuickSwitcherPopup::Paint(HDC paint_dc) {
 
     m_dcTarget->BeginDraw();
     m_dcTarget->Clear(D2D1::ColorF(m_theme.bar_bg));
+    m_brDynamic->SetColor(D2D1::ColorF(0xFFFFFFu, 0.055f));
+    m_dcTarget->DrawLine({10.0f * s, 1.2f}, {wf - 10.0f * s, 1.2f}, m_brDynamic.Get(), 1.0f);
 
     m_brDynamic->SetColor(D2D1::ColorF(m_theme.filter_bg));
     m_dcTarget->FillRoundedRectangle(
@@ -703,7 +729,31 @@ void QuickSwitcherPopup::Paint(HDC paint_dc) {
         D2D1::RoundedRect(D2D1::RectF(10.0f * s, 8.0f * s, wf - 10.0f * s, 44.0f * s), 9.0f * s, 9.0f * s),
         m_brDynamic.Get(), 1.2f);
 
-    const float top0 = 52.0f * s;
+    // Filter chips row: All | Audio | Sleeping | Bookmarks (Tab to cycle)
+    {
+        static constexpr const wchar_t* kChipLbl[4] = {L"All", L"Audio", L"Sleeping", L"Bookmarks"};
+        static constexpr float kChipW[4] = {46.0f, 58.0f, 72.0f, 84.0f};
+        float cx = 10.0f * s;
+        const float cy1 = 50.0f * s;
+        const float cy2 = 72.0f * s;
+        for (int ci = 0; ci < 4; ++ci) {
+            const float cw = kChipW[ci] * s;
+            const bool sel = (m_filterMode == ci);
+            const bool chov = (m_hoverChip == ci);
+            const D2D1_ROUNDED_RECT cr = D2D1::RoundedRect(D2D1::RectF(cx, cy1, cx + cw, cy2), 7.0f * s, 7.0f * s);
+            m_brDynamic->SetColor(D2D1::ColorF(sel ? m_accentRgb : (chov ? m_theme.hover_bg : m_theme.filter_bg), sel ? 0.22f : 0.96f));
+            m_dcTarget->FillRoundedRectangle(cr, m_brDynamic.Get());
+            m_brDynamic->SetColor(D2D1::ColorF(sel ? m_accentRgb : m_theme.border, 0.85f));
+            m_dcTarget->DrawRoundedRectangle(cr, m_brDynamic.Get(), 1.0f);
+            if (m_badgeFmt) {
+                m_brDynamic->SetColor(D2D1::ColorF(sel ? m_accentRgb : (chov ? m_theme.text : m_theme.muted)));
+                m_dcTarget->DrawTextW(kChipLbl[ci], static_cast<UINT32>(wcslen(kChipLbl[ci])), m_badgeFmt.Get(), cr.rect, m_brDynamic.Get());
+            }
+            cx += cw + 6.0f * s;
+        }
+    }
+
+    const float top0 = 80.0f * s;
     const float row_h = 40.0f * s;
     if (m_rows.empty()) {
         if (m_subFmt) {
@@ -777,6 +827,7 @@ LRESULT CALLBACK QuickSwitcherPopup::EditProc(HWND hwnd, UINT msg, WPARAM wp, LP
         if (wp == VK_DOWN) { self->MoveSelection(+1); return 0; }
         if (wp == VK_UP) { self->MoveSelection(-1); return 0; }
         if (wp == VK_RETURN) { self->AcceptSelected(); return 0; }
+        if (wp == VK_TAB) { self->CycleFilter((GetKeyState(VK_SHIFT) & 0x8000) ? -1 : +1); return 0; }
     }
     return CallWindowProcW(self->m_origEditProc, hwnd, msg, wp, lp);
 }
@@ -822,9 +873,13 @@ LRESULT CALLBACK QuickSwitcherPopup::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPA
                 TrackMouseEvent(&tme);
                 self->m_tracking = true;
             }
-            const int hr = self->HitRow(static_cast<float>(GET_Y_LPARAM(lp)));
-            if (hr != self->m_hover) {
+            const float mx = static_cast<float>(GET_X_LPARAM(lp));
+            const float my = static_cast<float>(GET_Y_LPARAM(lp));
+            const int hc = self->HitFilterChip(mx, my);
+            const int hr = self->HitRow(my);
+            if (hr != self->m_hover || hc != self->m_hoverChip) {
                 self->m_hover = hr;
+                self->m_hoverChip = hc;
                 if (hr >= 0) self->m_selected = hr;
                 InvalidateRect(hwnd, nullptr, FALSE);
             }
@@ -832,13 +887,23 @@ LRESULT CALLBACK QuickSwitcherPopup::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPA
         }
         case WM_MOUSELEAVE:
             self->m_tracking = false;
-            if (self->m_hover != -1) {
+            if (self->m_hover != -1 || self->m_hoverChip != -1) {
                 self->m_hover = -1;
+                self->m_hoverChip = -1;
                 InvalidateRect(hwnd, nullptr, FALSE);
             }
             return 0;
         case WM_LBUTTONUP: {
-            const int hr = self->HitRow(static_cast<float>(GET_Y_LPARAM(lp)));
+            const float mx = static_cast<float>(GET_X_LPARAM(lp));
+            const float my = static_cast<float>(GET_Y_LPARAM(lp));
+            const int hc = self->HitFilterChip(mx, my);
+            if (hc >= 0) {
+                self->m_filterMode = hc;
+                self->RefreshRows();
+                if (self->m_edit) SetFocus(self->m_edit);
+                return 0;
+            }
+            const int hr = self->HitRow(my);
             if (hr >= 0) {
                 self->m_selected = hr;
                 self->AcceptSelected();

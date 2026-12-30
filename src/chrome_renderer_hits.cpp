@@ -485,7 +485,13 @@ void ChromeRenderer::RebuildHitRegions(const ChromeRenderState& state) {
     m_hits.push_back({HitKind::Home, -1, D2D1::RectF(lx, ng_top, lx + bw30, ng_bot)});
 
     m_hits.push_back({HitKind::ShieldToggle, -1, D2D1::RectF(lay.shield_pill.left, lay.shield_pill.top, lay.shield_pill.right, lay.shield_pill.bottom)});
-    m_hits.push_back({HitKind::UrlBar, -1, D2D1::RectF(lay.url_pill.left + 2.0f * s, lay.url_pill.top, std::max<float>(lay.url_pill.left + 24.0f * s, lay.shield_pill.left - 2.0f * s), lay.url_pill.bottom)});
+    float url_hit_r = std::max<float>(lay.url_pill.left + 24.0f * s, lay.shield_pill.left - 2.0f * s);
+    if (!state.show_native_start && !state.url_focused && !state.active_url_text.empty() && (url_hit_r - lay.url_pill.left) > 96.0f * s) {
+        const float cw = 22.0f * s;
+        m_hits.push_back({HitKind::CopyUrl, -1, D2D1::RectF(url_hit_r - cw, lay.shield_pill.top, url_hit_r, lay.shield_pill.bottom)});
+        url_hit_r -= (cw + 2.0f * s);
+    }
+    m_hits.push_back({HitKind::UrlBar, -1, D2D1::RectF(lay.url_pill.left + 2.0f * s, lay.url_pill.top, url_hit_r, lay.url_pill.bottom)});
     m_hits.push_back({HitKind::Bookmark, -1, D2D1::RectF(lay.bookmark_btn.left, lay.bookmark_btn.top, lay.bookmark_btn.right, lay.bookmark_btn.bottom)});
     if (state.show_zoom_pill) {
         m_hits.push_back({HitKind::ZoomReset, -1, D2D1::RectF(lay.zoom_pill.left, lay.zoom_pill.top, lay.zoom_pill.right, lay.zoom_pill.bottom)});
@@ -806,6 +812,7 @@ const wchar_t* ChromeRenderer::TooltipForHit(HitKind kind) const {
         case HitKind::Reload: return L"Reload / Stop (F5)";
         case HitKind::Home: return L"Start Page";
         case HitKind::ShieldToggle: return L"Tools & Social Seen Blocker";
+        case HitKind::CopyUrl: return L"Copy URL";
         case HitKind::BoostToggle: return L"Boost Mode (Click to toggle HighQoS)";
         case HitKind::RamBadge: return L"Live RAM Usage (Click for Task Manager, Right-click to trim RAM)";
         case HitKind::TabGroupPill: return L"Tab Group (Click to collapse / expand)";

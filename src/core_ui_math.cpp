@@ -282,14 +282,15 @@ std::string ClassifyAutocompleteKind(bool is_bookmark, std::string_view url) {
 
 TabHoverStatusInfo DescribeTabHoverStatus(bool is_active, bool is_discarded, bool is_suspended,
                                           bool is_pinned, bool is_private, bool is_playing_audio,
-                                          bool is_muted, uint32_t accent_rgb) {
+                                          bool is_muted, uint32_t accent_rgb, bool is_low_mem) {
     if (is_discarded) return {"Discarded (0 MB RAM)", 0x94A3B8u};
     if (is_suspended) return {"Sleeping (Low RAM)", 0xF59E0Bu};
     if (is_muted) return {"Audio Muted", 0xF43F5Eu};
     if (is_playing_audio) return {"Playing Audio", 0x10B981u};
     if (is_private) return {"InPrivate Tab", 0xA855F7u};
-    if (is_pinned) return {"Pinned Tab", accent_rgb};
+    if (is_pinned) return {is_low_mem ? "Pinned (Low Mem)" : "Pinned Tab", accent_rgb};
     if (is_active) return {"Active Tab", accent_rgb};
+    if (is_low_mem) return {"Low Mem", 0x38BDF8u};
     return {"Background Tab", 0x94A3B8u};
 }
 

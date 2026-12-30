@@ -130,6 +130,14 @@ void TabManager::ApplyBoostMode() {
 void TabManager::SetWindowMinimized(bool minimized) {
     ApplyBackgroundEcoQoS(minimized && !m_config.boost_mode);
     if (minimized) {
+        if (m_snapshotPending) {
+            m_snapshotPending = false;
+            if (m_hwnd) KillTimer(m_hwnd, kSnapshotFlushTimerId);
+            if (auto* act = ActiveTab(); act && act->is_internal_page) act->snapshot_dirty = true;
+            if (m_splitTabId != -1) {
+                if (auto* sp = FindTabById(m_splitTabId); sp && sp->is_internal_page) sp->snapshot_dirty = true;
+            }
+        }
         CloseLinkPreviewModal();
         DestroyPooledFlyout();
         EvictStalePooledController(true);
@@ -154,6 +162,33 @@ void TabManager::SetWindowMinimized(bool minimized) {
         if (auto* act = ActiveTab(); act && act->is_internal_page && act->snapshot_dirty) {
             PushSnapshotToInternalTabs(true);
         }
+    }
+}
+
+void TabManager::EnforceLiveTabCap() {
+    const size_t cap = ClampMaxLiveTabs(m_config.max_live_tabs);
+    if (cap == 0) return;
+    std::vector<LiveTabCandidate> cands;
+    cands.reserve(m_tabs.size());
+    for (int i = 0; i < static_cast<int>(m_tabs.size()); ++i) {
+        const auto& t = m_tabs[static_cast<size_t>(i)];
+        LiveTabCandidate c{};
+        if (t) {
+            c.has_controller = (t->controller != nullptr);
+            c.is_native_start = t->is_native_start;
+            c.is_active_or_split = (i == m_activeIndex) || (m_splitTabId != -1 && t->id == m_splitTabId);
+            c.is_pinned = t->is_pinned;
+            c.is_audible = t->is_playing_audio;
+            c.is_protected = IsTabProtectedFromSleep(t.get());
+            c.last_active_ms = t->last_active_ms;
+        }
+        cands.push_back(c);
+    }
+    const int victim = SelectLruDiscardCandidateIndex(cands, cap);
+    if (victim >= 0 && victim < static_cast<int>(m_tabs.size()) && m_tabs[static_cast<size_t>(victim)]) {
+        DiscardTabController(*m_tabs[static_cast<size_t>(victim)]);
+        NotifyChanged(false);
+        PushSnapshotToInternalTabs();
     }
 }
 
@@ -879,6 +914,11 @@ std::vector<UiProcessEntry> TabManager::CollectProcessList() const {
                 can_kill
             });
         }
+    }
+    if (out.size() > 2) {
+        std::stable_sort(out.begin() + 1, out.end(), [](const UiProcessEntry& a, const UiProcessEntry& b) {
+            return a.ram_mb > b.ram_mb;
+        });
     }
     return out;
 }

@@ -198,7 +198,9 @@ public:
     void PreconnectOrigin(const std::string& origin);
     size_t DiscardAllBackgroundTabs();
     void FlushDirtyConfig();
-    void PushSnapshotToInternalTabs(bool force = true);
+    static constexpr UINT_PTR kSnapshotFlushTimerId = 14;
+    void PushSnapshotToInternalTabs(bool force = false);
+    void FlushPendingSnapshot();
     void ApplyProfilePreferences();
     void EnsureEnvironmentInitialized();
     void SyncAdShieldFilters();
@@ -271,6 +273,7 @@ public:
     void NotifyActiveStorePageInstalled(const std::string& ext_id, const std::wstring& ext_name);
     void CloseExtensionPopup();
     void DestroyPooledFlyout();
+    void EvictStalePooledController(bool force);
     void OpenLinkPreviewModal(const std::wstring& url, bool is_private = false);
     void CloseLinkPreviewModal();
     bool IsLinkPreviewOpen() const;
@@ -374,7 +377,7 @@ private:
     static LRESULT CALLBACK LinkPreviewWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
     void RecycleOrCloseController(BrowserTab& tab);
     void DiscardTabController(BrowserTab& tab);
-    void EvictStalePooledController(bool force);
+    void EnforceLiveTabCap();
     BrowserTab* FindTabById(int tab_id);
     DownloadItem* FindDownloadById(int dl_id);
     void NotifyChanged(bool sync_url_bar);
@@ -411,6 +414,7 @@ private:
     uint64_t m_flyoutAutoHideMs = 0;
     uint64_t m_flyoutHiddenAtMs = 0;
     uint64_t m_lastSnapshotPushMs = 0;
+    bool m_snapshotPending = false;
     struct PendingExtPopup {
         bool active = false;
         HINSTANCE hInst = nullptr;

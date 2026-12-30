@@ -238,6 +238,8 @@ TabManager::~TabManager() {
     if (m_alive) {
         m_alive->store(false, std::memory_order_release);
     }
+    m_snapshotPending = false;
+    if (m_hwnd) KillTimer(m_hwnd, kSnapshotFlushTimerId);
     CloseLinkPreviewModal();
     DestroyPooledFlyout();
     EvictStalePooledController(true);
@@ -553,6 +555,7 @@ int TabManager::CreateTab(const std::wstring& initial_url, bool activate, bool i
         EnsureEnvironmentInitialized();
         if (m_envReady) {
             AttachWebViewToTab(tab_id);
+            EnforceLiveTabCap();
         }
     }
     NotifyChanged(true);
@@ -696,6 +699,7 @@ void TabManager::ActivateTab(int index) {
                     EnsureEnvironmentInitialized();
                     if (m_envReady) {
                         AttachWebViewToTab(tab->id);
+                        EnforceLiveTabCap();
                     }
                 }
             }
@@ -855,8 +859,14 @@ void TabManager::PushSnapshotToInternalTabs(bool force) {
 
     const uint64_t now = GetTickCount64();
     if (ShouldThrottleSnapshotPush(now, m_lastSnapshotPushMs, force)) {
+        if (!m_snapshotPending && m_hwnd) {
+            m_snapshotPending = true;
+            SetTimer(m_hwnd, kSnapshotFlushTimerId, 160, nullptr);
+        }
         return;
     }
+    m_snapshotPending = false;
+    if (m_hwnd) KillTimer(m_hwnd, kSnapshotFlushTimerId);
     m_lastSnapshotPushMs = now;
 
     const std::wstring script = L"if(window.__bbUpdate){window.__bbUpdate(" +
@@ -872,6 +882,12 @@ void TabManager::PushSnapshotToInternalTabs(bool force) {
     if (flyout_live) {
         m_extPopupWebView->ExecuteScript(script.c_str(), nullptr);
     }
+}
+
+void TabManager::FlushPendingSnapshot() {
+    if (!m_snapshotPending) return;
+    m_snapshotPending = false;
+    PushSnapshotToInternalTabs(true);
 }
 
 void TabManager::NavigateTabToCurrentUrl(BrowserTab* tab) {

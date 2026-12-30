@@ -243,7 +243,7 @@ public:
     ~QuickSwitcherPopup();
 
     void Show(HINSTANCE hInst, HWND owner, float dpi_scale, uint32_t accent_rgb,
-              std::function<std::vector<QuickSwitcherRow>(const std::wstring& query)> on_query,
+              std::function<std::vector<QuickSwitcherRow>(const std::wstring& query, int filter_mode)> on_query,
               std::function<void(const QuickSwitcherRow& row)> on_select);
     void Hide();
     void SetChromeTheme(std::string_view theme_id);
@@ -256,6 +256,8 @@ private:
     void RefreshRows();
     void Paint(HDC paint_dc);
     int HitRow(float y) const;
+    int HitFilterChip(float x, float y) const;
+    void CycleFilter(int delta);
     void MoveSelection(int delta);
     void AcceptSelected();
     static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
@@ -274,11 +276,13 @@ private:
     ThemeTokens m_theme = kThemeTokens;
     int m_width = 500;
     int m_height = 360;
+    int m_filterMode = 0; // 0=All, 1=Audio, 2=Sleeping, 3=Bookmarks
+    int m_hoverChip = -1;
     int m_selected = 0;
     int m_hover = -1;
     bool m_tracking = false;
     std::vector<QuickSwitcherRow> m_rows;
-    std::function<std::vector<QuickSwitcherRow>(const std::wstring&)> m_onQuery;
+    std::function<std::vector<QuickSwitcherRow>(const std::wstring&, int)> m_onQuery;
     std::function<void(const QuickSwitcherRow&)> m_onSelect;
 
     DibBackBuffer m_buf;

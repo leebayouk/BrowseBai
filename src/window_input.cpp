@@ -1,4 +1,7 @@
 #include "browser_window.hpp"
+#include <shellapi.h>
+#include "window_dialogs.hpp"
+#include <cmath>
 
 namespace browsebai {
 
@@ -244,6 +247,11 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
 
         case WM_ACTIVATE: {
             m_isWindowActive = (LOWORD(wp) != WA_INACTIVE);
+            if (m_isWindowActive && m_externalFullscreen) {
+                m_externalFullscreen = false;
+                SetHostEcoQoS(false);
+                if (m_tabs) m_tabs->SetWindowMinimized(false);
+            }
             UpdateStartSnowTimer();
             break;
         }
@@ -273,6 +281,11 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                     }
                     KillTimer(m_hwnd, kMruCtrlTimerId);
                     KillTimer(m_hwnd, kHoverWakeTimerId);
+                    KillTimer(m_hwnd, kRamPollTimerId);
+                    KillTimer(m_hwnd, kRamBurstTimerId);
+                    KillTimer(m_hwnd, kRamFlashTimerId);
+                    KillTimer(m_hwnd, TabManager::kSnapshotFlushTimerId);
+                    m_ramTrimFlash = false;
                     m_hoverWakeTabId = -1;
                     m_mruStrip.Hide();
                     m_mruStrip.TrimResources();
@@ -316,6 +329,7 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                     StartWallpaperDecodeAsync();
                 }
                 RefreshCachedRamMbAsync();
+                SetTimer(m_hwnd, kRamPollTimerId, 5000, nullptr);
                 UpdateLoadingTimer();
                 UpdateStartSnowTimer();
                 if (m_tabs) {
@@ -627,7 +641,7 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                     const uint32_t acc_rgb = GetAccentPalette(m_config.accent_color).rgb;
                     const auto st_info = DescribeTabHoverStatus(
                         hit.index == m_tabs->ActiveIndex(), t->is_discarded, t->is_suspended,
-                        t->is_pinned, t->is_private, t->is_playing_audio, t->is_muted, acc_rgb);
+                        t->is_pinned, t->is_private, t->is_playing_audio, t->is_muted, acc_rgb, t->low_mem_target);
                     TabHoverCardData card;
                     card.title = t->title.empty() ? L"New Tab" : t->title;
                     const std::string& host_ref = t->cached_page_host;
@@ -662,6 +676,13 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                 } else if (hit.kind == HitKind::PinnedExtension && hit.index >= 0 && hit.index < static_cast<int>(m_pinnedBadges.size())) {
                     std::wstring tip = m_pinnedBadges[static_cast<size_t>(hit.index)].name + L" (Click to open, Right-click for options)";
                     UpdateTooltipText(tip.c_str());
+                    } else if (hit.kind == HitKind::RamBadge && m_tabs) {
+                        size_t sleeping = 0;
+                        for (const auto& tb : m_tabs->Tabs()) {
+                            if (tb && (tb->is_suspended || tb->is_discarded)) ++sleeping;
+                        }
+                        const std::wstring tip = Utf8ToWide(FormatRamBadgeTooltip(m_cachedRamMb, m_tabs->Tabs().size(), sleeping));
+                        UpdateTooltipText(tip.c_str());
                     } else if (hit.kind == HitKind::ShieldToggle && m_tabs) {
                         const bool seen_on = (m_config.seen_block_stories || m_config.seen_block_messages || m_config.seen_block_typing);
                         UpdateTooltipText(seen_on ? L"Tools & Social Seen Blocker (Active)" : L"Tools & Social Seen Blocker");
@@ -849,6 +870,11 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
             else if (hit.kind == HitKind::Forward && m_tabs) m_tabs->GoForward();
             else if (hit.kind == HitKind::Reload && m_tabs) m_tabs->ReloadOrStop();
             else if (hit.kind == HitKind::Home && m_tabs) { m_tabs->NavigateActive(kNewTabUrlW); FocusNewTabSearch(); }
+            else if (hit.kind == HitKind::CopyUrl && m_tabs && m_tabs->ActiveTab() && !m_tabs->ActiveTab()->url.empty()) {
+                CopyTextToClipboard(m_hwnd, m_tabs->ActiveTab()->url);
+                m_sounds.Play(UiSoundKind::Click);
+                ShowToast(L"Copied URL to clipboard.");
+            }
             else if (hit.kind == HitKind::ZoomReset && m_tabs) { m_tabs->ResetZoom(); LayoutControls(); }
             else if (hit.kind == HitKind::BoostToggle) { HandleInternalUiAction("toggle_boost_mode", m_config.boost_mode ? "0" : "1"); }
             else if (hit.kind == HitKind::RamBadge && m_tabs) { m_sounds.Play(UiSoundKind::Click); m_tabs->OpenOrFocusInternalTab(kTasksUrlW); }
@@ -999,20 +1025,71 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
         case WM_TIMER:
             if (wp == kSuspendTimerId && m_tabs) {
                 m_tabs->CheckIdleSuspension();
+                QUERY_USER_NOTIFICATION_STATE quns = QUNS_ACCEPTS_NOTIFICATIONS;
+                const bool ext_fs = SUCCEEDED(SHQueryUserNotificationState(&quns)) &&
+                    ShouldPauseForExternalFullscreen(static_cast<int>(quns), m_isWindowActive, m_isMinimized, m_config.boost_mode);
+                if (ext_fs != m_externalFullscreen) {
+                    m_externalFullscreen = ext_fs;
+                    SetHostEcoQoS(ext_fs);
+                    m_tabs->SetWindowMinimized(ext_fs);
+                    UpdateStartSnowTimer();
+                }
+                if (!m_config.boost_mode) {
+                    MEMORYSTATUSEX mem_st{};
+                    mem_st.dwLength = sizeof(mem_st);
+                    const uint32_t load_pct = GlobalMemoryStatusEx(&mem_st) ? static_cast<uint32_t>(mem_st.dwMemoryLoad) : 0u;
+                    const uint64_t now_ms = GetTickCount64();
+                    if (ShouldAutoTrimHostUnderRamPressure(load_pct, now_ms, m_lastAutoTrimMs)) {
+                        m_lastAutoTrimMs = now_ms;
+                        m_renderer.TrimCaches();
+                        TrimSharedGpuMemory();
+                        TrimHostWorkingSet();
+                        if (!m_isMinimized && m_hwnd) {
+                            SetTimer(m_hwnd, kRamBurstTimerId, 1500, nullptr);
+                        }
+                    }
+                }
+            } else if (wp == kRamPollTimerId) {
                 if (!m_isMinimized) {
                     RefreshCachedRamMbAsync();
                 }
+            } else if (wp == kRamBurstTimerId) {
+                KillTimer(m_hwnd, kRamBurstTimerId);
+                if (!m_isMinimized) {
+                    RefreshCachedRamMbAsync();
+                }
+            } else if (wp == kRamFlashTimerId) {
+                KillTimer(m_hwnd, kRamFlashTimerId);
+                m_ramTrimFlash = false;
+                D2D1_RECT_F rrc{};
+                if (m_renderer.GetHitRect(HitKind::RamBadge, rrc)) {
+                    InvalidateChromeRect(rrc, 8);
+                }
+            } else if (wp == TabManager::kSnapshotFlushTimerId) {
+                KillTimer(m_hwnd, TabManager::kSnapshotFlushTimerId);
+                if (m_tabs) m_tabs->FlushPendingSnapshot();
             } else if (wp == kLoadAnimTimerId) {
                 const double now_s = QueryNowSec();
                 const float dt = static_cast<float>(std::clamp(now_s - m_lastLoadAnimSec, 0.001, 0.05));
                 m_lastLoadAnimSec = now_s;
-                const bool loading = (m_tabs && m_tabs->ActiveTab() && m_tabs->ActiveTab()->is_loading);
-                if (!StepNavProgress(m_navAnim, loading, dt)) {
+                bool any_loading = false;
+                if (m_tabs) {
+                    for (const auto& t : m_tabs->Tabs()) {
+                        if (t && t->is_loading) { any_loading = true; break; }
+                    }
+                }
+                const bool active_loading = (m_tabs && m_tabs->ActiveTab() && m_tabs->ActiveTab()->is_loading);
+                const bool bar_anim = StepNavProgress(m_navAnim, active_loading, dt);
+                if (any_loading) {
+                    m_loadSpinDeg = std::fmod(m_loadSpinDeg + dt * 360.0f, 360.0f);
+                }
+                if (!bar_anim && !any_loading) {
                     KillTimer(m_hwnd, kLoadAnimTimerId);
                     m_loadTimerActive = false;
                     SyncAnimTimerPrecision();
                 }
-                InvalidateLoadingProgressBar();
+                if (bar_anim || active_loading) InvalidateLoadingProgressBar();
+                if (any_loading) InvalidateTabStrip();
             } else if (wp == kConfigSaveTimerId) {
                 FlushConfigSave();
             } else if (wp == kSuggestTimerId) {
@@ -1220,6 +1297,10 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
             StopNetworkChangeMonitor();
             if (m_dropTarget) { RevokeDragDrop(m_hwnd); m_dropTarget.Reset(); }
             KillTimer(m_hwnd, kSuspendTimerId);
+            KillTimer(m_hwnd, kRamPollTimerId);
+            KillTimer(m_hwnd, kRamBurstTimerId);
+            KillTimer(m_hwnd, kRamFlashTimerId);
+            KillTimer(m_hwnd, TabManager::kSnapshotFlushTimerId);
             KillTimer(m_hwnd, kSuggestTimerId);
             KillTimer(m_hwnd, kHoverWakeTimerId);
             KillTimer(m_hwnd, kConfigSaveTimerId);

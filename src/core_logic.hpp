@@ -99,7 +99,7 @@ struct TabHoverStatusInfo {
 std::string ClassifyAutocompleteKind(bool is_bookmark, std::string_view url);
 TabHoverStatusInfo DescribeTabHoverStatus(bool is_active, bool is_discarded, bool is_suspended,
                                           bool is_pinned, bool is_private, bool is_playing_audio,
-                                          bool is_muted, uint32_t accent_rgb);
+                                          bool is_muted, uint32_t accent_rgb, bool is_low_mem = false);
 bool ShouldThrottleSnapshotPush(uint64_t now_ms, uint64_t last_push_ms, bool force);
 std::string NormalizeAddressInput(std::string_view raw_input,
                                   std::string_view search_template = "https://www.google.com/search?q=");
@@ -480,8 +480,23 @@ uint32_t ComputeJobPidListCapacity(uint32_t assigned_processes) noexcept;
 bool IsAllowedExtPopupNewWindowUrl(std::string_view url) noexcept;
 uint64_t ComputeEffectiveSuspendThresholdMs(uint64_t base_suspend_ms, uint32_t mem_load_pct) noexcept;
 bool ShouldEvictIdlePoolsUnderRamPressure(uint32_t mem_load_pct) noexcept;
+bool ShouldAutoTrimHostUnderRamPressure(uint32_t mem_load_pct, uint64_t now_ms,
+                                        uint64_t last_auto_trim_ms, uint64_t cooldown_ms = 180000ULL) noexcept;
 bool ShouldApplyLowMemTargetToBgTab(bool is_active_or_split, bool is_suspended, bool is_discarded,
                                     bool is_audible, bool is_pinned, bool is_protected) noexcept;
+std::string FormatRamBadgeTooltip(uint64_t ram_mb, size_t total_tabs, size_t sleeping_tabs);
+bool ShouldPauseForExternalFullscreen(int quns_state, bool is_window_active, bool is_minimized, bool boost_mode) noexcept;
+size_t ClampMaxLiveTabs(size_t raw_cap) noexcept;
+struct LiveTabCandidate {
+    bool has_controller = false;
+    bool is_native_start = false;
+    bool is_active_or_split = false;
+    bool is_pinned = false;
+    bool is_audible = false;
+    bool is_protected = false;
+    uint64_t last_active_ms = 0;
+};
+int SelectLruDiscardCandidateIndex(const std::vector<LiveTabCandidate>& candidates, size_t max_live_tabs) noexcept;
 bool IsExtensionStoreHost(std::string_view host) noexcept;
 bool IsFacebookStoryHost(std::string_view host) noexcept;
 bool IsPreviewableLinkUrl(std::string_view url) noexcept;

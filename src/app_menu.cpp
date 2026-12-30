@@ -547,6 +547,7 @@ void AppMenuPopup::Paint(HDC dc) {
         m_dcTarget->DrawRoundedRectangle(
             D2D1::RoundedRect(D2D1::RectF(0.5f, 0.5f, wf - 0.5f, hf - 0.5f), 8.0f * s, 8.0f * s),
             m_brBorder.Get(), 1.0f);
+        m_dcTarget->DrawLine({10.0f * s, 1.2f}, {wf - 10.0f * s, 1.2f}, m_brSep.Get(), 1.0f);
 
         // Render top 4 Quick Action tiles
         for (const auto& qt : m_quickTiles) {
