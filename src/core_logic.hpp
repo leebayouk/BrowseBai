@@ -272,13 +272,6 @@ struct StartBgPreset {
 std::string NormalizeStartBgPreset(std::string_view raw_id);
 StartBgPreset GetStartBgPreset(std::string_view id);
 bool IsStartBgSnowEnabled(std::string_view preset_id) noexcept;
-bool ShouldAnimateStartSnow(bool is_winter_preset, bool show_native_start,
-                            bool is_minimized, bool is_fullscreen) noexcept;
-StartBgEffectKind ResolveStartBgEffect(std::string_view preset_id) noexcept;
-bool ShouldAnimateStartBgEffect(bool show_native_start, bool is_minimized, bool is_fullscreen,
-                                bool is_window_active = true, bool effect_enabled = true) noexcept;
-std::string NormalizeSnowIntensity(std::string_view raw_id);
-size_t ResolveSnowParticleCount(std::string_view intensity) noexcept;
 std::string NormalizeStartCardStyle(std::string_view raw_id);
 std::string NormalizeChromeCornerStyle(std::string_view raw_id);
 float ResolveChromeCornerRadius(std::string_view corner_style, float base_px, float height_px, float scale) noexcept;
@@ -348,44 +341,16 @@ bool ShouldSuppressPopupReopen(uint64_t now_ms, uint64_t last_closed_ms, uint64_
 std::string NormalizeCustomSearchUrl(std::string_view raw_url);
 std::string ResolveSearchTemplate(std::string_view engine_id, std::string_view custom_url);
 std::string FormatSearchQueryUrl(std::string_view tpl, std::string_view query);
-struct SearchKeywordRule {
-    std::string keyword;
-    std::string url_template;
-};
-std::string NormalizeSearchKeyword(std::string_view raw_kw);
 std::string ResolveBangSearchUrl(std::string_view raw_input);
-std::string ResolveSearchKeywordUrl(std::string_view raw_input,
-                                    const std::vector<SearchKeywordRule>& custom_keywords = {});
 std::string NormalizeAddressInputWithCustom(std::string_view raw_input,
                                             std::string_view engine_id,
-                                            std::string_view custom_search_url,
-                                            const std::vector<SearchKeywordRule>& custom_keywords = {});
-std::string ClassifyMouseGesture(int dx, int dy, int threshold_px = 42);
-std::string ParseMouseGestureMessage(std::string_view msg, std::string_view expected_nonce);
+                                            std::string_view custom_search_url);
 std::string NormalizeTranslateLangCode(std::string_view raw_lang);
 double ClampMediaPlaybackSpeed(double speed) noexcept;
-int ClampVolumeBoostPct(int pct) noexcept;
-bool IsAllowedFacebookMediaUrl(std::string_view url) noexcept;
-std::string StripFacebookRangeParams(std::string_view url);
 std::string SanitizeDownloadFilename(std::string_view raw, std::string_view default_ext);
-struct FbDashTracks {
-    std::string video_url;
-    std::string audio_url;
-};
-FbDashTracks ExtractFacebookDashTracks(std::string_view dash_xml);
-struct FbStoryDownloadRequest {
-    bool valid = false;
-    std::string kind;
-    std::string primary_url;
-    std::string audio_url;
-    std::string filename;
-};
-FbStoryDownloadRequest ParseFbStoryDownloadMessage(std::string_view msg, std::string_view expected_nonce);
-std::string ExtractFacebookStoryIdFromUrl(std::string_view url);
 std::string FindInlineAutocompleteUrl(std::string_view typed,
                                       const std::vector<AutocompleteCandidate>& candidates);
 bool IsValidBackupFileContent(std::string_view content);
-bool IsSameOriginHost(std::string_view url_a, std::string_view page_host);
 int ClampReorderIndex(size_t count, int target_idx);
 int ClampTabDragTargetIndex(int drag_index, int target_index, int tab_count, int pinned_count, bool dragged_is_pinned);
 float ComputeDraggedTabX(float pointer_x, float grab_offset_x, float min_x, float max_x);
@@ -395,7 +360,6 @@ bool IsHostProtectedFromSleep(std::string_view host, const std::unordered_set<st
 std::string NormalizeProtectedHost(std::string_view raw_input);
 float ComputeDraggedTabY(float pointer_y, float grab_offset_y, float min_y, float max_y);
 int ComputeActiveIndexAfterCloseWithParent(int active_index, int closed_index, int parent_index_after_erase, int new_count);
-std::string FormatCollapsedGroupLabel(std::string_view group_name, int hidden_count);
 int ScoreQuickSwitcherMatch(std::string_view query, std::string_view title, std::string_view subtitle);
 int ApplyDragSwapHysteresis(int current_idx, int candidate_idx, float probe_pos, float boundary_pos, float deadzone_px);
 bool ShouldDetachDraggedTab(float pointer_y, float tab_strip_bottom_y, float scale, int tab_count, bool vertical_tabs);
@@ -403,9 +367,6 @@ std::string BuildFileUrlFromPath(std::string_view local_path);
 std::string ParseInternetShortcutUrl(std::string_view ini_content);
 bool IsSupportedDroppedFileExt(std::string_view path);
 bool HasSavedPermissionsForHost(std::string_view host, const std::unordered_map<std::string, bool>& site_permissions);
-std::string NormalizeTabGroupName(std::string_view raw_name);
-bool IsBlockedAdOrTrackerHost(std::string_view req_host, std::string_view page_host);
-bool IsCustomBlockedHost(std::string_view req_host, std::string_view page_host, const std::unordered_set<std::string>& custom_domains);
 bool ShouldPaintRegion(int reg_left, int reg_top, int reg_right, int reg_bottom, const int dirty_ltrb[4]);
 std::string_view FormatProcessKindLabel(int kind_code);
 size_t ClampDroppedUrlFileBytes(size_t file_size);
@@ -470,7 +431,7 @@ bool ShouldHoverWakeTab(bool is_suspended, bool is_discarded, bool is_active, bo
 bool ShouldSkipRectUpdate(int l1, int t1, int r1, int b1, int l2, int t2, int r2, int b2, bool has_prev) noexcept;
 bool ShouldSkipVisibilityUpdate(int prev_visible, bool want_visible) noexcept;
 std::string_view DefaultWebView2BrowserArgs(bool ultralight = false) noexcept;
-bool ShouldFocusStartSearchOnNewTab(bool is_native_start, bool has_split_view, bool is_fullscreen) noexcept;
+bool ShouldFocusStartSearchOnNewTab(bool is_native_start, bool is_fullscreen) noexcept;
 bool IsInternalPageUrlWide(std::wstring_view url) noexcept;
 bool IsPrintableStartSearchChar(uint32_t ch) noexcept;
 std::string NormalizeShellLaunchTarget(std::string_view raw_arg);
@@ -499,11 +460,8 @@ struct LiveTabCandidate {
 };
 int SelectLruDiscardCandidateIndex(const std::vector<LiveTabCandidate>& candidates, size_t max_live_tabs) noexcept;
 std::string NormalizeProfileName(std::string_view raw);
-bool IsDefaultProfileName(std::string_view name);
 std::string FormatProfileWindowTitle(std::string_view profile_name);
 bool IsExtensionStoreHost(std::string_view host) noexcept;
-bool IsFacebookStoryHost(std::string_view host) noexcept;
-bool IsPreviewableLinkUrl(std::string_view url) noexcept;
 
 struct StoreInstallRequest {
     bool valid = false;
@@ -514,16 +472,11 @@ struct StoreInstallRequest {
 StoreInstallRequest ParseStoreInstallMessage(std::string_view msg, std::string_view expected_nonce);
 bool IsMetaSocialHost(std::string_view host) noexcept;
 bool IsYouTubeHost(std::string_view host) noexcept;
-bool ShouldSanitizeYouTubeApiUrl(std::string_view url) noexcept;
 bool ShouldHandleNetworkChange(uint64_t now_ms, uint64_t last_handled_ms, uint64_t cooldown_ms = 2500ULL) noexcept;
-bool ShouldBlockMetaSeenUrl(std::string_view url, std::string_view page_host,
-                            bool block_stories, bool block_messages, bool block_typing) noexcept;
 bool ShouldBlockMetaSeenUrlWide(std::wstring_view url, std::string_view page_host,
                                 bool block_stories, bool block_messages, bool block_typing) noexcept;
 bool IsMetaUploadOrMediaUrl(std::string_view url) noexcept;
 bool IsMetaMessageSendPayload(std::string_view payload) noexcept;
-bool ShouldDropMetaSeenPayload(std::string_view url, std::string_view payload, bool is_ws,
-                               bool block_stories, bool block_messages, bool block_typing) noexcept;
 
 struct TranslateChunkRequest {
     bool valid = false;
@@ -532,7 +485,6 @@ struct TranslateChunkRequest {
 };
 
 TranslateChunkRequest ParseTranslateChunkMessage(std::string_view msg, std::string_view expected_nonce);
-std::string BuildGoogleTranslateGtxPath(std::string_view utf8_text, std::string_view target_lang = "en");
 std::string BuildGoogleTranslatePostBody(std::string_view utf8_text);
 std::string ParseGoogleTranslateGtxJson(std::string_view json, std::string* detected_lang_out = nullptr);
 std::string JsonQuoteString(std::string_view utf8);

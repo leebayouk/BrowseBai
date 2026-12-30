@@ -21,9 +21,6 @@ using Microsoft::WRL::ComPtr;
 namespace browsebai {
 
 bool FetchGoogleTranslateText(const std::string& utf8_text, const std::string& target_lang, std::string& out_translated, std::string& out_lang);
-void DownloadFacebookStoryToDisk(const FbStoryDownloadRequest& req, const std::wstring& custom_dl_dir,
-                                 bool& ok_out, std::wstring& filename_out, std::wstring& save_path_out,
-                                 int64_t& bytes_out, std::wstring& msg_out);
 
 namespace {
 
@@ -334,8 +331,7 @@ void TabManager::WireContextMenuEvents(BrowserTab& tab) {
                                     constexpr int kCmdOpenBgTab = -101;
                                     constexpr int kCmdOpenInPrivate = -102;
                                     constexpr int kCmdSearchBg = -104;
-                                    constexpr int kCmdOpenSplitView = -105;
-                                    constexpr int kCmdPreviewLink = -106;
+                                            constexpr int kCmdPreviewLink = -106;
 
                                     if (!link_url.empty()) {
                                         DarkContextMenuItem bg;
@@ -344,11 +340,6 @@ void TabManager::WireContextMenuEvents(BrowserTab& tab) {
                                         bg.shortcut = L"Bg";
                                         menu_items.push_back(std::move(bg));
 
-                                        DarkContextMenuItem split;
-                                        split.id = kCmdOpenSplitView;
-                                        split.label = L"Open link in Split View";
-                                        split.shortcut = L"Split";
-                                        menu_items.push_back(std::move(split));
 
                                         if (IsPreviewableLinkUrl(WideToUtf8(link_url))) {
                                             DarkContextMenuItem prev;
@@ -468,10 +459,6 @@ void TabManager::WireContextMenuEvents(BrowserTab& tab) {
                                             if (alive->load(std::memory_order_acquire)) {
                                                 if (cmd == kCmdOpenBgTab) {
                                                     CreateTab(link_url, false, false);
-                                                } else if (cmd == kCmdOpenSplitView) {
-                                                    OpenLinkInSplitView(link_url, false);
-                                                } else if (cmd == kCmdPreviewLink) {
-                                                    OpenLinkPreviewModal(link_url, false);
                                                 } else if (cmd == kCmdOpenInPrivate) {
                                                     CreateTab(link_url, true, true);
                                                 } else if (cmd == kCmdSearchBg) {
@@ -572,59 +559,16 @@ void TabManager::WireTabLifecycleEvents(BrowserTab& tab, int tab_id) {
 
                         // Authenticated Shift+Click Link Preview modal trigger from top-frame helper script
                         const std::string preview_pfx = "__bb_preview:" + m_previewNonce + "|";
-                        if (!t->is_internal_page && msg.starts_with(preview_pfx)) {
-                            const bool shift_down = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
-                            const bool ctrl_down = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
-                            const bool alt_down = (GetKeyState(VK_MENU) & 0x8000) != 0;
-                            const std::string_view target_u8 = std::string_view(msg).substr(preview_pfx.size());
-                            if (shift_down && !ctrl_down && !alt_down && IsPreviewableLinkUrl(target_u8)) {
-                                OpenLinkPreviewModal(Utf8ToWide(std::string(target_u8)), t->is_private);
-                            }
-                            return S_OK;
-                        }
-
-                        // Authenticated Mouse Gesture command from top-frame page script
+// Authenticated Mouse Gesture command from top-frame page script
                         if (!t->is_internal_page && msg.starts_with("__bb_gesture:")) {
-                            if (m_config.mouse_gestures && m_onInternalAction) {
-                                const std::string dir = ParseMouseGestureMessage(msg, m_previewNonce);
-                                if (!dir.empty()) {
-                                    m_onInternalAction("mouse_gesture", dir);
-                                }
-                            }
-                            return S_OK;
+return S_OK;
                         }
 
                         // Authenticated Native Facebook Story Downloader message
                         if (!t->is_internal_page && msg.starts_with("__bb_fbstory_none:")) {
-                            if (msg == ("__bb_fbstory_none:" + m_previewNonce) && m_onFbStoryResult) {
-                                m_onFbStoryResult(false, L"", L"", L"", 0, L"Open a Facebook Story first, then click Save Story.");
-                            }
-                            return S_OK;
+return S_OK;
                         }
-                        if (!t->is_internal_page && msg.starts_with("__bb_fbstory:")) {
-                            const auto fbreq = ParseFbStoryDownloadMessage(msg, m_previewNonce);
-                            if (fbreq.valid && m_onFbStoryResult) {
-                                auto cb = m_onFbStoryResult;
-                                const std::wstring dl_dir = m_config.custom_download_dir;
-                                const std::wstring src_url_w = Utf8ToWide(fbreq.primary_url);
-                                GlobalBgWorker().Enqueue([alive, fbreq, dl_dir, src_url_w, cb = std::move(cb)]() {
-                                    if (!alive->load(std::memory_order_acquire)) return;
-                                    bool ok = false;
-                                    std::wstring fname, spath, rmsg;
-                                    int64_t bytes = 0;
-                                    DownloadFacebookStoryToDisk(fbreq, dl_dir, ok, fname, spath, bytes, rmsg);
-                                    if (alive->load(std::memory_order_acquire)) {
-                                        std::wstring url_copy = src_url_w;
-                                        cb(ok, std::move(fname), std::move(url_copy), std::move(spath), bytes, std::move(rmsg));
-                                    }
-                                });
-                            } else if (m_onFbStoryResult) {
-                                m_onFbStoryResult(false, L"", L"", L"", 0, L"Could not extract a downloadable Facebook Story URL.");
-                            }
-                            return S_OK;
-                        }
-
-                        // Authenticated Page Translate chunk request from top-frame page script
+// Authenticated Page Translate chunk request from top-frame page script
                         if (!t->is_internal_page && msg.starts_with("__bb_tr:")) {
                             const auto treq = ParseTranslateChunkMessage(msg, m_previewNonce);
                             if (treq.valid && m_onTranslateReady) {
@@ -967,19 +911,6 @@ void TabManager::WireNavigationEvents(BrowserTab& tab, int tab_id) {
                     L"      } catch {}"
                     L"    }, 80);"
                     L"  }, {passive: true});"
-                    L"  document.addEventListener('click', e => {"
-                    L"    if (!e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || e.button !== 0) return;"
-                    L"    const a = e.target && e.target.closest ? e.target.closest('a[href]') : null;"
-                    L"    if (!a || !a.href) return;"
-                    L"    try {"
-                    L"      const u = new URL(a.href, location.href);"
-                    L"      if (u.protocol !== 'http:' && u.protocol !== 'https:') return;"
-                    L"      if (window.chrome && window.chrome.webview) {"
-                    L"        e.preventDefault(); e.stopPropagation();"
-                    L"        window.chrome.webview.postMessage('__bb_preview:' + NONCE + '|' + u.href);"
-                    L"      }"
-                    L"    } catch {}"
-                    L"  }, true);"
                     L"  const host = (location.hostname || '').toLowerCase();"
                     LR"JS(  if (/(^|\.)(instagram\.com|facebook\.com|messenger\.com|fb\.com)$/.test(host)) {
     window.__bbSeenCfg = window.__bbSeenCfg || {stories:)JS" + std::wstring(m_config.seen_block_stories ? L"true" : L"false") +
@@ -1236,55 +1167,7 @@ void TabManager::WireNavigationEvents(BrowserTab& tab, int tab_id) {
     else { bindYt(); }
     window.addEventListener('yt-navigate-finish', () => { if (window.__bbYtAdGuard) { ensureYtStyle(); skipActiveAd(); } });
   }
-  window.__bbGesturesOn = )JS" + std::wstring(m_config.mouse_gestures ? L"true" : L"false") + LR"JS(;
-  if (!window.__bbGestInstalled) {
-    window.__bbGestInstalled = true;
-    let gDown = false, gSx = 0, gSy = 0, gDir = '', gSuppressCtx = false, gHud = null;
-    const LABELS = {left: '← Back', right: '→ Forward', down: '↓ Close Tab', up: '↑ Reopen Tab'};
-    const hideHud = () => { if (gHud) { gHud.remove(); gHud = null; } };
-    const showHud = (dir) => {
-      if (!dir) { hideHud(); return; }
-      if (!gHud) {
-        gHud = document.createElement('div');
-        gHud.style.cssText = 'position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);z-index:2147483647;padding:10px 18px;border-radius:999px;background:rgba(15,23,42,.92);color:#f8fafc;border:1px solid #38bdf8;font:600 14px "Segoe UI",system-ui,sans-serif;pointer-events:none;box-shadow:0 12px 28px rgba(0,0,0,.5);';
-        (document.body || document.documentElement).appendChild(gHud);
-      }
-      gHud.textContent = LABELS[dir] || '';
-    };
-    window.addEventListener('blur', () => { gDown = false; gDir = ''; hideHud(); });
-    window.addEventListener('mousedown', (e) => {
-      if (!window.__bbGesturesOn || e.button !== 2) return;
-      const tg = e.target;
-      if (tg && (tg.tagName === 'INPUT' || tg.tagName === 'TEXTAREA' || tg.isContentEditable)) return;
-      gDown = true; gSx = e.clientX; gSy = e.clientY; gDir = ''; gSuppressCtx = false;
-    }, true);
-    window.addEventListener('mousemove', (e) => {
-      if (!gDown) return;
-      if ((e.buttons & 2) === 0) { gDown = false; gDir = ''; hideHud(); return; }
-      const dx = e.clientX - gSx, dy = e.clientY - gSy;
-      const adx = Math.abs(dx), ady = Math.abs(dy);
-      let d = '';
-      if (adx >= 42 || ady >= 42) {
-        if (adx >= ady && adx * 2 >= ady * 3) d = dx < 0 ? 'left' : 'right';
-        else if (ady > adx && ady * 2 >= adx * 3) d = dy < 0 ? 'up' : 'down';
-      }
-      if (d !== gDir) { gDir = d; showHud(d); }
-    }, {passive: true, capture: true});
-    window.addEventListener('mouseup', (e) => {
-      if (!gDown || e.button !== 2) return;
-      gDown = false; hideHud();
-      if (gDir && window.chrome && window.chrome.webview) {
-        gSuppressCtx = true;
-        setTimeout(() => { gSuppressCtx = false; }, 350);
-        window.chrome.webview.postMessage('__bb_gesture:' + NONCE + '|' + gDir);
-      }
-      gDir = '';
-    }, true);
-    window.addEventListener('contextmenu', (e) => {
-      if (gSuppressCtx) { gSuppressCtx = false; e.preventDefault(); e.stopImmediatePropagation(); }
-    }, true);
-  }
-})();)JS";
+)JS";
                 tab.webview->AddScriptToExecuteOnDocumentCreated(
                     helper_script.c_str(),
                     Callback<ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler>(
@@ -1321,8 +1204,6 @@ void TabManager::WireNavigationEvents(BrowserTab& tab, int tab_id) {
                             if (!(is_synthetic && t->is_internal_page)) {
                                 t->url = u;
                                 t->is_internal_page = false;
-                                t->media_speed = 1.0;
-                                t->media_boost_pct = 100;
                                 t->cached_page_host = ExtractHost(u8);
                                 SyncAdShieldForTab(*t);
                             }
@@ -1408,8 +1289,6 @@ void TabManager::WireNavigationEvents(BrowserTab& tab, int tab_id) {
                             t->cached_page_host = ExtractHost(page_utf8);
                         }
                         if (!t->is_internal_page) {
-                            ApplySiteDarkMode(*t);
-                            ApplySiteCopyUnlock(*t);
                             InjectHostSpecificScriptsOnTab(*t);
                             if (m_config.auto_translate_english && t->webview) {
                                 EnsureTranslatorScriptOnTab(*t, true, false);
@@ -1471,9 +1350,7 @@ void TabManager::WireNavigationEvents(BrowserTab& tab, int tab_id) {
                                 t->cached_page_host = next_host;
                                 if (host_changed) {
                                     SyncAdShieldForTab(*t);
-                                    ApplySiteDarkMode(*t);
-                                    ApplySiteCopyUnlock(*t);
-                                }
+                                                }
                                 if (sender && ShouldTriggerSpaAutoTranslate(prev_u8, next_u8)) {
                                     if (m_config.auto_translate_english) {
                                         sender->ExecuteScript(L"(() => { if (window.__bbTrReset) window.__bbTrReset(); window.__bbTrAuto = true; setTimeout(() => { if (window.__bbTrRun) window.__bbTrRun(false); }, 650); })();", nullptr);
@@ -1576,17 +1453,7 @@ void TabManager::OpenTabForNewWindowRequest(ICoreWebView2NewWindowRequestedEvent
     }
 
     // Shift+Click fallback for target=_blank or subframe links -> open in Link Preview Modal
-    if (!target_url.empty() &&
-        (GetKeyState(VK_SHIFT) & 0x8000) != 0 &&
-        (GetKeyState(VK_CONTROL) & 0x8000) == 0 &&
-        (GetKeyState(VK_MENU) & 0x8000) == 0 &&
-        IsPreviewableLinkUrl(WideToUtf8(target_url))) {
-        args->put_Handled(TRUE);
-        OpenLinkPreviewModal(target_url, is_private);
-        return;
-    }
-
-    // Internal browsebai:// links don't need a WindowProxy deferral
+// Internal browsebai:// links don't need a WindowProxy deferral
     if (!target_url.empty() && IsInternalPageUrlWide(target_url)) {
         args->put_Handled(TRUE);
         CreateTab(target_url, true, is_private);
@@ -1661,452 +1528,6 @@ void TabManager::OpenTabForNewWindowRequest(ICoreWebView2NewWindowRequestedEvent
 }
 
 
-
-void TabManager::EnsureFbStoryScriptOnTab(BrowserTab& tab, bool trigger_save) {
-    if (!tab.webview || tab.is_internal_page || tab.is_native_start) return;
-    const std::wstring script =
-        L"(() => { if (window !== window.top) return; const NONCE = '" + Utf8ToWide(m_previewNonce) +
-        L"'; const host = (location.hostname || '').toLowerCase();\n" +
-        LR"JS(
-  if (/(^|\.)(facebook\.com|fb\.com)$/.test(host) && !window.__bbFbStoryInstalled) {
-    window.__bbFbStoryInstalled = true;
-    const storyById = new Map();
-    const storyCache = [];
-    const seenUrls = new Set();
-    const CONTAINER_KEYS = new Set([
-      'edges', 'nodes', 'buckets', 'all_buckets', 'unified_stories',
-      'unified_stories_with_notes', 'story_bucket_owner', 'stories',
-      'feed_units', 'comet_sections', 'return', '_owner', 'stateNode',
-      'child', 'sibling', 'alternate', '_debugOwner'
-    ]);
-    const stripRange = (u) => {
-      try {
-        const p = new URL(u);
-        p.searchParams.delete('bytestart');
-        p.searchParams.delete('byteend');
-        return p.toString();
-      } catch { return u; }
-    };
-    const isFbMedia = (u) => typeof u === 'string' && /^https:\/\/[^/]*(fbcdn\.net|facebook\.com|fbsbx\.com|cdninstagram\.com)\//i.test(u);
-    const parseDashXml = (xml) => {
-      if (!xml || typeof xml !== 'string') return null;
-      const unesc = (s) => s.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"');
-      let bestV = '', bestVScore = 0, bestA = '', bestAScore = 0;
-      const repRe = /<Representation\b([^>]*)>([\s\S]*?)<\/Representation>/gi;
-      let m;
-      while ((m = repRe.exec(xml)) !== null) {
-        const attrs = m[1] || '', body = m[2] || '';
-        const bm = /<BaseURL[^>]*>([\s\S]*?)<\/BaseURL>/i.exec(body);
-        if (!bm) continue;
-        const url = stripRange(unesc(bm[1].trim()));
-        if (!isFbMedia(url)) continue;
-        const bwM = /bandwidth=["'](\d+)["']/i.exec(attrs);
-        const bw = bwM ? parseInt(bwM[1], 10) : 1;
-        const mimeM = /mimeType=["']([^"']+)["']/i.exec(attrs);
-        const codecM = /codecs=["']([^"']+)["']/i.exec(attrs);
-        const mime = (mimeM ? mimeM[1] : '').toLowerCase();
-        const codecs = (codecM ? codecM[1] : '').toLowerCase();
-        const isA = mime.startsWith('audio/') || codecs.startsWith('mp4a') || codecs.startsWith('opus');
-        const isV = !isA && (mime.startsWith('video/') || codecs.startsWith('avc') || codecs.startsWith('vp') || /width=/.test(attrs));
-        if (isV) {
-          const score = (codecs.includes('avc') ? 1e11 : 0) + bw;
-          if (score > bestVScore) { bestVScore = score; bestV = url; }
-        } else if (isA) {
-          const score = (codecs.includes('mp4a') ? 1e11 : 0) + bw;
-          if (score > bestAScore) { bestAScore = score; bestA = url; }
-        }
-      }
-      return bestV ? {kind: bestA ? 'dash' : 'video', primary: bestV, audio: bestA} : null;
-    };
-    const normId = (v) => {
-      if (v === null || v === undefined) return '';
-      const s = String(v).trim();
-      return (s.length >= 5 && s.length <= 128 && !/\s/.test(s)) ? s : '';
-    };
-    const recordMedia = (item, extraIds) => {
-      if (!item || !item.primary || !isFbMedia(item.primary)) return;
-      const ids = [];
-      if (item.id) ids.push(item.id);
-      if (Array.isArray(extraIds)) {
-        for (const eid of extraIds) { const n = normId(eid); if (n) ids.push(n); }
-      }
-      for (const id of ids) {
-        const prev = storyById.get(id);
-        // Prefer HD video or muxed DASH over SD fallback for the same ID
-        if (!prev || (prev.kind !== 'dash' && item.kind === 'dash') || (prev.isSd && !item.isSd)) {
-          storyById.set(id, item);
-        }
-      }
-      if (storyById.size > 200) {
-        const firstKey = storyById.keys().next().value;
-        if (firstKey !== undefined) storyById.delete(firstKey);
-      }
-      const key = item.kind + '|' + item.primary;
-      if (!seenUrls.has(key)) {
-        seenUrls.add(key);
-        storyCache.push(item);
-        if (storyCache.length > 60) storyCache.shift();
-      }
-    };
-    const extractFromVideoObj = (obj) => {
-      if (!obj || typeof obj !== 'object') return null;
-      const id = normId(obj.videoFBID || obj.video_id || obj.videoID || obj.id || obj.media_id || obj.story_id);
-      const leg = obj.videoDeliveryLegacyFields || obj;
-      const progHd = leg.browser_native_hd_url || obj.browser_native_hd_url || obj.playable_url_quality_hd || '';
-      const progSd = leg.browser_native_sd_url || obj.browser_native_sd_url || obj.playable_url || '';
-      let fragHd = '', fragSd = '', fragDash = '';
-      try {
-        const res = obj.videoDeliveryResponseFragment && obj.videoDeliveryResponseFragment.videoDeliveryResponseResult;
-        if (res) {
-          if (Array.isArray(res.progressive_urls)) {
-            for (const p of res.progressive_urls) {
-              if (!p || !p.progressive_url) continue;
-              const q = p.metadata && p.metadata.quality ? String(p.metadata.quality).toUpperCase() : '';
-              if (q === 'HD' && !fragHd) fragHd = p.progressive_url;
-              else if (!fragSd) fragSd = p.progressive_url;
-            }
-          }
-          if (Array.isArray(res.dash_manifests) && res.dash_manifests[0] && res.dash_manifests[0].manifest_xml) {
-            fragDash = res.dash_manifests[0].manifest_xml;
-          }
-        }
-      } catch {}
-      // Also check React player implementations array ([{type:'dash'|'progressive', data:{...}}])
-      if (Array.isArray(obj.implementations)) {
-        for (const impl of obj.implementations) {
-          if (!impl || typeof impl !== 'object') continue;
-          const d = impl.data || impl;
-          if (d.hdSrc && isFbMedia(d.hdSrc) && !fragHd) fragHd = d.hdSrc;
-          if (d.sdSrc && isFbMedia(d.sdSrc) && !fragSd) fragSd = d.sdSrc;
-          if (d.dashManifest && !fragDash) fragDash = d.dashManifest;
-        }
-      }
-      const hd = progHd || fragHd;
-      if (isFbMedia(hd)) return {id, kind: 'video', primary: stripRange(hd), audio: '', isSd: false};
-      const dashXml = obj.dash_manifest || obj.dash_manifest_xml_string || leg.dash_manifest || fragDash || '';
-      const dash = parseDashXml(dashXml);
-      if (dash) return {id, kind: dash.kind, primary: dash.primary, audio: dash.audio, isSd: false};
-      const sd = progSd || fragSd;
-      if (isFbMedia(sd)) return {id, kind: 'video', primary: stripRange(sd), audio: '', isSd: true};
-      return null;
-    };
-    const scanObjectTree = (root, maxSteps, singleItemOnly, targetIds) => {
-      const stack = [{obj: root, ctxIds: []}];
-      const visited = new WeakSet();
-      let steps = 0;
-      let found = null;
-      while (stack.length && steps < maxSteps) {
-        const frame = stack.pop();
-        const cur = frame.obj;
-        if (!cur || typeof cur !== 'object') continue;
-        if (visited.has(cur)) continue;
-        visited.add(cur);
-        ++steps;
-        let nextIds = frame.ctxIds;
-        if (!Array.isArray(cur)) {
-          const cid = normId(cur.story_id || cur.storyID || cur.videoFBID || cur.video_id || cur.videoID ||
-                             ((cur.__typename === 'Story' || cur.attachments || cur.story_card_info) ? cur.id : ''));
-          if (cid && !nextIds.includes(cid)) {
-            nextIds = nextIds.length < 4 ? nextIds.concat(cid) : nextIds.slice(1).concat(cid);
-          }
-        }
-        const m = extractFromVideoObj(cur);
-        if (m) {
-          recordMedia(m, nextIds);
-          if (targetIds && targetIds.size > 0) {
-            if ((m.id && targetIds.has(m.id)) || nextIds.some(x => targetIds.has(x))) {
-              found = m;
-              if (singleItemOnly) return found;
-            }
-          } else if (!found) {
-            found = m;
-          }
-        }
-        if (Array.isArray(cur)) {
-          if (singleItemOnly && cur.length > 2) continue;
-          for (let i = cur.length - 1; i >= 0 && i >= cur.length - 40; --i) {
-            if (cur[i] && typeof cur[i] === 'object') stack.push({obj: cur[i], ctxIds: nextIds});
-          }
-        } else {
-          const keys = Object.keys(cur);
-          for (let i = 0; i < keys.length && i < 36; ++i) {
-            const k = keys[i];
-            if (singleItemOnly && CONTAINER_KEYS.has(k)) continue;
-            if (k === 'return' || k === '_owner' || k === 'stateNode' || k === 'alternate') continue;
-            const v = cur[k];
-            if (v && typeof v === 'object') stack.push({obj: v, ctxIds: nextIds});
-          }
-        }
-      }
-      return found;
-    };
-    window.__bbHarvestFbText = (txt) => {
-      if (!txt || (!txt.includes('browser_native_') && !txt.includes('playable_url') && !txt.includes('dash_manifest') && !txt.includes('progressive_url'))) return;
-      const lines = txt.split('\n');
-      for (let i = 0; i < lines.length && i < 12; ++i) {
-        const l = lines[i].trim();
-        if (!l || l[0] !== '{') continue;
-        try { scanObjectTree(JSON.parse(l), 700, false, null); } catch {}
-      }
-    };
-    const harvestDomScripts = () => {
-      const scripts = document.querySelectorAll('script[type="application/json"]');
-      for (let i = 0; i < scripts.length; ++i) {
-        const t = scripts[i].textContent;
-        if (t && t.length < 3000000 && (t.includes('browser_native_') || t.includes('playable_url') || t.includes('dash_manifest') || t.includes('progressive_url'))) {
-          try { scanObjectTree(JSON.parse(t), 800, false, null); } catch {}
-        }
-      }
-    };
-    const isVisibleEl = (el) => {
-      if (!el || !el.isConnected) return false;
-      try {
-        const st = getComputedStyle(el);
-        if (st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity || '1') < 0.15) return false;
-      } catch {}
-      return true;
-    };
-    const findCenterMedia = () => {
-      const cx = window.innerWidth * 0.5, cy = window.innerHeight * 0.5;
-      const stackAtCenter = (typeof document.elementsFromPoint === 'function') ? document.elementsFromPoint(cx, cy) : [];
-      const dialogRoot = stackAtCenter.find(el => el && el.getAttribute && (el.getAttribute('role') === 'dialog' || el.getAttribute('aria-modal') === 'true')) || null;
-      const scope = dialogRoot || document;
-
-      // 1. Check for a visible video right at the center of the story viewer
-      const vids = Array.from(scope.querySelectorAll('video')).filter(v => {
-        if (!isVisibleEl(v)) return false;
-        const r = v.getBoundingClientRect();
-        if (r.width < 120 || r.height < 120) return false;
-        if (r.right < 40 || r.left > window.innerWidth - 40 || r.bottom < 40 || r.top > window.innerHeight - 40) return false;
-        return true;
-      });
-      let bestVid = null, bestVidScore = -1;
-      for (const v of vids) {
-        const r = v.getBoundingClientRect();
-        const vcx = r.left + r.width * 0.5, vcy = r.top + r.height * 0.5;
-        const containsCenter = (cx >= r.left && cx <= r.right && cy >= r.top && cy <= r.bottom);
-        const dist = Math.hypot(vcx - cx, vcy - cy);
-        const playingBonus = (!v.paused && v.readyState >= 2) ? 4.0 : (v.readyState >= 1 ? 1.5 : 0.6);
-        const centerBonus = containsCenter ? 5.0 : 1.0;
-        const score = ((r.width * r.height) * playingBonus * centerBonus) / (1 + dist * 0.04);
-        if (score > bestVidScore) { bestVidScore = score; bestVid = v; }
-      }
-
-      // 2. Check for a visible photo story image right at viewport center
-      const imgs = Array.from(scope.querySelectorAll('img[src]')).filter(img => {
-        if (!isVisibleEl(img)) return false;
-        const src = img.currentSrc || img.src || '';
-        if (!isFbMedia(src)) return false;
-        if (img.naturalWidth < 240 || img.naturalHeight < 240) return false;
-        const r = img.getBoundingClientRect();
-        return r.width >= 180 && r.height >= 180 && r.right > 40 && r.left < window.innerWidth - 40;
-      });
-      let bestImg = null, bestImgScore = -1;
-      for (const img of imgs) {
-        const r = img.getBoundingClientRect();
-        const icx = r.left + r.width * 0.5, icy = r.top + r.height * 0.5;
-        const containsCenter = (cx >= r.left && cx <= r.right && cy >= r.top && cy <= r.bottom);
-        const dist = Math.hypot(icx - cx, icy - cy);
-        const score = ((r.width * r.height) * (containsCenter ? 5.0 : 1.0)) / (1 + dist * 0.04);
-        if (score > bestImgScore) { bestImgScore = score; bestImg = img; }
-      }
-
-      // If a video covers the viewport center, prefer video; if an img is at center and no video covers center, prefer photo
-      if (bestVid) {
-        const vr = bestVid.getBoundingClientRect();
-        const vidAtCenter = (cx >= vr.left && cx <= vr.right && cy >= vr.top && cy <= vr.bottom);
-        if (vidAtCenter || !bestImg) return {video: bestVid, photoUrl: bestImg ? (bestImg.currentSrc || bestImg.src) : ''};
-      }
-      if (bestImg) {
-        const ir = bestImg.getBoundingClientRect();
-        const imgAtCenter = (cx >= ir.left && cx <= ir.right && cy >= ir.top && cy <= ir.bottom);
-        if (imgAtCenter) return {video: null, photoUrl: bestImg.currentSrc || bestImg.src};
-      }
-      return {video: bestVid, photoUrl: bestImg ? (bestImg.currentSrc || bestImg.src) : ''};
-    };
-    const collectActiveVideoIds = (el) => {
-      const ids = new Set();
-      // 1. URL story token if present (/stories/<bucket>/<story_id>)
-      const mUrl = /\/stories\/[^/?#]+\/([^/?#]+)/i.exec(location.pathname || '');
-      if (mUrl && mUrl[1] && mUrl[1].length >= 5) ids.add(mUrl[1]);
-      // 2. DOM attributes on ancestors
-      let dom = el, dh = 0;
-      while (dom && dh < 14) {
-        if (dom.getAttribute) {
-          for (const attr of ['data-video-id', 'data-video-fbid', 'data-videoid', 'data-story-id']) {
-            const v = normId(dom.getAttribute(attr));
-            if (v) ids.add(v);
-          }
-        }
-        dom = dom.parentElement;
-        ++dh;
-      }
-      // 3. Shallow React Fiber props (strictly bound to this <video> player, never walking into bucket arrays!)
-      if (el) {
-        const fk = Object.keys(el).find(k => k.startsWith('__reactFiber$') || k.startsWith('__reactInternalInstance$'));
-        if (fk) {
-          let node = el[fk], hops = 0;
-          while (node && hops < 18) {
-            const p = node.memoizedProps;
-            if (p && typeof p === 'object') {
-              for (const k of ['videoFBID', 'videoID', 'videoId', 'video_id', 'mediaID', 'mediaId', 'storyID', 'storyId', 'story_id']) {
-                const v = normId(p[k]);
-                if (v) ids.add(v);
-              }
-              if (p.videoData && typeof p.videoData === 'object') {
-                const v = normId(p.videoData.videoFBID || p.videoData.videoID || p.videoData.id);
-                if (v) ids.add(v);
-              }
-              if (p.coreVideoPlayerMetaData && typeof p.coreVideoPlayerMetaData === 'object') {
-                const v = normId(p.coreVideoPlayerMetaData.videoFBID || p.coreVideoPlayerMetaData.videoId);
-                if (v) ids.add(v);
-              }
-            }
-            node = node.return;
-            ++hops;
-          }
-        }
-      }
-      return ids;
-    };
-    const extractFromActiveFiber = (el, targetIds) => {
-      if (!el) return null;
-      const fk = Object.keys(el).find(k => k.startsWith('__reactFiber$') || k.startsWith('__reactInternalInstance$'));
-      if (!fk) return null;
-      let node = el[fk], hops = 0;
-      let firstSingleHit = null;
-      while (node && hops < 18) {
-        if (node.memoizedProps) {
-          // singleItemOnly=true prevents scanning sibling story arrays (edges/buckets/unified_stories)
-          const hit = scanObjectTree(node.memoizedProps, 160, true, targetIds);
-          if (hit) {
-            if (targetIds.size > 0 && hit.id && targetIds.has(hit.id)) return hit;
-            if (!firstSingleHit && (!hit.id || targetIds.size === 0 || targetIds.has(hit.id))) {
-              firstSingleHit = hit;
-            }
-          }
-        }
-        node = node.return;
-        ++hops;
-      }
-      return firstSingleHit;
-    };
-    const makeStoryName = (isPhoto, idHint) => {
-      const d = new Date();
-      const pad = (n) => String(n).padStart(2, '0');
-      const ts = d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '-' + pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds());
-      const suf = idHint ? ('-' + String(idHint).slice(-6)) : '';
-      return 'FB-Story-' + ts + suf + (isPhoto ? '.jpg' : '.mp4');
-    };
-    window.__bbSaveFbStory = () => {
-      if (!(window.chrome && window.chrome.webview)) return;
-      const cm = findCenterMedia();
-      const activeVid = cm.video;
-      let pick = null;
-      if (activeVid) {
-        const targetIds = collectActiveVideoIds(activeVid);
-        // 1. Exact ID lookup in already-harvested GraphQL/JSON storyById map
-        for (const id of targetIds) {
-          if (storyById.has(id)) { pick = storyById.get(id); break; }
-        }
-        // 2. Shallow single-player React Fiber extraction (bound strictly to activeVid, skips bucket arrays)
-        if (!pick) {
-          pick = extractFromActiveFiber(activeVid, targetIds);
-        }
-        // 3. Harvest DOM <script type="application/json"> and retry exact ID lookup
-        if (!pick) {
-          harvestDomScripts();
-          for (const id of targetIds) {
-            if (storyById.has(id)) { pick = storyById.get(id); break; }
-          }
-        }
-        // 4. Direct non-blob video.currentSrc
-        if (!pick && activeVid.currentSrc && isFbMedia(activeVid.currentSrc)) {
-          pick = {id: '', kind: 'video', primary: stripRange(activeVid.currentSrc), audio: ''};
-        }
-        // 5. Only if we have NO targetIds at all (never override a known ID with a different video!)
-        if (!pick && targetIds.size === 0 && storyCache.length === 1) {
-          pick = storyCache[0];
-        }
-      } else if (cm.photoUrl) {
-        pick = {id: '', kind: 'photo', primary: cm.photoUrl, audio: ''};
-      }
-      if (!pick || !pick.primary) {
-        window.chrome.webview.postMessage('__bb_fbstory_none:' + NONCE);
-        return;
-      }
-      const fname = makeStoryName(pick.kind === 'photo', pick.id || '');
-      window.chrome.webview.postMessage('__bb_fbstory:' + NONCE + '|' + pick.kind + '|' + pick.primary + '|' + (pick.audio || '') + '|' + fname);
-    };
-    const syncFbStoryBtn = () => {
-      const onStory = /\/stories(\/|$)/i.test(location.pathname || '');
-      let btn = document.getElementById('bb-fb-story-save-btn');
-      if (!onStory) { if (btn) btn.remove(); return; }
-      if (!document.body || btn) return;
-      btn = document.createElement('button');
-      btn.id = 'bb-fb-story-save-btn';
-      btn.type = 'button';
-      btn.textContent = 'Save Story';
-      btn.title = 'Download this Facebook Story with BrowseBai (matches exact active story)';
-      btn.style.cssText = 'position:fixed;bottom:22px;right:22px;z-index:2147483645;padding:9px 16px;border-radius:999px;border:1px solid #38bdf8;background:rgba(15,23,42,.92);color:#f8fafc;font:600 13px "Segoe UI",system-ui,sans-serif;cursor:pointer;box-shadow:0 10px 26px rgba(0,0,0,.55);backdrop-filter:blur(8px);';
-      btn.onclick = () => {
-        btn.textContent = 'Saving...';
-        window.__bbSaveFbStory();
-        setTimeout(() => { if (btn && btn.isConnected) btn.textContent = 'Save Story'; }, 2400);
-      };
-      document.body.appendChild(btn);
-    };
-    let fbObs = null;
-    let fbObsActive = false;
-    const updateFbObserver = () => {
-      const onStory = /\/stories(\/|$)/i.test(location.pathname || '');
-      if (onStory && !fbObsActive && document.body) {
-        if (!fbObs) {
-          fbObs = new MutationObserver(() => {
-            if (/\/stories(\/|$)/i.test(location.pathname || '') && !document.getElementById('bb-fb-story-save-btn')) {
-              scheduleFbSync();
-            }
-          });
-        }
-        fbObs.observe(document.body, {childList: true, subtree: true});
-        fbObsActive = true;
-      } else if (!onStory && fbObsActive && fbObs) {
-        fbObs.disconnect();
-        fbObsActive = false;
-      }
-    };
-    const scheduleFbSync = () => {
-      if (window.__bbFbSyncT) return;
-      window.__bbFbSyncT = setTimeout(() => {
-        window.__bbFbSyncT = 0;
-        syncFbStoryBtn();
-        updateFbObserver();
-      }, 220);
-    };
-    const hookHistory = (fnName) => {
-      const orig = history[fnName];
-      if (typeof orig === 'function' && !orig.__bbWrappedFb) {
-        const wrapped = function() { const r = orig.apply(this, arguments); scheduleFbSync(); return r; };
-        wrapped.__bbWrappedFb = true;
-        history[fnName] = wrapped;
-      }
-    };
-    hookHistory('pushState');
-    hookHistory('replaceState');
-    updateFbObserver();
-    if (Array.isArray(window.__bbFbPendingTexts)) {
-      const q = window.__bbFbPendingTexts;
-      window.__bbFbPendingTexts = [];
-      for (let i = 0; i < q.length; ++i) window.__bbHarvestFbText(q[i]);
-    }
-    window.addEventListener('popstate', scheduleFbSync);
-    syncFbStoryBtn();
-  }
-
-)JS" +
-        (trigger_save ? L"if (window.__bbSaveFbStory) window.__bbSaveFbStory(); })();" : L"})();");
-    tab.webview->ExecuteScript(script.c_str(), nullptr);
-}
 
 void TabManager::EnsureTranslatorScriptOnTab(BrowserTab& tab, bool run_immediately, bool manual) {
     if (!tab.webview || tab.is_internal_page || tab.is_native_start) return;
@@ -2328,11 +1749,7 @@ void TabManager::InjectHostSpecificScriptsOnTab(BrowserTab& tab) {
     if (!tab.webview || tab.is_internal_page || tab.is_native_start) return;
     const std::string host = TabHostUtf8(tab);
     if (host.empty()) return;
-    if (IsFacebookStoryHost(host)) {
-        EnsureFbStoryScriptOnTab(tab, false);
-        return;
-    }
-    if (IsExtensionStoreHost(host)) {
+if (IsExtensionStoreHost(host)) {
         const std::wstring store_js =
             L"(() => { if (window !== window.top || window.__bbStoreHelperInstalled) return; window.__bbStoreHelperInstalled = true; const NONCE = '" +
             Utf8ToWide(m_previewNonce) + LR"JS(';

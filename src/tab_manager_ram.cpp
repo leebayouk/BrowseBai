@@ -34,7 +34,7 @@ void TabManager::CheckIdleSuspension() {
         if (!tab || tab->is_native_start) continue;
 
         TabSuspendState st{};
-        st.is_active = (i == m_activeIndex) || (m_splitTabId != -1 && tab->id == m_splitTabId);
+        st.is_active = (i == m_activeIndex);
         const bool is_prot = IsTabProtectedFromSleep(tab.get());
         if (tab->webview && !tab->low_mem_target &&
             ShouldApplyLowMemTargetToBgTab(st.is_active, tab->is_suspended, tab->is_discarded,
@@ -69,7 +69,7 @@ void TabManager::CheckIdleSuspension() {
                 [this, alive, tid](HRESULT err, BOOL is_successful) -> HRESULT {
                     if (!alive->load(std::memory_order_acquire)) return S_OK;
                     if (SUCCEEDED(err) && is_successful) {
-                        if (BrowserTab* t = FindTabById(tid); t && ActiveTab() != t && t->id != m_splitTabId) {
+                        if (BrowserTab* t = FindTabById(tid); t && ActiveTab() != t) {
                             t->is_suspended = true;
                             t->low_mem_target = true;
                             NotifyChanged(false);
@@ -134,11 +134,7 @@ void TabManager::SetWindowMinimized(bool minimized) {
             m_snapshotPending = false;
             if (m_hwnd) KillTimer(m_hwnd, kSnapshotFlushTimerId);
             if (auto* act = ActiveTab(); act && act->is_internal_page) act->snapshot_dirty = true;
-            if (m_splitTabId != -1) {
-                if (auto* sp = FindTabById(m_splitTabId); sp && sp->is_internal_page) sp->snapshot_dirty = true;
-            }
-        }
-        CloseLinkPreviewModal();
+}
         DestroyPooledFlyout();
         EvictStalePooledController(true);
     }
@@ -155,10 +151,7 @@ void TabManager::SetWindowMinimized(bool minimized) {
         }
     };
     apply_mem_level(ActiveTab());
-    if (m_splitTabId != -1) {
-        apply_mem_level(FindTabById(m_splitTabId));
-    }
-    if (!minimized) {
+if (!minimized) {
         if (auto* act = ActiveTab(); act && act->is_internal_page && act->snapshot_dirty) {
             PushSnapshotToInternalTabs(true);
         }
@@ -176,7 +169,7 @@ void TabManager::EnforceLiveTabCap() {
         if (t) {
             c.has_controller = (t->controller != nullptr);
             c.is_native_start = t->is_native_start;
-            c.is_active_or_split = (i == m_activeIndex) || (m_splitTabId != -1 && t->id == m_splitTabId);
+            c.is_active_or_split = (i == m_activeIndex);
             c.is_pinned = t->is_pinned;
             c.is_audible = t->is_playing_audio;
             c.is_protected = IsTabProtectedFromSleep(t.get());
@@ -208,12 +201,8 @@ void TabManager::DiscardTabController(BrowserTab& tab) {
     tab.is_navigating = false;
     tab.is_playing_audio = false;
     tab.find_events_wired = false;
-    tab.dark_css_injected = false;
-    tab.copy_unlock_injected = false;
     tab.low_mem_target = false;
     tab.helper_script_id.clear();
-    tab.media_speed = 1.0;
-    tab.media_boost_pct = 100;
 }
 
 size_t TabManager::DiscardAllBackgroundTabs() {
@@ -221,7 +210,7 @@ size_t TabManager::DiscardAllBackgroundTabs() {
     for (int i = 0; i < static_cast<int>(m_tabs.size()); ++i) {
         auto& tab = m_tabs[i];
         if (!tab || !tab->controller || tab->is_native_start) continue;
-        if (i == m_activeIndex || tab->is_pinned || tab->is_playing_audio || tab->id == m_splitTabId || IsTabProtectedFromSleep(tab.get())) continue;
+        if (i == m_activeIndex || tab->is_pinned || tab->is_playing_audio || IsTabProtectedFromSleep(tab.get())) continue;
         DiscardTabController(*tab);
         ++count;
     }
@@ -234,127 +223,6 @@ size_t TabManager::DiscardAllBackgroundTabs() {
         PushSnapshotToInternalTabs();
     }
     return count;
-}
-
-void TabManager::ApplySiteDarkMode(BrowserTab& tab) {
-    if (!tab.webview || tab.is_internal_page || tab.is_native_start) return;
-    bool want_dark = false;
-    if (!m_config.dark_mode_sites.empty()) {
-        const std::string host = TabHostUtf8(tab);
-        want_dark = !host.empty() && m_config.dark_mode_sites.contains(host);
-    }
-    if (want_dark) {
-        static constexpr const wchar_t* kDarkCssJs =
-            L"(() => {"
-            L"  if (document.getElementById('bb-site-dark')) return;"
-            L"  const s = document.createElement('style');"
-            L"  s.id = 'bb-site-dark';"
-            L"  s.textContent = 'html{filter:invert(0.92) hue-rotate(180deg)!important;background:#111!important;color-scheme:dark!important}"
-            L"img,video,picture,canvas,svg,iframe,[style*=\"background-image\"]{filter:invert(1) hue-rotate(180deg)!important}';"
-            L"  (document.head || document.documentElement).appendChild(s);"
-            L"})();";
-        tab.dark_css_injected = true;
-        tab.webview->ExecuteScript(kDarkCssJs, nullptr);
-    } else if (tab.dark_css_injected) {
-        tab.dark_css_injected = false;
-        static constexpr const wchar_t* kRemoveDarkJs =
-            L"(() => { const el = document.getElementById('bb-site-dark'); if (el) el.remove(); })();";
-        tab.webview->ExecuteScript(kRemoveDarkJs, nullptr);
-    }
-}
-
-bool TabManager::IsActiveSiteDarkModeEnabled() const {
-    const auto* tab = ActiveTab();
-    if (!tab || tab->is_internal_page || tab->is_native_start) return false;
-    const std::string host = TabHostUtf8(*tab);
-    return !host.empty() && m_config.dark_mode_sites.contains(host);
-}
-
-void TabManager::ToggleActiveSiteDarkMode() {
-    auto* tab = ActiveTab();
-    if (!tab || tab->is_internal_page || tab->is_native_start) return;
-    const std::string host = TabHostUtf8(*tab);
-    if (host.empty()) return;
-    if (m_config.dark_mode_sites.contains(host)) {
-        m_config.dark_mode_sites.erase(host);
-    } else {
-        m_config.dark_mode_sites.insert(host);
-    }
-    if (m_onConfigDirty) m_onConfigDirty();
-    ApplySiteDarkMode(*tab);
-}
-
-void TabManager::ApplySiteCopyUnlock(BrowserTab& tab) {
-    if (!tab.webview || tab.is_internal_page || tab.is_native_start) return;
-    bool want_unlock = false;
-    if (!m_config.copy_unlock_sites.empty()) {
-        const std::string host = TabHostUtf8(tab);
-        want_unlock = !host.empty() && m_config.copy_unlock_sites.contains(host);
-    }
-    if (want_unlock) {
-        static constexpr const wchar_t* kCopyUnlockJs =
-            L"(() => {"
-            L"  window.__bbCopyUnlockOn = true;"
-            L"  if (!document.getElementById('bb-copy-unlock')) {"
-            L"    const s = document.createElement('style');"
-            L"    s.id = 'bb-copy-unlock';"
-            L"    s.textContent = '*{user-select:text!important;-webkit-user-select:text!important;-moz-user-select:text!important}';"
-            L"    (document.head || document.documentElement).appendChild(s);"
-            L"  }"
-            L"  const clearInline = (el) => {"
-            L"    if (!el) return;"
-            L"    try { el.oncontextmenu = null; el.oncopy = null; el.oncut = null; el.onpaste = null; el.onselectstart = null; el.ondragstart = null; } catch {}"
-            L"  };"
-            L"  clearInline(document); clearInline(document.documentElement); clearInline(document.body);"
-            L"  if (!window.__bbCopyUnlockBound) {"
-            L"    window.__bbCopyUnlockBound = true;"
-            L"    const evts = ['contextmenu','copy','cut','paste','selectstart','dragstart'];"
-            L"    const stop = (e) => { if (!window.__bbCopyUnlockOn) return; if (e.type === 'paste' && e.clipboardData && e.clipboardData.files && e.clipboardData.files.length > 0) return; e.stopImmediatePropagation(); };"
-            L"    for (const ev of evts) {"
-            L"      window.addEventListener(ev, stop, true);"
-            L"      document.addEventListener(ev, stop, true);"
-            L"    }"
-            L"    window.addEventListener('keydown', (e) => {"
-            L"      if (!window.__bbCopyUnlockOn) return;"
-            L"      if ((e.ctrlKey || e.metaKey) && !e.altKey) {"
-            L"        const k = (e.key || '').toLowerCase();"
-            L"        if (k === 'c' || k === 'v' || k === 'x' || k === 'a' || k === 'insert') e.stopImmediatePropagation();"
-            L"      }"
-            L"    }, true);"
-            L"  }"
-            L"})();";
-        tab.copy_unlock_injected = true;
-        tab.webview->ExecuteScript(kCopyUnlockJs, nullptr);
-    } else if (tab.copy_unlock_injected) {
-        tab.copy_unlock_injected = false;
-        static constexpr const wchar_t* kRemoveUnlockJs =
-            L"(() => { window.__bbCopyUnlockOn = false; const el = document.getElementById('bb-copy-unlock'); if (el) el.remove(); })();";
-        tab.webview->ExecuteScript(kRemoveUnlockJs, nullptr);
-    }
-}
-
-bool TabManager::IsActiveSiteCopyUnlockEnabled() const {
-    const auto* tab = ActiveTab();
-    if (!tab || tab->is_internal_page || tab->is_native_start) return false;
-    const std::string host = TabHostUtf8(*tab);
-    return !host.empty() && m_config.copy_unlock_sites.contains(host);
-}
-
-bool TabManager::ToggleActiveSiteCopyUnlock() {
-    auto* tab = ActiveTab();
-    if (!tab || tab->is_internal_page || tab->is_native_start) return false;
-    const std::string host = TabHostUtf8(*tab);
-    if (host.empty()) return false;
-    bool now_enabled = false;
-    if (m_config.copy_unlock_sites.contains(host)) {
-        m_config.copy_unlock_sites.erase(host);
-    } else {
-        m_config.copy_unlock_sites.insert(host);
-        now_enabled = true;
-    }
-    if (m_onConfigDirty) m_onConfigDirty();
-    ApplySiteCopyUnlock(*tab);
-    return now_enabled;
 }
 
 void TabManager::ClearActiveSiteData(std::function<void(bool ok)> on_done) {
@@ -410,225 +278,6 @@ void TabManager::ClearActiveSiteData(std::function<void(bool ok)> on_done) {
     finish_clear();
 }
 
-void TabManager::SetTabAutoRefresh(int index, int seconds) {
-    if (index < 0 || index >= static_cast<int>(m_tabs.size())) return;
-    auto& tab = m_tabs[static_cast<size_t>(index)];
-    tab->auto_refresh_sec = std::max(0, seconds);
-    tab->next_refresh_ms = (tab->auto_refresh_sec > 0)
-        ? (GetTickCount64() + static_cast<uint64_t>(tab->auto_refresh_sec) * 1000ULL)
-        : 0;
-}
-
-bool TabManager::HasAutoRefreshTabs() const {
-    for (const auto& tab : m_tabs) {
-        if (tab && tab->auto_refresh_sec > 0) return true;
-    }
-    return false;
-}
-
-void TabManager::TickAutoRefresh() {
-    const uint64_t now = GetTickCount64();
-    for (auto& tab : m_tabs) {
-        if (!tab || tab->auto_refresh_sec <= 0 || !tab->webview || tab->is_internal_page || tab->is_native_start || tab->is_suspended || tab->is_discarded) {
-            continue;
-        }
-        if (tab->next_refresh_ms > 0 && now >= tab->next_refresh_ms) {
-            tab->next_refresh_ms = now + static_cast<uint64_t>(tab->auto_refresh_sec) * 1000ULL;
-            tab->webview->Reload();
-        }
-    }
-}
-
-bool TabManager::HasSplitView() const {
-    return SplitTabIndex() >= 0;
-}
-
-int TabManager::SplitTabIndex() const {
-    if (m_splitTabId == -1 || m_activeIndex < 0) return -1;
-    for (int i = 0; i < static_cast<int>(m_tabs.size()); ++i) {
-        if (m_tabs[static_cast<size_t>(i)] && m_tabs[static_cast<size_t>(i)]->id == m_splitTabId && i != m_activeIndex) return i;
-    }
-    return -1;
-}
-
-int TabManager::SplitDividerX() const {
-    const int w = std::max<int>(1, m_viewport.right - m_viewport.left);
-    return m_viewport.left + static_cast<int>(std::lround(static_cast<float>(w) * ClampSplitRatio(m_splitRatio)));
-}
-
-void TabManager::ToggleSplitViewWithTab(int index) {
-    if (index < 0 || index >= static_cast<int>(m_tabs.size())) return;
-    const int target_id = m_tabs[index]->id;
-    if (m_splitTabId == target_id) {
-        CloseSplitView();
-        return;
-    }
-    if (index == m_activeIndex) {
-        if (HasSplitView()) {
-            CloseSplitView();
-            return;
-        }
-        // Pick an adjacent web tab or create a live search tab (never a blank native Start Page) for the right split pane
-        int picked = -1;
-        if (m_tabs.size() > 1) {
-            const int cand = (m_activeIndex + 1 < static_cast<int>(m_tabs.size())) ? (m_activeIndex + 1) : (m_activeIndex - 1);
-            if (m_tabs[static_cast<size_t>(cand)] && !m_tabs[static_cast<size_t>(cand)]->is_native_start) {
-                picked = cand;
-            } else {
-                for (int i = 0; i < static_cast<int>(m_tabs.size()); ++i) {
-                    if (i != m_activeIndex && m_tabs[static_cast<size_t>(i)] && !m_tabs[static_cast<size_t>(i)]->is_native_start) {
-                        picked = i;
-                        break;
-                    }
-                }
-            }
-        }
-        if (picked >= 0) {
-            m_splitTabId = m_tabs[static_cast<size_t>(picked)]->id;
-        } else {
-            const std::wstring split_url = Utf8ToWide(ResolveSplitPaneUrl(m_config.search_engine, m_config.custom_search_url));
-            const int new_idx = CreateTab(split_url, false, false);
-            if (new_idx >= 0 && new_idx < static_cast<int>(m_tabs.size()) && m_tabs[static_cast<size_t>(new_idx)]) {
-                m_splitTabId = m_tabs[static_cast<size_t>(new_idx)]->id;
-            }
-        }
-    } else {
-        m_splitTabId = target_id;
-    }
-    ActivateTab(m_activeIndex);
-}
-
-void TabManager::OpenLinkInSplitView(const std::wstring& url, bool is_private) {
-    if (url.empty()) return;
-    BrowserTab* cur = ActiveTab();
-    if (!cur || cur->is_native_start) {
-        CreateTab(url, true, is_private);
-        return;
-    }
-    const int left_idx = m_activeIndex;
-    const int left_id = cur->id;
-    const int new_idx = CreateTab(url, false, is_private);
-    if (new_idx >= 0 && new_idx < static_cast<int>(m_tabs.size()) && m_tabs[static_cast<size_t>(new_idx)]) {
-        m_tabs[static_cast<size_t>(new_idx)]->parent_tab_id = left_id;
-        m_splitTabId = m_tabs[static_cast<size_t>(new_idx)]->id;
-        ActivateTab(left_idx);
-    }
-}
-
-void TabManager::CloseSplitView() {
-    if (m_splitTabId == -1) return;
-    m_splitTabId = -1;
-    ActivateTab(m_activeIndex);
-}
-
-void TabManager::SetSplitRatio(float ratio) {
-    m_splitRatio = ClampSplitRatio(ratio);
-    LayoutVisibleControllers();
-    NotifyChanged(false);
-}
-
-void TabManager::SetTabGroup(int index, const std::wstring& name, uint32_t color_rgb) {
-    if (index < 0 || index >= static_cast<int>(m_tabs.size())) return;
-    m_tabs[index]->group_name = name;
-    m_tabs[index]->group_color = color_rgb;
-    m_collapsedGroups.erase(name);
-    NotifyChanged(false);
-}
-
-void TabManager::ClearTabGroup(int index) {
-    if (index < 0 || index >= static_cast<int>(m_tabs.size())) return;
-    m_tabs[index]->group_name.clear();
-    m_tabs[index]->group_color = 0;
-    NotifyChanged(false);
-}
-
-void TabManager::ToggleGroupCollapse(const std::wstring& group_name) {
-    if (group_name.empty()) return;
-    if (m_collapsedGroups.contains(group_name)) {
-        m_collapsedGroups.erase(group_name);
-    } else {
-        m_collapsedGroups.insert(group_name);
-    }
-    NotifyChanged(false);
-}
-
-bool TabManager::IsGroupCollapsed(const std::wstring& group_name) const {
-    return !group_name.empty() && m_collapsedGroups.contains(group_name);
-}
-
-void TabManager::RenameTabGroup(const std::wstring& old_name, const std::wstring& new_name) {
-    if (old_name.empty() || new_name.empty() || old_name == new_name) return;
-    bool changed = false;
-    for (auto& t : m_tabs) {
-        if (t && t->group_name == old_name) {
-            t->group_name = new_name;
-            changed = true;
-        }
-    }
-    if (m_collapsedGroups.erase(old_name) > 0) {
-        m_collapsedGroups.insert(new_name);
-    }
-    if (changed) NotifyChanged(false);
-}
-
-void TabManager::SetTabGroupColor(const std::wstring& group_name, uint32_t color_rgb) {
-    if (group_name.empty()) return;
-    bool changed = false;
-    for (auto& t : m_tabs) {
-        if (t && t->group_name == group_name) {
-            t->group_color = color_rgb;
-            changed = true;
-        }
-    }
-    if (changed) NotifyChanged(false);
-}
-
-void TabManager::UngroupTabs(const std::wstring& group_name) {
-    if (group_name.empty()) return;
-    bool changed = false;
-    for (auto& t : m_tabs) {
-        if (t && t->group_name == group_name) {
-            t->group_name.clear();
-            t->group_color = 0;
-            changed = true;
-        }
-    }
-    m_collapsedGroups.erase(group_name);
-    if (changed) NotifyChanged(false);
-}
-
-void TabManager::CloseTabGroup(const std::wstring& group_name) {
-    if (group_name.empty()) return;
-    m_collapsedGroups.erase(group_name);
-    const int active_id = ActiveTab() ? ActiveTab()->id : -1;
-    bool removed_any = false;
-    bool had_fs = false;
-    for (int i = static_cast<int>(m_tabs.size()) - 1; i >= 0; --i) {
-        if (m_tabs[static_cast<size_t>(i)] && m_tabs[static_cast<size_t>(i)]->group_name == group_name) {
-            if (m_tabs[static_cast<size_t>(i)]->contains_fullscreen) had_fs = true;
-            CloseTabEntryUnnotified(i);
-            removed_any = true;
-        }
-    }
-    if (!removed_any) return;
-    if (had_fs && m_onFullscreenChanged) m_onFullscreenChanged(false);
-    if (m_tabs.empty()) {
-        m_activeIndex = -1;
-        CreateTab(m_config.home_url, true, false);
-        return;
-    }
-    int new_active = std::clamp(m_activeIndex, 0, static_cast<int>(m_tabs.size()) - 1);
-    for (int i = 0; i < static_cast<int>(m_tabs.size()); ++i) {
-        if (m_tabs[static_cast<size_t>(i)] && m_tabs[static_cast<size_t>(i)]->id == active_id) {
-            new_active = i;
-            break;
-        }
-    }
-    ActivateTab(new_active);
-}
-
-
-
 bool TabManager::IsTabProtectedFromSleep(const BrowserTab* tab) const {
     if (m_config.never_sleep_sites.empty() || !tab || tab->is_internal_page || tab->is_native_start) return false;
     if (!tab->cached_page_host.empty()) {
@@ -674,8 +323,7 @@ bool TabManager::SleepTab(int index) {
     if (index < 0 || index >= static_cast<int>(m_tabs.size())) return false;
     if (index == m_activeIndex) return false;
     auto& tab = m_tabs[static_cast<size_t>(index)];
-    if (!tab || !tab->webview || tab->is_internal_page || tab->is_native_start || tab->is_suspended || tab->is_discarded ||
-        (m_splitTabId != -1 && tab->id == m_splitTabId)) return false;
+    if (!tab || !tab->webview || tab->is_internal_page || tab->is_native_start || tab->is_suspended || tab->is_discarded) return false;
     // WebView2 TrySuspend() lowers memory target internally; avoid a redundant COM call.
     ComPtr<ICoreWebView2_3> wv3;
     if (SUCCEEDED(tab->webview.As(&wv3)) && wv3) {
@@ -685,7 +333,7 @@ bool TabManager::SleepTab(int index) {
             [this, alive, tid](HRESULT err, BOOL ok) -> HRESULT {
                 if (!alive->load(std::memory_order_acquire)) return S_OK;
                 if (SUCCEEDED(err) && ok) {
-                    if (BrowserTab* t = FindTabById(tid); t && ActiveTab() != t && t->id != m_splitTabId) {
+                    if (BrowserTab* t = FindTabById(tid); t && ActiveTab() != t) {
                         t->is_suspended = true;
                         t->low_mem_target = true;
                         NotifyChanged(false);
@@ -755,7 +403,6 @@ void TabManager::HandleBrowserProcessCrash() {
     m_envReady = false;
     m_envInitializing = false;
     m_browserPid = 0;
-    CloseLinkPreviewModal();
     DestroyPooledFlyout();
     EvictStalePooledController(true);
     m_cachedSeenOkResp.Reset();
@@ -787,7 +434,6 @@ std::unique_ptr<BrowserTab> TabManager::DetachTab(int index) {
     if (!tab) return nullptr;
     const int old_id = tab->id;
     const bool was_fs = tab->contains_fullscreen;
-    if (old_id == m_splitTabId) m_splitTabId = -1;
     ApplyAdShieldFilters(*tab, false);
     UnregisterTabTokens(*tab);
     if (tab->controller) {
@@ -809,7 +455,7 @@ std::unique_ptr<BrowserTab> TabManager::DetachTab(int index) {
 
 int TabManager::AdoptTab(std::unique_ptr<BrowserTab> tab, int insert_index) {
     if (!tab) return -1;
-    if (auto* prev = ActiveTab(); prev && prev->controller && prev->id != m_splitTabId) {
+    if (auto* prev = ActiveTab(); prev && prev->controller) {
         prev->controller->put_IsVisible(FALSE);
         prev->last_visible = 0;
     }
@@ -956,40 +602,10 @@ bool TabManager::TerminateProcessByPid(uint32_t pid) {
 
 
 
-std::vector<MruTabEntry> TabManager::BuildMruTabList() const {
-    std::vector<MruTabEntry> out;
-    std::vector<int> seen;
-    auto push_idx = [&](int idx) {
-        if (idx < 0 || idx >= static_cast<int>(m_tabs.size())) return;
-        const auto& t = m_tabs[static_cast<size_t>(idx)];
-        if (!t) return;
-        if (std::find(seen.begin(), seen.end(), idx) != seen.end()) return;
-        seen.push_back(idx);
-        std::wstring host_w;
-        if (!t->is_internal_page && !t->is_native_start) {
-            const std::string h = !t->cached_page_host.empty() ? t->cached_page_host : ExtractHost(WideToUtf8(t->url));
-            host_w = Utf8ToWide(h);
-        }
-        out.push_back({idx, t->title.empty() ? L"New Tab" : t->title, std::move(host_w), t->is_private, t->is_suspended});
-    };
-    if (m_activeIndex >= 0) push_idx(m_activeIndex);
-    for (auto it = m_mruTabIds.rbegin(); it != m_mruTabIds.rend(); ++it) {
-        for (int i = 0; i < static_cast<int>(m_tabs.size()); ++i) {
-            if (m_tabs[static_cast<size_t>(i)] && m_tabs[static_cast<size_t>(i)]->id == *it) {
-                push_idx(i);
-                break;
-            }
-        }
-    }
-    for (int i = 0; i < static_cast<int>(m_tabs.size()); ++i) push_idx(i);
-    return out;
-}
-
-
 bool TabManager::PreResumeTabById(int tab_id) {
     BrowserTab* t = FindTabById(tab_id);
     if (!t || !t->webview) return false;
-    const bool is_active = (ActiveTab() == t) || (m_splitTabId != -1 && t->id == m_splitTabId);
+    const bool is_active = (ActiveTab() == t);
     if (!ShouldHoverWakeTab(t->is_suspended, t->is_discarded, is_active, t->is_native_start)) {
         return false;
     }

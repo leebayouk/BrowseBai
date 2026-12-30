@@ -323,19 +323,6 @@ StartBgPreset GetStartBgPreset(std::string_view id) {
     return {"winter", "Winter Snow", 0x0B1526u, 0x7DD3FCu, 0.24f};
 }
 
-std::string NormalizeSnowIntensity(std::string_view raw_id) {
-    const std::string id = ToLowerAscii(Trim(raw_id));
-    if (id == "off" || id == "gentle" || id == "heavy") return id;
-    return "normal";
-}
-
-size_t ResolveSnowParticleCount(std::string_view intensity) noexcept {
-    if (intensity == "off") return 0;
-    if (intensity == "gentle") return 28;
-    if (intensity == "heavy") return 84;
-    return kStartSnowParticleCount;
-}
-
 std::string NormalizeStartCardStyle(std::string_view raw_id) {
     const std::string id = ToLowerAscii(Trim(raw_id));
     if (id == "solid" || id == "outline") return id;
@@ -379,40 +366,6 @@ bool IsStartBgSnowEnabled(std::string_view preset_id) noexcept {
         if (c != kWinter[i]) return false;
     }
     return true;
-}
-
-bool ShouldAnimateStartSnow(bool is_winter_preset, bool show_native_start,
-                            bool is_minimized, bool is_fullscreen) noexcept {
-    return is_winter_preset && show_native_start && !is_minimized && !is_fullscreen;
-}
-
-StartBgEffectKind ResolveStartBgEffect(std::string_view preset_id) noexcept {
-    auto eq_ci = [&](std::string_view target) noexcept {
-        size_t s = 0, e = preset_id.size();
-        while (s < e && (preset_id[s] == ' ' || preset_id[s] == '\t')) ++s;
-        while (e > s && (preset_id[e - 1] == ' ' || preset_id[e - 1] == '\t')) --e;
-        if (e - s != target.size()) return false;
-        for (size_t i = 0; i < target.size(); ++i) {
-            char c = preset_id[s + i];
-            if (c >= 'A' && c <= 'Z') c = static_cast<char>(c + ('a' - 'A'));
-            if (c != target[i]) return false;
-        }
-        return true;
-    };
-    if (eq_ci("sakura"))   return StartBgEffectKind::Sakura;
-    if (eq_ci("aurora"))   return StartBgEffectKind::Aurora;
-    if (eq_ci("forest"))   return StartBgEffectKind::Fireflies;
-    if (eq_ci("slate"))    return StartBgEffectKind::Bokeh;
-    if (eq_ci("indigo"))   return StartBgEffectKind::Starfield;
-    if (eq_ci("emerald"))  return StartBgEffectKind::EmeraldMotes;
-    if (eq_ci("crimson"))  return StartBgEffectKind::Embers;
-    if (eq_ci("obsidian")) return StartBgEffectKind::OledDust;
-    return StartBgEffectKind::Snow;
-}
-
-bool ShouldAnimateStartBgEffect(bool show_native_start, bool is_minimized, bool is_fullscreen,
-                                bool is_window_active, bool effect_enabled) noexcept {
-    return show_native_start && !is_minimized && !is_fullscreen && is_window_active && effect_enabled;
 }
 
 bool ShouldShowDownloadDoneBadge(uint64_t completed_at_ms, uint64_t now_ms, uint64_t duration_ms) noexcept {
@@ -682,16 +635,6 @@ int ComputeActiveIndexAfterCloseWithParent(int active_index, int closed_index, i
 }
 
 
-std::string FormatCollapsedGroupLabel(std::string_view group_name, int hidden_count) {
-    std::string out(group_name);
-    if (hidden_count > 0) {
-        out.push_back(' ');
-        out.append(std::to_string(hidden_count));
-    }
-    return out;
-}
-
-
 int ScoreQuickSwitcherMatch(std::string_view query, std::string_view title, std::string_view subtitle) {
     const std::string q = ToLowerAscii(Trim(query));
     if (q.empty()) return 10;
@@ -732,14 +675,6 @@ bool ShouldDetachDraggedTab(float pointer_y, float tab_strip_bottom_y, float sca
     const float threshold = 42.0f * std::max<float>(1.0f, scale);
     return pointer_y >= (tab_strip_bottom_y + threshold);
 }
-
-
-std::string NormalizeTabGroupName(std::string_view raw_name) {
-    std::string s = Trim(raw_name);
-    if (s.size() > 24) s.resize(24);
-    return Trim(s);
-}
-
 
 
 bool ShouldPaintRegion(int reg_left, int reg_top, int reg_right, int reg_bottom, const int dirty_ltrb[4]) {
@@ -1113,38 +1048,6 @@ UiRectF ComputeStartSearchEditRect(float start_vp_left, float start_vp_top,
 }
 
 
-ModalRectPx ComputeLinkPreviewModalRect(int owner_l, int owner_t, int owner_r, int owner_b,
-                                        int work_l, int work_t, int work_r, int work_b,
-                                        float scale) {
-    const float s = std::clamp(scale, 1.0f, 3.0f);
-    const int margin = std::max<int>(8, static_cast<int>(std::lround(16.0f * s)));
-    const int work_w = std::max<int>(360, work_r - work_l - margin * 2);
-    const int work_h = std::max<int>(280, work_b - work_t - margin * 2);
-    const int own_w = std::max<int>(360, owner_r - owner_l);
-    const int own_h = std::max<int>(280, owner_b - owner_t);
-
-    const int min_w = std::min<int>(work_w, static_cast<int>(std::lround(620.0f * s)));
-    const int max_w = std::min<int>(work_w, static_cast<int>(std::lround(1060.0f * s)));
-    const int min_h = std::min<int>(work_h, static_cast<int>(std::lround(460.0f * s)));
-    const int max_h = std::min<int>(work_h, static_cast<int>(std::lround(780.0f * s)));
-
-    const int target_w = std::clamp(static_cast<int>(std::lround(static_cast<float>(own_w) * 0.74f)),
-                                    std::min<int>(min_w, max_w), max_w);
-    const int target_h = std::clamp(static_cast<int>(std::lround(static_cast<float>(own_h) * 0.80f)),
-                                    std::min<int>(min_h, max_h), max_h);
-
-    const int cx = owner_l + own_w / 2;
-    const int cy = owner_t + own_h / 2;
-    int left = cx - target_w / 2;
-    int top = cy - target_h / 2;
-    const int max_left = std::max<int>(work_l + margin, work_r - margin - target_w);
-    const int max_top = std::max<int>(work_t + margin, work_b - margin - target_h);
-    left = std::clamp(left, work_l + margin, max_left);
-    top = std::clamp(top, work_t + margin, max_top);
-    return {left, top, target_w, target_h};
-}
-
-
 std::string FormatFindMatchCounter(int active_match_1based, int match_count, bool has_query) {
     if (!has_query) return {};
     if (match_count <= 0) return "0 / 0";
@@ -1171,130 +1074,5 @@ ModalRectPx ComputeFindBarRect(int owner_client_w, int top_chrome_h,
     return {left, top, bar_w, bar_h};
 }
 
-
-void InitSnowParticles(std::vector<SnowParticle>& out, size_t count) {
-    out.clear();
-    if (count == 0) return;
-    out.reserve(count);
-    uint32_t rng = 0x51A9F32Du;
-    auto next_u01 = [&rng]() noexcept -> float {
-        rng = rng * 1664525u + 1013904223u;
-        return static_cast<float>((rng >> 8) & 0x00FFFFFFu) / 16777216.0f;
-    };
-    static constexpr float kTwoPi = 6.2831853f;
-    for (size_t i = 0; i < count; ++i) {
-        SnowParticle p;
-        const float strata = (static_cast<float>(i) + 0.5f) / static_cast<float>(count);
-        p.x = std::fmod(strata + next_u01() * 0.13f, 1.0f);
-        p.y = next_u01();
-        const float depth = next_u01();
-        if (depth < 0.42f) {
-            p.layer = 0;
-            p.radius_px = 1.05f + next_u01() * 0.65f;
-            p.fall_speed = 0.036f + next_u01() * 0.024f;
-            p.drift_amp = 0.006f + next_u01() * 0.006f;
-            p.drift_freq = 0.55f + next_u01() * 0.45f;
-            p.alpha = 0.24f + next_u01() * 0.18f;
-        } else if (depth < 0.80f) {
-            p.layer = 1;
-            p.radius_px = 1.75f + next_u01() * 0.85f;
-            p.fall_speed = 0.062f + next_u01() * 0.034f;
-            p.drift_amp = 0.011f + next_u01() * 0.009f;
-            p.drift_freq = 0.75f + next_u01() * 0.55f;
-            p.alpha = 0.44f + next_u01() * 0.22f;
-        } else {
-            p.layer = 2;
-            p.radius_px = 2.60f + next_u01() * 0.90f;
-            p.fall_speed = 0.096f + next_u01() * 0.040f;
-            p.drift_amp = 0.015f + next_u01() * 0.011f;
-            p.drift_freq = 0.90f + next_u01() * 0.60f;
-            p.alpha = 0.64f + next_u01() * 0.22f;
-        }
-        p.phase = next_u01() * kTwoPi;
-        out.push_back(p);
-    }
-}
-
-void StepSnowParticles(std::vector<SnowParticle>& particles, float dt_sec, float elapsed_sec) noexcept {
-    const float dt = std::clamp(dt_sec, 0.0f, 0.05f);
-    if (dt <= 0.0f || particles.empty()) return;
-    const float wind = 0.008f + 0.006f * std::sin(elapsed_sec * 0.28f);
-    for (auto& p : particles) {
-        p.y += p.fall_speed * dt;
-        const float sway = std::sin(elapsed_sec * p.drift_freq + p.phase) * p.drift_amp;
-        p.x += (wind + sway) * dt;
-        if (p.y > 1.03f) {
-            p.y = -0.03f;
-            p.x = std::fmod(p.x + 0.371f, 1.0f);
-            if (p.x < 0.0f) p.x += 1.0f;
-        }
-        if (p.x < -0.03f) p.x += 1.06f;
-        else if (p.x > 1.03f) p.x -= 1.06f;
-    }
-}
-
-
-void StepStartAmbientParticles(std::vector<SnowParticle>& particles, StartBgEffectKind kind,
-                               float dt_sec, float elapsed_sec) noexcept {
-    const float dt = std::clamp(dt_sec, 0.0f, 0.05f);
-    if (dt <= 0.0f || particles.empty()) return;
-    if (kind == StartBgEffectKind::Snow) {
-        StepSnowParticles(particles, dt, elapsed_sec);
-        return;
-    }
-    if (kind == StartBgEffectKind::Sakura) {
-        // Gentle diagonal breeze + fluttering horizontal sway for falling cherry blossom petals
-        const float wind = 0.016f + 0.009f * std::sin(elapsed_sec * 0.35f);
-        for (auto& p : particles) {
-            p.y += (p.fall_speed * 0.78f) * dt;
-            const float flutter = std::sin(elapsed_sec * (p.drift_freq * 1.45f) + p.phase) * (p.drift_amp * 1.65f);
-            p.x += (wind + flutter) * dt;
-            if (p.y > 1.04f) {
-                p.y = -0.04f;
-                p.x = std::fmod(p.x + 0.293f, 1.0f);
-                if (p.x < 0.0f) p.x += 1.0f;
-            }
-            if (p.x < -0.04f) p.x += 1.08f;
-            else if (p.x > 1.04f) p.x -= 1.08f;
-        }
-        return;
-    }
-    if (kind == StartBgEffectKind::Embers || kind == StartBgEffectKind::EmeraldMotes || kind == StartBgEffectKind::Aurora) {
-        // Soft upward-drifting glowing motes / embers
-        const float speed_mul = (kind == StartBgEffectKind::Embers) ? 0.68f : 0.42f;
-        for (auto& p : particles) {
-            p.y -= (p.fall_speed * speed_mul) * dt;
-            const float sway = std::sin(elapsed_sec * p.drift_freq + p.phase) * (p.drift_amp * 1.15f);
-            p.x += sway * dt;
-            if (p.y < -0.04f) {
-                p.y = 1.04f;
-                p.x = std::fmod(p.x + 0.417f, 1.0f);
-                if (p.x < 0.0f) p.x += 1.0f;
-            }
-            if (p.x < -0.04f) p.x += 1.08f;
-            else if (p.x > 1.04f) p.x -= 1.08f;
-        }
-        return;
-    }
-    if (kind == StartBgEffectKind::Fireflies || kind == StartBgEffectKind::Bokeh) {
-        // Slow organic wandering drift for forest fireflies & frosted slate bokeh orbs
-        const float mul = (kind == StartBgEffectKind::Bokeh) ? 0.20f : 0.35f;
-        for (auto& p : particles) {
-            p.x += std::cos(elapsed_sec * (p.drift_freq * 0.55f) + p.phase) * (p.drift_amp * mul * 2.2f) * dt;
-            p.y += std::sin(elapsed_sec * (p.drift_freq * 0.45f) + p.phase * 1.7f) * (p.fall_speed * mul) * dt;
-            if (p.x < -0.05f) p.x += 1.10f;
-            else if (p.x > 1.05f) p.x -= 1.10f;
-            if (p.y < -0.05f) p.y += 1.10f;
-            else if (p.y > 1.05f) p.y -= 1.10f;
-        }
-        return;
-    }
-    // Starfield & OledDust: ultra-slow celestial drift
-    const float drift = (kind == StartBgEffectKind::OledDust) ? 0.0025f : 0.0045f;
-    for (auto& p : particles) {
-        p.x += drift * (0.4f + 0.35f * static_cast<float>(p.layer)) * dt;
-        if (p.x > 1.02f) p.x -= 1.04f;
-    }
-}
 
 } // namespace browsebai

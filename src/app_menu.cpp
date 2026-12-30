@@ -118,8 +118,6 @@ void AppMenuPopup::BuildRows() {
     add_section(L"TABS & WINDOW");
     add_action(AppMenuCommand::NewWindow, IconKind::NewWindow, L"New window", L"Ctrl+N");
     add_action(AppMenuCommand::ReopenClosedTab, IconKind::ReopenTab, L"Reopen closed tab", L"Ctrl+Shift+T");
-    add_action(AppMenuCommand::SplitView, IconKind::SplitPane,
-               m_state.split_view_active ? L"Exit split view" : L"Split view", L"Ctrl+Shift+V");
     add_action(AppMenuCommand::ToggleVerticalTabs, IconKind::VerticalRail,
                m_state.vertical_tabs_enabled ? L"Horizontal tabs" : L"Vertical tabs", L"Ctrl+Shift+Y");
     add_action(AppMenuCommand::ToggleCompactMode, IconKind::BookmarksBar,
@@ -151,10 +149,7 @@ void AppMenuPopup::BuildRows() {
         y += h;
     }
     add_action(AppMenuCommand::FindInPage, IconKind::ZoomLens, L"Find in page", L"Ctrl+F");
-    add_action(AppMenuCommand::ToggleCopyUnlock, IconKind::UnlockKey,
-               m_state.copy_unlock_active ? L"Copy & paste: Unlocked" : L"Unlock copy & paste", L"Ctrl+Shift+U");
     add_action(AppMenuCommand::Print, IconKind::PrintDoc, L"Print / Save PDF", L"Ctrl+P");
-    add_action(AppMenuCommand::CheckDependencies, IconKind::ShieldCheck, L"Check PC requirements", L"");
 
     add_sep();
     add_action(AppMenuCommand::Exit, IconKind::ExitDoor, L"Exit BrowseBai", L"Alt+F4");

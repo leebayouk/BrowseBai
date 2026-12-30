@@ -46,13 +46,6 @@ std::string NormalizeBlockDomain(std::string_view raw_input) {
 }
 
 
-bool IsSameOriginHost(std::string_view url_a, std::string_view page_host) {
-    if (page_host.empty()) return false;
-    const std::string req_host = ExtractHost(url_a);
-    return !req_host.empty() && req_host == page_host;
-}
-
-
 std::string NormalizeProtectedHost(std::string_view raw_input) {
     std::string s = Trim(raw_input);
     if (s.empty()) return {};
@@ -284,11 +277,6 @@ std::string_view DefaultWebView2BrowserArgs(bool ultralight) noexcept {
 }
 
 
-bool ShouldFocusStartSearchOnNewTab(bool is_native_start, bool has_split_view, bool is_fullscreen) noexcept {
-    return is_native_start && !has_split_view && !is_fullscreen;
-}
-
-
 bool IsInternalPageUrlWide(std::wstring_view url) noexcept {
     static constexpr std::wstring_view kPrefix = L"browsebai://";
     if (url.size() < kPrefix.size()) return false;
@@ -345,26 +333,6 @@ bool IsBrowseBaiDefaultProgId(std::string_view prog_id) noexcept {
 }
 
 
-bool IsPreviewableLinkUrl(std::string_view url) noexcept {
-    if (url.size() < 10 || url.size() > 4096) return false;
-    auto low_ch = [](char c) noexcept {
-        return (c >= 'A' && c <= 'Z') ? static_cast<char>(c + ('a' - 'A')) : c;
-    };
-    auto starts_ci = [&](std::string_view pfx) noexcept {
-        if (url.size() <= pfx.size()) return false;
-        for (size_t i = 0; i < pfx.size(); ++i) {
-            if (low_ch(url[i]) != pfx[i]) return false;
-        }
-        return true;
-    };
-    if (!starts_ci("http://") && !starts_ci("https://")) return false;
-    for (unsigned char c : url) {
-        if (c <= 0x20u || c == 0x7Fu) return false;
-    }
-    return true;
-}
-
-
 StoreInstallRequest ParseStoreInstallMessage(std::string_view msg, std::string_view expected_nonce) {
     StoreInstallRequest out;
     if (expected_nonce.empty()) return out;
@@ -403,27 +371,6 @@ bool IsYouTubeHost(std::string_view host) noexcept {
         return true;
     };
     return ends_domain("youtube.com") || ends_domain("youtube-nocookie.com");
-}
-
-bool ShouldSanitizeYouTubeApiUrl(std::string_view url) noexcept {
-    if (url.empty()) return false;
-    auto low_ch = [](char c) noexcept {
-        return (c >= 'A' && c <= 'Z') ? static_cast<char>(c + ('a' - 'A')) : c;
-    };
-    auto has_ci = [&](std::string_view needle) noexcept {
-        if (needle.empty() || url.size() < needle.size()) return false;
-        for (size_t i = 0; i + needle.size() <= url.size(); ++i) {
-            bool ok = true;
-            for (size_t j = 0; j < needle.size(); ++j) {
-                if (low_ch(url[i + j]) != needle[j]) { ok = false; break; }
-            }
-            if (ok) return true;
-        }
-        return false;
-    };
-    if (has_ci("googlevideo.com")) return false;
-    return has_ci("/youtubei/v1/player") || has_ci("/youtubei/v1/next") ||
-           has_ci("/youtubei/v1/browse") || has_ci("/youtubei/v1/search");
 }
 
 bool ShouldHandleNetworkChange(uint64_t now_ms, uint64_t last_handled_ms, uint64_t cooldown_ms) noexcept {
@@ -472,73 +419,6 @@ bool IsMetaUploadOrMediaUrl(std::string_view url) noexcept {
            has_ci("media_upload") || has_ci("attachment_upload") ||
            has_ci("messenger_file") || has_ci("blob:");
 }
-
-bool ShouldBlockMetaSeenUrl(std::string_view url, std::string_view page_host,
-                            bool block_stories, bool block_messages, bool block_typing) noexcept {
-    if (IsMetaUploadOrMediaUrl(url)) return false;
-    if ((!block_stories && !block_messages && !block_typing) || url.empty()) return false;
-    auto low_ch = [](char c) noexcept {
-        return (c >= 'A' && c <= 'Z') ? static_cast<char>(c + ('a' - 'A')) : c;
-    };
-    auto contains_ci = [&](std::string_view needle) noexcept {
-        if (needle.empty() || url.size() < needle.size()) return false;
-        for (size_t i = 0; i + needle.size() <= url.size(); ++i) {
-            bool ok = true;
-            for (size_t j = 0; j < needle.size(); ++j) {
-                if (low_ch(url[i + j]) != needle[j]) { ok = false; break; }
-            }
-            if (ok) return true;
-        }
-        return false;
-    };
-
-    bool on_meta = IsMetaSocialHost(page_host);
-    if (!on_meta) {
-        // Strict host boundary extraction (prevents false positives on lookalike hosts like fakefacebook.com)
-        size_t s = url.find("://");
-        s = (s == std::string_view::npos) ? 0 : (s + 3);
-        size_t e = s;
-        while (e < url.size() && url[e] != '/' && url[e] != '?' && url[e] != '#' && url[e] != ':') ++e;
-        if (e > s) {
-            on_meta = IsMetaSocialHost(url.substr(s, e - s));
-        }
-    }
-    if (!on_meta) return false;
-
-    if (block_stories) {
-        if (contains_ci("/stories/reel/seen") ||
-            contains_ci("polarisstoriesv3seenmutation") ||
-            contains_ci("storiesupdateseenstatemutation") ||
-            contains_ci("directstoryseenmutation") ||
-            contains_ci("mark_story_seen")) {
-            return true;
-        }
-    }
-    if (contains_ci("send_messages") || contains_ci("send_message") || contains_ci("broadcast/text")) {
-        return false;
-    }
-    if (block_messages) {
-        if (contains_ci("change_read_status") ||
-            contains_ci("mark_seen.php") ||
-            contains_ci("delivery_receipts") ||
-            contains_ci("markthreadasread") ||
-            contains_ci("igdirectitemseenmutation") ||
-            contains_ci("send_thread_seen_marker") ||
-            contains_ci("mark_thread_seen")) {
-            return true;
-        }
-    }
-    if (block_typing) {
-        if (contains_ci("/messaging/typ.php") ||
-            contains_ci("send_typing_indicator") ||
-            contains_ci("typing_activity") ||
-            contains_ci("update_typing_state")) {
-            return true;
-        }
-    }
-    return false;
-}
-
 
 bool ShouldBlockMetaSeenUrlWide(std::wstring_view url, std::string_view page_host,
                                 bool block_stories, bool block_messages, bool block_typing) noexcept {
@@ -638,53 +518,6 @@ bool IsMetaMessageSendPayload(std::string_view payload) noexcept {
            has_ci("send_item");
 }
 
-bool ShouldDropMetaSeenPayload(std::string_view url, std::string_view payload, bool is_ws,
-                               bool block_stories, bool block_messages, bool block_typing) noexcept {
-    if (!block_stories && !block_messages && !block_typing) return false;
-    if (IsMetaUploadOrMediaUrl(url) || IsMetaMessageSendPayload(url) || IsMetaMessageSendPayload(payload)) return false;
-
-    std::string hay;
-    hay.reserve(url.size() + payload.size() + 1);
-    for (char c : url) hay.push_back((c >= 'A' && c <= 'Z') ? static_cast<char>(c + ('a' - 'A')) : c);
-    hay.push_back(' ');
-    for (char c : payload) hay.push_back((c >= 'A' && c <= 'Z') ? static_cast<char>(c + ('a' - 'A')) : c);
-
-    auto has = [&](std::string_view k) noexcept {
-        return hay.find(k) != std::string::npos;
-    };
-    if (block_stories) {
-        if (has("polarisstoriesv3seenmutation") || has("storiesupdateseenstatemutation") ||
-            has("directstoryseenmutation") || has("stories/reel/seen") ||
-            has("mark_story_seen") || has("reel_seen")) {
-            return true;
-        }
-    }
-    if (block_messages) {
-        if (has("markthreadasread") || has("useigdmarkthreadasread") ||
-            has("igdirectitemseenmutation") || has("xig_direct_item_seen") ||
-            has("send_thread_seen_marker") || has("mark_thread_seen") ||
-            has("mark_thread_read") || has("change_read_status") ||
-            has("mark_seen.php") || has("delivery_receipts") ||
-            ((has("\"label\":\"21\"") || has("\\\"label\\\":\\\"21\\\"")) &&
-             (has("last_read_watermark_ts") || has("sync_group")))) {
-            return true;
-        }
-    }
-    if (block_typing) {
-        if (has("typing_activity") || has("typing_on") ||
-            has("send_typing_indicator") || has("update_typing_state") ||
-            has("messaging/typ.php") ||
-            ((has("\"label\":\"3\"") || has("\\\"label\\\":\\\"3\\\"")) && has("is_typing"))) {
-            return true;
-        }
-    }
-    if (is_ws && (block_messages || block_typing) && has("co_presence")) {
-        return true;
-    }
-    return false;
-}
-
-
 TranslateChunkRequest ParseTranslateChunkMessage(std::string_view msg, std::string_view expected_nonce) {
     TranslateChunkRequest out;
     if (expected_nonce.empty()) return out;
@@ -722,12 +555,6 @@ std::string BuildGoogleTranslatePostBody(std::string_view utf8_text) {
         }
     }
     return out;
-}
-
-std::string BuildGoogleTranslateGtxPath(std::string_view utf8_text, std::string_view target_lang) {
-    const std::string tl = NormalizeTranslateLangCode(target_lang);
-    return "/translate_a/single?client=gtx&sl=auto&tl=" + tl + "&dt=t&ie=UTF-8&oe=UTF-8&" +
-           BuildGoogleTranslatePostBody(utf8_text);
 }
 
 std::string ParseGoogleTranslateGtxJson(std::string_view json, std::string* detected_lang_out) {
@@ -912,6 +739,10 @@ std::string JsonQuoteString(std::string_view utf8) {
     }
     out.push_back('"');
     return out;
+}
+
+bool ShouldFocusStartSearchOnNewTab(bool is_native_start, bool is_fullscreen) noexcept {
+    return is_native_start && !is_fullscreen;
 }
 
 } // namespace browsebai

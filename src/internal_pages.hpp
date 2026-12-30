@@ -1,6 +1,5 @@
 #pragma once
 
-#include "runtime_check.hpp"
 
 #include <cstdint>
 #include <string>
@@ -19,10 +18,6 @@ struct UiBookmarkEntry {
     std::string url;
 };
 
-struct UiKeywordEntry {
-    std::string keyword;
-    std::string url_template;
-};
 
 struct UiHistoryEntry {
     std::string title;
@@ -50,13 +45,6 @@ struct UiPermissionEntry {
     bool allow = false;
 };
 
-struct UiMediaTabEntry {
-    int tab_index = 0;
-    std::string title;
-    std::string url;
-    bool audible = false;
-    bool muted = false;
-};
 
 struct UiDownloadEntry {
     int id = 0;
@@ -91,7 +79,7 @@ struct UiProcessEntry {
 };
 
 struct UiPageSnapshot {
-    std::string app_version = "4.0.1";
+    std::string app_version = "4.0.3";
     std::string active_profile;
     std::vector<std::string> profiles;
     std::string search_engine = "google";
@@ -100,7 +88,6 @@ struct UiPageSnapshot {
     std::string memory_mode = "balanced";
     std::string chrome_theme = "oled";
     std::string start_bg_preset = "obsidian";
-    std::string snow_intensity = "normal";
     std::string start_card_style = "glass";
     std::string chrome_corner_style = "rounded";
     std::string start_header_style = "logo";
@@ -110,7 +97,6 @@ struct UiPageSnapshot {
     int start_grid_cols = 4;
     std::string start_wallpaper_dim = "medium";
     std::string custom_download_dir;
-    std::vector<RuntimeDependencyItem> runtime_deps;
     uint64_t idle_suspend_minutes = 10;
     uint64_t hard_discard_minutes = 30;
     bool prefer_dark_web = true;
@@ -128,7 +114,6 @@ struct UiPageSnapshot {
     bool youtube_ad_guard = true;
     bool auto_translate_english = false;
     std::string translate_target_lang = "en";
-    bool mouse_gestures = true;
     bool boost_mode = false;
     size_t open_tabs = 1;
     size_t suspended_tabs = 0;
@@ -141,7 +126,6 @@ struct UiPageSnapshot {
     std::vector<UiDetectedExtensionEntry> detected_extensions;
     std::vector<UiDownloadEntry> downloads;
     std::vector<UiPermissionEntry> permissions;
-    std::vector<UiMediaTabEntry> media_tabs;
     std::vector<UiTaskTabEntry> task_tabs;
     std::vector<UiProcessEntry> processes;
     size_t open_windows = 1;
@@ -159,16 +143,8 @@ struct UiPageSnapshot {
     std::string active_title;
     std::string active_url;
     std::string active_host;
-    bool active_site_dark_mode = false;
-    bool active_site_copy_unlock = false;
     bool active_site_protected = false;
-    bool split_view_active = false;
     int active_zoom_pct = 100;
-    int active_auto_refresh_sec = 0;
-    double active_media_speed = 1.0;
-    int active_media_boost_pct = 100;
-    std::vector<UiKeywordEntry> search_keywords;
-    std::vector<UiBookmarkEntry> reading_list;
     bool default_browser_registered = false;
     bool is_default_browser = false;
     double default_zoom = 1.0;

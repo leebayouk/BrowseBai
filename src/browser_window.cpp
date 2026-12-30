@@ -124,30 +124,22 @@ bool BrowserWindow::Create(HINSTANCE hInst, const std::wstring& startup_url, boo
         if (!alive->load(std::memory_order_acquire)) return;
         HandleDownloadEvent(dl_id, status, filename);
     });
-    m_tabs->SetFbStoryResultHandler([alive = m_alive, hwnd = m_hwnd](bool ok, std::wstring&& fname, std::wstring&& url, std::wstring&& spath, int64_t bytes, std::wstring&& msg) {
-        if (!alive->load(std::memory_order_acquire)) return;
-        PostOwnedMessage(hwnd, WM_APP_FB_STORY_DONE,
-                         std::make_unique<FbStoryResultPayload>(FbStoryResultPayload{ok, std::move(fname), std::move(url), std::move(spath), bytes, std::move(msg)}), alive);
-    });
     m_tabs->Initialize(
         [this](bool sync_url) {
             const bool perm_now = (m_tabs->ActivePermissionPrompt() != nullptr);
             const bool aud_now = m_tabs->HasAnyAudibleTab();
             const size_t tab_n = m_tabs->Tabs().size();
             const bool zoom_now = ShowZoomPill();
-            const bool split_now = m_tabs->HasSplitView();
             const bool native_start_now = m_tabs->IsActiveTabNativeStart();
             const bool tabs_dropped = (tab_n < m_lastTabCount);
             if (perm_now != m_lastPermBannerVisible ||
                 aud_now != m_lastAudibleVisible || tab_n != m_lastTabCount ||
                 zoom_now != m_lastShowZoomPill ||
-                split_now != m_lastSplitViewVisible ||
                 native_start_now != m_lastNativeStartVisible) {
                 m_lastPermBannerVisible = perm_now;
                 m_lastAudibleVisible = aud_now;
                 m_lastTabCount = tab_n;
                 m_lastShowZoomPill = zoom_now;
-                m_lastSplitViewVisible = split_now;
                 m_lastNativeStartVisible = native_start_now;
                 LayoutControls();
                 StartTabAnimTimer();
@@ -158,10 +150,8 @@ bool BrowserWindow::Create(HINSTANCE hInst, const std::wstring& startup_url, boo
                 m_renderer.MarkHitsDirty();
             }
             UpdateLoadingTimer();
-            UpdateAutoRefreshTimer();
     SetHostEcoQoS(false);
     StartNetworkChangeMonitor();
-    UpdateStartSnowTimer();
             const int cur_tid = (m_tabs->ActiveTab()) ? m_tabs->ActiveTab()->id : -1;
             if (m_findBar.IsVisible() && cur_tid != m_lastFindTabId) {
                 CloseFindBar();
@@ -214,7 +204,6 @@ bool BrowserWindow::Create(HINSTANCE hInst, const std::wstring& startup_url, boo
     if (m_tabs && m_tabs->IsActiveTabNativeStart()) {
         FocusNewTabSearch();
     }
-    UpdateStartSnowTimer();
 
     GlobalBgWorker().Enqueue([]() {
         SyncNativeMessagingHostsToEdge();
@@ -229,7 +218,6 @@ bool BrowserWindow::Create(HINSTANCE hInst, const std::wstring& startup_url, boo
         m_bannerNotice = L"Previous update failed: " + m_updateErrorText;
     }
     if (!m_skipAutoUpdate) StartUpdateCheckAsync(false);
-    StartRuntimeScanAsync(false, false);
 
     m_cachedRamMb = static_cast<uint64_t>(std::max<int64_t>(0, QueryCombinedJobRamBytes() / (1024LL * 1024LL)));
     SetTimer(m_hwnd, kSuspendTimerId, 30000, nullptr);
@@ -362,7 +350,7 @@ void BrowserWindow::FocusUrlEdit() {
 
 void BrowserWindow::FocusStartSearchEdit() {
     if (m_isFullscreen || !m_startSearchEdit || !m_tabs ||
-        !m_tabs->IsActiveTabNativeStart() || m_tabs->HasSplitView()) {
+        !m_tabs->IsActiveTabNativeStart()) {
         FocusUrlEdit();
         return;
     }
@@ -445,7 +433,6 @@ void BrowserWindow::RepositionFindBar() {
 void BrowserWindow::FocusNewTabSearch() {
     if (m_isFullscreen) return;
     const bool is_start = (m_tabs && m_tabs->IsActiveTabNativeStart());
-    const bool has_split = (m_tabs && m_tabs->HasSplitView());
     if (ShouldFocusStartSearchOnNewTab(is_start, has_split, m_isFullscreen) && m_startSearchEdit) {
         m_suppressAutoChange = true;
         SetWindowTextW(m_startSearchEdit, L"");
@@ -471,7 +458,7 @@ void BrowserWindow::SyncUrlEditVisibility() {
 void BrowserWindow::SyncStartSearchEditVisibility() {
     if (!m_startSearchEdit) return;
     const bool on_start = (!m_isFullscreen && !m_isMinimized && m_tabs &&
-                           m_tabs->IsActiveTabNativeStart() && !m_tabs->HasSplitView());
+                           m_tabs->IsActiveTabNativeStart());
     if (!on_start) {
         if (GetFocus() == m_startSearchEdit && m_hwnd) {
             SetFocus(m_hwnd);
@@ -569,9 +556,7 @@ ChromeRenderState BrowserWindow::BuildRenderState() const {
         }
         st.active_site_has_permissions = m_cachedSiteHasPerms;
     }
-    st.has_split_view = (m_tabs && m_tabs->HasSplitView());
-    st.split_divider_x = m_tabs ? m_tabs->SplitDividerX() : 0;
-    st.show_native_start = (m_tabs && m_tabs->IsActiveTabNativeStart() && !st.has_split_view);
+    st.show_native_start = (m_tabs && m_tabs->IsActiveTabNativeStart());
     st.total_ram_mb = m_cachedRamMb;
     st.ram_trim_flash = m_ramTrimFlash;
     st.boost_mode = m_config.boost_mode;
@@ -584,7 +569,6 @@ ChromeRenderState BrowserWindow::BuildRenderState() const {
     st.vert_tab_filter = m_vertTabFilter;
     st.vert_filter_focused = (m_vertFilterEdit && GetFocus() == m_vertFilterEdit);
     st.start_bg_preset = m_config.start_bg_preset;
-    st.snow_intensity = m_config.snow_intensity;
     st.start_card_style = m_config.start_card_style;
     st.chrome_corner_style = m_config.chrome_corner_style;
     st.start_header_style = m_config.start_header_style;
@@ -674,7 +658,6 @@ void BrowserWindow::ApplyChromeTheme() {
     m_ctxMenu.SetChromeTheme(th);
     m_quickSwitcher.SetChromeTheme(th);
     m_findBar.SetChromeTheme(th);
-    m_mruStrip.SetChromeTheme(th);
     if (m_tabs) m_tabs->ApplyChromeTheme();
     m_editBgColor = is_slate ? RGB(15, 22, 35) : RGB(13, 17, 23);
     m_startSearchBgColor = is_slate ? RGB(28, 38, 56) : RGB(17, 22, 30);
@@ -811,8 +794,6 @@ void BrowserWindow::ShowAppMenuAt(const D2D1_RECT_F& btn_rect) {
     st.vertical_tabs_enabled = m_config.vertical_tabs_enabled;
     st.compact_mode = m_config.compact_mode;
     st.update_available = m_lastUpdate.update_available;
-    st.split_view_active = (m_tabs && m_tabs->HasSplitView());
-    st.copy_unlock_active = (m_tabs && m_tabs->IsActiveSiteCopyUnlockEnabled());
     if (m_cachedRamMb == 0) RefreshCachedRamMb();
     st.combined_ram_bytes = static_cast<int64_t>(m_cachedRamMb) * 1024LL * 1024LL;
     st.zoom_percent = static_cast<int>(std::lround((m_tabs ? m_tabs->ActiveZoomFactor() : 1.0) * 100.0));
@@ -914,27 +895,7 @@ void BrowserWindow::HandleAppMenuCommand(AppMenuCommand cmd) {
             ShowToast(m_config.compact_mode ? L"Compact mode enabled." : L"Standard density restored.");
             if (m_tabs) m_tabs->PushSnapshotToInternalTabs();
             break;
-        case AppMenuCommand::SplitView:
-            m_tabs->ToggleSplitViewWithTab(m_tabs->ActiveIndex());
-            LayoutControls();
-            InvalidateAllChrome();
-            break;
-        case AppMenuCommand::ToggleCopyUnlock: {
-            const bool on = m_tabs->ToggleActiveSiteCopyUnlock();
-            m_sounds.Play(UiSoundKind::Click);
-            ScheduleConfigSave();
-            ShowToast(on ? L"Copy & paste unlocked for this site." : L"Copy & paste unlock disabled for this site.");
-            m_tabs->PushSnapshotToInternalTabs();
-            break;
-        }
-        case AppMenuCommand::CheckDependencies:
-            m_settingsCatTarget = "system";
-            ++m_settingsCatSeq;
-            RefreshCachedRamMb();
-            m_tabs->OpenOrFocusInternalTab(kSettingsUrlW);
-            StartRuntimeScanAsync(true, true);
-            break;
-        case AppMenuCommand::CheckUpdates:
+case AppMenuCommand::CheckUpdates:
             m_tabs->OpenOrFocusInternalTab(kSettingsUrlW);
             StartUpdateCheckAsync(true);
             break;
@@ -968,25 +929,6 @@ void BrowserWindow::UpdateLoadingTimer() {
         m_loadTimerActive = false;
         m_navAnim = {};
         SyncAnimTimerPrecision();
-    }
-}
-
-void BrowserWindow::UpdateStartSnowTimer() {
-    if (!m_hwnd) return;
-    const bool on_start = (m_tabs && m_tabs->IsActiveTabNativeStart() && !m_tabs->HasSplitView());
-    const bool effect_on = (ResolveSnowParticleCount(m_config.snow_intensity) > 0);
-    const bool want = ShouldAnimateStartBgEffect(on_start, m_isMinimized || m_externalFullscreen, m_isFullscreen, m_isWindowActive, effect_on);
-    if (want && !m_snowTimerActive) {
-        m_lastSnowAnimSec = QueryNowSec();
-        const UINT ms = static_cast<UINT>(ComputeAnimTimerIntervalMs(m_monitorHz, false));
-        SetTimer(m_hwnd, kStartSnowTimerId, ms, nullptr);
-        m_snowTimerActive = true;
-    } else if (!want && m_snowTimerActive) {
-        KillTimer(m_hwnd, kStartSnowTimerId);
-        m_snowTimerActive = false;
-    }
-    if (!effect_on) {
-        m_renderer.ResetStartSnow();
     }
 }
 
@@ -1088,18 +1030,6 @@ void BrowserWindow::StopNetworkChangeMonitor() {
     if (m_iphlpMod) {
         FreeLibrary(m_iphlpMod);
         m_iphlpMod = nullptr;
-    }
-}
-
-void BrowserWindow::UpdateAutoRefreshTimer() {
-    if (!m_hwnd) return;
-    const bool need = (m_tabs && m_tabs->HasAutoRefreshTabs());
-    if (need && !m_autoRefreshTimerActive) {
-        m_autoRefreshTimerActive = true;
-        SetTimer(m_hwnd, kAutoRefreshTimerId, 1000, nullptr);
-    } else if (!need && m_autoRefreshTimerActive) {
-        m_autoRefreshTimerActive = false;
-        KillTimer(m_hwnd, kAutoRefreshTimerId);
     }
 }
 
@@ -1561,66 +1491,6 @@ void BrowserWindow::RefreshCachedRamMbAsync() {
     });
 }
 
-void BrowserWindow::StartRuntimeScanAsync(bool announce, bool open_system_tab) {
-    if (m_runtimeOpInProgress || !m_hwnd) return;
-    m_runtimeOpInProgress = true;
-    if (open_system_tab) {
-        m_settingsCatTarget = "system";
-        ++m_settingsCatSeq;
-    }
-    if (announce) {
-        m_bannerNotice = L"Scanning PC runtime files and storage health...";
-        if (m_tabs) m_tabs->PushSnapshotToInternalTabs(true);
-    }
-    GlobalBgWorker().Enqueue([alive = m_alive, hwnd = m_hwnd, announce, open_system_tab]() {
-        if (!alive->load(std::memory_order_acquire)) return;
-        auto p = std::make_unique<RuntimeCheckResultPayload>();
-        p->report = ScanPcRuntimeDependencies();
-        p->open_system_tab = open_system_tab;
-        if (announce) {
-            p->show_toast = true;
-            p->notice = p->report.all_ok
-                ? (L"PC Runtime Check passed: all " + std::to_wstring(p->report.items.size()) + L" required runtime & storage checks verified.")
-                : (L"PC scan found " + std::to_wstring(p->report.missing_count) + L" runtime or storage issue(s).");
-        }
-        PostOwnedMessage(hwnd, WM_APP_RUNTIME_RESULT, std::move(p), alive);
-    });
-}
-
-void BrowserWindow::StartRuntimeInstallAsync(const std::string& dep_id, bool install_all_missing) {
-    if (m_runtimeOpInProgress || !m_hwnd) return;
-    if (install_all_missing && !m_runtimeReport.all_ok) {
-        const std::wstring prompt = Utf8ToWide(FormatMissingRuntimePrompt(m_runtimeReport));
-        const int choice = MessageBoxW(m_hwnd, prompt.c_str(), L"BrowseBai - Missing PC Runtime Files",
-                                       MB_YESNO | MB_ICONWARNING | MB_SETFOREGROUND);
-        if (choice != IDYES) {
-            m_bannerNotice = L"Skipped runtime installation. You can install missing files anytime from Settings.";
-            if (m_tabs) m_tabs->PushSnapshotToInternalTabs(true);
-            return;
-        }
-    }
-    m_runtimeOpInProgress = true;
-    m_bannerNotice = install_all_missing
-        ? L"Downloading and running official Microsoft installer(s) in background..."
-        : L"Downloading and launching official runtime installer in background...";
-    if (m_tabs) m_tabs->PushSnapshotToInternalTabs(true);
-    GlobalBgWorker().Enqueue([alive = m_alive, hwnd = m_hwnd, dep_id, install_all_missing]() {
-        if (!alive->load(std::memory_order_acquire)) return;
-        auto p = std::make_unique<RuntimeCheckResultPayload>();
-        std::wstring msg;
-        if (install_all_missing) {
-            const auto before = ScanPcRuntimeDependencies();
-            InstallMissingRuntimesNow(before, nullptr, msg);
-        } else {
-            InstallRuntimeDependencyById(dep_id, nullptr, msg);
-        }
-        p->report = ScanPcRuntimeDependencies();
-        p->notice = msg;
-        p->show_toast = true;
-        PostOwnedMessage(hwnd, WM_APP_RUNTIME_RESULT, std::move(p), alive);
-    });
-}
-
 void BrowserWindow::StartUpdateCheckAsync(bool show_checking_status) {
     if (show_checking_status) {
         m_lastUpdate.message = L"Checking GitHub Releases...";
@@ -1704,14 +1574,13 @@ void BrowserWindow::SetFullscreenMode(bool fullscreen) {
     }
 
     LayoutControls();
-    UpdateStartSnowTimer();
     InvalidateAllChrome();
 }
 
 void BrowserWindow::InvalidateAllChrome() {
     if (!m_hwnd || m_isFullscreen) return;
     m_renderer.ForceFullRepaint();
-    if (m_tabs && m_tabs->IsActiveTabNativeStart() && !m_tabs->HasSplitView()) {
+    if (m_tabs && m_tabs->IsActiveTabNativeStart()) {
         InvalidateRect(m_hwnd, nullptr, FALSE);
         return;
     }
@@ -1725,11 +1594,6 @@ void BrowserWindow::InvalidateAllChrome() {
         const int rail_top = m_config.vertical_tabs_enabled ? static_cast<int>(std::lround((m_config.compact_mode ? 36.0f : 40.0f) * m_renderer.Metrics().scale)) : static_cast<int>(std::lround((m_config.compact_mode ? 64.0f : 72.0f) * m_renderer.Metrics().scale));
         RECT left_rc{0, rail_top, left_w, rc.bottom};
         InvalidateRect(m_hwnd, &left_rc, FALSE);
-    }
-    if (m_tabs && m_tabs->HasSplitView()) {
-        const int dx = m_tabs->SplitDividerX();
-        RECT div_rc{dx - 4, top_h, dx + 4, rc.bottom};
-        InvalidateRect(m_hwnd, &div_rc, FALSE);
     }
 }
 

@@ -11,15 +11,12 @@ bool BrowserWindow::HandleAccelerator(UINT vk, bool ctrl, bool shift) {
     if (vk == VK_F5 && m_tabs) { m_tabs->ReloadOrStop(); return true; }
     if (vk == VK_F6 && !m_isFullscreen && m_urlEdit) { FocusUrlEdit(); return true; }
     if (vk == VK_ESCAPE && m_findBar.IsVisible()) { CloseFindBar(); return true; }
-    if (vk == VK_ESCAPE && m_tabs && m_tabs->IsLinkPreviewOpen()) { m_tabs->CloseLinkPreviewModal(); return true; }
-    if (vk == VK_ESCAPE && m_mruStrip.IsVisible()) { KillTimer(m_hwnd, kMruCtrlTimerId); m_mruStrip.Hide(); return true; }
     if (vk == VK_ESCAPE && shift && !ctrl && !m_isFullscreen && m_tabs) { m_tabs->OpenOrFocusInternalTab(kTasksUrlW); return true; }
     if (!ctrl && (GetKeyState(VK_MENU) & 0x8000) && m_tabs) {
         if (vk == VK_LEFT) { m_tabs->GoBack(); return true; }
         if (vk == VK_RIGHT) { m_tabs->GoForward(); return true; }
         if (vk == VK_HOME) { m_tabs->NavigateActive(m_config.home_url); FocusNewTabSearch(); return true; }
-        if (vk == 'R') { m_tabs->ToggleActiveTabReaderMode(); return true; }
-        if (vk == 'M') {
+            if (vk == 'M') {
             const int ai = m_tabs->ActiveIndex();
             if (ai >= 0) {
                 m_tabs->ToggleTabMute(ai);
@@ -39,19 +36,7 @@ bool BrowserWindow::HandleAccelerator(UINT vk, bool ctrl, bool shift) {
     if (vk == 'N' && !shift) { LaunchNewWindow(); return true; }
     if (vk == 'P' && !shift) { m_tabs->ShowPrintDialog(); return true; }
     if (vk == 'U' && !shift) { m_tabs->ViewPageSource(); return true; }
-    if (vk == 'U' && shift) {
-        const bool on = m_tabs->ToggleActiveSiteCopyUnlock();
-        m_sounds.Play(UiSoundKind::Click);
-        ScheduleConfigSave();
-        ShowToast(on ? L"Copy & paste unlocked for this site." : L"Copy & paste unlock disabled for this site.");
-        m_tabs->PushSnapshotToInternalTabs();
-        return true;
-    }
-    if (vk == 'V' && shift && !m_isFullscreen) {
-        m_tabs->ToggleSplitViewWithTab(m_tabs->ActiveIndex());
-        LayoutControls(); InvalidateAllChrome(); return true;
-    }
-    if (vk == 'Y' && shift && !m_isFullscreen) { ToggleVerticalTabs(); return true; }
+if (vk == 'Y' && shift && !m_isFullscreen) { ToggleVerticalTabs(); return true; }
     if (vk == VK_DELETE && shift) {
         m_tabs->ClearBrowsingDataNow([this, alive = m_alive](bool ok) {
             if (!alive->load(std::memory_order_acquire)) return;
@@ -100,8 +85,7 @@ bool BrowserWindow::HandleAccelerator(UINT vk, bool ctrl, bool shift) {
     if (vk == VK_TAB && m_tabs->Tabs().size() > 1) {
         const float sc = m_renderer.Metrics().scale;
         const uint32_t acc = GetAccentPalette(m_config.accent_color).rgb;
-        m_mruStrip.ShowOrStep(m_hInst, m_hwnd, sc, acc, m_tabs->BuildMruTabList(), shift);
-        if (m_hwnd) SetTimer(m_hwnd, kMruCtrlTimerId, 30, nullptr);
+        m_tabs->CycleMruTab(shift);
         return true;
     }
     return false;
@@ -176,11 +160,7 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
 
         case WM_SETCURSOR:
             if (LOWORD(lp) == HTCLIENT && !m_isFullscreen) {
-                if (m_isDraggingSplit || m_hover.kind == HitKind::SplitDivider) {
-                    SetCursor(LoadCursorW(nullptr, IDC_SIZEWE));
-                    return TRUE;
-                }
-                if (m_hover.kind == HitKind::StartSearch || m_hover.kind == HitKind::UrlBar) {
+if (m_hover.kind == HitKind::StartSearch || m_hover.kind == HitKind::UrlBar) {
                     SetCursor(LoadCursorW(nullptr, IDC_IBEAM));
                     return TRUE;
                 }
@@ -252,7 +232,6 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                 SetHostEcoQoS(false);
                 if (m_tabs) m_tabs->SetWindowMinimized(false);
             }
-            UpdateStartSnowTimer();
             break;
         }
 
@@ -266,11 +245,7 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                         m_loadTimerActive = false;
                     }
                     m_navAnim = {};
-                    if (m_snowTimerActive) {
-                        KillTimer(m_hwnd, kStartSnowTimerId);
-                        m_snowTimerActive = false;
-                    }
-                    if (m_dlBadgeTimerActive) {
+if (m_dlBadgeTimerActive) {
                         KillTimer(m_hwnd, kDownloadBadgeTimerId);
                         m_dlBadgeTimerActive = false;
                     }
@@ -280,7 +255,6 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                         m_tabAnimActive = false;
                         m_tabAnimIntervalMs = 0;
                     }
-                    KillTimer(m_hwnd, kMruCtrlTimerId);
                     KillTimer(m_hwnd, kHoverWakeTimerId);
                     KillTimer(m_hwnd, kRamPollTimerId);
                     KillTimer(m_hwnd, kRamBurstTimerId);
@@ -289,8 +263,6 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                     m_ramTrimFlash = false;
                     m_externalFullscreen = false;
                     m_hoverWakeTabId = -1;
-                    m_mruStrip.Hide();
-                    m_mruStrip.TrimResources();
                     m_appMenu.Hide();
                     m_appMenu.TrimResources();
                     m_autoPopup.Hide();
@@ -306,7 +278,7 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                     m_toast.Hide();
                     m_toast.TrimResources();
                     SyncStartSearchEditVisibility();
-                    if (m_tabs) { m_tabs->CloseExtensionPopup(); m_tabs->CloseLinkPreviewModal(); }
+                    if (m_tabs) m_tabs->CloseExtensionPopup();
                     UpdateHoverPreview(L"");
                     m_autoPoolCache.clear();
                     m_autoPoolCache.shrink_to_fit();
@@ -334,8 +306,7 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                 RefreshCachedRamMbAsync();
                 SetTimer(m_hwnd, kRamPollTimerId, 5000, nullptr);
                 UpdateLoadingTimer();
-                UpdateStartSnowTimer();
-                if (m_tabs) {
+                    if (m_tabs) {
                     const auto* dl = m_tabs->LatestDownload();
                     if (dl && dl->status == DownloadStatus::Completed &&
                         ShouldShowDownloadDoneBadge(dl->completed_at_ms, GetTickCount64())) {
@@ -385,10 +356,8 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
         case WM_LBUTTONDOWN: {
             m_tabHoverCard.Hide();
             m_ctxMenu.Hide();
-            KillTimer(m_hwnd, kMruCtrlTimerId);
             KillTimer(m_hwnd, kHoverWakeTimerId);
             m_hoverWakeTabId = -1;
-            m_mruStrip.Hide();
             m_quickSwitcher.Hide();
             if (m_isFullscreen) return 0;
             HideAutocomplete();
@@ -425,10 +394,7 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                 SetFocus(m_hwnd);
             }
             if (hit.kind != HitKind::None) InvalidateAllChrome();
-            if (hit.kind == HitKind::SplitDivider && m_tabs && m_tabs->HasSplitView()) {
-                m_isDraggingSplit = true;
-                SetCapture(m_hwnd);
-            } else if (hit.kind == HitKind::Tab && m_tabs) {
+            if (hit.kind == HitKind::Tab && m_tabs) {
                 if (hit.index >= 0 && hit.index < static_cast<int>(m_tabs->Tabs().size()) &&
                     hit.index != m_tabs->ActiveIndex()) {
                     m_tabs->ActivateTab(hit.index);
@@ -466,17 +432,7 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
             const float px = static_cast<float>(GET_X_LPARAM(lp));
             const float py = static_cast<float>(GET_Y_LPARAM(lp));
 
-            if (m_isDraggingSplit && (wp & MK_LBUTTON) && m_tabs) {
-                RECT rc{};
-                GetClientRect(m_hwnd, &rc);
-                const float vp_left = std::max<float>(0.0f, m_sidebarAnimW);
-                const float vp_w = std::max<float>(1.0f, static_cast<float>(rc.right - rc.left) - vp_left);
-                m_tabs->SetSplitRatio(ComputeSplitRatioFromPointer(px, vp_left, vp_w));
-                m_renderer.MarkHitsDirty();
-                InvalidateAllChrome();
-                return 0;
-            }
-            if (m_dragBookmarkIndex >= 0 && (wp & MK_LBUTTON)) {
+if (m_dragBookmarkIndex >= 0 && (wp & MK_LBUTTON)) {
                 if (!m_isDraggingBookmark && std::abs(px - m_dragStartX) > 6.0f * m_renderer.Metrics().scale) {
                     m_isDraggingBookmark = true;
                 }
@@ -723,7 +679,6 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
             m_dragBookmarkIndex = -1;
             m_dragQuickLinkIndex = -1;
             m_isDraggingTab = false;
-            m_isDraggingSplit = false;
             m_isDraggingBookmark = false;
             m_isDraggingQuickLink = false;
             if (had_cue) InvalidateAllChrome();
@@ -809,14 +764,13 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
             const int release_tab_idx = m_dragTabIndex;
             const bool was_dragging_ql = m_isDraggingQuickLink;
             const bool had_cue = m_lastShowDetachCue;
-            const bool was_dragging = m_isDraggingTab || m_isDraggingSplit || m_isDraggingBookmark || m_isDraggingQuickLink;
+            const bool was_dragging = m_isDraggingTab || m_isDraggingBookmark || m_isDraggingQuickLink;
             m_pressedKind = HitKind::None;
             m_pressedIndex = -1;
             m_dragTabIndex = -1;
             m_dragBookmarkIndex = -1;
             m_dragQuickLinkIndex = -1;
             m_isDraggingTab = false;
-            m_isDraggingSplit = false;
             m_isDraggingBookmark = false;
             m_isDraggingQuickLink = false;
             m_dragNeedsFlush = false;
@@ -924,10 +878,6 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                 POINT anc{static_cast<LONG>(hit.rect.right), static_cast<LONG>(hit.rect.bottom + 4.0f)};
                 ClientToScreen(m_hwnd, &anc);
                 m_tabs->OpenToolbarFlyout(m_hInst, anc.x, anc.y, "shield", m_renderer.Metrics().scale);
-            } else if (hit.kind == HitKind::TabGroupPill && m_tabs && !hit.group_name.empty()) {
-                m_tabs->ToggleGroupCollapse(hit.group_name);
-                LayoutControls();
-                InvalidateAllChrome();
             } else if (hit.kind == HitKind::PinnedExtension && hit.index >= 0 &&
                        hit.index < static_cast<int>(m_pinnedBadges.size()) && m_tabs) {
                 const auto& pe = m_pinnedBadges[static_cast<size_t>(hit.index)];
@@ -962,7 +912,7 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
         case WM_CHAR: {
             const uint32_t ch = static_cast<uint32_t>(wp);
             if (IsPrintableStartSearchChar(ch) && m_tabs &&
-                ShouldFocusStartSearchOnNewTab(m_tabs->IsActiveTabNativeStart(), m_tabs->HasSplitView(), m_isFullscreen) &&
+                ShouldFocusStartSearchOnNewTab(m_tabs->IsActiveTabNativeStart(), m_isFullscreen) &&
                 m_startSearchEdit && ActiveSearchEdit() == nullptr &&
                 (!m_vertFilterEdit || GetFocus() != m_vertFilterEdit)) {
                 FocusStartSearchEdit();
@@ -1042,8 +992,7 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                     m_externalFullscreen = ext_fs;
                     SetHostEcoQoS(ext_fs);
                     m_tabs->SetWindowMinimized(ext_fs);
-                    UpdateStartSnowTimer();
-                }
+                        }
                 if (!m_config.boost_mode) {
                     MEMORYSTATUSEX mem_st{};
                     mem_st.dwLength = sizeof(mem_st);
@@ -1190,20 +1139,6 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                         InvalidateTabStrip();
                     }
                 }
-            } else if (wp == kStartSnowTimerId) {
-                const bool on_start = (m_tabs && m_tabs->IsActiveTabNativeStart() && !m_tabs->HasSplitView());
-                const bool effect_on = (ResolveSnowParticleCount(m_config.snow_intensity) > 0);
-                if (!ShouldAnimateStartBgEffect(on_start, m_isMinimized, m_isFullscreen, m_isWindowActive, effect_on)) {
-                    KillTimer(m_hwnd, kStartSnowTimerId);
-                    m_snowTimerActive = false;
-                } else {
-                    const double now_s = QueryNowSec();
-                    const float dt = static_cast<float>(std::clamp(now_s - m_lastSnowAnimSec, 0.001, 0.05));
-                    m_lastSnowAnimSec = now_s;
-                    m_snowElapsedSec += dt;
-                    m_renderer.StepStartSnow(dt, m_snowElapsedSec, m_config.start_bg_preset, m_config.snow_intensity);
-                    InvalidateStartPageArea();
-                }
             } else if (wp == kDownloadBadgeTimerId) {
                 const auto* dl = m_tabs ? m_tabs->LatestDownload() : nullptr;
                 const bool keep = (dl && dl->status == DownloadStatus::Completed &&
@@ -1218,12 +1153,6 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                 } else {
                     InvalidateAllChrome();
                 }
-            } else if (wp == kAutoRefreshTimerId) {
-                if (m_tabs && m_tabs->HasAutoRefreshTabs()) {
-                    m_tabs->TickAutoRefresh();
-                } else {
-                    UpdateAutoRefreshTimer();
-                }
             } else if (wp == kHoverWakeTimerId) {
                 KillTimer(m_hwnd, kHoverWakeTimerId);
                 const int wake_id = m_hoverWakeTabId;
@@ -1231,16 +1160,8 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                 if (wake_id != -1 && m_tabs && m_hover.kind == HitKind::Tab && !m_isDraggingTab) {
                     m_tabs->PreResumeTabById(wake_id);
                 }
-            } else if (wp == kMruCtrlTimerId) {
-                if (!m_mruStrip.IsVisible()) {
-                    KillTimer(m_hwnd, kMruCtrlTimerId);
-                } else if ((GetAsyncKeyState(VK_CONTROL) & 0x8000) == 0) {
-                    KillTimer(m_hwnd, kMruCtrlTimerId);
-                    const int chosen = m_mruStrip.CommitAndHide();
-                    if (chosen >= 0 && m_tabs) m_tabs->ActivateTab(chosen);
-                }
             }
-            return 0;
+return 0;
 
         case WM_DROPFILES: {
             HDROP hDrop = reinterpret_cast<HDROP>(wp);
@@ -1321,19 +1242,15 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
             KillTimer(m_hwnd, kHoverWakeTimerId);
             KillTimer(m_hwnd, kConfigSaveTimerId);
             if (m_loadTimerActive) KillTimer(m_hwnd, kLoadAnimTimerId);
-            if (m_snowTimerActive) KillTimer(m_hwnd, kStartSnowTimerId);
             if (m_dlBadgeTimerActive) KillTimer(m_hwnd, kDownloadBadgeTimerId);
             SetDragTimerPrecision(false);
             if (m_tabAnimActive) KillTimer(m_hwnd, kTabAnimTimerId);
-            if (m_autoRefreshTimerActive) KillTimer(m_hwnd, kAutoRefreshTimerId);
             if (m_hoverPreview) DestroyWindow(m_hoverPreview);
             if (m_qlAddWnd) DestroyWindow(m_qlAddWnd);
             m_appMenu.Hide();
             m_autoPopup.Hide();
             m_tabHoverCard.Hide();
             m_toast.Hide();
-            KillTimer(m_hwnd, kMruCtrlTimerId);
-            m_mruStrip.Hide();
             m_ctxMenu.Hide();
             m_quickSwitcher.Hide();
             m_findBar.Hide(false);

@@ -29,11 +29,9 @@
 #include "gdi_raii.hpp"
 #include "drop_target.hpp"
 #include "window_dialogs.hpp"
-#include "mru_strip_popup.hpp"
 #include "app_menu.hpp"
 #include "ui_popups.hpp"
 #include "ui_sounds.hpp"
-#include "runtime_check.hpp"
 #include "chrome_renderer.hpp"
 #include "config.hpp"
 #include "core_logic.hpp"
@@ -52,10 +50,7 @@ constexpr UINT_PTR kLoadAnimTimerId = 2;
 constexpr UINT_PTR kTabAnimTimerId = 3;
 constexpr UINT_PTR kConfigSaveTimerId = 4;
 constexpr UINT_PTR kSuggestTimerId = 5;
-constexpr UINT_PTR kAutoRefreshTimerId = 6;
-constexpr UINT_PTR kMruCtrlTimerId = 7;
 constexpr UINT_PTR kHoverWakeTimerId = 8;
-constexpr UINT_PTR kStartSnowTimerId = 9;
 constexpr UINT_PTR kDownloadBadgeTimerId = 10;
 constexpr UINT_PTR kRamPollTimerId = 11;
 constexpr UINT_PTR kRamBurstTimerId = 12;
@@ -76,7 +71,6 @@ constexpr UINT WM_APP_EXT_ICONS_READY = WM_APP + 16;
 constexpr UINT WM_APP_QL_ICONS_READY = WM_APP + 17;
 constexpr UINT WM_APP_SUGGEST_READY = WM_APP + 18;
 constexpr UINT WM_APP_FAVICON_READY = WM_APP + 19;
-constexpr UINT WM_APP_RUNTIME_RESULT = WM_APP + 20;
 constexpr UINT WM_APP_BM_ICONS_READY = WM_APP + 21;
 constexpr UINT WM_APP_WALLPAPER_READY = WM_APP + 22;
 constexpr UINT WM_APP_SOUNDS_READY = WM_APP + 23;
@@ -84,16 +78,7 @@ constexpr UINT WM_APP_EXT_FOLDERS_SYNC = WM_APP + 24;
 constexpr UINT WM_APP_TRANSLATE_RESULT = WM_APP + 25;
 constexpr UINT WM_APP_RAM_READY = WM_APP + 26;
 constexpr UINT WM_APP_NETWORK_CHANGED = WM_APP + 27;
-constexpr UINT WM_APP_FB_STORY_DONE = WM_APP + 28;
 
-struct FbStoryResultPayload {
-    bool ok = false;
-    std::wstring filename;
-    std::wstring url;
-    std::wstring save_path;
-    int64_t bytes = 0;
-    std::wstring message;
-};
 
 struct TranslateResultPayload {
     int tab_id = 0;
@@ -149,12 +134,6 @@ struct ExtFolderSyncPayload {
     std::vector<std::filesystem::path> folders_to_remember;
 };
 
-struct RuntimeCheckResultPayload {
-    RuntimeScanReport report;
-    std::wstring notice;
-    bool show_toast = false;
-    bool open_system_tab = false;
-};
 
 void ReleaseSingleInstanceMutex();
 void DisableJobKillOnCloseForUpdate();
@@ -286,7 +265,6 @@ private:
 
     void UpdateLoadingTimer();
 
-    void UpdateStartSnowTimer();
 
     void StartNetworkChangeMonitor();
 
@@ -300,7 +278,6 @@ private:
 
     void InvalidateStartPageArea();
 
-    void UpdateAutoRefreshTimer();
 
     void CreateChildControls();
 
@@ -336,9 +313,7 @@ private:
     void RefreshCachedRamMb();
     void RefreshCachedRamMbAsync();
 
-    void StartRuntimeScanAsync(bool announce, bool open_system_tab);
 
-    void StartRuntimeInstallAsync(const std::string& dep_id, bool install_all_missing);
 
     void StartUpdateCheckAsync(bool show_checking_status);
     void StartWallpaperDecodeAsync();
@@ -437,24 +412,19 @@ private:
     std::wstring m_updateStageText;
     std::wstring m_updateErrorText;
     bool m_tabAnimActive = false;
-    bool m_autoRefreshTimerActive = false;
     bool m_configDirty = false;
     bool m_lastPermBannerVisible = false;
     bool m_lastAudibleVisible = false;
     size_t m_lastTabCount = 0;
     bool m_loadTimerActive = false;
-    bool m_snowTimerActive = false;
     bool m_dlBadgeTimerActive = false;
     HMODULE m_iphlpMod = nullptr;
     HANDLE m_netNotifyHandle = nullptr;
     uint64_t m_lastNetRecoveryMs = 0;
-    double m_lastSnowAnimSec = 0.0;
-    float m_snowElapsedSec = 0.0f;
     float m_loadSpinDeg = 0.0f;
     bool m_suppressAutoChange = false;
     bool m_urlSelectAllOnMouseUp = false;
     bool m_isDraggingTab = false;
-    bool m_isDraggingSplit = false;
     int m_dragTabIndex = -1;
     float m_dragStartX = 0.0f;
     float m_dragStartY = 0.0f;
@@ -481,8 +451,6 @@ private:
     float m_vertTabScrollTargetY = 0.0f;
     float m_sidebarAnimW = 0.0f;
     std::wstring m_vertTabFilter;
-    RuntimeScanReport m_runtimeReport;
-    bool m_runtimeOpInProgress = false;
     std::string m_settingsCatTarget;
     uint64_t m_settingsCatSeq = 0;
     NavProgressState m_navAnim{};
@@ -499,14 +467,12 @@ private:
     ToastPopup m_toast;
     DarkContextMenuPopup m_ctxMenu;
     QuickSwitcherPopup m_quickSwitcher;
-    MruStripPopup m_mruStrip;
     FindBarPopup m_findBar;
     int m_lastFindTabId = -1;
     int m_dragBookmarkIndex = -1;
     bool m_isDraggingBookmark = false;
     int m_editingBookmarkIndex = -1;
     int m_editingQuickLinkIndex = -1;
-    std::wstring m_renamingGroupName;
     int m_dragQuickLinkIndex = -1;
     bool m_isDraggingQuickLink = false;
     float m_dragQlPointerX = 0.0f;
@@ -518,7 +484,6 @@ private:
     mutable bool m_cachedSiteHasPerms = false;
     bool m_urlSuppressInline = false;
     bool m_lastShowZoomPill = false;
-    bool m_lastSplitViewVisible = false;
     bool m_lastNativeStartVisible = false;
     UiSoundEngine m_sounds;
     AppConfig& m_config;

@@ -13,7 +13,6 @@ UiPageSnapshot BrowserWindow::BuildSnapshot() const {
     s.accent_color = m_config.accent_color;
     s.memory_mode = NormalizeMemoryMode(m_config.memory_mode);
     s.start_bg_preset = NormalizeStartBgPreset(m_config.start_bg_preset);
-    s.snow_intensity = NormalizeSnowIntensity(m_config.snow_intensity);
     s.start_card_style = NormalizeStartCardStyle(m_config.start_card_style);
     s.chrome_theme = NormalizeChromeTheme(m_config.chrome_theme);
     s.chrome_corner_style = NormalizeChromeCornerStyle(m_config.chrome_corner_style);
@@ -24,7 +23,6 @@ UiPageSnapshot BrowserWindow::BuildSnapshot() const {
     s.start_grid_cols = NormalizeStartGridCols(m_config.start_grid_cols);
     s.start_wallpaper_dim = NormalizeWallpaperDim(m_config.start_wallpaper_dim);
     s.custom_download_dir = WideToUtf8(m_config.custom_download_dir);
-    s.runtime_deps = m_runtimeReport.items;
     s.idle_suspend_minutes = m_config.idle_suspend_minutes;
     s.hard_discard_minutes = m_config.hard_discard_minutes;
     s.prefer_dark_web = m_config.prefer_dark_web;
@@ -47,16 +45,7 @@ UiPageSnapshot BrowserWindow::BuildSnapshot() const {
     s.youtube_ad_guard = m_config.youtube_ad_guard;
     s.auto_translate_english = m_config.auto_translate_english;
     s.translate_target_lang = NormalizeTranslateLangCode(m_config.translate_target_lang);
-    s.mouse_gestures = m_config.mouse_gestures;
-    s.search_keywords.reserve(m_config.search_keywords.size());
-    for (const auto& kw : m_config.search_keywords) {
-        s.search_keywords.push_back({kw.keyword, kw.url_template});
-    }
-    s.reading_list.reserve(m_config.reading_list.size());
-    for (const auto& rl : m_config.reading_list) {
-        s.reading_list.push_back({WideToUtf8(rl.title), WideToUtf8(rl.url)});
-    }
-    s.boost_mode = m_config.boost_mode;
+s.boost_mode = m_config.boost_mode;
     s.open_tabs = m_tabs ? m_tabs->Tabs().size() : 0;
     s.suspended_tabs = m_tabs ? m_tabs->SuspendedTabCount() : 0;
     s.discarded_tabs = m_tabs ? m_tabs->DiscardedTabCount() : 0;
@@ -150,22 +139,13 @@ UiPageSnapshot BrowserWindow::BuildSnapshot() const {
         s.active_title = WideToUtf8(tab->title);
         s.active_url = WideToUtf8(tab->url);
         s.active_host = ExtractHost(s.active_url);
-        s.active_site_dark_mode = m_tabs->IsActiveSiteDarkModeEnabled();
-        s.active_site_copy_unlock = m_tabs->IsActiveSiteCopyUnlockEnabled();
         s.active_site_protected = m_tabs->IsActiveSiteProtected();
-        s.split_view_active = m_tabs->HasSplitView();
         s.active_zoom_pct = static_cast<int>(std::lround(m_tabs->ActiveZoomFactor() * 100.0));
-        s.active_auto_refresh_sec = tab->auto_refresh_sec;
-        s.active_media_speed = tab->media_speed;
-        s.active_media_boost_pct = tab->media_boost_pct;
     }
     if (m_tabs) {
         for (int i = 0; i < static_cast<int>(m_tabs->Tabs().size()); ++i) {
             const auto& t = m_tabs->Tabs()[i];
-            if (t && (t->is_playing_audio || t->is_muted)) {
-                s.media_tabs.push_back({i, WideToUtf8(t->title), WideToUtf8(t->url), t->is_playing_audio, t->is_muted});
-            }
-        }
+}
     }
     s.never_sleep_sites.assign(m_config.never_sleep_sites.begin(), m_config.never_sleep_sites.end());
     std::sort(s.never_sleep_sites.begin(), s.never_sleep_sites.end());
@@ -340,51 +320,7 @@ void BrowserWindow::HandleInternalUiAction(const std::string& action, const std:
         m_tabs->PushSnapshotToInternalTabs();
         return;
     }
-    if (action == "export_backup") {
-        const auto dest = BrowseSaveBackup(m_hwnd);
-        if (!dest.empty()) {
-            const bool ok = ExportConfigBackup(m_config, dest);
-            m_bannerNotice = ok ? L"Settings backup exported successfully." : L"Failed to export settings backup.";
-            ShowToast(m_bannerNotice);
-            m_tabs->PushSnapshotToInternalTabs();
-        }
-        return;
-    }
-    if (action == "import_backup") {
-        const auto src = BrowseOpenBackup(m_hwnd);
-        if (!src.empty()) {
-            AppConfig restored;
-            if (ImportConfigBackup(src, restored)) {
-                m_config = std::move(restored);
-                ApplyAccentColor();
-                ApplyChromeTheme();
-                m_sounds.SetEnabled(m_config.ui_sounds_enabled);
-                RebuildQuickLinkIcons();
-                RebuildBookmarkIcons();
-                m_sidebarAnimW = static_cast<float>(m_renderer.LeftChromeWidth(false, m_config.vertical_tabs_enabled, m_config.sidebar_collapsed, m_config.compact_mode));
-                if (m_tabs) {
-                    m_tabs->SyncAdShieldFilters();
-                    m_tabs->ApplyProfilePreferences();
-                    m_tabs->ApplyBoostMode();
-                    m_tabs->SetDefaultZoom(m_config.default_zoom);
-                }
-                UpdateAutoRefreshTimer();
-                m_renderer.MarkHitsDirty();
-                m_bannerNotice = L"Settings backup restored.";
-                ShowToast(m_bannerNotice);
-                StartTabAnimTimer();
-                LayoutControls();
-                InvalidateAllChrome();
-                if (m_tabs) m_tabs->PushSnapshotToInternalTabs(true);
-            } else {
-                m_bannerNotice = L"Invalid BrowseBai backup file.";
-                ShowToast(m_bannerNotice);
-                m_tabs->PushSnapshotToInternalTabs();
-            }
-        }
-        return;
-    }
-    if (action == "set_suspend") {
+if (action == "set_suspend") {
         try { m_config.idle_suspend_minutes = std::stoull(value); } catch (...) {}
         ScheduleConfigSave();
         m_tabs->PushSnapshotToInternalTabs();
@@ -562,25 +498,11 @@ void BrowserWindow::HandleInternalUiAction(const std::string& action, const std:
         }
         return;
     }
-    if (action == "toggle_site_dark") {
-        m_tabs->ToggleActiveSiteDarkMode();
-        m_sounds.Play(UiSoundKind::Click);
-        ScheduleConfigSave();
-        m_tabs->PushSnapshotToInternalTabs();
-        return;
-    }
-    if (action == "open_find_bar") {
+if (action == "open_find_bar") {
         OpenFindBar();
         return;
     }
-    if (action == "toggle_split_view") {
-        m_tabs->ToggleSplitViewWithTab(m_tabs->ActiveIndex());
-        LayoutControls();
-        InvalidateAllChrome();
-        m_tabs->PushSnapshotToInternalTabs();
-        return;
-    }
-    if (action == "trigger_pip") {
+if (action == "trigger_pip") {
         m_sounds.Play(UiSoundKind::Click);
         m_tabs->TriggerActivePictureInPicture();
         return;
@@ -596,32 +518,7 @@ void BrowserWindow::HandleInternalUiAction(const std::string& action, const std:
         ShowToast(L"Translating page to " + Utf8ToWide(NormalizeTranslateLangCode(m_config.translate_target_lang)) + L" (click again to restore)...");
         return;
     }
-    if (action == "save_fb_story") {
-        m_sounds.Play(UiSoundKind::Click);
-        if (!m_tabs->TriggerActiveFbStoryDownload()) {
-            ShowToast(L"Open a Facebook Story first, then click Save Story.");
-        }
-        return;
-    }
-    if (action == "mouse_gesture") {
-        if (value == "left") { m_tabs->GoBack(); }
-        else if (value == "right") { m_tabs->GoForward(); }
-        else if (value == "down") { m_tabs->CloseTab(m_tabs->ActiveIndex()); }
-        else if (value == "up") {
-            if (m_tabs->ReopenClosedTab()) ShowToast(L"Reopened closed tab.");
-        }
-        return;
-    }
-    if (action == "toggle_mouse_gestures") {
-        m_config.mouse_gestures = (value == "1" || value == "true");
-        m_sounds.Play(UiSoundKind::Click);
-        ScheduleConfigSave();
-        m_tabs->SyncMouseGesturesToTabs();
-        ShowToast(m_config.mouse_gestures ? L"Mouse gestures enabled." : L"Mouse gestures disabled.");
-        m_tabs->PushSnapshotToInternalTabs();
-        return;
-    }
-    if (action == "set_translate_lang") {
+if (action == "set_translate_lang") {
         m_config.translate_target_lang = NormalizeTranslateLangCode(value);
         m_sounds.Play(UiSoundKind::Click);
         ScheduleConfigSave();
@@ -630,144 +527,7 @@ void BrowserWindow::HandleInternalUiAction(const std::string& action, const std:
         m_tabs->PushSnapshotToInternalTabs();
         return;
     }
-    if (action == "add_search_keyword") {
-        const size_t tab = value.find('\t');
-        if (tab != std::string::npos) {
-            const std::string kw = NormalizeSearchKeyword(value.substr(0, tab));
-            const std::string tpl = NormalizeCustomSearchUrl(value.substr(tab + 1));
-            if (!kw.empty() && !tpl.empty()) {
-                auto it = std::remove_if(m_config.search_keywords.begin(), m_config.search_keywords.end(),
-                                         [&](const SearchKeywordRule& r) { return r.keyword == kw; });
-                m_config.search_keywords.erase(it, m_config.search_keywords.end());
-                if (m_config.search_keywords.size() < 32) {
-                    m_config.search_keywords.push_back({kw, tpl});
-                    ScheduleConfigSave();
-                    m_sounds.Play(UiSoundKind::Click);
-                    ShowToast(L"Added search keyword: " + Utf8ToWide(kw));
-                }
-            } else {
-                ShowToast(L"Enter a keyword and a valid https:// URL with %s.");
-            }
-        }
-        m_tabs->PushSnapshotToInternalTabs();
-        return;
-    }
-    if (action == "delete_search_keyword") {
-        const std::string kw = NormalizeSearchKeyword(value);
-        auto it = std::remove_if(m_config.search_keywords.begin(), m_config.search_keywords.end(),
-                                 [&](const SearchKeywordRule& r) { return r.keyword == kw; });
-        if (it != m_config.search_keywords.end()) {
-            m_config.search_keywords.erase(it, m_config.search_keywords.end());
-            ScheduleConfigSave();
-            m_sounds.Play(UiSoundKind::Click);
-        }
-        m_tabs->PushSnapshotToInternalTabs();
-        return;
-    }
-    if (action == "toggle_reader_mode") {
-        m_sounds.Play(UiSoundKind::Click);
-        m_tabs->ToggleActiveTabReaderMode();
-        return;
-    }
-    if (action == "set_media_speed") {
-        double spd = 1.0;
-        try { spd = ClampMediaPlaybackSpeed(std::stod(value)); } catch (...) {}
-        m_tabs->SetActiveTabMediaSpeed(spd);
-        m_sounds.Play(UiSoundKind::Click);
-        m_tabs->PushSnapshotToInternalTabs();
-        return;
-    }
-    if (action == "set_volume_boost") {
-        int pct = 100;
-        try { pct = ClampVolumeBoostPct(std::stoi(value)); } catch (...) {}
-        m_tabs->SetActiveTabVolumeBoost(pct);
-        m_sounds.Play(UiSoundKind::Click);
-        ShowToast(L"Tab volume set to " + std::to_wstring(pct) + L"%.");
-        m_tabs->PushSnapshotToInternalTabs();
-        return;
-    }
-    if (action == "copy_screenshot") {
-        m_sounds.Play(UiSoundKind::Click);
-        m_tabs->CaptureActiveTabScreenshot({}, true, [this, alive = m_alive](bool, const std::wstring& msg) {
-            if (!alive->load(std::memory_order_acquire)) return;
-            ShowToast(msg);
-        });
-        return;
-    }
-    if (action == "save_screenshot") {
-        const std::wstring def_name = L"BrowseBai-Screenshot.png";
-        const auto dst = BrowseSaveFile(m_hwnd, L"Save Page Screenshot", def_name.c_str(),
-                                        L"PNG Image (*.png)", L"*.png", L"png");
-        if (!dst.empty()) {
-            m_sounds.Play(UiSoundKind::Click);
-            m_tabs->CaptureActiveTabScreenshot(dst, true, [this, alive = m_alive](bool, const std::wstring& msg) {
-                if (!alive->load(std::memory_order_acquire)) return;
-                ShowToast(msg);
-            });
-        }
-        return;
-    }
-    if (action == "save_pdf") {
-        const std::wstring def_name = L"BrowseBai-Page.pdf";
-        const auto dst = BrowseSaveFile(m_hwnd, L"Save Page as PDF", def_name.c_str(),
-                                        L"PDF Document (*.pdf)", L"*.pdf", L"pdf");
-        if (!dst.empty()) {
-            m_sounds.Play(UiSoundKind::Click);
-            m_tabs->SaveActiveTabAsPdf(dst, [this, alive = m_alive](bool, const std::wstring& msg) {
-                if (!alive->load(std::memory_order_acquire)) return;
-                ShowToast(msg);
-            });
-        }
-        return;
-    }
-    if (action == "add_read_later") {
-        const BrowserTab* tab = m_tabs->ActiveTab();
-        if (tab && !tab->is_internal_page && !tab->is_native_start && !tab->url.empty()) {
-            auto it = std::remove_if(m_config.reading_list.begin(), m_config.reading_list.end(),
-                                     [&](const BookmarkItem& b) { return b.url == tab->url; });
-            m_config.reading_list.erase(it, m_config.reading_list.end());
-            if (m_config.reading_list.size() >= 100) m_config.reading_list.erase(m_config.reading_list.begin());
-            m_config.reading_list.insert(m_config.reading_list.begin(), {tab->title.empty() ? tab->url : tab->title, tab->url});
-            ScheduleConfigSave();
-            m_sounds.Play(UiSoundKind::Click);
-            ShowToast(L"Added to Read Later.");
-            m_tabs->PushSnapshotToInternalTabs();
-        }
-        return;
-    }
-    if (action == "open_read_later") {
-        const std::wstring target = Utf8ToWide(value);
-        if (!target.empty()) {
-            auto it = std::remove_if(m_config.reading_list.begin(), m_config.reading_list.end(),
-                                     [&](const BookmarkItem& b) { return b.url == target; });
-            if (it != m_config.reading_list.end()) {
-                m_config.reading_list.erase(it, m_config.reading_list.end());
-                ScheduleConfigSave();
-            }
-            m_tabs->CreateTab(target, true, false);
-            m_tabs->PushSnapshotToInternalTabs();
-        }
-        return;
-    }
-    if (action == "delete_read_later") {
-        const std::wstring target = Utf8ToWide(value);
-        auto it = std::remove_if(m_config.reading_list.begin(), m_config.reading_list.end(),
-                                 [&](const BookmarkItem& b) { return b.url == target; });
-        if (it != m_config.reading_list.end()) {
-            m_config.reading_list.erase(it, m_config.reading_list.end());
-            ScheduleConfigSave();
-            m_tabs->PushSnapshotToInternalTabs();
-        }
-        return;
-    }
-    if (action == "clear_read_later") {
-        m_config.reading_list.clear();
-        ScheduleConfigSave();
-        m_sounds.Play(UiSoundKind::Click);
-        m_tabs->PushSnapshotToInternalTabs();
-        return;
-    }
-    if (action == "toggle_yt_ad_guard") {
+if (action == "toggle_yt_ad_guard") {
         m_config.youtube_ad_guard = (value == "1" || value == "true");
         m_sounds.Play(UiSoundKind::Click);
         ScheduleConfigSave();
@@ -829,25 +589,7 @@ void BrowserWindow::HandleInternalUiAction(const std::string& action, const std:
         m_tabs->PushSnapshotToInternalTabs();
         return;
     }
-    if (action == "set_active_refresh") {
-        int sec = 0;
-        try { sec = std::clamp(std::stoi(value), 0, 3600); } catch (...) {}
-        m_tabs->SetTabAutoRefresh(m_tabs->ActiveIndex(), sec);
-        UpdateAutoRefreshTimer();
-        m_sounds.Play(UiSoundKind::Click);
-        ShowToast(sec == 0 ? L"Auto-Refresh disabled." : (sec < 60 ? (L"Auto-Refresh set to " + std::to_wstring(sec) + L" sec.") : (L"Auto-Refresh set to " + std::to_wstring(sec / 60) + L" min.")));
-        m_tabs->PushSnapshotToInternalTabs();
-        return;
-    }
-    if (action == "toggle_site_copy_unlock") {
-        const bool on = m_tabs->ToggleActiveSiteCopyUnlock();
-        m_sounds.Play(UiSoundKind::Click);
-        ScheduleConfigSave();
-        ShowToast(on ? L"Copy & paste unlocked for this site." : L"Copy & paste unlock disabled for this site.");
-        m_tabs->PushSnapshotToInternalTabs();
-        return;
-    }
-    if (action == "jump_tab") {
+if (action == "jump_tab") {
         try { m_tabs->ActivateTab(std::stoi(value)); } catch (...) {}
         LayoutControls();
         InvalidateAllChrome();
@@ -960,30 +702,7 @@ void BrowserWindow::HandleInternalUiAction(const std::string& action, const std:
         m_tabs->PushSnapshotToInternalTabs();
         return;
     }
-    if (action == "copy_runtime_diag") {
-        RefreshCachedRamMb();
-        const std::string diag = FormatRuntimeDiagnosticsText(m_runtimeReport, kAppVersionUtf8, m_cachedRamMb);
-        CopyTextToClipboard(m_hwnd, Utf8ToWide(diag));
-        m_sounds.Play(UiSoundKind::Click);
-        m_bannerNotice = L"Copied PC Runtime & Dependency Health diagnostics to clipboard.";
-        ShowToast(m_bannerNotice);
-        m_tabs->PushSnapshotToInternalTabs();
-        return;
-    }
-    if (action == "rescan_runtime_deps") {
-        m_sounds.Play(UiSoundKind::Click);
-        StartRuntimeScanAsync(true, false);
-        return;
-    }
-    if (action == "install_missing_deps") {
-        StartRuntimeInstallAsync("", true);
-        return;
-    }
-    if (action == "install_runtime_dep") {
-        StartRuntimeInstallAsync(value, false);
-        return;
-    }
-    if (action == "toggle_compact_mode") {
+if (action == "toggle_compact_mode") {
         m_config.compact_mode = (value == "1" || value == "true");
         m_sounds.Play(UiSoundKind::Click);
         ScheduleConfigSave();
@@ -1009,21 +728,11 @@ void BrowserWindow::HandleInternalUiAction(const std::string& action, const std:
         m_config.start_bg_preset = NormalizeStartBgPreset(value);
         m_sounds.Play(UiSoundKind::Click);
         ScheduleConfigSave();
-        UpdateStartSnowTimer();
         InvalidateAllChrome();
         m_tabs->PushSnapshotToInternalTabs();
         return;
     }
-    if (action == "set_snow_intensity") {
-        m_config.snow_intensity = NormalizeSnowIntensity(value);
-        m_sounds.Play(UiSoundKind::Click);
-        ScheduleConfigSave();
-        UpdateStartSnowTimer();
-        InvalidateAllChrome();
-        m_tabs->PushSnapshotToInternalTabs();
-        return;
-    }
-    if (action == "set_start_card_style") {
+if (action == "set_start_card_style") {
         m_config.start_card_style = NormalizeStartCardStyle(value);
         m_sounds.Play(UiSoundKind::Click);
         ScheduleConfigSave();
@@ -1410,11 +1119,6 @@ void BrowserWindow::OpenQuickSwitcher() {
                 {L"Trim Background Tab RAM Now", 110},
                 {L"Open Task Manager (Shift+Esc)", 111},
                 {L"Close Duplicate Tabs", 112},
-                {L"Toggle Reader Mode (Alt+R)", 113},
-                {L"Copy Page Screenshot", 114},
-                {L"Save Page as PDF", 115},
-                {L"Keyboard Shortcuts (Ctrl+/)", 117},
-                {L"Save Active Facebook Story", 118},
                 {L"Toggle Boost Mode (HighQoS)", 119},
             };
             if (filter_mode == 0) {
@@ -1464,9 +1168,7 @@ void BrowserWindow::OpenQuickSwitcher() {
                 } else if (row.payload_id == 113) {
                     HandleInternalUiAction("toggle_reader_mode", "");
                 } else if (row.payload_id == 114) {
-                    HandleInternalUiAction("copy_screenshot", "");
                 } else if (row.payload_id == 115) {
-                    HandleInternalUiAction("save_pdf", "");
                 } else if (row.payload_id == 117) {
                     OpenAnchoredToolbarFlyout("shortcuts");
                 } else if (row.payload_id == 118) {

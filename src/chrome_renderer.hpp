@@ -35,7 +35,6 @@ enum class HitKind {
     Tab,
     TabClose,
     TabMute,
-    TabGroupPill,
     NewTab,
     TabScrollLeft,
     TabScrollRight,
@@ -67,7 +66,6 @@ enum class HitKind {
     PermBlock,
     PermOnce,
     BookmarkBarItem,
-    SplitDivider,
     StartSearch,
     StartQuickLink,
     StartAddQuickLink,
@@ -92,9 +90,6 @@ struct HitRegion {
     HitKind kind = HitKind::None;
     int index = -1;
     D2D1_RECT_F rect{};
-    std::wstring group_name;
-    std::wstring group_label;
-    uint32_t color_rgb = 0;
 };
 
 struct ChromeLayoutMetrics {
@@ -153,8 +148,6 @@ struct ChromeRenderState {
     UrlSecurityKind url_security = UrlSecurityKind::Internal;
     bool shield_enabled = true;
     bool active_site_has_permissions = false;
-    bool has_split_view = false;
-    int split_divider_x = 0;
     bool show_native_start = false;
     uint64_t total_ram_mb = 0;
     bool ram_trim_flash = false;
@@ -180,7 +173,6 @@ struct ChromeRenderState {
     int start_grid_cols = 4;
     std::string_view start_wallpaper_dim = "medium";
     std::string_view start_bg_preset = "winter";
-    std::string_view snow_intensity = "normal";
     std::string_view start_card_style = "glass";
     std::string_view chrome_corner_style = "rounded";
     std::string_view start_header_style = "logo";
@@ -241,8 +233,6 @@ public:
     void PruneTab(int tab_id);
     void PruneExtensionIcon(const std::wstring& ext_id);
     bool StepTabAnimations(const ChromeRenderState& state, float dt_sec = 0.016f);
-    void StepStartSnow(float dt_sec, float elapsed_sec, std::string_view preset_id, std::string_view intensity);
-    void ResetStartSnow();
     void RebuildHitRegions(const ChromeRenderState& state);
     HitRegion HitTestPoint(float px, float py) const;
     bool GetHitRect(HitKind kind, D2D1_RECT_F& out_rc) const;
@@ -378,8 +368,6 @@ private:
     std::string m_cachedExtBannerKey;
     size_t m_cachedExtBannerCount = 0;
     std::wstring m_cachedExtBannerW;
-    std::vector<SnowParticle> m_startSnowParticles;
-    float m_startEffectElapsedSec = 0.0f;
     struct TextLayoutKey {
         std::wstring text;
         int wb = 0;

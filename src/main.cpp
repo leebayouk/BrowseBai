@@ -295,14 +295,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmd_line, int) {
     }
 
     const bool ole_ok = SUCCEEDED(OleInitialize(nullptr));
-    if (!browsebai::HasLocalWebView2LoaderDll()) {
-        const auto startup_scan = browsebai::ScanPcRuntimeDependencies();
-        if (startup_scan.missing_critical_count > 0) {
-            std::wstring rt_msg;
-            browsebai::PromptAndInstallMissingRuntimes(startup_scan, nullptr, rt_msg);
-        }
-    }
-    int code = 0;
+int code = 0;
     if (browsebai::OpenInProcessWindow(hInst, startup_url, skip_auto_update)) {
         code = browsebai::RunAppMessageLoop();
     }

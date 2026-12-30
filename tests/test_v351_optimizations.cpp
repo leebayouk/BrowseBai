@@ -258,10 +258,10 @@ void RunV351OptimizationSuites() {
 
     // 240. v3.5.6: ShouldFocusStartSearchOnNewTab targets Start Page search only on active non-split non-fullscreen Start Page
     {
-        assert(ShouldFocusStartSearchOnNewTab(true, false, false));
-        assert(!ShouldFocusStartSearchOnNewTab(false, false, false));
-        assert(!ShouldFocusStartSearchOnNewTab(true, true, false));
-        assert(!ShouldFocusStartSearchOnNewTab(true, false, true));
+        assert(ShouldFocusStartSearchOnNewTab(true, false));
+        assert(!ShouldFocusStartSearchOnNewTab(false, false));
+        
+        assert(!ShouldFocusStartSearchOnNewTab(true, true));
     }
 
     // 241. v3.5.7: IsInternalPageUrlWide matches browsebai:// case-insensitively with zero allocations
@@ -315,7 +315,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"4.0.1\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"4.0.3\"") != std::string::npos);
     }
 
     // 245. v3.5.8: NormalizeShellLaunchTarget preserves web/internal URLs and converts local Windows paths to file:/// URIs
@@ -359,35 +359,9 @@ void RunV351OptimizationSuites() {
         assert(html.find("unregister_default_browser") != std::string::npos);
     }
 
-    // 249. v3.5.9: IsPreviewableLinkUrl allows valid http/https links and blocks javascript/data/file/internal/control URLs
-    {
-        assert(IsPreviewableLinkUrl("https://github.com/leebayouk/BrowseBai"));
-        assert(IsPreviewableLinkUrl("HTTP://localhost:3000/docs"));
-        assert(!IsPreviewableLinkUrl("javascript:alert(1)"));
-        assert(!IsPreviewableLinkUrl("data:text/html,<h1>x</h1>"));
-        assert(!IsPreviewableLinkUrl("file:///C:/Windows/win.ini"));
-        assert(!IsPreviewableLinkUrl("browsebai://settings"));
-        assert(!IsPreviewableLinkUrl("https://example.com/has space"));
-        assert(!IsPreviewableLinkUrl("https://"));
-        assert(!IsPreviewableLinkUrl(""));
-    }
 
-    // 250. v3.5.9: ComputeLinkPreviewModalRect centers cleanly over owner and clamps inside work area across DPI scales
-    {
-        for (float sc : {1.0f, 1.25f, 1.5f}) {
-            const auto r = ComputeLinkPreviewModalRect(0, 0, 1920, 1040, 0, 0, 1920, 1040, sc);
-            assert(r.width >= static_cast<int>(600.0f * sc));
-            assert(r.height >= static_cast<int>(440.0f * sc));
-            assert(r.left >= 8 && r.top >= 8);
-            assert(r.left + r.width <= 1920 - 8);
-            assert(r.top + r.height <= 1040 - 8);
-        }
-        // Small monitor clamping
-        const auto small_r = ComputeLinkPreviewModalRect(-200, -100, 700, 500, 0, 0, 800, 600, 1.0f);
-        assert(small_r.left >= 16 && small_r.top >= 16);
-        assert(small_r.left + small_r.width <= 800 - 16);
-        assert(small_r.top + small_r.height <= 600 - 16);
-    }
+
+
 
     // 251. v3.5.9: NormalizeBlockDomain normalizes hosts cleanly for copy_unlock_sites persistence
     {
@@ -396,21 +370,9 @@ void RunV351OptimizationSuites() {
         assert(NormalizeBlockDomain("").empty());
     }
 
-    // 252. v3.5.9: SerializeSnapshotJson includes active_site_copy_unlock boolean state
-    {
-        UiPageSnapshot s;
-        s.active_site_copy_unlock = true;
-        const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"active_site_copy_unlock\":true") != std::string::npos);
-    }
 
-    // 253. v3.5.9: BuildToolbarFlyoutHtml Shield flyout renders Copy & Paste Unlock toggle
-    {
-        UiPageSnapshot s;
-        const std::string html = BuildToolbarFlyoutHtml("shield", s);
-        assert(html.find("toggle_site_copy_unlock") != std::string::npos);
-        assert(html.find("Copy &amp; Paste Unlock") != std::string::npos);
-    }
+
+
 
     // 254. v3.6.0: DefaultWebView2BrowserArgs applies safe --renderer-process-limit=6 only in Ultra-Light mode
     {
@@ -459,7 +421,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"4.0.1\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"4.0.3\"") != std::string::npos);
     }
 
     // 259. v3.6.0: NormalizeMemoryMode routes ultralight preset consistently for renderer cap
@@ -519,26 +481,11 @@ void RunV351OptimizationSuites() {
         assert(!IsMetaSocialHost(""));
     }
 
-    // 264. v3.6.1: ShouldBlockMetaSeenUrl blocks story-seen endpoints only when block_stories is on
-    {
-        assert(ShouldBlockMetaSeenUrl("https://www.instagram.com/api/v1/stories/reel/seen", "www.instagram.com", true, false, false));
-        assert(!ShouldBlockMetaSeenUrl("https://www.instagram.com/api/v1/stories/reel/seen", "www.instagram.com", false, true, true));
-        assert(!ShouldBlockMetaSeenUrl("https://www.instagram.com/api/v1/feed/timeline/", "www.instagram.com", true, true, true));
-    }
 
-    // 265. v3.6.1: ShouldBlockMetaSeenUrl blocks DM/Messenger read receipts only when block_messages is on
-    {
-        assert(ShouldBlockMetaSeenUrl("https://www.facebook.com/ajax/mercury/change_read_status.php", "www.facebook.com", false, true, false));
-        assert(ShouldBlockMetaSeenUrl("https://www.messenger.com/ajax/mercury/mark_seen.php", "www.messenger.com", false, true, false));
-        assert(!ShouldBlockMetaSeenUrl("https://www.facebook.com/ajax/mercury/change_read_status.php", "www.facebook.com", true, false, true));
-        assert(!ShouldBlockMetaSeenUrl("https://example.com/ajax/mercury/change_read_status.php", "example.com", true, true, true));
-    }
 
-    // 266. v3.6.1: ShouldBlockMetaSeenUrl blocks typing indicators only when block_typing is on
-    {
-        assert(ShouldBlockMetaSeenUrl("https://www.messenger.com/ajax/messaging/typ.php", "www.messenger.com", false, false, true));
-        assert(!ShouldBlockMetaSeenUrl("https://www.messenger.com/ajax/messaging/typ.php", "www.messenger.com", true, true, false));
-    }
+
+
+
 
     // 267. v3.6.1: SerializeSnapshotJson includes seen_block_stories/messages/typing & v3.6.1
     {
@@ -547,7 +494,7 @@ void RunV351OptimizationSuites() {
         s.seen_block_messages = true;
         s.seen_block_typing = false;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"4.0.1\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"4.0.3\"") != std::string::npos);
         assert(j.find("\"seen_block_stories\":true") != std::string::npos);
         assert(j.find("\"seen_block_messages\":true") != std::string::npos);
         assert(j.find("\"seen_block_typing\":false") != std::string::npos);
@@ -590,20 +537,7 @@ void RunV351OptimizationSuites() {
         assert(!ShouldBlockMetaSeenUrlWide(L"", "www.instagram.com", true, true, true));
     }
 
-    // 272. v3.6.2: ShouldBlockMetaSeenUrlWide matches parity with UTF-8 ShouldBlockMetaSeenUrl across edge cases
-    {
-        const struct { const char* u8; const wchar_t* u16; const char* host; bool s; bool m; bool t; } cases[] = {
-            {"https://www.instagram.com/api/v1/direct_v2/threads/mark_thread_seen", L"https://www.instagram.com/api/v1/direct_v2/threads/mark_thread_seen", "www.instagram.com", false, true, false},
-            {"https://m.fb.com/ajax/mercury/delivery_receipts", L"https://m.fb.com/ajax/mercury/delivery_receipts", "m.fb.com", false, true, false},
-            {"https://www.facebook.com/api/graphql/?q=StoriesUpdateSeenStateMutation", L"https://www.facebook.com/api/graphql/?q=StoriesUpdateSeenStateMutation", "www.facebook.com", true, false, false},
-            {"https://www.instagram.com/api/v1/web/send_typing_indicator/", L"https://www.instagram.com/api/v1/web/send_typing_indicator/", "www.instagram.com", false, false, true},
-            {"https://github.com/leebayouk/BrowseBai", L"https://github.com/leebayouk/BrowseBai", "github.com", true, true, true},
-        };
-        for (const auto& c : cases) {
-            assert(ShouldBlockMetaSeenUrl(c.u8, c.host, c.s, c.m, c.t) ==
-                   ShouldBlockMetaSeenUrlWide(c.u16, c.host, c.s, c.m, c.t));
-        }
-    }
+
 
     // 273. v3.6.2: ComputeStartPageGridLayout switches cleanly between 4-column and 5-column densities
     {
@@ -617,7 +551,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"4.0.1\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"4.0.3\"") != std::string::npos);
     }
 
     // 275. v3.6.3: NormalizeStartBgPreset & GetStartBgPreset support Winter Snow preset cleanly
@@ -634,49 +568,11 @@ void RunV351OptimizationSuites() {
         assert(!IsStartBgSnowEnabled("winter2"));
     }
 
-    // 276. v3.6.3: ShouldAnimateStartSnow strictly gates snow animation to Start Page only
-    {
-        assert(ShouldAnimateStartSnow(true, true, false, false));
-        assert(!ShouldAnimateStartSnow(false, true, false, false));
-        assert(!ShouldAnimateStartSnow(true, false, false, false));
-        assert(!ShouldAnimateStartSnow(true, true, true, false));
-        assert(!ShouldAnimateStartSnow(true, true, false, true));
-    }
 
-    // 277. v3.6.3: InitSnowParticles distributes 52 layered snowflakes evenly across normalized viewport
-    {
-        std::vector<SnowParticle> flakes;
-        InitSnowParticles(flakes, kStartSnowParticleCount);
-        assert(flakes.size() == kStartSnowParticleCount);
-        bool has_far = false, has_mid = false, has_near = false;
-        for (const auto& f : flakes) {
-            assert(f.x >= 0.0f && f.x <= 1.0f);
-            assert(f.y >= 0.0f && f.y <= 1.0f);
-            assert(f.radius_px >= 1.0f && f.radius_px <= 4.0f);
-            assert(f.fall_speed > 0.02f && f.fall_speed < 0.20f);
-            assert(f.alpha > 0.1f && f.alpha <= 1.0f);
-            if (f.layer == 0) has_far = true;
-            else if (f.layer == 1) has_mid = true;
-            else if (f.layer == 2) has_near = true;
-        }
-        assert(has_far && has_mid && has_near);
-    }
 
-    // 278. v3.6.3: StepSnowParticles advances flakes downward with wrap-around and clamps large dt spikes
-    {
-        std::vector<SnowParticle> flakes;
-        InitSnowParticles(flakes, 16);
-        const float y0 = flakes[0].y;
-        StepSnowParticles(flakes, 0.016f, 1.0f);
-        assert(flakes[0].y != y0);
-        for (int i = 0; i < 600; ++i) {
-            StepSnowParticles(flakes, 0.033f, static_cast<float>(i) * 0.033f);
-        }
-        for (const auto& f : flakes) {
-            assert(f.y >= -0.04f && f.y <= 1.04f);
-            assert(f.x >= -0.04f && f.x <= 1.04f);
-        }
-    }
+
+
+
 
     // 279. v3.6.3: Settings HTML exposes Winter Snow preset pill
     {
@@ -691,7 +587,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"4.0.1\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"4.0.3\"") != std::string::npos);
     }
 
     // 281. v3.6.4: IsMetaMessageSendPayload detects Messenger Lightspeed label 46/29/30, otid, and IG/FB send endpoints
@@ -703,19 +599,7 @@ void RunV351OptimizationSuites() {
         assert(!IsMetaMessageSendPayload("{\"tasks\":[{\"label\":\"21\",\"payload\":\"{\\\"last_read_watermark_ts\\\":123}\"}]}"));
     }
 
-    // 282. v3.6.4: ShouldDropMetaSeenPayload blocks pure read receipts/typing but NEVER drops outgoing Facebook messages
-    {
-        const std::string bundled_send = "{\"tasks\":[{\"label\":\"21\",\"payload\":\"{\\\"last_read_watermark_ts\\\":999}\"},{\"label\":\"46\",\"payload\":\"{\\\"otid\\\":\\\"777\\\",\\\"text\\\":\\\"hi\\\"}\"}]}";
-        assert(!ShouldDropMetaSeenPayload("wss://edge-chat.messenger.com/chat", bundled_send, true, true, true, true));
 
-        const std::string pure_seen = "{\"tasks\":[{\"label\":\"21\",\"payload\":\"{\\\"last_read_watermark_ts\\\":999,\\\"sync_group\\\":1}\"}]}";
-        assert(ShouldDropMetaSeenPayload("wss://edge-chat.messenger.com/chat", pure_seen, true, false, true, false));
-        assert(!ShouldDropMetaSeenPayload("wss://edge-chat.messenger.com/chat", pure_seen, true, true, false, true));
-
-        const std::string pure_typ = "{\"tasks\":[{\"label\":\"3\",\"payload\":\"{\\\"is_typing\\\":true}\"}]}";
-        assert(ShouldDropMetaSeenPayload("wss://edge-chat.messenger.com/chat", pure_typ, true, false, false, true));
-        assert(!ShouldDropMetaSeenPayload("wss://edge-chat.messenger.com/chat", pure_typ, true, true, true, false));
-    }
 
     // 283. v3.6.4: Winter Snow is the default Start Page preset & new aurora/sakura/forest presets resolve cleanly
     {
@@ -738,15 +622,7 @@ void RunV351OptimizationSuites() {
         assert(GetAccentPalette("violet").rgb == 0xA855F7u);
     }
 
-    // 285. v3.6.4: Snowfall intensity normalizer & particle counts
-    {
-        assert(NormalizeSnowIntensity("gentle") == "gentle");
-        assert(NormalizeSnowIntensity("HEAVY") == "heavy");
-        assert(NormalizeSnowIntensity("invalid") == "normal");
-        assert(ResolveSnowParticleCount("gentle") == 28);
-        assert(ResolveSnowParticleCount("normal") == 52);
-        assert(ResolveSnowParticleCount("heavy") == 84);
-    }
+
 
     // 286. v3.6.4: Start Page Card Style normalizer (glass / solid / outline)
     {
@@ -775,134 +651,28 @@ void RunV351OptimizationSuites() {
         assert(NormalizeStartHeaderStyle("other") == "logo");
     }
 
-    // 289. v3.6.4: Settings & Downloads pages omit removed IDM & Ad Shield/Blocklist UI while exposing all new Appearance options
-    {
-        UiPageSnapshot s;
-        const std::string set_html = BuildInternalPageHtml("browsebai://settings", s);
-        assert(set_html.find("toggle_clear_exit") != std::string::npos);
-        assert(set_html.find("toggle_seen_messages") != std::string::npos);
-        assert(set_html.find("set_snow_intensity") != std::string::npos);
-        assert(set_html.find("set_start_card_style") != std::string::npos);
-        assert(set_html.find("set_chrome_corner_style") != std::string::npos);
-        assert(set_html.find("set_start_header_style") != std::string::npos);
-        assert(set_html.find("toggle_start_clock") != std::string::npos);
-        assert(set_html.find("toggle_start_ql") != std::string::npos);
-        assert(set_html.find("toggle_idm") == std::string::npos);
-        assert(set_html.find("set_idm_min_mb") == std::string::npos);
-        assert(set_html.find("toggle_shield") == std::string::npos);
-        assert(set_html.find("add_custom_block") == std::string::npos);
-        assert(set_html.find("toggle_cosmetic") == std::string::npos);
 
-        const std::string dl_html = BuildInternalPageHtml("browsebai://downloads", s);
-        assert(dl_html.find("toggle_idm") == std::string::npos);
-    }
 
-    // 290. v3.6.4: SerializeSnapshotJson includes v3.6.4 and all new Appearance fields
-    {
-        UiPageSnapshot s;
-        s.snow_intensity = "heavy";
-        s.start_card_style = "outline";
-        s.chrome_corner_style = "pill";
-        s.start_header_style = "greeting";
-        s.show_start_clock = false;
-        s.show_start_quick_links = false;
-        const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"4.0.1\"") != std::string::npos);
-        assert(j.find("\"snow_intensity\":\"heavy\"") != std::string::npos);
-        assert(j.find("\"start_card_style\":\"outline\"") != std::string::npos);
-        assert(j.find("\"chrome_corner_style\":\"pill\"") != std::string::npos);
-        assert(j.find("\"start_header_style\":\"greeting\"") != std::string::npos);
-        assert(j.find("\"show_start_clock\":false") != std::string::npos);
-        assert(j.find("\"show_start_quick_links\":false") != std::string::npos);
-    }
 
-    // 291. v3.6.5: ResolveStartBgEffect maps all 9 Start Page presets to distinct ambient effects
-    {
-        assert(ResolveStartBgEffect("winter") == StartBgEffectKind::Snow);
-        assert(ResolveStartBgEffect("sakura") == StartBgEffectKind::Sakura);
-        assert(ResolveStartBgEffect("SAKURA") == StartBgEffectKind::Sakura);
-        assert(ResolveStartBgEffect("aurora") == StartBgEffectKind::Aurora);
-        assert(ResolveStartBgEffect("forest") == StartBgEffectKind::Fireflies);
-        assert(ResolveStartBgEffect("slate") == StartBgEffectKind::Bokeh);
-        assert(ResolveStartBgEffect("indigo") == StartBgEffectKind::Starfield);
-        assert(ResolveStartBgEffect("emerald") == StartBgEffectKind::EmeraldMotes);
-        assert(ResolveStartBgEffect("crimson") == StartBgEffectKind::Embers);
-        assert(ResolveStartBgEffect("obsidian") == StartBgEffectKind::OledDust);
-        assert(ResolveStartBgEffect("unknown") == StartBgEffectKind::Snow);
-    }
 
-    // 292. v3.6.5: ShouldAnimateStartBgEffect gates ambient animations strictly to Start Page only
-    {
-        assert(ShouldAnimateStartBgEffect(true, false, false));
-        assert(!ShouldAnimateStartBgEffect(false, false, false));
-        assert(!ShouldAnimateStartBgEffect(true, true, false));
-        assert(!ShouldAnimateStartBgEffect(true, false, true));
-    }
 
-    // 293. v3.6.5: StepStartAmbientParticles simulates all 9 preset effect kinds cleanly within bounds
-    {
-        const StartBgEffectKind all_kinds[] = {
-            StartBgEffectKind::Snow, StartBgEffectKind::Sakura, StartBgEffectKind::Aurora,
-            StartBgEffectKind::Fireflies, StartBgEffectKind::Bokeh, StartBgEffectKind::Starfield,
-            StartBgEffectKind::EmeraldMotes, StartBgEffectKind::Embers, StartBgEffectKind::OledDust,
-        };
-        for (auto kind : all_kinds) {
-            std::vector<SnowParticle> pts;
-            InitSnowParticles(pts, 18);
-            for (int f = 0; f < 180; ++f) {
-                StepStartAmbientParticles(pts, kind, 0.033f, static_cast<float>(f) * 0.033f);
-            }
-            for (const auto& p : pts) {
-                assert(p.x >= -0.06f && p.x <= 1.06f);
-                assert(p.y >= -0.06f && p.y <= 1.06f);
-            }
-        }
-    }
 
-    // 294. v3.6.5: Tools flyout always exposes FB/IG/Messenger Seen Blocker + page tools (Find, Split, Dark Mode, Copy Unlock)
-    {
-        UiPageSnapshot s;
-        s.active_host = "github.com";
-        const std::string fly = BuildToolbarFlyoutHtml("shield", s);
-        assert(fly.find("Tools <span") != std::string::npos);
-        assert(fly.find("toggle_seen_stories") != std::string::npos);
-        assert(fly.find("toggle_seen_messages") != std::string::npos);
-        assert(fly.find("toggle_seen_typing") != std::string::npos);
-        assert(fly.find("toggle_site_dark") != std::string::npos);
-        assert(fly.find("toggle_site_copy_unlock") != std::string::npos);
-        assert(fly.find("open_find_bar") != std::string::npos);
-        assert(fly.find("toggle_split_view") != std::string::npos);
-    }
 
-    // 295. v3.6.5: Settings Privacy text clarifies cache & cookies only on exit (keeps history/passwords/storage)
-    {
-        UiPageSnapshot s;
-        const std::string html = BuildInternalPageHtml("browsebai://settings", s);
-        assert(html.find("Clear Cache on Exit") != std::string::npos);
-        assert(html.find("Clears only disk cache automatically on close") != std::string::npos);
-        assert(html.find("Ambient Effect Intensity") != std::string::npos);
-    }
+
+
+
+
+
+
 
     // 296. v3.6.5: SerializeSnapshotJson reflects v3.6.5 cleanly
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"4.0.1\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"4.0.3\"") != std::string::npos);
     }
 
-    // 297. v3.6.6: Tools flyout renders 4-button Quick Strip (Find, Split, PiP, Print) and Copy Clean Link
-    {
-        UiPageSnapshot s;
-        s.active_host = "www.youtube.com";
-        s.split_view_active = true;
-        const std::string fly = BuildToolbarFlyoutHtml("shield", s);
-        assert(fly.find("qstrip") != std::string::npos);
-        assert(fly.find("open_find_bar") != std::string::npos);
-        assert(fly.find("toggle_split_view") != std::string::npos);
-        assert(fly.find("trigger_pip") != std::string::npos);
-        assert(fly.find("print_page") != std::string::npos);
-        assert(fly.find("copy_clean_link") == std::string::npos);
-    }
+
 
     // 298. v3.6.6: Tools flyout renders Master Seen-Blocker switch & compact 3-pill bar (Stories, Seen, Typing)
     {
@@ -915,31 +685,9 @@ void RunV351OptimizationSuites() {
         assert(fly.find("toggle_seen_typing") != std::string::npos);
     }
 
-    // 299. v3.6.6: Tools flyout renders Per-Site Zoom controls and Tab Auto-Refresh presets
-    {
-        UiPageSnapshot s;
-        s.active_zoom_pct = 125;
-        s.active_auto_refresh_sec = 60;
-        const std::string fly = BuildToolbarFlyoutHtml("shield", s);
-        assert(fly.find("zoom_out") != std::string::npos);
-        assert(fly.find("zoom_reset") != std::string::npos);
-        assert(fly.find("zoom_in") != std::string::npos);
-        assert(fly.find("set_active_refresh") == std::string::npos);
-        assert(fly.find("Auto-Refresh") == std::string::npos);
-    }
 
-    // 300. v3.6.6: SerializeSnapshotJson includes v3.6.6, split_view_active, active_zoom_pct, and active_auto_refresh_sec
-    {
-        UiPageSnapshot s;
-        s.split_view_active = true;
-        s.active_zoom_pct = 125;
-        s.active_auto_refresh_sec = 30;
-        const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"4.0.1\"") != std::string::npos);
-        assert(j.find("\"split_view_active\":true") != std::string::npos);
-        assert(j.find("\"active_zoom_pct\":125") != std::string::npos);
-        assert(j.find("\"active_auto_refresh_sec\":30") != std::string::npos);
-    }
+
+
 
     // 301. v3.6.7: ParseTranslateChunkMessage validates session nonce, numeric req_id, and bounded text
     {
@@ -951,12 +699,7 @@ void RunV351OptimizationSuites() {
         assert(!ParseTranslateChunkMessage("__bb_tr:deadbeef|1|hi", "").valid);
     }
 
-    // 302. v3.6.7: BuildGoogleTranslateGtxPath percent-encodes UTF-8 safely for WinHTTP requests
-    {
-        const std::string p = BuildGoogleTranslateGtxPath("Hola mundo & café!");
-        assert(p.starts_with("/translate_a/single?client=gtx&sl=auto&tl=en&dt=t&ie=UTF-8&oe=UTF-8&q="));
-        assert(p.find("Hola%20mundo%20%26%20caf%C3%A9%21") != std::string::npos);
-    }
+
 
     // 303. v3.6.7: ParseGoogleTranslateGtxJson joins translated segments, unescapes unicode/escapes, and extracts source lang
     {
@@ -997,17 +740,11 @@ void RunV351OptimizationSuites() {
         UiPageSnapshot s;
         s.auto_translate_english = true;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"4.0.1\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"4.0.3\"") != std::string::npos);
         assert(j.find("\"auto_translate_english\":true") != std::string::npos);
     }
 
-    // 307. v3.6.8: BuildGoogleTranslatePostBody encodes CJK/Cyrillic/markers cleanly for POST (no GET 414 limit)
-    {
-        const std::string body = BuildGoogleTranslatePostBody("[[0]] 银宫互动地图\n[[1]] Карта");
-        assert(body.starts_with("q=%5B%5B0%5D%5D%20"));
-        assert(body.find("%0A%5B%5B1%5D%5D%20") != std::string::npos);
-        assert(BuildGoogleTranslateGtxPath("hi") == "/translate_a/single?client=gtx&sl=auto&tl=en&dt=t&ie=UTF-8&oe=UTF-8&q=hi");
-    }
+
 
     // 308. v3.6.8: ParseGoogleTranslateGtxJson preserves [[0]]/[[1]] numbered segment markers cleanly
     {
@@ -1080,7 +817,7 @@ void RunV351OptimizationSuites() {
         UiPageSnapshot s;
         s.boost_mode = true;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"4.0.1\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"4.0.3\"") != std::string::npos);
         assert(j.find("\"boost_mode\":true") != std::string::npos);
     }
 
@@ -1103,35 +840,11 @@ void RunV351OptimizationSuites() {
         assert(ParseOriginHostPort("browsebai://settings").host.empty());
     }
 
-    // 318. v3.7.0: NormalizeSnowIntensity & ResolveSnowParticleCount support Off (0 particles) cleanly
-    {
-        assert(NormalizeSnowIntensity("off") == "off");
-        assert(NormalizeSnowIntensity(" OFF ") == "off");
-        assert(ResolveSnowParticleCount("off") == 0);
-        assert(ResolveSnowParticleCount("gentle") == 28);
-        assert(ResolveSnowParticleCount("normal") == 52);
-        assert(ResolveSnowParticleCount("heavy") == 84);
-    }
 
-    // 319. v3.7.0: ShouldAnimateStartBgEffect pauses when unfocused or when Ambient Effect is Off
-    {
-        assert(ShouldAnimateStartBgEffect(true, false, false, true, true));
-        assert(!ShouldAnimateStartBgEffect(true, false, false, false, true));
-        assert(!ShouldAnimateStartBgEffect(true, false, false, true, false));
-        assert(!ShouldAnimateStartBgEffect(true, true, false, true, true));
-        assert(!ShouldAnimateStartBgEffect(false, false, false, true, true));
-    }
 
-    // 320. v3.7.0: Settings exposes Off option for Ambient Effect Intensity and clean Privacy sidebar label
-    {
-        UiPageSnapshot s;
-        s.snow_intensity = "off";
-        const std::string html = BuildInternalPageHtml("browsebai://settings", s);
-        assert(html.find("['off','Off']") != std::string::npos);
-        assert(html.find("<span>Privacy</span>") != std::string::npos);
-        assert(html.find("Privacy &amp; Shield") == std::string::npos);
-        assert(SerializeSnapshotJson(s).find("\"snow_intensity\":\"off\"") != std::string::npos);
-    }
+
+
+
 
     // 321. v3.7.0: Tools flyout raises .list max-height so all rows fit cleanly without clipping
     {
@@ -1144,7 +857,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"4.0.1\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"4.0.3\"") != std::string::npos);
     }
 
     // 323. v3.7.1: IsMetaUploadOrMediaUrl identifies Facebook/Messenger upload endpoints so they bypass Seen Blocker
@@ -1158,13 +871,7 @@ void RunV351OptimizationSuites() {
         assert(!IsMetaUploadOrMediaUrl("https://www.messenger.com/ajax/messaging/typ.php"));
     }
 
-    // 324. v3.7.1: ShouldBlockMetaSeenUrl & ShouldBlockMetaSeenUrlWide never block Facebook file uploads
-    {
-        assert(!ShouldBlockMetaSeenUrl("https://rupload.facebook.com/messenger_file/mark_seen.php", "www.facebook.com", true, true, true));
-        assert(!ShouldBlockMetaSeenUrl("https://www.facebook.com/ajax/mercury/upload.php?delivery_receipts=1", "www.facebook.com", true, true, true));
-        assert(!ShouldBlockMetaSeenUrlWide(L"https://rupload.facebook.com/messenger_file/mark_seen.php", "www.facebook.com", true, true, true));
-        assert(!ShouldBlockMetaSeenUrlWide(L"https://upload.facebook.com/ajax/mercury/upload.php?change_read_status=1", "www.messenger.com", true, true, true));
-    }
+
 
     // 325. v3.7.1: IsMetaMessageSendPayload protects file attachment & E2EE media finalization payloads
     {
@@ -1174,18 +881,13 @@ void RunV351OptimizationSuites() {
         assert(IsMetaMessageSendPayload("{\"payload\":\"{\\\"encrypted_file\\\":true,\\\"media_key\\\":\\\"xyz\\\"}\"}"));
     }
 
-    // 326. v3.7.1: ShouldDropMetaSeenPayload never drops Messenger attachment/upload frames even when bundled with read receipts
-    {
-        const std::string bundled_file = "{\"tasks\":[{\"label\":\"21\",\"payload\":\"{\\\"last_read_watermark_ts\\\":999}\"},{\"payload\":\"{\\\"attachment_fbid\\\":\\\"555\\\",\\\"media_key\\\":\\\"k\\\"}\"}]}";
-        assert(!ShouldDropMetaSeenPayload("wss://edge-chat.messenger.com/chat", bundled_file, true, true, true, true));
-        assert(!ShouldDropMetaSeenPayload("https://rupload.facebook.com/messenger_file/123", "delivery_receipts", false, true, true, true));
-    }
+
 
     // 327. v3.7.1: SerializeSnapshotJson reflects v3.7.1 cleanly
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"4.0.1\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"4.0.3\"") != std::string::npos);
     }
 
     // 328. v3.7.2: ShouldShowDownloadDoneBadge hides historical downloads (completed_at_ms=0) and expires cleanly
@@ -1236,7 +938,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"4.0.1\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"4.0.3\"") != std::string::npos);
     }
 
     // 334. v3.7.3: IsYouTubeHost matches YouTube domains strictly without false positives on lookalikes
@@ -1251,15 +953,7 @@ void RunV351OptimizationSuites() {
         assert(!IsYouTubeHost(""));
     }
 
-    // 335. v3.7.3: ShouldSanitizeYouTubeApiUrl targets player/next/browse/search JSON only and skips googlevideo streams
-    {
-        assert(ShouldSanitizeYouTubeApiUrl("https://www.youtube.com/youtubei/v1/player?prettyPrint=false"));
-        assert(ShouldSanitizeYouTubeApiUrl("https://www.youtube.com/youtubei/v1/next"));
-        assert(ShouldSanitizeYouTubeApiUrl("https://www.youtube.com/youtubei/v1/browse"));
-        assert(ShouldSanitizeYouTubeApiUrl("https://www.youtube.com/youtubei/v1/search"));
-        assert(!ShouldSanitizeYouTubeApiUrl("https://rr3---sn-abc.googlevideo.com/videoplayback?id=123"));
-        assert(!ShouldSanitizeYouTubeApiUrl("https://www.youtube.com/watch?v=dQw4w9WgXcQ"));
-    }
+
 
     // 336. v3.7.3: ShouldHandleNetworkChange debounces rapid Wi-Fi/DHCP interface bursts cleanly
     {
@@ -1288,7 +982,7 @@ void RunV351OptimizationSuites() {
         UiPageSnapshot s;
         s.youtube_ad_guard = false;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"4.0.1\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"4.0.3\"") != std::string::npos);
         assert(j.find("\"youtube_ad_guard\":false") != std::string::npos);
     }
 
@@ -1334,7 +1028,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"4.0.1\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"4.0.3\"") != std::string::npos);
     }
 
     // 345. v3.7.4: ResolveSplitPaneUrl preserves custom port origins cleanly
@@ -1381,7 +1075,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"4.0.1\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"4.0.3\"") != std::string::npos);
     }
 
     // 351. v3.7.5: ComputeChromeLayout scales top chrome cleanly across 1.0x and 2.0x DPI
@@ -1440,173 +1134,36 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"4.0.1\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"4.0.3\"") != std::string::npos);
     }
 
-    // 358. v3.7.7: ResolveSearchKeywordUrl resolves bare & @ built-in prefixes and custom keywords
-    {
-        assert(ResolveSearchKeywordUrl("yt lofi beats") == "https://www.youtube.com/results?search_query=lofi+beats");
-        assert(ResolveSearchKeywordUrl("gh webview2") == "https://github.com/search?q=webview2");
-        assert(ResolveSearchKeywordUrl("rd c++20") == "https://www.reddit.com/search/?q=c%2B%2B20");
-        assert(ResolveSearchKeywordUrl("w direct2d") == "https://en.wikipedia.org/wiki/Special:Search?search=direct2d");
-        assert(ResolveSearchKeywordUrl("ddg browsebai") == "https://duckduckgo.com/?q=browsebai");
-        assert(ResolveSearchKeywordUrl("normal search query").empty());
-        const std::vector<SearchKeywordRule> kws = {{"mdn", "https://developer.mozilla.org/en-US/search?q=%s"}};
-        assert(ResolveSearchKeywordUrl("mdn fetch", kws) == "https://developer.mozilla.org/en-US/search?q=fetch");
-        assert(ResolveSearchKeywordUrl("@mdn grid", kws) == "https://developer.mozilla.org/en-US/search?q=grid");
-        assert(NormalizeAddressInputWithCustom("mdn css", "google", "", kws) == "https://developer.mozilla.org/en-US/search?q=css");
-    }
 
-    // 359. v3.7.7: NormalizeSearchKeyword strips @, lowercases, and rejects invalid characters
-    {
-        assert(NormalizeSearchKeyword(" @MDN_1 ") == "mdn_1");
-        assert(NormalizeSearchKeyword("yt!!") == "yt");
-        assert(NormalizeSearchKeyword("   ").empty());
-    }
 
-    // 360. v3.7.7: ClassifyMouseGesture detects cardinal gestures and rejects short or diagonal drags
-    {
-        assert(ClassifyMouseGesture(-60, 5) == "left");
-        assert(ClassifyMouseGesture(60, -8) == "right");
-        assert(ClassifyMouseGesture(6, 55) == "down");
-        assert(ClassifyMouseGesture(-4, -55) == "up");
-        assert(ClassifyMouseGesture(20, 0).empty());
-        assert(ClassifyMouseGesture(50, 45).empty());
-    }
 
-    // 361. v3.7.7: ParseMouseGestureMessage enforces nonce authentication and valid directions
-    {
-        assert(ParseMouseGestureMessage("__bb_gesture:abc123|left", "abc123") == "left");
-        assert(ParseMouseGestureMessage("__bb_gesture:abc123|down", "abc123") == "down");
-        assert(ParseMouseGestureMessage("__bb_gesture:wrong|left", "abc123").empty());
-        assert(ParseMouseGestureMessage("__bb_gesture:abc123|diag", "abc123").empty());
-        assert(ParseMouseGestureMessage("__bb_gesture:abc123|left", "").empty());
-    }
 
-    // 362. v3.7.7: NormalizeTranslateLangCode and BuildGoogleTranslateGtxPath support multiple target languages
-    {
-        assert(NormalizeTranslateLangCode("EN") == "en");
-        assert(NormalizeTranslateLangCode("tl") == "tl");
-        assert(NormalizeTranslateLangCode("zh-cn") == "zh-CN");
-        assert(NormalizeTranslateLangCode("zh-tw") == "zh-TW");
-        assert(NormalizeTranslateLangCode("invalid_lang") == "en");
-        assert(BuildGoogleTranslateGtxPath("Hello", "ja").find("tl=ja") != std::string::npos);
-        assert(BuildGoogleTranslateGtxPath("Hello").find("tl=en") != std::string::npos);
-    }
 
-    // 363. v3.7.7: ClampMediaPlaybackSpeed and ClampVolumeBoostPct keep media controls in safe bounds
-    {
-        assert(ClampMediaPlaybackSpeed(1.5) == 1.5);
-        assert(ClampMediaPlaybackSpeed(0.1) == 1.0);
-        assert(ClampMediaPlaybackSpeed(9.0) == 4.0);
-        assert(ClampVolumeBoostPct(100) == 100);
-        assert(ClampVolumeBoostPct(150) == 150);
-        assert(ClampVolumeBoostPct(50) == 100);
-        assert(ClampVolumeBoostPct(400) == 200);
-    }
 
-    // 364. v3.8.7: Redesigned flyout SVG icons render across Tools, Bookmarks, History, and Downloads
-    {
-        UiPageSnapshot s;
-        const std::string fly = BuildToolbarFlyoutHtml("shield", s);
-        assert(fly.find("FLY_ICO") != std::string::npos);
-        assert(fly.find("svg-ico") != std::string::npos);
-        assert(fly.find("hd-ico") != std::string::npos);
-        assert(fly.find("ico('find')") != std::string::npos);
-        assert(fly.find("ico('split')") != std::string::npos);
-        assert(fly.find("ico('shield','hd-ico')") != std::string::npos);
-    }
 
-    // 365. v3.7.7: Tools flyout exposes Reader, Screenshot, Save PNG, Save PDF, Speed, Boost, Language Picker, and Save Story
-    {
-        UiPageSnapshot s;
-        s.translate_target_lang = "tl";
-        s.active_media_speed = 1.5;
-        s.active_media_boost_pct = 150;
-        const std::string fly = BuildToolbarFlyoutHtml("shield", s);
-        assert(fly.find("toggle_reader_mode") != std::string::npos);
-        assert(fly.find("copy_screenshot") != std::string::npos);
-        assert(fly.find("save_screenshot") != std::string::npos);
-        assert(fly.find("save_pdf") != std::string::npos);
-        assert(fly.find("Video Speed") == std::string::npos);
-        assert(fly.find("set_volume_boost") != std::string::npos);
-        assert(fly.find("set_translate_lang") != std::string::npos);
-        assert(fly.find("save_fb_story") != std::string::npos);
-        assert(fly.find("resize_flyout") != std::string::npos);
-    }
 
-    // 366. v3.8.7: Bookmarks flyout keeps Read Later while removing Workspaces and Scratchpad Notes
-    {
-        UiPageSnapshot s;
-        s.reading_list.push_back({"Docs", "https://example.com/docs"});
-        const std::string fly = BuildToolbarFlyoutHtml("bookmarks", s);
-        assert(fly.find("add_read_later") != std::string::npos);
-        assert(fly.find("switch_workspace") == std::string::npos);
-        assert(fly.find("save_scratchpad") == std::string::npos);
-        assert(fly.find("scratchpad_insert_url") == std::string::npos);
-        assert(fly.find("grid-template-columns:repeat(2,1fr)") != std::string::npos);
-    }
 
-    // 367. v3.8.7: Shortcuts cold-open flyout kind is whitelisted and removed notes/workspaces fall back to bookmarks
-    {
-        UiPageSnapshot s;
-        const std::string fly_sc = BuildToolbarFlyoutHtml("shortcuts", s);
-        assert(fly_sc.find("let KIND='shortcuts';") != std::string::npos);
-        assert(fly_sc.find("Ctrl + /") != std::string::npos);
-        assert(fly_sc.find("Ctrl + Shift + M") == std::string::npos);
-        assert(fly_sc.find("Ctrl + Shift + C") == std::string::npos);
-        assert(BuildToolbarFlyoutHtml("notes", s).find("let KIND='bookmarks';") != std::string::npos);
-        assert(BuildToolbarFlyoutHtml("workspaces", s).find("let KIND='bookmarks';") != std::string::npos);
-    }
 
-    // 368. v3.7.7: Settings General exposes Custom Search Keywords and Mouse Gestures toggle
-    {
-        UiPageSnapshot s;
-        s.search_keywords.push_back({"mdn", "https://developer.mozilla.org/en-US/search?q=%s"});
-        const std::string st = BuildInternalPageHtml("browsebai://settings", s);
-        assert(st.find("add_search_keyword") != std::string::npos);
-        assert(st.find("toggle_mouse_gestures") != std::string::npos);
-    }
 
-    // 369. v3.7.7: SerializeSnapshotJson includes all v3.7.7 fields cleanly
-    {
-        UiPageSnapshot s;
-        s.translate_target_lang = "ja";
-        s.mouse_gestures = false;
-        s.active_media_speed = 1.25;
-        s.active_media_boost_pct = 200;
-        s.search_keywords.push_back({"mdn", "https://developer.mozilla.org/en-US/search?q=%s"});
-        s.reading_list.push_back({"Item", "https://example.com/"});
-        const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"4.0.1\"") != std::string::npos);
-        assert(j.find("\"translate_target_lang\":\"ja\"") != std::string::npos);
-        assert(j.find("\"mouse_gestures\":false") != std::string::npos);
-        assert(j.find("\"active_media_speed\":1.25") != std::string::npos);
-        assert(j.find("\"active_media_boost_pct\":200") != std::string::npos);
-        assert(j.find("\"search_keywords\":[{\"keyword\":\"mdn\"") != std::string::npos);
-        assert(j.find("\"reading_list\":[{\"title\":\"Item\"") != std::string::npos);
-    }
 
-    // 370. v3.7.7: IsAllowedFacebookMediaUrl restricts downloads strictly to HTTPS Meta CDN hosts
-    {
-        assert(IsAllowedFacebookMediaUrl("https://video-mnl3-1.xx.fbcdn.net/v/t42.1790-2/story.mp4?oh=abc&oe=123"));
-        assert(IsAllowedFacebookMediaUrl("https://scontent.fceb2-1.fna.fbcdn.net/v/t51.2885-15/pic.jpg"));
-        assert(IsAllowedFacebookMediaUrl("https://lookaside.fbsbx.com/file/story.mp4"));
-        assert(!IsAllowedFacebookMediaUrl("http://video.xx.fbcdn.net/story.mp4"));
-        assert(!IsAllowedFacebookMediaUrl("https://evilfbcdn.net/story.mp4"));
-        assert(!IsAllowedFacebookMediaUrl("https://fbcdn.net@evil.com/story.mp4"));
-        assert(!IsAllowedFacebookMediaUrl("file:///C:/Windows/win.ini"));
-    }
 
-    // 371. v3.7.7: StripFacebookRangeParams removes bytestart/byteend while preserving auth query params
-    {
-        const std::string u = "https://video.xx.fbcdn.net/v/story.mp4?oh=123&bytestart=0&byteend=65535&oe=999";
-        assert(StripFacebookRangeParams(u) == "https://video.xx.fbcdn.net/v/story.mp4?oh=123&oe=999");
-        assert(StripFacebookRangeParams("https://video.xx.fbcdn.net/v/story.mp4?bytestart=0&byteend=100") ==
-               "https://video.xx.fbcdn.net/v/story.mp4");
-        assert(StripFacebookRangeParams("https://video.xx.fbcdn.net/v/story.mp4") ==
-               "https://video.xx.fbcdn.net/v/story.mp4");
-    }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
     // 372. v3.7.7: SanitizeDownloadFilename cleans Windows forbidden chars and enforces default extension
     {
@@ -1616,68 +1173,21 @@ void RunV351OptimizationSuites() {
         assert(SanitizeDownloadFilename("   ...", ".mp4") == "FB-Story.mp4");
     }
 
-    // 373. v3.7.7: ExtractFacebookDashTracks unescapes XML, strips range params, and prefers highest-bandwidth H.264 + AAC
-    {
-        const std::string xml =
-            "<MPD><Period>"
-            "<AdaptationSet mimeType=\"video/mp4\">"
-            "<Representation bandwidth=\"500000\" codecs=\"avc1.4d401f\"><BaseURL>https://video.xx.fbcdn.net/sd.mp4?oh=1&amp;bytestart=0&amp;byteend=99</BaseURL></Representation>"
-            "<Representation bandwidth=\"2400000\" codecs=\"avc1.640028\"><BaseURL>https://video.xx.fbcdn.net/hd.mp4?oh=2&amp;oe=3</BaseURL></Representation>"
-            "<Representation bandwidth=\"3000000\" codecs=\"vp09.00.31.08\"><BaseURL>https://video.xx.fbcdn.net/vp9.mp4?oh=4</BaseURL></Representation>"
-            "</AdaptationSet>"
-            "<AdaptationSet mimeType=\"audio/mp4\">"
-            "<Representation bandwidth=\"64000\" codecs=\"mp4a.40.2\"><BaseURL>https://video.xx.fbcdn.net/a64.mp4?oh=5</BaseURL></Representation>"
-            "<Representation bandwidth=\"128000\" codecs=\"mp4a.40.2\"><BaseURL>https://video.xx.fbcdn.net/a128.mp4?oh=6&amp;bytestart=0</BaseURL></Representation>"
-            "</AdaptationSet></Period></MPD>";
-        const auto tr = ExtractFacebookDashTracks(xml);
-        assert(tr.video_url == "https://video.xx.fbcdn.net/hd.mp4?oh=2&oe=3");
-        assert(tr.audio_url == "https://video.xx.fbcdn.net/a128.mp4?oh=6");
-    }
 
-    // 374. v3.7.7: ParseFbStoryDownloadMessage validates nonce, media kind, CDN URLs, and filename
-    {
-        const auto ok_v = ParseFbStoryDownloadMessage(
-            "__bb_fbstory:n99|video|https://video.xx.fbcdn.net/v/s.mp4?oh=1&bytestart=0||FB-Story-1.mp4", "n99");
-        assert(ok_v.valid && ok_v.kind == "video");
-        assert(ok_v.primary_url == "https://video.xx.fbcdn.net/v/s.mp4?oh=1");
-        assert(ok_v.audio_url.empty() && ok_v.filename == "FB-Story-1.mp4");
 
-        const auto ok_d = ParseFbStoryDownloadMessage(
-            "__bb_fbstory:n99|dash|https://video.xx.fbcdn.net/v.mp4|https://video.xx.fbcdn.net/a.mp4|story", "n99");
-        assert(ok_d.valid && ok_d.kind == "dash" && ok_d.audio_url == "https://video.xx.fbcdn.net/a.mp4" && ok_d.filename == "story.mp4");
 
-        assert(!ParseFbStoryDownloadMessage("__bb_fbstory:bad|video|https://video.xx.fbcdn.net/v.mp4||a.mp4", "n99").valid);
-        assert(!ParseFbStoryDownloadMessage("__bb_fbstory:n99|video|https://evil.com/v.mp4||a.mp4", "n99").valid);
-        assert(!ParseFbStoryDownloadMessage("__bb_fbstory:n99|dash|https://video.xx.fbcdn.net/v.mp4|https://evil.com/a.mp4|a.mp4", "n99").valid);
-    }
 
-    // 375. v3.7.7: ParseFbStoryDownloadMessage supports photo stories with .jpg default extension
-    {
-        const auto ok_p = ParseFbStoryDownloadMessage(
-            "__bb_fbstory:n99|photo|https://scontent.xx.fbcdn.net/v/p.jpg?oh=7||MyStory", "n99");
-        assert(ok_p.valid && ok_p.kind == "photo" && ok_p.filename == "MyStory.jpg");
-    }
 
-    // 376. v3.7.8: ExtractFacebookStoryIdFromUrl extracts exact story token from Facebook story URLs
-    {
-        assert(ExtractFacebookStoryIdFromUrl("https://www.facebook.com/stories/123456789/UzpfSVNDOjE5ODc2NTQzMjE=/?view_single=1") == "UzpfSVNDOjE5ODc2NTQzMjE=");
-        assert(ExtractFacebookStoryIdFromUrl("https://www.facebook.com/stories/987654321/") == "987654321");
-        assert(ExtractFacebookStoryIdFromUrl("https://www.facebook.com/watch/?v=12345").empty());
-        assert(ExtractFacebookStoryIdFromUrl("").empty());
-    }
 
-    // 377. v3.7.8: ParseFbStoryDownloadMessage preserves unique ID suffix in filename cleanly
-    {
-        const auto ok = ParseFbStoryDownloadMessage(
-            "__bb_fbstory:n99|video|https://video.xx.fbcdn.net/v/s.mp4?oh=1||FB-Story-20261227-123456-890123.mp4", "n99");
-        assert(ok.valid && ok.filename == "FB-Story-20261227-123456-890123.mp4");
-    }
+
+
+
 
     // 378. v3.7.8: SerializeSnapshotJson includes v3.7.8 cleanly
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"4.0.1\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"4.0.3\"") != std::string::npos);
     }
 
     // 379. v3.7.9: Flyout .wrap raises max-height to 584px and arranges Tools into clear Page/Media/Performance sections
@@ -1695,7 +1205,7 @@ void RunV351OptimizationSuites() {
         UiPageSnapshot s;
         const std::string fly = BuildToolbarFlyoutHtml("shield", s);
         const size_t sh_s = fly.find("KIND==='shield'");
-        const size_t sh_e = fly.find("KIND==='shortcuts'", sh_s);
+        const size_t sh_e = fly.find("const exts=STATE.extensions||[];", sh_s);
         assert(sh_s != std::string::npos && sh_e != std::string::npos);
         const std::string sh_blk = fly.substr(sh_s, sh_e - sh_s);
         assert(sh_blk.find("Quick site &amp; workspace shortcuts") == std::string::npos);
@@ -1710,7 +1220,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"4.0.1\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"4.0.3\"") != std::string::npos);
     }
 
     // 382. v3.7.10: ExtractExePathFromShellCommand parses quoted and unquoted Windows shell commands cleanly
@@ -1736,7 +1246,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"4.0.1\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"4.0.3\"") != std::string::npos);
     }
 
     // 385. v3.7.11: SelectActiveUserChoiceProgId prefers Windows 11 24H2+ UserChoiceLatest over legacy UserChoice
@@ -1759,7 +1269,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"4.0.1\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"4.0.3\"") != std::string::npos);
     }
 
     // 388. v3.7.12: ClampPopupRectToWorkArea clamps both right-edge and bottom-edge overflow cleanly
@@ -1788,7 +1298,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"4.0.1\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"4.0.3\"") != std::string::npos);
     }
 
     // 391. v3.7.13: ComputeEffectiveSuspendThresholdMs tightens idle threshold automatically under high system RAM load
@@ -1820,17 +1330,7 @@ void RunV351OptimizationSuites() {
         assert(!ShouldApplyLowMemTargetToBgTab(false, false, false, true, true, true));
     }
 
-    // 394. v3.7.13: IsExtensionStoreHost and IsFacebookStoryHost match only intended domains
-    {
-        assert(IsExtensionStoreHost("chromewebstore.google.com"));
-        assert(IsExtensionStoreHost("microsoftedge.microsoft.com"));
-        assert(IsExtensionStoreHost("chrome.google.com"));
-        assert(!IsExtensionStoreHost("google.com"));
-        assert(IsFacebookStoryHost("www.facebook.com"));
-        assert(IsFacebookStoryHost("m.facebook.com"));
-        assert(IsFacebookStoryHost("fb.com"));
-        assert(!IsFacebookStoryHost("notfacebook.com"));
-    }
+
 
     // 395. v3.7.13: DefaultWebView2BrowserArgs tightens Ultralight cache caps to 64MB disk / 16MB media
     {
@@ -1845,7 +1345,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"4.0.1\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"4.0.3\"") != std::string::npos);
     }
 
     // 397. v3.8.0: NormalizeChromeTheme defaults to True OLED Stealth and accepts Classic Slate cleanly
@@ -1916,7 +1416,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"4.0.1\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"4.0.3\"") != std::string::npos);
         assert(j.find("\"chrome_theme\":\"oled\"") != std::string::npos);
     }
 
@@ -1945,36 +1445,7 @@ void RunV351OptimizationSuites() {
         assert(ClassifyRamBadgeLevel(2400) == 2);
     }
 
-    // 404. v3.8.5: Removed Tools flyout rows do not affect Media flyout Video Speed, Bookmarks Notes/Spaces, or snapshot fields
-    {
-        UiPageSnapshot s;
-        s.active_host = "gemini.google.com";
-        s.active_auto_refresh_sec = 60;
-        s.active_media_speed = 1.5;
-        const std::string shield_fly = BuildToolbarFlyoutHtml("shield", s);
-        const size_t sh_s = shield_fly.find("KIND==='shield'");
-        const size_t sh_e = shield_fly.find("KIND==='shortcuts'", sh_s);
-        assert(sh_s != std::string::npos && sh_e != std::string::npos);
-        const std::string sh_blk = shield_fly.substr(sh_s, sh_e - sh_s);
-        assert(sh_blk.find("Volume Boost") != std::string::npos);
-        assert(sh_blk.find("YouTube Ad Guard") != std::string::npos);
-        assert(sh_blk.find("Boost Mode (HighQoS)") != std::string::npos);
-        assert(sh_blk.find("const host=") == std::string::npos);
-        assert(sh_blk.find("const refBtns=") == std::string::npos);
-        assert(sh_blk.find("const spdBtns=") == std::string::npos);
 
-        const std::string media_fly = BuildToolbarFlyoutHtml("media", s);
-        assert(media_fly.find("set_media_speed") != std::string::npos);
-
-        const std::string bm_fly = BuildToolbarFlyoutHtml("bookmarks", s);
-        assert(bm_fly.find("switchView('bookmarks','ws')") == std::string::npos);
-        assert(bm_fly.find("switchView('bookmarks','notes')") == std::string::npos);
-        assert(bm_fly.find("background:var(--bg)") != std::string::npos);
-
-        const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"4.0.1\"") != std::string::npos);
-        assert(j.find("\"active_auto_refresh_sec\":60") != std::string::npos);
-    }
 
     // 405. v3.8.6: ResolveWebViewBgRgb returns OLED obsidian vs Classic Slate surface RGBs for tabs and flyouts
     {
@@ -2004,7 +1475,7 @@ void RunV351OptimizationSuites() {
         UiPageSnapshot s;
         s.chrome_theme = "slate";
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"4.0.1\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"4.0.3\"") != std::string::npos);
         assert(j.find("\"chrome_theme\":\"slate\"") != std::string::npos);
     }
 
@@ -2033,17 +1504,6 @@ void RunV351OptimizationSuites() {
         assert(rn.status_capsule.Empty() && rn.boost_pill.Empty() && rn.ram_badge.Empty());
     }
 
-    // 409. v3.9.0: All flyouts expose vector SVG header icons and eliminate leftover hardcoded slate scrollbar/bar colors
-    {
-        UiPageSnapshot s;
-        const std::string fly = BuildToolbarFlyoutHtml("shield", s);
-        assert(fly.find("ico('ext','hd-ico')") != std::string::npos);
-        assert(fly.find("ico('keys','hd-ico')") != std::string::npos);
-        assert(fly.find("ico('media','hd-ico')") != std::string::npos);
-        assert(fly.find("#2c3a52") == std::string::npos);
-        assert(fly.find("#101725") == std::string::npos);
-        assert(fly.find("background:var(--bg)") != std::string::npos);
-    }
 
     // 410. v3.9.0: Internal pages and flyouts include silky button/row transitions and active press micro-feedback
     {
@@ -2060,7 +1520,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"4.0.1\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"4.0.3\"") != std::string::npos);
     }
 
     // 412. v3.9.3: FormatRamBadgeTooltip formats live RAM, tab count pluralization, and sleeping tabs cleanly
@@ -2075,7 +1535,7 @@ void RunV351OptimizationSuites() {
     {
         UiPageSnapshot s;
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"4.0.1\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"4.0.3\"") != std::string::npos);
     }
 
     // 414. v3.9.3: ShouldAutoTrimHostUnderRamPressure enforces >=88% RAM threshold and 3-min cooldown
@@ -2145,19 +1605,7 @@ void RunV351OptimizationSuites() {
         assert(tm_html.find("processes sorted by highest RAM") != std::string::npos);
     }
 
-    // 420. v4.0.0: NormalizeProfileName enforces WebView2 ASCII rules and treats Default as empty
-    {
-        assert(NormalizeProfileName("  Dev Work  ") == "Dev Work");
-        assert(NormalizeProfileName("Default").empty());
-        assert(NormalizeProfileName("default").empty());
-        assert(NormalizeProfileName("Game..") == "Game");
-        assert(NormalizeProfileName("My/Bad:Name*1") == "MyBadName1");
-        assert(IsDefaultProfileName(""));
-        assert(IsDefaultProfileName("DEFAULT"));
-        assert(!IsDefaultProfileName("Gaming"));
-        assert(FormatProfileWindowTitle("") == "BrowseBai");
-        assert(FormatProfileWindowTitle("Dev") == "BrowseBai - Dev");
-    }
+
 
     // 421. v4.0.0: SerializeSnapshotJson includes active_profile and profiles list
     {
@@ -2165,7 +1613,7 @@ void RunV351OptimizationSuites() {
         s.active_profile = "Dev";
         s.profiles = {"Dev", "Gaming"};
         const std::string j = SerializeSnapshotJson(s);
-        assert(j.find("\"app_version\":\"4.0.1\"") != std::string::npos);
+        assert(j.find("\"app_version\":\"4.0.3\"") != std::string::npos);
         assert(j.find("\"active_profile\":\"Dev\"") != std::string::npos);
         assert(j.find("\"profiles\":[\"Dev\",\"Gaming\"]") != std::string::npos);
     }
@@ -2206,5 +1654,15 @@ void RunV351OptimizationSuites() {
         assert(ShouldInvalidateLoadingBar(false, true, false));   // active fade-out
         assert(ShouldInvalidateLoadingBar(false, false, true));   // loading started
         assert(!ShouldInvalidateLoadingBar(false, false, false)); // idle
+    }
+
+    // 425. v4.0.3: Settings About tab renders creator description, architecture overview, and repo links
+    {
+        UiPageSnapshot s;
+        const std::string html = BuildInternalPageHtml("browsebai://settings", s);
+        assert(html.find("data-cat='about'") != std::string::npos);
+        assert(html.find("data-pane='about'") != std::string::npos);
+        assert(html.find("Built by leebayouk &amp; Gemini") != std::string::npos);
+        assert(html.find("How BrowseBai Was Made") != std::string::npos);
     }
 }

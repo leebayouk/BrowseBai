@@ -1,5 +1,5 @@
 #pragma once
-// bb-internal-rev: 401-leebayouk
+// bb-internal-rev: 403-leebayouk
 
 #include <cstdint>
 #include <filesystem>
@@ -52,7 +52,6 @@ struct AppConfig {
     bool youtube_ad_guard = true;
     bool auto_translate_english = false;
     std::string translate_target_lang = "en";
-    bool mouse_gestures = true;
     bool boost_mode = false;
     bool ui_sounds_enabled = true;
     bool vertical_tabs_enabled = false;
@@ -64,7 +63,6 @@ struct AppConfig {
     std::string memory_mode = "balanced";
     std::string chrome_theme = "oled";
     std::string start_bg_preset = "obsidian";
-    std::string snow_intensity = "normal";
     std::string start_card_style = "glass";
     std::string chrome_corner_style = "rounded";
     std::string start_header_style = "logo";
@@ -78,8 +76,6 @@ struct AppConfig {
     std::wstring home_url = L"browsebai://newtab";
     std::unordered_set<std::string> dismissed_extensions;
     std::unordered_set<std::string> never_sleep_sites;
-    std::unordered_set<std::string> dark_mode_sites;
-    std::unordered_set<std::string> copy_unlock_sites;
     std::unordered_map<std::string, bool> site_permissions;
     double default_zoom = 1.0;
     std::unordered_map<std::string, double> zoom_by_host;
@@ -91,8 +87,6 @@ struct AppConfig {
     std::vector<HistoryItem> history;
     std::vector<SavedDownloadItem> saved_downloads;
     std::vector<std::wstring> session_tabs;
-    std::vector<SearchKeywordRule> search_keywords;
-    std::vector<BookmarkItem> reading_list;
     std::vector<std::string> profiles;
 };
 
@@ -102,8 +96,6 @@ std::filesystem::path GetAppDataDir();
 std::filesystem::path GetExeDir();
 AppConfig LoadConfig();
 void SaveConfig(const AppConfig& cfg);
-bool ExportConfigBackup(const AppConfig& cfg, const std::filesystem::path& dest_path);
-bool ImportConfigBackup(const std::filesystem::path& src_path, AppConfig& out_cfg);
 
 std::string WideToUtf8(const std::wstring& w);
 std::wstring Utf8ToWide(const std::string& s);

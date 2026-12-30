@@ -397,11 +397,7 @@ void BrowserWindow::ShowAddQuickLinkPopup() {
     GetWindowRect(m_hwnd, &rc);
     const int x = rc.left + std::max<int>(12, ((rc.right - rc.left) - pw) / 2);
     const int y = rc.top + std::max<int>(90, ((rc.bottom - rc.top) - ph) / 2);
-    if (!m_renamingGroupName.empty()) {
-        SetWindowTextW(m_qlTitleEdit, m_renamingGroupName.c_str());
-        SetWindowTextW(m_qlUrlEdit, L"");
-        ShowWindow(m_qlUrlEdit, SW_HIDE);
-    } else {
+else {
         ShowWindow(m_qlUrlEdit, SW_SHOW);
         if (m_editingBookmarkIndex >= 0 && m_editingBookmarkIndex < static_cast<int>(m_config.bookmarks.size())) {
             SetWindowTextW(m_qlTitleEdit, m_config.bookmarks[static_cast<size_t>(m_editingBookmarkIndex)].title.c_str());
@@ -425,19 +421,7 @@ void BrowserWindow::SaveQuickLinkFromPopup() {
     wchar_t tbuf[256]{}, ubuf[512]{};
     GetWindowTextW(m_qlTitleEdit, tbuf, 256);
     GetWindowTextW(m_qlUrlEdit, ubuf, 512);
-    if (!m_renamingGroupName.empty()) {
-        const std::string norm = NormalizeTabGroupName(WideToUtf8(tbuf));
-        if (!norm.empty() && m_tabs) {
-            m_tabs->RenameTabGroup(m_renamingGroupName, Utf8ToWide(norm));
-            ShowToast(L"Renamed tab group.");
-        }
-        m_renamingGroupName.clear();
-        HideAddQuickLinkPopup();
-        m_renderer.MarkHitsDirty();
-        InvalidateAllChrome();
-        return;
-    }
-    const std::string raw_url = WideToUtf8(ubuf);
+const std::string raw_url = WideToUtf8(ubuf);
     if (raw_url.empty()) {
         HideAddQuickLinkPopup();
         return;
@@ -450,7 +434,6 @@ void BrowserWindow::SaveQuickLinkFromPopup() {
         RebuildBookmarkIcons();
         m_editingBookmarkIndex = -1;
     m_editingQuickLinkIndex = -1;
-    m_renamingGroupName.clear();
         ScheduleConfigSave();
         if (m_tabs) m_tabs->PushSnapshotToInternalTabs();
         ShowToast(L"Bookmark updated.");
@@ -481,14 +464,7 @@ LRESULT CALLBACK BrowserWindow::QuickLinkEditProc(HWND hwnd, UINT msg, WPARAM wp
         if (wp == VK_RETURN) { self->SaveQuickLinkFromPopup(); return 0; }
         if (wp == VK_ESCAPE) { self->HideAddQuickLinkPopup(); return 0; }
         if (wp == VK_TAB) {
-            if (self->m_renamingGroupName.empty()) {
-                HWND next = (hwnd == self->m_qlTitleEdit) ? self->m_qlUrlEdit : self->m_qlTitleEdit;
-                if (next) {
-                    SetFocus(next);
-                    SendMessageW(next, EM_SETSEL, 0, -1);
-                }
-            }
-            return 0;
+return 0;
         }
     }
     return CallWindowProcW(self->m_origQlEditProc, hwnd, msg, wp, lp);
@@ -528,18 +504,7 @@ LRESULT CALLBACK BrowserWindow::QuickLinkAddWndProc(HWND hwnd, UINT msg, WPARAM 
         SelectObject(dc, self->m_qlFieldBrush ? self->m_qlFieldBrush.Get() : self->m_editBgBrush.Get());
         const int r_px = static_cast<int>(std::lround(10.0f * s));
         RoundRect(dc, static_cast<int>(18 * s), static_cast<int>(78 * s), rc.right - static_cast<int>(18 * s), static_cast<int>(112 * s), r_px, r_px);
-        if (self->m_renamingGroupName.empty()) RoundRect(dc, static_cast<int>(18 * s), static_cast<int>(136 * s), rc.right - static_cast<int>(18 * s), static_cast<int>(170 * s), r_px, r_px);
-        SelectObject(dc, old_br);
-        SelectObject(dc, old_pen);
-
-        SetBkMode(dc, TRANSPARENT);
-        HFONT title_font = self->m_qlTitleFont.Get();
-        HFONT lbl_font = self->m_qlLabelFont.Get();
-
-        HGDIOBJ old_f = SelectObject(dc, title_font ? title_font : self->m_editFont.Get());
-        SetTextColor(dc, RGB(241, 245, 249));
-        RECT tr{static_cast<int>(18 * s), static_cast<int>(14 * s), rc.right - static_cast<int>(18 * s), static_cast<int>(36 * s)};
-        const wchar_t* hdr_t = !self->m_renamingGroupName.empty() ? L"Rename Tab Group"
+;
             : (self->m_editingBookmarkIndex >= 0 ? L"Edit Bookmark"
             : (self->m_editingQuickLinkIndex >= 0 ? L"Edit Quick Link" : L"Add Start Page Shortcut"));
         DrawTextW(dc, hdr_t, -1, &tr, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
@@ -547,18 +512,11 @@ LRESULT CALLBACK BrowserWindow::QuickLinkAddWndProc(HWND hwnd, UINT msg, WPARAM 
         SelectObject(dc, lbl_font ? lbl_font : self->m_editFont.Get());
         SetTextColor(dc, RGB(148, 163, 184));
         RECT subr{static_cast<int>(18 * s), static_cast<int>(36 * s), rc.right - static_cast<int>(18 * s), static_cast<int>(54 * s)};
-        DrawTextW(dc, !self->m_renamingGroupName.empty() ? L"Update the tab group label  (Enter to save)" : L"Enter details below  (Enter to save)", -1, &subr, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
 
         SetTextColor(dc, RGB(203, 213, 225));
         RECT l1{static_cast<int>(18 * s), static_cast<int>(58 * s), rc.right - static_cast<int>(18 * s), static_cast<int>(76 * s)};
-        DrawTextW(dc, !self->m_renamingGroupName.empty() ? L"Group Name" : L"Name", -1, &l1, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
 
-        if (self->m_renamingGroupName.empty()) {
-            RECT l2{static_cast<int>(18 * s), static_cast<int>(116 * s), rc.right - static_cast<int>(18 * s), static_cast<int>(134 * s)};
-            DrawTextW(dc, L"Website URL", -1, &l2, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
-        }
-
-        SelectObject(dc, old_f);
+SelectObject(dc, old_f);
         EndPaint(hwnd, &ps);
         return 0;
     }
@@ -593,7 +551,6 @@ LRESULT CALLBACK BrowserWindow::QuickLinkAddWndProc(HWND hwnd, UINT msg, WPARAM 
             SetBkMode(dc, TRANSPARENT);
             SetTextColor(dc, is_save ? RGB(11, 15, 23) : RGB(226, 232, 240));
             HGDIOBJ old_f = SelectObject(dc, self->m_editFont.Get());
-            const wchar_t* save_lbl = !self->m_renamingGroupName.empty() ? L"Save Name"
                 : (self->m_editingBookmarkIndex >= 0 ? L"Save Bookmark"
                 : (self->m_editingQuickLinkIndex >= 0 ? L"Save Quick Link" : L"Save Shortcut"));
             DrawTextW(dc, is_save ? save_lbl : L"Cancel", -1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE);

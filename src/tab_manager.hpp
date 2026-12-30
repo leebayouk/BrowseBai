@@ -114,8 +114,6 @@ struct BrowserTab {
     bool is_native_start = false;
     bool ad_filter_attached = false;
     bool find_events_wired = false;
-    bool dark_css_injected = false;
-    bool copy_unlock_injected = false;
     bool low_mem_target = false;
     bool snapshot_dirty = false;
     RECT last_bounds{};
@@ -133,12 +131,7 @@ struct BrowserTab {
     std::string cached_page_host;
     std::wstring helper_script_id;
     bool favicon_pending = false;
-    int auto_refresh_sec = 0;
-    double media_speed = 1.0;
-    int media_boost_pct = 100;
     uint64_t next_refresh_ms = 0;
-    std::wstring group_name;
-    uint32_t group_color = 0;
     TabFavicon favicon{};
 
     Microsoft::WRL::ComPtr<ICoreWebView2Controller> controller;
@@ -172,7 +165,6 @@ public:
     bool ReopenClosedTab();
     void ActivateTab(int index);
     bool CycleMruTab(bool reverse);
-    std::vector<MruTabEntry> BuildMruTabList() const;
     void MoveTab(int from_index, int to_index, bool notify = true);
     std::unique_ptr<BrowserTab> DetachTab(int index);
     int AdoptTab(std::unique_ptr<BrowserTab> tab, int insert_index = -1);
@@ -229,14 +221,7 @@ public:
     size_t CloseDuplicateTabs();
 
     // Native Ad Shield
-    bool IsActiveSiteDarkModeEnabled() const;
-    void ToggleActiveSiteDarkMode();
-    bool IsActiveSiteCopyUnlockEnabled() const;
-    bool ToggleActiveSiteCopyUnlock();
     void ClearActiveSiteData(std::function<void(bool ok)> on_done = nullptr);
-    void SetTabAutoRefresh(int index, int seconds);
-    bool HasAutoRefreshTabs() const;
-    void TickAutoRefresh();
     void SyncMetaSeenBlockerToTabs();
     void SyncYouTubeAdGuardToTabs();
     void RecoverAfterNetworkChange();
@@ -246,24 +231,7 @@ public:
     bool SleepTab(int index);
     const std::vector<std::wstring>& ClosedTabs() const { return m_closedTabs; }
 
-    // Side-by-Side Split View
-    bool HasSplitView() const;
-    int SplitTabIndex() const;
-    int SplitDividerX() const;
-    void ToggleSplitViewWithTab(int index);
-    void OpenLinkInSplitView(const std::wstring& url, bool is_private = false);
-    void CloseSplitView();
-    void SetSplitRatio(float ratio);
 
-    // Colored Collapsible Tab Groups
-    void SetTabGroup(int index, const std::wstring& name, uint32_t color_rgb);
-    void ClearTabGroup(int index);
-    void ToggleGroupCollapse(const std::wstring& group_name);
-    bool IsGroupCollapsed(const std::wstring& group_name) const;
-    void RenameTabGroup(const std::wstring& old_name, const std::wstring& new_name);
-    void SetTabGroupColor(const std::wstring& group_name, uint32_t color_rgb);
-    void UngroupTabs(const std::wstring& group_name);
-    void CloseTabGroup(const std::wstring& group_name);
 
     // Floating Extension Popup UI
     void OpenExtensionPopup(HINSTANCE hInst, int anchor_right_x, int anchor_top_y,
@@ -276,9 +244,6 @@ public:
     void CloseExtensionPopup();
     void DestroyPooledFlyout();
     void EvictStalePooledController(bool force);
-    void OpenLinkPreviewModal(const std::wstring& url, bool is_private = false);
-    void CloseLinkPreviewModal();
-    bool IsLinkPreviewOpen() const;
     bool IsExtensionPopupOpenFor(const std::wstring& ext_id) const;
     bool WasPopupClosedRecentlyFor(const std::wstring& popup_id, uint64_t within_ms = 260) const;
     std::wstring_view ActiveExtensionPopupId() const { return (m_extPopupHwnd && IsWindowVisible(m_extPopupHwnd)) ? std::wstring_view(m_extPopupId) : std::wstring_view{}; }
@@ -311,18 +276,8 @@ public:
     void ClearCacheOnExit(std::function<void(bool ok)> on_done);
     void TranslateActiveTabToEnglish();
     void SyncAutoTranslateToTabs();
-    void SyncMouseGesturesToTabs();
-    void ToggleActiveTabReaderMode();
-    void SetActiveTabMediaSpeed(double speed);
-    void SetActiveTabVolumeBoost(int pct);
-    bool TriggerActiveFbStoryDownload();
     void RecordCompletedNativeDownload(const std::wstring& filename, const std::wstring& url,
                                        const std::wstring& save_path, int64_t total_bytes);
-    void SetFbStoryResultHandler(std::function<void(bool, std::wstring&&, std::wstring&&, std::wstring&&, int64_t, std::wstring&&)> cb) { m_onFbStoryResult = std::move(cb); }
-    void CaptureActiveTabScreenshot(const std::filesystem::path& save_path, bool copy_to_clipboard,
-                                    std::function<void(bool ok, const std::wstring& msg)> on_done);
-    void SaveActiveTabAsPdf(const std::filesystem::path& save_path,
-                            std::function<void(bool ok, const std::wstring& msg)> on_done);
     void DeliverTranslationResult(int tab_id, int req_id, const std::string& translated_utf8, bool ok);
     void SetTranslateReadyHandler(std::function<void(int tab_id, int req_id, std::string&& translated, bool ok)> cb) { m_onTranslateReady = std::move(cb); }
     void SetDownloadEventHandler(std::function<void(int dl_id, DownloadStatus status, const std::wstring& filename)> cb) { m_onDownloadEvent = std::move(cb); }
@@ -373,12 +328,8 @@ private:
     void ApplyAdShieldFilters(BrowserTab& tab, bool enable);
     void SyncAdShieldForTab(BrowserTab& tab);
     void HandleBrowserProcessCrash();
-    void ApplySiteDarkMode(BrowserTab& tab);
-    void ApplySiteCopyUnlock(BrowserTab& tab);
     void InjectHostSpecificScriptsOnTab(BrowserTab& tab);
     void EnsureTranslatorScriptOnTab(BrowserTab& tab, bool run_immediately = false, bool manual = false);
-    void EnsureFbStoryScriptOnTab(BrowserTab& tab, bool trigger_save = false);
-    static LRESULT CALLBACK LinkPreviewWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
     void RecycleOrCloseController(BrowserTab& tab);
     void DiscardTabController(BrowserTab& tab);
     void EnforceLiveTabCap();
@@ -400,10 +351,7 @@ private:
     std::vector<int> m_mruTabIds;
     std::vector<std::unique_ptr<DownloadItem>> m_downloads;
     std::vector<PendingPermissionPrompt> m_permQueue;
-    std::unordered_set<std::wstring> m_collapsedGroups;
     std::wstring m_startupUrl;
-    int m_splitTabId = -1;
-    float m_splitRatio = 0.5f;
     HWND m_extPopupHwnd = nullptr;
     std::wstring m_extPopupId;
     int m_extPopupAnchorX = 0;
@@ -439,36 +387,6 @@ private:
     EventRegistrationToken m_popupNewWinTok{};
     EventRegistrationToken m_popupNavTok{};
     std::string m_previewNonce;
-    HWND m_previewHwnd = nullptr;
-    HFONT m_previewFont = nullptr;
-    HFONT m_previewSubFont = nullptr;
-    std::wstring m_previewUrl;
-    std::wstring m_previewTitle;
-    bool m_previewPrivate = false;
-    float m_previewScale = 1.0f;
-    int m_previewHeaderH = 38;
-    int m_previewHoverBtn = 0; // 0=none, 1=split, 2=open, 3=close, 4=back, 5=fwd, 6=copy
-    bool m_previewTrackingMouse = false;
-    bool m_previewCanGoBack = false;
-    bool m_previewCanGoForward = false;
-    uint64_t m_previewOpenedMs = 0;
-    uint64_t m_previewCopiedUntilMs = 0;
-    std::wstring m_previewPendingOpenUrl;
-    RECT m_previewBtnBack{};
-    RECT m_previewBtnFwd{};
-    RECT m_previewBtnCopy{};
-    RECT m_previewBtnSplit{};
-    RECT m_previewBtnOpen{};
-    RECT m_previewBtnClose{};
-    DibBackBuffer m_previewHeaderBuf;
-    Microsoft::WRL::ComPtr<ICoreWebView2Controller> m_previewCtrl;
-    Microsoft::WRL::ComPtr<ICoreWebView2> m_previewWebView;
-    EventRegistrationToken m_previewAccelTok{};
-    EventRegistrationToken m_previewTitleTok{};
-    EventRegistrationToken m_previewSrcTok{};
-    EventRegistrationToken m_previewHistTok{};
-    EventRegistrationToken m_previewNewWinTok{};
-    EventRegistrationToken m_previewWebResTok{};
     int m_activeIndex = -1;
     int m_nextTabId = 1;
     int m_nextDownloadId = 1;
@@ -510,7 +428,6 @@ private:
     std::function<void(int, int)> m_onFindMatches;
     std::function<void(int, int, std::string&&, bool)> m_onTranslateReady;
     std::function<void(int, DownloadStatus, const std::wstring&)> m_onDownloadEvent;
-    std::function<void(bool, std::wstring&&, std::wstring&&, std::wstring&&, int64_t, std::wstring&&)> m_onFbStoryResult;
 };
 
 } // namespace browsebai

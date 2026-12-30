@@ -591,11 +591,6 @@ void ChromeRenderer::DrawTopChrome(const ChromeRenderState& state, const ChromeL
                 D2D1_RECT_F text_rc = D2D1::RectF(text_left, hreg.rect.top, hreg.rect.right - right_pad, hreg.rect.bottom);
                 m_scratchLabel.clear();
                 auto& label = m_scratchLabel;
-                if (!tab->group_name.empty() && tab->group_color != 0 && m_brDynamic) {
-                    m_brDynamic->SetColor(D2D1::ColorF(tab->group_color));
-                    m_rt->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(hreg.rect.left + 12.0f * s, hreg.rect.bottom - 1.25f * s, hreg.rect.right - 12.0f * s, hreg.rect.bottom - 0.15f * s), 0.6f * s, 0.6f * s), m_brDynamic.Get());
-                }
-                if (state.tabs->SplitTabIndex() == hreg.index) label += L"[Split] ";
                 if (tab->is_private) label += L"[P] ";
                 if (tab->is_suspended) label += L"[zZ] ";
                 label += tab->title;
@@ -611,10 +606,7 @@ void ChromeRenderer::DrawTopChrome(const ChromeRenderState& state, const ChromeL
                     m_rt->DrawTextW(label.c_str(), static_cast<UINT32>(label.size()), tfmt,
                                     text_rc, active ? m_brText.Get() : m_brMuted.Get());
                 }
-                if (tab->auto_refresh_sec > 0) {
-                    m_rt->FillEllipse(D2D1::Ellipse({hreg.rect.left + 6.0f * s, hreg.rect.top + 6.0f * s}, 2.4f * s, 2.4f * s), m_brAccent.Get());
-                }
-            }
+}
     };
     const HitRegion* dragged_tab_hreg = nullptr;
 
@@ -965,16 +957,6 @@ void ChromeRenderer::DrawTopChrome(const ChromeRenderState& state, const ChromeL
             if (state.active_site_has_permissions && m_brOk) {
                 m_rt->FillEllipse(D2D1::Ellipse({hreg.rect.right - 4.0f * s, hreg.rect.top + 4.0f * s}, 2.5f * s, 2.5f * s), m_brOk.Get());
             }
-        } else if (hreg.kind == HitKind::TabGroupPill) {
-            if (m_brDynamic) {
-                m_brDynamic->SetColor(D2D1::ColorF(hreg.color_rgb ? hreg.color_rgb : 0x818CF8u));
-                m_rt->FillRoundedRectangle(D2D1::RoundedRect(hreg.rect, 6.0f * s, 6.0f * s), m_brDynamic.Get());
-                if (m_badgeFormat) {
-                    const std::wstring& glbl = hreg.group_label.empty() ? hreg.group_name : hreg.group_label;
-                    m_rt->DrawTextW(glbl.c_str(), static_cast<UINT32>(glbl.size()),
-                                          m_badgeFormat.Get(), hreg.rect, m_brNav.Get());
-                }
-            }
         } else if (hreg.kind == HitKind::PinnedExtension && state.pinned_extensions &&
                    hreg.index >= 0 && hreg.index < static_cast<int>(state.pinned_extensions->size())) {
             const auto& pe = (*state.pinned_extensions)[static_cast<size_t>(hreg.index)];
@@ -1224,7 +1206,6 @@ void ChromeRenderer::DrawLeftSidebar(const ChromeRenderState& state, int left_w,
             if (!compact_rail && !is_grid_tile && m_textFormat) {
                 const float right_pad = (tab->is_playing_audio || tab->is_muted) ? 48.0f * s : 26.0f * s;
                 m_scratchLabel.clear();
-                if (state.tabs->SplitTabIndex() == hreg.index) m_scratchLabel.append(L"[Split] ");
                 if (tab->is_private) m_scratchLabel.append(L"[P] ");
                 if (tab->is_suspended) m_scratchLabel.append(L"[zZ] ");
                 m_scratchLabel.append(tab->title.empty() ? L"New Tab" : tab->title);
@@ -1238,10 +1219,7 @@ void ChromeRenderer::DrawLeftSidebar(const ChromeRenderState& state, int left_w,
                                     D2D1::RectF(vt_l, local.top, vt_r, local.bottom),
                                     (active || tab_hov) ? m_brText.Get() : m_brMuted.Get());
                 }
-                if (tab->auto_refresh_sec > 0) {
-                    m_rt->FillEllipse(D2D1::Ellipse({local.left + 6.0f * s, local.top + 6.0f * s}, 2.4f * s, 2.4f * s), m_brAccent.Get());
-                }
-            }
+}
         }
     }
     if (!compact_rail) {

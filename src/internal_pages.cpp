@@ -309,6 +309,7 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
       << "<button class='snav' data-cat='privacy' onclick=\"selectCat('privacy')\"><span>Privacy</span><span class='snav-dot'></span></button>"
       << "<button class='snav' data-cat='downloads' onclick=\"selectCat('downloads')\"><span>Downloads</span><span class='snav-dot'></span></button>"
       << "<button class='snav' data-cat='system' onclick=\"selectCat('system')\"><span>System &amp; Updates</span><span class='snav-dot'></span></button>"
+      << "<button class='snav' data-cat='about' onclick=\"selectCat('about')\"><span>About</span><span class='snav-dot'></span></button>"
       << "</aside>"
       << "<main class='set-main'>"
       << "<div id='banner' class='banner'><span id='banner-txt'></span><button class='banner-close' title='Dismiss' onclick=\"send('dismiss_banner')\">&times;</button></div>"
@@ -320,7 +321,6 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
       << "<div class='row set-row'><div><div class='row-title'>Default Search Engine</div><div class='row-desc'>Address bar, New Tab, and @yt/@gh/@rd/@w quick search shortcuts</div></div><div id='se-pills' class='pills'></div></div>"
       << "<div class='row set-row' style='flex-direction:column;align-items:stretch;gap:6px'><div class='row-title'>Custom Search Engine URL (use %s for query)</div><div class='actions'><input id='inp-custom-se' class='inp' placeholder='https://example.com/search?q=%s' onkeydown=\"if(event.key==='Enter')send('set_custom_search',this.value)\"><button class='btn primary' onclick=\"send('set_custom_search',document.getElementById('inp-custom-se').value)\">Save URL</button></div></div>"
       << "<div class='row set-row' style='flex-direction:column;align-items:stretch;gap:6px'><div class='row-title'>Address Bar Search Keywords</div><div class='row-desc'>Built-in: yt, gh, rd, w, wiki, ddg (plus @ aliases). Add custom prefixes below (e.g. mdn + https://developer.mozilla.org/en-US/search?q=%s)</div><div class='actions'><input id='inp-kw-key' class='inp' style='max-width:110px' placeholder='Keyword (e.g. mdn)'><input id='inp-kw-url' class='inp' placeholder='https://site.com/search?q=%s' onkeydown=\"if(event.key==='Enter'){const k=document.getElementById('inp-kw-key');send('add_search_keyword',k.value+'\\t'+this.value);k.value='';this.value='';}\"><button class='btn primary' onclick=\"const k=document.getElementById('inp-kw-key'),u=document.getElementById('inp-kw-url');send('add_search_keyword',k.value+'\\t'+u.value);k.value='';u.value='';\">Add</button></div><div id='kw-list' class='list'></div></div>"
-      << "<div class='row set-row'><div><div class='row-title'>Mouse Gestures (Right-Click + Drag)</div><div class='row-desc'>Drag Left = Back, Right = Forward, Down = Close Tab, Up = Reopen Tab</div></div><label class='switch'><input id='chk-gestures' type='checkbox' onchange=\"send('toggle_mouse_gestures',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
       << "<div class='row set-row'><div><div class='row-title'>Restore Open Tabs on Startup</div><div class='row-desc'>Reopen your previous tabs automatically</div></div><label class='switch'><input id='chk-restore' type='checkbox' onchange=\"send('toggle_restore',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
       << "</section>"
       << "<section class='card'><h2>Isolated Profiles <span id='active-prof-badge' class='badge'>Default</span></h2>"
@@ -329,7 +329,6 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
       << "<section class='card'><h2>Browser Defaults</h2>"
       << "<div class='row set-row'><div><div class='row-title'>Default Windows Browser <span id='def-br-badge' class='badge muted'>Not Set</span></div><div class='row-desc' id='def-br-desc'>Register BrowseBai for HTTP/HTTPS links and .html/.pdf files (per-user, no admin required)</div></div><div class='actions'><button id='btn-unreg-default' class='btn danger' style='display:none' onclick=\"send('unregister_default_browser')\">Unregister</button><button id='btn-set-default' class='btn primary' onclick=\"send('set_default_browser')\">Set as Default</button></div></div>"
       << "<div class='row set-row'><div><div class='row-title'>Auto-Detect Extensions on Startup</div><div class='row-desc'>Scan local Chrome, Edge, and Brave extension folders</div></div><label class='switch'><input id='chk-autodetect' type='checkbox' onchange=\"send('toggle_autodetect',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
-      << "<div class='row set-row'><div><div class='row-title'>Backup &amp; Restore Settings</div><div class='row-desc'>Export or import bookmarks, Quick Links, blocklists, zooms, and preferences</div></div><div class='actions'><button class='btn' onclick=\"send('export_backup')\">Export Backup</button><button class='btn primary' onclick=\"send('import_backup')\">Import Backup</button></div></div>"
       << "</section></div>"
 
       // 2. APPEARANCE
@@ -348,7 +347,6 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
       << "<div class='row set-row'><div><div class='row-title'>Start Page Background</div><div class='row-desc'>Frosted backdrop and radial glow preset</div></div><div id='startbg-pills' class='pills'></div></div>"
       << "<div class='row set-row'><div><div class='row-title'>Start Page Custom Wallpaper</div><div class='row-desc' id='wp-desc'>None (using frosted color preset)</div></div><div class='actions'><button class='btn primary' onclick=\"send('pick_start_wallpaper')\">Choose Image...</button><button class='btn' id='btn-clear-wp' onclick=\"send('clear_start_wallpaper')\">Clear</button></div></div>"
       << "<div class='row set-row'><div><div class='row-title'>Wallpaper Dimmer</div><div class='row-desc'>Dark overlay strength over custom wallpapers for crisp shortcut text</div></div><div id='wp-dim-pills' class='pills'></div></div>"
-      << "<div class='row set-row'><div><div class='row-title'>Ambient Effect Intensity</div><div class='row-desc'>Controls particle density for Start Page background effects (Snow, Sakura, Aurora, Fireflies, Stars, Embers)</div></div><div id='snow-int-pills' class='pills'></div></div>"
       << "<div class='row set-row'><div><div class='row-title'>Start Page Card Style</div><div class='row-desc'>Switch search bar and shortcut cards between frosted glass, solid, or minimal outline</div></div><div id='card-style-pills' class='pills'></div></div>"
       << "<div class='row set-row'><div><div class='row-title'>Start Page Brand Header</div><div class='row-desc'>Display the BrowseBai logo, a time-of-day greeting, or hide the header</div></div><div id='header-style-pills' class='pills'></div></div>"
       << "<div class='row set-row'><div><div class='row-title'>Show Start Page Clock</div><div class='row-desc'>Display the frosted date and time pill in the top-right corner</div></div><label class='switch'><input id='chk-start-clock' type='checkbox' onchange=\"send('toggle_start_clock',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
@@ -396,10 +394,6 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
 
       // 6. SYSTEM & UPDATES
       << "<div class='set-pane' data-pane='system'>"
-      << "<section class='card'><h2>PC Runtime &amp; Dependency Health</h2>"
-      << "<div class='row set-row'><div><div class='row-title'>Required Windows Files</div><div class='row-desc' id='rt-summary'>Scans WebView2 Evergreen, VC++ x64, Direct2D, and system DLLs</div></div>"
-      << "<div class='actions'><button class='btn' onclick=\"send('copy_runtime_diag')\">Copy Diagnostics</button><button class='btn' onclick=\"send('rescan_runtime_deps')\">Re-Scan PC</button><button id='btn-install-missing-rt' class='btn primary' style='display:none' onclick=\"send('install_missing_deps')\">Install Missing</button></div></div>"
-      << "<div id='rt-dep-list' style='margin-top:4px'></div></section>"
       << "<section class='card'><h2>Updates &amp; About</h2>"
       << "<div class='row set-row'><div><div class='row-title'>Auto-Update on Every Launch</div><div class='row-desc'>Checks GitHub Releases on launch, verifies SHA-256, and restarts</div></div><label class='switch'><input id='chk-autoupd' type='checkbox' onchange=\"send('toggle_autoupdate',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
       << "<div class='row set-row' style='flex-direction:column;align-items:stretch;gap:8px'><div style='display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap'>"
@@ -408,13 +402,27 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
       << "<div id='upd-prog-wrap' class='prog' style='display:none'><div id='upd-prog-fill' style='width:0%'></div></div></div>"
       << "</section></div>"
 
+      // 7. ABOUT
+      << "<div class='set-pane' data-pane='about'>"
+      << "<section class='card'><h2>About BrowseBai <span id='about-ver-badge' class='badge'>v4.0.3</span></h2>"
+      << "<div class='row set-row' style='flex-direction:column;align-items:stretch;gap:6px'>"
+      << "<div class='row-title'>Built by leebayouk &amp; Gemini</div>"
+      << "<div class='row-desc'>BrowseBai is a personal, no-bloat Windows browser crafted by leebayouk in collaboration with Gemini. Every update was shaped by real daily driving, benchmarking, and iterative refinement to keep browsing fast, quiet, and visually clean.</div>"
+      << "</div>"
+      << "<div class='row set-row' style='flex-direction:column;align-items:stretch;gap:6px'>"
+      << "<div class='row-title'>How BrowseBai Was Made</div>"
+      << "<div class='row-desc'>Written from scratch in modern C++20 on top of Win32, Direct3D 11, Direct2D, and DirectComposition flip-model rendering, paired with the system Microsoft Edge WebView2 Evergreen Runtime. All windows and isolated profiles share one lightweight host process, backed by active RAM trimming, EcoQoS power management, surgical dirty-rect repaints, and automated C++20 unit tests built via CMake and MSVC x64 on GitHub Actions.</div>"
+      << "</div>"
+      << "<div class='row set-row'><div><div class='row-title'>Open Source &amp; Releases</div><div class='row-desc'>MIT License · Source code, changelogs, and signed-hash Windows releases on GitHub</div></div>"
+      << "<div class='actions'><button class='btn' onclick=\"send('open_url','https://github.com/leebayouk/BrowseBai/releases')\">Releases</button><button class='btn primary' onclick=\"send('open_url','https://github.com/leebayouk/BrowseBai')\">GitHub Repo</button></div></div>"
+      << "</section></div>"
+
       << "</main></div>"
       << SharedBridgeScript(snap)
       << R"JS(<script>
 const ENGINES=[['google','Google'],['duckduckgo','DuckDuckGo'],['brave','Brave Search'],['bing','Bing'],['startpage','Startpage'],['custom','Custom']];
 const MEM_MODES=[['balanced','Balanced'],['ultralight','Ultra-Light']];
 const START_BGS=[['winter','Winter Snow'],['aurora','Aurora'],['sakura','Sakura'],['forest','Pine'],['slate','Slate'],['indigo','Indigo'],['emerald','Emerald'],['crimson','Crimson'],['obsidian','OLED']];
-const SNOW_INTS=[['off','Off'],['gentle','Gentle'],['normal','Normal'],['heavy','Rich']];
 const CARD_STYLES=[['glass','Glass'],['solid','Solid'],['outline','Outline']];
 const CHROME_THEMES=[['oled','OLED Stealth'],['slate','Classic Slate']];
 const CORNER_STYLES=[['sharp','Sharp'],['rounded','Rounded'],['pill','Pill']];
@@ -499,7 +507,6 @@ function render(){
   if(nsEl){const ns=STATE.never_sleep_sites||[];nsEl.innerHTML=ns.length?ns.map(d=>`<div class='row'><div class='row-main'><div class='row-title'>${esc(d)}</div><div class='row-desc'>Never suspended or RAM-trimmed</div></div><button class='btn danger' onclick="send('remove_never_sleep','${escJsAttr(d)}')">Remove</button></div>`).join(''):`<div class='empty'>No protected sites yet.</div>`;}
   document.getElementById('chk-darkweb').checked=!!STATE.prefer_dark_web;
   document.getElementById('chk-restore').checked=!!STATE.restore_session;
-  const gsEl=document.getElementById('chk-gestures'); if(gsEl) gsEl.checked=(STATE.mouse_gestures!==false);
   const apb=document.getElementById('active-prof-badge'); if(apb) apb.textContent=STATE.active_profile||'Default';
   const pfEl=document.getElementById('profiles-list');
   if(pfEl){
@@ -511,14 +518,12 @@ function render(){
       return `<div class='row' style='padding:5px 0'><div class='row-main'><div class='row-title'>${esc(lbl)}${isCur?` <span class='badge ok'>Current Window</span>`:''}</div><div class='row-desc'>${p?'Isolated cookies, logins &amp; site data':'Primary BrowseBai profile'}</div></div><div class='actions'><button class='btn primary' onclick=\"send('open_profile','${escJsAttr(p)}')\">Open Window</button>`+(p?`<button class='btn danger' onclick=\"send('delete_profile','${escJsAttr(p)}')\">Delete</button>`:'')+`</div></div>`;
     }).join('');
   }
-  const kwEl=document.getElementById('kw-list'); if(kwEl){const kws=STATE.search_keywords||[];kwEl.innerHTML=kws.length?kws.map(x=>`<div class='row' style='padding:5px 0'><div class='row-main'><div class='row-title'>${esc(x.keyword)}</div><div class='row-desc'>${esc(x.url_template)}</div></div><button class='btn danger' onclick="send('delete_search_keyword','${escJsAttr(x.keyword)}')">Remove</button></div>`).join(''):`<div class='row-desc'>No custom keywords yet. Built-in yt, gh, rd, w, wiki, and ddg are active.</div>`;}
   document.getElementById('accent-pills').innerHTML=ACCENT_OPTS.map(([id,lbl,hex])=>`<button class="pill ${STATE.accent_color===id?'active':''}" onclick="send('set_accent','${id}')"><span style="display:inline-block;width:8px;height:8px;border-radius:999px;background:${hex};margin-right:5px;vertical-align:middle"></span>${lbl}</button>`).join('');
   document.getElementById('chk-bmbar').checked=!!STATE.show_bookmarks_bar;
   const cmpEl=document.getElementById('chk-compact'); if(cmpEl) cmpEl.checked=!!STATE.compact_mode;
   const sndEl=document.getElementById('chk-sounds'); if(sndEl) sndEl.checked=!!STATE.ui_sounds_enabled;
   const vtEl=document.getElementById('chk-vtabs'); if(vtEl) vtEl.checked=!!STATE.vertical_tabs_enabled;
   const bgEl=document.getElementById('startbg-pills'); if(bgEl) bgEl.innerHTML=START_BGS.map(([id,lbl])=>`<button class="pill ${(STATE.start_bg_preset||'winter')===id?'active':''}" onclick="send('set_start_bg','${id}')">${lbl}</button>`).join('');
-  const snEl=document.getElementById('snow-int-pills'); if(snEl) snEl.innerHTML=SNOW_INTS.map(([id,lbl])=>`<button class="pill ${(STATE.snow_intensity||'normal')===id?'active':''}" onclick="send('set_snow_intensity','${id}')">${lbl}</button>`).join('');
   const csEl=document.getElementById('card-style-pills'); if(csEl) csEl.innerHTML=CARD_STYLES.map(([id,lbl])=>`<button class="pill ${(STATE.start_card_style||'glass')===id?'active':''}" onclick="send('set_start_card_style','${id}')">${lbl}</button>`).join('');
   const ctEl=document.getElementById('chrome-theme-pills'); if(ctEl) ctEl.innerHTML=CHROME_THEMES.map(([id,lbl])=>`<button class="pill ${(STATE.chrome_theme||'oled')===id?'active':''}" onclick="send('set_chrome_theme','${id}')">${lbl}</button>`).join('');
   const cnEl=document.getElementById('corner-style-pills'); if(cnEl) cnEl.innerHTML=CORNER_STYLES.map(([id,lbl])=>`<button class="pill ${(STATE.chrome_corner_style||'rounded')===id?'active':''}" onclick="send('set_chrome_corner_style','${id}')">${lbl}</button>`).join('');
@@ -532,16 +537,6 @@ function render(){
   const dldEl=document.getElementById('dl-dir-desc'); const dldReset=document.getElementById('btn-reset-dldir');
   if(dldEl){const dd=STATE.custom_download_dir||''; dldEl.textContent=dd?('Saving to: '+dd):'Windows Default Downloads folder'; if(dldReset) dldReset.style.display=dd?'inline-block':'none';}
   if(wpDesc){const wp=STATE.start_wallpaper_path||''; wpDesc.textContent=wp?('Active: '+wp.split(/[\\/]/).pop()):'None (using frosted color preset)'; if(wpClear) wpClear.style.display=wp?'inline-block':'none';}
-  const rtList=document.getElementById('rt-dep-list');
-  const rtSum=document.getElementById('rt-summary');
-  const rtBtn=document.getElementById('btn-install-missing-rt');
-  if(rtList){
-    const deps=STATE.runtime_deps||[];
-    const miss=deps.filter(d=>!d.installed);
-    if(rtSum) rtSum.textContent=!deps.length?'Scanning PC runtime & storage health...':(miss.length?(miss.length+' issue(s) detected on this PC'):('All '+deps.length+' required PC runtime & storage checks verified'));
-    if(rtBtn) rtBtn.style.display=miss.length?'inline-block':'none';
-    rtList.innerHTML=deps.map(d=>`<div class='row set-row' style='padding:6px 0'><div><div class='row-title'>${esc(d.name)} <span class='badge ${d.installed?'ok':'warn'}'>${d.installed?'Installed':'Missing'}</span></div><div class='row-desc'>${esc(d.detail)}</div></div>${(!d.installed&&d.can_install)?`<button class='btn primary' onclick="send('install_runtime_dep','${escJsAttr(d.id)}')">Install</button>`:''}</div>`).join('');
-  }
   const dzEl=document.getElementById('def-zoom-pills'); if(dzEl) dzEl.innerHTML=ZOOM_OPTS.map(p=>`<button class="pill ${(STATE.default_zoom_pct||100)===p?'active':''}" onclick="send('set_default_zoom','${p}')">${p}%</button>`).join('');
   const szEl=document.getElementById('site-zoom-list'); if(szEl){const sz=STATE.site_zooms||[]; szEl.innerHTML=sz.length?sz.map(z=>`<div class='row' style='padding:5px 0'><div><div class='row-title'>${esc(z.host)}</div><div class='row-desc'>Saved at ${z.pct}%</div></div><button class='btn' onclick="send('clear_site_zoom','${escJsAttr(z.host)}')">Reset</button></div>`).join(''):`<div class='row-desc'>No custom per-site zoom overrides saved yet.</div>`;}
   const dbBadge=document.getElementById('def-br-badge');
@@ -558,6 +553,7 @@ function render(){
   document.getElementById('chk-autoupd').checked=!!STATE.auto_install_updates;
   document.getElementById('chk-clear-exit').checked=!!STATE.clear_on_exit;
   document.getElementById('ver-title').textContent=`BrowseBai v${STATE.app_version} • GitHub SHA-256 Auto-Updater`;
+  const avb=document.getElementById('about-ver-badge'); if(avb) avb.textContent='v'+(STATE.app_version||'4.0.2');
   document.getElementById('upd-status').textContent=STATE.update_status||'Click Check for Updates to query github.com/leebayouk/BrowseBai';
   document.getElementById('btn-install-upd').style.display=(STATE.update_available&&!STATE.update_in_progress)?'inline-block':'none';
   const pw=document.getElementById('upd-prog-wrap');
@@ -778,7 +774,6 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
     j.append(",\"accent_color\":"); append_str(snap.accent_color);
     j.append(",\"memory_mode\":"); append_str(snap.memory_mode);
     j.append(",\"start_bg_preset\":"); append_str(snap.start_bg_preset);
-    j.append(",\"snow_intensity\":"); append_str(NormalizeSnowIntensity(snap.snow_intensity));
     j.append(",\"start_card_style\":"); append_str(NormalizeStartCardStyle(snap.start_card_style));
     j.append(",\"chrome_theme\":"); append_str(NormalizeChromeTheme(snap.chrome_theme));
     j.append(",\"chrome_corner_style\":"); append_str(NormalizeChromeCornerStyle(snap.chrome_corner_style));
@@ -789,19 +784,6 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
     j.append(",\"start_grid_cols\":"); append_i64(NormalizeStartGridCols(snap.start_grid_cols));
     j.append(",\"start_wallpaper_dim\":"); append_str(NormalizeWallpaperDim(snap.start_wallpaper_dim));
     j.append(",\"custom_download_dir\":"); append_str(snap.custom_download_dir);
-    j.append(",\"runtime_deps\":[");
-    for (size_t i = 0; i < snap.runtime_deps.size(); ++i) {
-        if (i) j.push_back(',');
-        const auto& d = snap.runtime_deps[i];
-        j.append("{\"id\":"); append_str(d.id);
-        j.append(",\"name\":"); append_str(d.name);
-        j.append(",\"detail\":"); append_str(d.detail);
-        j.append(",\"installed\":"); append_bool(d.installed);
-        j.append(",\"critical\":"); append_bool(d.critical);
-        j.append(",\"can_install\":"); append_bool(!d.installer_url.empty() || d.id == "webview2_loader");
-        j.push_back('}');
-    }
-    j.push_back(']');
     j.append(",\"task_tabs\":[");
     for (size_t i = 0; i < snap.task_tabs.size(); ++i) {
         if (i) j.push_back(',');
@@ -854,7 +836,6 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
     j.append(",\"youtube_ad_guard\":"); append_bool(snap.youtube_ad_guard);
     j.append(",\"auto_translate_english\":"); append_bool(snap.auto_translate_english);
     j.append(",\"translate_target_lang\":"); append_str(NormalizeTranslateLangCode(snap.translate_target_lang));
-    j.append(",\"mouse_gestures\":"); append_bool(snap.mouse_gestures);
     j.append(",\"boost_mode\":"); append_bool(snap.boost_mode);
     j.append(",\"open_tabs\":"); append_u64(snap.open_tabs);
     j.append(",\"suspended_tabs\":"); append_u64(snap.suspended_tabs);
@@ -940,35 +921,8 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
     j.append(",\"active_title\":"); append_str(snap.active_title);
     j.append(",\"active_url\":"); append_str(snap.active_url);
     j.append(",\"active_host\":"); append_str(snap.active_host);
-    j.append(",\"active_site_dark_mode\":"); append_bool(snap.active_site_dark_mode);
-    j.append(",\"active_site_copy_unlock\":"); append_bool(snap.active_site_copy_unlock);
     j.append(",\"active_site_protected\":"); append_bool(snap.active_site_protected);
-    j.append(",\"split_view_active\":"); append_bool(snap.split_view_active);
     j.append(",\"active_zoom_pct\":"); append_i64(snap.active_zoom_pct);
-    j.append(",\"active_auto_refresh_sec\":"); append_i64(snap.active_auto_refresh_sec);
-    j.append(",\"active_media_speed\":");
-    {
-        char spbuf[32]{};
-        std::snprintf(spbuf, sizeof(spbuf), "%.2f", ClampMediaPlaybackSpeed(snap.active_media_speed));
-        j.append(spbuf);
-    }
-    j.append(",\"active_media_boost_pct\":"); append_i64(ClampVolumeBoostPct(snap.active_media_boost_pct));
-    j.append(",\"search_keywords\":[");
-    for (size_t i = 0; i < snap.search_keywords.size(); ++i) {
-        if (i) j.push_back(',');
-        j.append("{\"keyword\":"); append_str(snap.search_keywords[i].keyword);
-        j.append(",\"url_template\":"); append_str(snap.search_keywords[i].url_template);
-        j.push_back('}');
-    }
-    j.push_back(']');
-    j.append(",\"reading_list\":[");
-    for (size_t i = 0; i < snap.reading_list.size(); ++i) {
-        if (i) j.push_back(',');
-        j.append("{\"title\":"); append_str(snap.reading_list[i].title);
-        j.append(",\"url\":"); append_str(snap.reading_list[i].url);
-        j.push_back('}');
-    }
-    j.push_back(']');
     j.append(",\"default_browser_registered\":"); append_bool(snap.default_browser_registered);
     j.append(",\"is_default_browser\":"); append_bool(snap.is_default_browser);
     j.append(",\"default_zoom_pct\":"); append_i64(static_cast<int64_t>(std::lround(ClampDefaultZoom(snap.default_zoom) * 100.0)));
@@ -980,18 +934,7 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
         j.push_back('}');
     }
     j.push_back(']');
-    j.append(",\"media_tabs\":[");
-    for (size_t i = 0; i < snap.media_tabs.size(); ++i) {
-        if (i) j.push_back(',');
-        const auto& m = snap.media_tabs[i];
-        j.append("{\"tab_index\":"); append_i64(m.tab_index);
-        j.append(",\"title\":"); append_str(m.title);
-        j.append(",\"url\":"); append_str(m.url);
-        j.append(",\"audible\":"); append_bool(m.audible);
-        j.append(",\"muted\":"); append_bool(m.muted);
-        j.push_back('}');
-    }
-    j.append("]}");
+    j.append("}");
     return j;
 }
 
@@ -1101,7 +1044,7 @@ body{background:var(--bg);color:var(--tx);width:100%;overflow-x:hidden;user-sele
 .hero-info{min-width:0;flex:1}.hero-t{font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .hero-u{font-size:10.5px;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
 .stat-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:6px 8px 0}
-.qstrip{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding:6px 8px 0}
+.qstrip{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:6px 8px 0}
 .qstrip .btn{text-align:center;padding:5px 4px;font-size:11px}
 .blk-card{margin:6px 8px 0;background:var(--card);border:1px solid var(--bd);border-radius:7px;padding:6px 8px}
 .blk-hd{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:5px}
@@ -1200,7 +1143,7 @@ function render(){
   const app=document.getElementById('app'); if(!app) return;
   if(KIND==='bookmarks'){
     const bms=STATE.bookmarks||[];
-    const rls=STATE.reading_list||[];
+    const rls=[];
     const tabsBar=`<div class='subtabs'>`
       +`<button class='btn ${BMTAB==='bm'?'pri':''}' onclick="switchView('bookmarks','bm')">Marks (${bms.length})</button>`
       +`<button class='btn ${BMTAB==='rl'?'pri':''}' onclick="switchView('bookmarks','rl')">Later (${rls.length})</button>`
@@ -1258,22 +1201,15 @@ function render(){
     const sSt=!!STATE.seen_block_stories,sMs=!!STATE.seen_block_messages,sTy=!!STATE.seen_block_typing;
     const seenAny=sSt||sMs||sTy,seenAll=sSt&&sMs&&sTy;
     const zPct=STATE.active_zoom_pct||100;
-    const boost=STATE.active_media_boost_pct||100;
-    const boostBtns=[[100,'100%'],[150,'150%'],[200,'200%']].map(([v,lbl])=>`<button class='btn ${boost===v?'pri':''}' onclick="send('set_volume_boost','${v}')">${lbl}</button>`).join('');
     const tLang=STATE.translate_target_lang||'en';
     const langOpts=[['en','EN'],['tl','TL'],['es','ES'],['fr','FR'],['de','DE'],['ja','JA'],['ko','KO'],['zh-CN','ZH'],['pt','PT'],['id','ID']].map(([c,l])=>`<option value='${c}' ${tLang===c?'selected':''}>${l}</option>`).join('');
-    app.innerHTML=`<div class='hd'><div class='hd-title'>${ico('shield','hd-ico')} Tools <span class='cnt'>${seenAny?'Blocker On':'Ready'}</span></div><div class='hd-acts'><button class='hd-act' title='Keyboard Shortcuts (Ctrl+/)' onclick="switchView('shortcuts')">Keys</button><span class='cnt'>${STATE.total_ram_mb||0} MB RAM</span></div></div>`
+    app.innerHTML=`<div class='hd'><div class='hd-title'>${ico('shield','hd-ico')} Tools <span class='cnt'>${seenAny?'Blocker On':'Ready'}</span></div><div class='hd-acts'><span class='cnt'>${STATE.total_ram_mb||0} MB RAM</span></div></div>`
       +`<div class='qstrip'>`
       +`<button class='btn' title='Find in page (Ctrl+F)' onclick="send('open_find_bar')">${ico('find')}Find</button>`
-      +`<button class='btn' title='Clean dark Reader Mode (Alt+R)' onclick="send('toggle_reader_mode')">${ico('reader')}Reader</button>`
-      +`<button class='btn ${STATE.split_view_active?'pri':''}' title='Toggle Split View' onclick="send('toggle_split_view')">${ico('split')}Split</button>`
       +`<button class='btn' title='Picture-in-Picture video' onclick="send('trigger_pip')">${ico('pip')}PiP</button>`
-      +`<button class='btn' title='Copy screenshot to clipboard' onclick="send('copy_screenshot')">${ico('shot')}Shot</button>`
-      +`<button class='btn' title='Save screenshot as PNG' onclick="send('save_screenshot')">${ico('png')}PNG</button>`
-      +`<button class='btn' title='Save page directly as PDF' onclick="send('save_pdf')">${ico('pdf')}PDF</button>`
       +`<button class='btn' title='Print dialog (Ctrl+P)' onclick="send('print_page')">${ico('print')}Print</button>`
       +`</div>`
-      +`<div class='blk-card'><div class='blk-hd'><div class='row-t'>Social Tools &amp; Blocker (FB / IG)</div><div class='row-acts'><button class='btn pri' title='Download active Facebook Story (video/HD DASH/photo)' onclick="send('save_fb_story')">Save Story</button><button class='btn ${seenAll?'pri':''}' onclick="send('toggle_seen_all','${seenAll?'0':'1'}')">${seenAll?'All Off':'All On'}</button></div></div>`
+      +`<div class='blk-card'><div class='blk-hd'><div class='row-t'>Social Seen Blocker (FB / IG)</div><div class='row-acts'><button class='btn ${seenAll?'pri':''}' onclick="send('toggle_seen_all','${seenAll?'0':'1'}')">${seenAll?'All Off':'All On'}</button></div></div>`
       +`<div class='pill-row'>`
       +`<button class='btn ${sSt?'pri':''}' title='Hide Story Seen' onclick="send('toggle_seen_stories','${sSt?'0':'1'}')">Stories</button>`
       +`<button class='btn ${sMs?'pri':''}' title='Hide Read Receipts' onclick="send('toggle_seen_messages','${sMs?'0':'1'}')">Seen</button>`
@@ -1283,10 +1219,7 @@ function render(){
       +`<div class='sec'>Page &amp; Translation</div>`
       +`<div class='row'><div class='row-main'><div class='row-t'>Translate</div></div><div class='row-acts'><select class='sel' title='Target language' onchange="send('set_translate_lang',this.value)">${langOpts}</select><button class='btn' title='Translate or restore page (scroll-aware)' onclick="send('translate_active_tab')">Go</button><button class='btn ${STATE.auto_translate_english?'pri':''}' onclick="send('toggle_auto_translate','${STATE.auto_translate_english?'0':'1'}')">Auto</button></div></div>`
       +`<div class='row'><div class='row-main'><div class='row-t'>Page Zoom</div></div><div class='row-acts'><button class='btn' onclick="send('zoom_out')">&minus;</button><button class='btn' onclick="send('zoom_reset')">${zPct}%</button><button class='btn' onclick="send('zoom_in')">+</button></div></div>`
-      +`<div class='row'><div class='row-main'><div class='row-t'>Native Dark Mode</div></div><button class='btn ${STATE.active_site_dark_mode?'pri':''}' onclick="send('toggle_site_dark')">${STATE.active_site_dark_mode?'On':'Off'}</button></div>`
-      +`<div class='row'><div class='row-main'><div class='row-t'>Copy &amp; Paste Unlock</div></div><button class='btn ${STATE.active_site_copy_unlock?'pri':''}' onclick="send('toggle_site_copy_unlock')">${STATE.active_site_copy_unlock?'Unlocked':'Off'}</button></div>`
       +`<div class='sec'>Media</div>`
-      +`<div class='row'><div class='row-main'><div class='row-t'>Volume Boost</div></div><div class='row-acts'>${boostBtns}</div></div>`
       +`<div class='row'><div class='row-main'><div class='row-t'>YouTube Ad Guard</div></div><button class='btn ${STATE.youtube_ad_guard!==false?'pri':''}' onclick="send('toggle_yt_ad_guard','${STATE.youtube_ad_guard!==false?'0':'1'}')">${STATE.youtube_ad_guard!==false?'On':'Off'}</button></div>`
       +`<div class='sec'>Performance</div>`
       +`<div class='row'><div class='row-main'><div class='row-t'>Boost Mode (HighQoS)</div></div><button class='btn ${STATE.boost_mode?'pri':''}' onclick="send('toggle_boost_mode','${STATE.boost_mode?'0':'1'}')">${STATE.boost_mode?'Boosted':'Off'}</button></div>`
@@ -1294,41 +1227,6 @@ function render(){
       +`<div class='row'><div class='row-main'><div class='row-t'>Keep Awake (RAM Guard)</div></div><button class='btn ${STATE.active_site_protected?'pri':''}' onclick="send('toggle_site_never_sleep')">${STATE.active_site_protected?'Protected':'Auto'}</button></div>`
       +`</div><div class='ft'><button class='ft-link' onclick="send('clear_site_data')">Clear Site Data &amp; Reload</button>`
       +`<button class='ft-link' onclick="send('open_internal','browsebai://settings')">Settings &rarr;</button></div>`;
-  } else if(KIND==='shortcuts'){
-    const scs=[
-      ['Ctrl + K','Quick Switcher (Tabs & Commands)'],
-      ['Ctrl + Tab','MRU Recent Tab Strip'],
-      ['Ctrl + /','Keyboard Shortcuts Cheat Sheet'],
-      ['Ctrl + Shift + V','Toggle Split View'],
-      ['Ctrl + Shift + Y','Toggle Vertical Tabs'],
-      ['Alt + R','Toggle Reader Mode'],
-      ['Shift + Click','Link Preview Modal'],
-      ['Right-Drag','Mouse Gestures (Back/Fwd/Close/Reopen)'],
-      ['yt / gh / rd / w','Address Bar Search Keywords'],
-      ['Ctrl + F','Find in Page'],
-      ['Ctrl + Shift + P','Picture-in-Picture Video'],
-      ['Ctrl + Shift + U','Copy & Paste Unlock'],
-      ['Alt + M','Mute / Unmute Active Tab'],
-      ['Shift + Esc','Task Manager']
-    ];
-    app.innerHTML=`<div class='hd'><div class='hd-title'>${ico('keys','hd-ico')} Shortcuts <span class='cnt'>Ctrl+/</span></div><button class='hd-act' onclick="switchView('shield')">Tools</button></div>`
-      +`<div class='list'>`+scs.map(([k,d])=>`<div class='row'><div class='row-main'><div class='row-t'>${esc(d)}</div></div><span class='kbd'>${esc(k)}</span></div>`).join('')+`</div>`;
-  } else if(KIND==='media'){
-    const mt=STATE.media_tabs||[];
-    const spd=STATE.active_media_speed||1;
-    const spdBtns=[[1,'1x'],[1.25,'1.25x'],[1.5,'1.5x'],[2,'2x']].map(([v,lbl])=>`<button class='btn ${Math.abs(spd-v)<0.05?'pri':''}' onclick="send('set_media_speed','${v}')">${lbl}</button>`).join('');
-    const boost=STATE.active_media_boost_pct||100;
-    const boostBtns=[[100,'100%'],[150,'150%'],[200,'200%']].map(([v,lbl])=>`<button class='btn ${boost===v?'pri':''}' onclick="send('set_volume_boost','${v}')">${lbl}</button>`).join('');
-    const rows=mt.length?mt.map(m=>`<div class='row'><span class='dot ${m.muted?'off':'on'}'></span>`
-      +`<div class='row-main' onclick="send('jump_tab','${m.tab_index}')"><div class='row-t'>${esc(m.title||m.url)}</div>`
-      +`<div class='row-sub'>${m.muted?'Muted':'Playing'}</div></div>`
-      +`<button class='btn ${m.muted?'pri':''}' onclick="send('toggle_tab_mute','${m.tab_index}')">${m.muted?'Unmute':'Mute'}</button></div>`).join('')
-      :`<div class='empty'>No tabs playing audio.</div>`;
-    app.innerHTML=`<div class='hd'><div class='hd-title'>${ico('media','hd-ico')} Media <span class='cnt'>${mt.length}</span></div></div>`
-      +`<div class='list'>`
-      +`<div class='row'><div class='row-main'><div class='row-t'>Active Speed</div></div><div class='row-acts'>${spdBtns}</div></div>`
-      +`<div class='row'><div class='row-main'><div class='row-t'>Volume Boost</div></div><div class='row-acts'>${boostBtns}</div></div>`
-      +rows+`</div>`;
   } else {
     const exts=STATE.extensions||[];
     app.innerHTML=`<div class='hd'><div class='hd-title'>${ico('ext','hd-ico')} Extensions <span class='cnt'>${exts.length}</span></div>`

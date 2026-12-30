@@ -2,6 +2,18 @@
 
 All notable changes to BrowseBai are documented here.
 
+## v4.0.3
+- **Deep Minimalist Debloat & Dead-Code Cleanup** (5251 lines and 4 standalone files removed across `src/`):
+  - Deleted `src/mru_strip_popup.hpp/.cpp` (keeping direct `Ctrl+Tab` / `Ctrl+Shift+Tab` switching via `CycleMruTab()`) and `src/runtime_check.hpp/.cpp` (6-point PC runtime scanner), and removed unused Media Foundation link libraries (`mfplat`, `mfreadwrite`, `mfuuid`) from `CMakeLists.txt`.
+  - Stripped niche injected page scripts and overlays: Facebook Story Downloader, Mouse Gestures, Reader Mode, Native Site Dark Mode, Copy & Paste Unlock, Media Speed & Volume Boost (`media` flyout), Shift+Click Link Preview Modal, Start Page ambient particle effects, Reading List, Tab Auto-Refresh, Split View, Tab Groups, Screenshot & Save as PDF, Shortcuts Cheat Sheet flyout, Custom Search Keywords UI, Config Backup Export/Import, and orphaned/superseded helper functions.
+  - Preserved **Meta / Social Seen Blocker** and **Built-in Page Translator** fully intact alongside Isolated Profiles, the active RAM & EcoQoS engine, and the Settings About section.
+- Audited and updated pure-logic C++20 unit tests (349 active suites passing under Release and ASan/UBSan).
+
+## v4.0.2
+- **Settings About Section** (`src/internal_pages.cpp`):
+  - Added a dedicated **About** tab in `browsebai://settings` featuring the live version badge, a description of who built BrowseBai (**leebayouk & Gemini**), an overview of how the browser is built (C++20, Win32, D3D11/DirectComposition, single-process multi-profile WebView2, and GitHub Actions CI), and quick links to the GitHub repository and releases.
+- Expanded pure-logic C++20 unit tests to 418 suites.
+
 ## v4.0.1
 - **Fix Frozen Navigation Loading Progress Bar** (`src/window_input.cpp`, `src/browser_window.cpp`, `src/core_logic.hpp`, `src/core_ui_math.cpp`):
   - Fixed `kLoadAnimTimerId` skipping `InvalidateLoadingProgressBar()` on the final fade-out tick when `StepNavProgress()` returned `false`, which left the blue progress bar stuck on screen after a page finished loading.

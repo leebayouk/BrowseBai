@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(BrowseBai VERSION 4.0.1 LANGUAGES CXX)
+project(BrowseBai VERSION 4.0.3 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -24,7 +24,6 @@ add_executable(BrowseBaiTests
     src/core_ui_math.cpp
     src/internal_pages.cpp
     src/ui_sounds.cpp
-    src/runtime_check.cpp
     src/chrome_layout.cpp
 )
 target_include_directories(BrowseBaiTests PRIVATE src tests)
@@ -43,7 +42,6 @@ if(WIN32)
         src/window_input.cpp
         src/window_async.cpp
         src/window_dialogs.cpp
-        src/mru_strip_popup.cpp
         src/chrome_renderer.cpp
         src/chrome_renderer_hits.cpp
         src/chrome_renderer_tabs.cpp
@@ -52,7 +50,6 @@ if(WIN32)
         src/ui_popups.cpp
         src/ui_popups_menus.cpp
         src/ui_sounds.cpp
-        src/runtime_check.cpp
         src/chrome_layout.cpp
         src/core_logic.cpp
         src/core_extensions.cpp
@@ -124,9 +121,6 @@ if(WIN32)
         version
         psapi
         winmm
-        mfplat
-        mfreadwrite
-        mfuuid
     )
 
     add_custom_command(TARGET BrowseBai POST_BUILD

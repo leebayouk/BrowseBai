@@ -21,7 +21,6 @@
 #include "bg_worker.hpp"
 #include "internal_pages.hpp"
 #include "ui_sounds.hpp"
-#include "runtime_check.hpp"
 #include "chrome_layout.hpp"
 
 using namespace browsebai;
@@ -34,7 +33,6 @@ void RunChromeUiSuites() {
         UiPageSnapshot sp;
         const std::string st100 = BuildInternalPageHtml(kSettingsUrl, sp);
         assert(st100.find("if(sq && sq.value.trim()) applySettingsFilter();") != std::string::npos);
-        assert(st100.find("<div class='row set-row' style='padding:6px 0'>") != std::string::npos);
     }
 
     
@@ -46,20 +44,14 @@ void RunChromeUiSuites() {
         assert(ComputeTabStripScrollStep(50.0f, 100.0f, 0.0f) == 0.0f);
     }
 
-    // 103. v2.5.0: SelectLruEvictionIndex picks least-recently-used cache slot
-    {
-        assert(SelectLruEvictionIndex({}) == 0);
-        assert(SelectLruEvictionIndex({50, 12, 99, 13}) == 1);
-        assert(SelectLruEvictionIndex({10, 20, 30}) == 0);
-        assert(SelectLruEvictionIndex({100, 90, 80, 5}) == 3);
-    }
+
 
     // 104. v2.5.0: Version string bumped to 2.5.0 in UiPageSnapshot & Settings page
     {
         UiPageSnapshot s250;
-        assert(s250.app_version == "4.0.1");
+        assert(s250.app_version == "4.0.3");
         const std::string j250 = SerializeSnapshotJson(s250);
-        assert(j250.find("\"app_version\":\"4.0.1\"") != std::string::npos);
+        assert(j250.find("\"app_version\":\"4.0.3\"") != std::string::npos);
     }
 
     // 106. v2.5.0: All 6 toolbar flyouts still emit clean escJsAttr & render()
@@ -103,19 +95,7 @@ void RunChromeUiSuites() {
         assert(!ShouldSuppressPopupReopen(900, 1000, 260));
     }
 
-    // 110. v2.5.2: Removed features (Workspaces, Tasks, Reader Mode, Mute All, Sleep Background) are absent from UI
-    {
-        UiPageSnapshot sp;
-        const std::string st252 = BuildInternalPageHtml(kSettingsUrl, sp);
-        assert(st252.find("browsebai://tasks") != std::string::npos);
-        assert(st252.find("switch_workspace") == std::string::npos);
-        assert(st252.find("sleep_trim_ram") == std::string::npos);
-        const std::string sh252 = BuildToolbarFlyoutHtml("shield", sp);
-        assert(sh252.find("toggle_reader_mode") != std::string::npos);
-        const std::string me252 = BuildToolbarFlyoutHtml("media", sp);
-        assert(me252.find("toggle_mute_all") == std::string::npos);
-        assert(me252.find("sleep_trim_ram") == std::string::npos);
-    }
+
 
     
     // 111. v2.6.0: Standard horizontal chrome height parity (34 + 38 = 72px at 100%, 90px at 125%, 108px at 150%)
@@ -222,17 +202,7 @@ void RunChromeUiSuites() {
         assert(r.url_pill.right <= r.toolbar_divider_x);
     }
 
-    // 119. v2.7.0: IsSameOriginHost fast-path check & ClampReorderIndex safety
-    {
-        assert(IsSameOriginHost("https://github.com/assets/app.js", "github.com"));
-        assert(IsSameOriginHost("https://www.github.com/api", "github.com"));
-        assert(!IsSameOriginHost("https://doubleclick.net/ad.js", "github.com"));
-        assert(!IsSameOriginHost("https://github.com/a", ""));
-        assert(ClampReorderIndex(0, 0) == -1);
-        assert(ClampReorderIndex(5, -2) == 0);
-        assert(ClampReorderIndex(5, 99) == 4);
-        assert(ClampReorderIndex(5, 2) == 2);
-    }
+
 
     // 120. v2.7.0: IsValidBackupFileContent validates portable backup files
     {
@@ -242,18 +212,7 @@ void RunChromeUiSuites() {
         assert(!IsValidBackupFileContent("<html>not a backup</html>"));
     }
 
-    // 121. v2.7.0: Settings page & JSON expose custom_search_url, strip_tracking_params, and Backup/Restore actions
-    {
-        UiPageSnapshot s270;
-        s270.search_engine = "custom";
-        s270.custom_search_url = "https://kagi.com/search?q=%s";
-            const std::string j270 = SerializeSnapshotJson(s270);
-        assert(j270.find("\"custom_search_url\":\"https://kagi.com/search?q=%s\"") != std::string::npos);
-            const std::string st270 = BuildInternalPageHtml(kSettingsUrl, s270);
-        assert(st270.find("set_custom_search") != std::string::npos);
-            assert(st270.find("export_backup") != std::string::npos);
-        assert(st270.find("import_backup") != std::string::npos);
-    }
+
 
     // 122. v2.7.0: Unified Omnibox stays valid on narrow vertical+compact windows with Zoom pill active
     {
@@ -387,11 +346,7 @@ void RunChromeUiSuites() {
         assert(ComputeActiveIndexAfterCloseWithParent(0, 0, 0, 0) == -1);
     }
 
-    // 136. v2.8.0: FormatCollapsedGroupLabel appends hidden tab count cleanly
-    {
-        assert(FormatCollapsedGroupLabel("Work", 3) == "Work 3");
-        assert(FormatCollapsedGroupLabel("Dev", 0) == "Dev");
-    }
+
 
     // 137. v2.8.0: ScoreQuickSwitcherMatch ranks exact > prefix > substring > fuzzy > non-match
     {
@@ -499,12 +454,7 @@ void RunChromeUiSuites() {
         assert(!HasSavedPermissionsForHost("", perms));
     }
 
-    // 148. v2.9.0: NormalizeTabGroupName trims whitespace and enforces 24-char cap
-    {
-        assert(NormalizeTabGroupName("  Work  ") == "Work");
-        assert(NormalizeTabGroupName("   ").empty());
-        assert(NormalizeTabGroupName("ABCDEFGHIJKLMNOPQRSTUVWXYZ012345").size() == 24);
-    }
+
 
     // 149. v2.9.0: ClampReorderIndex works cleanly for Start Page Quick Link drag-to-reorder
     {
@@ -820,42 +770,11 @@ void RunChromeUiSuites() {
     }
 
     
-    // 180. v3.2.3: FormatRuntimeVersionTag normalizes leading v/V and rejects empty/0.0.0.0
-    {
-        assert(FormatRuntimeVersionTag("159.0.4402.72") == "v159.0.4402.72");
-        assert(FormatRuntimeVersionTag("v14.52.37029.00") == "v14.52.37029.00");
-        assert(FormatRuntimeVersionTag("VV1.0.4402.50 ") == "v1.0.4402.50");
-        assert(FormatRuntimeVersionTag("0.0.0.0").empty());
-        assert(FormatRuntimeVersionTag("   ").empty());
-    }
 
-    // 181. v3.2.3: IsValidPeExecutablePrefix & IsAcceptableInstallerExitCode validate installer safety
-    {
-        const uint8_t mz[4] = {'M', 'Z', 0x90, 0x00};
-        const uint8_t html[4] = {'<', '!', 'D', 'O'};
-        assert(IsValidPeExecutablePrefix(mz, sizeof(mz)));
-        assert(!IsValidPeExecutablePrefix(html, sizeof(html)));
-        assert(!IsValidPeExecutablePrefix(mz, 1));
-        assert(!IsValidPeExecutablePrefix(nullptr, 4));
-        assert(IsAcceptableInstallerExitCode(0u));
-        assert(IsAcceptableInstallerExitCode(3010u));
-        assert(IsAcceptableInstallerExitCode(1641u));
-        assert(!IsAcceptableInstallerExitCode(1602u));
-        assert(!IsAcceptableInstallerExitCode(1223u));
-    }
 
-    // 182. v3.2.3: FormatRuntimeDiagnosticsText emits version, status, RAM, and per-item health
-    {
-        const auto rep323 = BuildRuntimeScanReport({
-            {"webview2", "Microsoft Edge WebView2 Evergreen Runtime", "Installed (v159.0.4402.72)", "", "", true, true},
-            {"profile_storage", "Profile & Local Cache Storage", "Writable (%LocalAppData%\\BrowseBai)", "", "", true, true},
-        });
-        const std::string diag = FormatRuntimeDiagnosticsText(rep323, "3.2.3", 142u);
-        assert(diag.find("BrowseBai v3.2.3") != std::string::npos);
-        assert(diag.find("All Checks Passed") != std::string::npos);
-        assert(diag.find("142 MB") != std::string::npos);
-        assert(diag.find("[OK] Profile & Local Cache Storage") != std::string::npos);
-    }
+
+
+
 
     // 183. v3.2.3: NormalizeSearchEngineId validates search engines and blocks empty custom engine
     {
@@ -876,19 +795,7 @@ void RunChromeUiSuites() {
         assert(!IsSafeExternalDownloaderUrl("https://example.com/a\ncmd"));
     }
 
-    // 185. v3.2.3: Settings HTML & JSON include dismissible banner, Cosmetic Ad Hiding, Copy Diagnostics, and category routing
-    {
-        UiPageSnapshot s323;
-        s323.settings_cat_target = "system";
-        s323.settings_cat_seq = 2;
-        const std::string j323 = SerializeSnapshotJson(s323);
-        assert(j323.find("\"settings_cat_target\":\"system\"") != std::string::npos);
-        assert(j323.find("\"settings_cat_seq\":2") != std::string::npos);
-        const std::string html323 = BuildInternalPageHtml(kSettingsUrl, s323);
-        assert(html323.find("dismiss_banner") != std::string::npos);
-        assert(html323.find("copy_runtime_diag") != std::string::npos);
-        assert(html323.find("window.__bbSelectCat") != std::string::npos);
-    }
+
 
     
     // 186. v3.3.0: SerializeSessionTabRecord / ParseSessionTabRecord round-trip pinned tabs, groups, colors & collapsed state

@@ -21,7 +21,6 @@
 #include "bg_worker.hpp"
 #include "internal_pages.hpp"
 #include "ui_sounds.hpp"
-#include "runtime_check.hpp"
 #include "chrome_layout.hpp"
 
 using namespace browsebai;
@@ -687,17 +686,7 @@ void RunCoreLogicSuites() {
 
     
 
-    // 65. v2.0.1: Settings & Shield flyout expose Per-Site Dark Mode, IDM rules, and Workspace tab counts
-    UiPageSnapshot s201;
-    s201.active_site_dark_mode = true;
-    const std::string j201 = SerializeSnapshotJson(s201);
-    assert(j201.find("\"active_site_dark_mode\":true") != std::string::npos);
-    const std::string st201 = BuildInternalPageHtml(kSettingsUrl, s201);
-    const std::string sh201 = BuildToolbarFlyoutHtml("shield", s201);
-    assert(sh201.find("toggle_site_dark") != std::string::npos);
-    assert(sh201.find("Native Dark Mode") != std::string::npos);
 
-    
     // 66. v2.0.2: Vertical tab filter matching
     assert(MatchesTabFilter("GitHub - leebayouk/BrowseBai", "https://github.com/leebayouk/BrowseBai", ""));
     assert(MatchesTabFilter("GitHub - leebayouk/BrowseBai", "https://github.com/leebayouk/BrowseBai", "browsebai"));
@@ -716,36 +705,8 @@ void RunCoreLogicSuites() {
     const float sb_snap = StepSidebarAnimWidth(223.8f, 224.0f, 0.016f, sb_moving);
     assert(!sb_moving && sb_snap == 224.0f);
 
-    // 68. v2.0.2: PC Runtime Dependency Scan report & prompt formatting
-    const auto rep_ok = BuildRuntimeScanReport({
-        {"webview2", "Microsoft Edge WebView2 Evergreen Runtime", "Installed (v159.0)", "https://go.microsoft.com/fwlink/p/?LinkId=2124703", "", true, true},
-        {"vcpp_x64", "Visual C++ v14 Redistributable (x64)", "Installed", "https://aka.ms/vc14/vc_redist.x64.exe", "", true, true},
-    });
-    assert(rep_ok.all_ok && rep_ok.missing_count == 0 && rep_ok.missing_critical_count == 0);
 
-    const auto rep_miss = BuildRuntimeScanReport({
-        {"webview2", "Microsoft Edge WebView2 Evergreen Runtime", "Missing", "https://go.microsoft.com/fwlink/p/?LinkId=2124703", "", false, true},
-        {"vcpp_x64", "Visual C++ v14 Redistributable (x64)", "Installed", "https://aka.ms/vc14/vc_redist.x64.exe", "", true, true},
-    });
-    assert(!rep_miss.all_ok && rep_miss.missing_count == 1 && rep_miss.missing_critical_count == 1);
-    const std::string prompt_txt = FormatMissingRuntimePrompt(rep_miss);
-    assert(prompt_txt.find("WebView2 Evergreen") != std::string::npos);
-    assert(prompt_txt.find("official Microsoft installer") != std::string::npos);
 
-    // 69. v2.0.2: Settings snapshot & HTML expose Custom Wallpaper & PC Runtime Health
-    UiPageSnapshot s202;
-    s202.start_wallpaper_path = "C:\\Users\\Admin\\Pictures\\wall.png";
-    s202.runtime_deps = rep_miss.items;
-    const std::string j202 = SerializeSnapshotJson(s202);
-    assert(j202.find("\"start_wallpaper_path\":") != std::string::npos);
-    assert(j202.find("\"runtime_deps\":[") != std::string::npos);
-    assert(j202.find("\"webview2\"") != std::string::npos);
-    const std::string st202 = BuildInternalPageHtml(kSettingsUrl, s202);
-    assert(st202.find("pick_start_wallpaper") != std::string::npos);
-    assert(st202.find("rescan_runtime_deps") != std::string::npos);
-    assert(st202.find("install_missing_deps") != std::string::npos);
-
-    
     // 70. v2.1.0: Global Default Zoom & Per-Site Zoom resolution
     assert(ClampDefaultZoom(0.20) == 0.50);
     assert(ClampDefaultZoom(1.104) == 1.10);

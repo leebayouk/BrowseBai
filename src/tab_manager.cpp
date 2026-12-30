@@ -241,7 +241,6 @@ TabManager::~TabManager() {
     }
     m_snapshotPending = false;
     if (m_hwnd) KillTimer(m_hwnd, kSnapshotFlushTimerId);
-    CloseLinkPreviewModal();
     DestroyPooledFlyout();
     EvictStalePooledController(true);
     m_cachedSeenOkResp.Reset();
@@ -411,14 +410,7 @@ void TabManager::Initialize(std::function<void(bool sync_url_bar)> on_state_chan
             if (idx >= 0 && idx < static_cast<int>(m_tabs.size()) && m_tabs[static_cast<size_t>(idx)]) {
                 auto& t = m_tabs[static_cast<size_t>(idx)];
                 t->is_pinned = rec.pinned;
-                if (!rec.group_name.empty()) {
-                    t->group_name = Utf8ToWide(rec.group_name);
-                    t->group_color = rec.group_color_rgb ? rec.group_color_rgb : 0x38BDF8u;
-                    if (rec.group_collapsed) {
-                        m_collapsedGroups.insert(t->group_name);
-                    }
-                }
-            }
+}
         }
         if (m_tabs.empty()) {
             CreateTab(m_config.home_url, true, false);
@@ -578,7 +570,6 @@ void TabManager::CloseTab(int index) {
     const bool was_fs = m_tabs[index]->contains_fullscreen;
     const int closed_id = m_tabs[index]->id;
     const int parent_id = m_tabs[index]->parent_tab_id;
-    if (closed_id == m_splitTabId) m_splitTabId = -1;
     if (!m_tabs[index]->is_private && IsRestorableTabUrl(WideToUtf8(m_tabs[index]->url))) {
         m_closedTabs.push_back(m_tabs[index]->url);
         if (m_closedTabs.size() > 30) {
@@ -672,18 +663,10 @@ void TabManager::ActivateTab(int index) {
     m_mruTabIds.insert(m_mruTabIds.begin(), active_tab_id);
     const uint64_t now = GetTickCount64();
 
-    if (!m_tabs[m_activeIndex]->group_name.empty()) {
-        m_collapsedGroups.erase(m_tabs[m_activeIndex]->group_name);
-    }
-    if (m_tabs[m_activeIndex]->id == m_splitTabId) {
-        m_splitTabId = -1;
-    }
-
-    for (int i = 0; i < static_cast<int>(m_tabs.size()); ++i) {
+for (int i = 0; i < static_cast<int>(m_tabs.size()); ++i) {
         auto& tab = m_tabs[i];
         const bool active = (i == m_activeIndex);
-        const bool is_split = (m_splitTabId != -1 && tab->id == m_splitTabId);
-        if (active || is_split) {
+                if (active || is_split) {
             tab->last_active_ms = now;
             bool resumed_now = false;
             if (tab->is_suspended || tab->is_discarded) {
@@ -776,9 +759,7 @@ void TabManager::ApplyChromeTheme() {
     }
     apply_ctrl_bg(m_pooledCtrl.Get(), tab_rgb);
     apply_ctrl_bg(m_extPopupCtrl.Get(), fly_rgb);
-    apply_ctrl_bg(m_previewCtrl.Get(), tab_rgb);
     if (m_extPopupHwnd && IsWindowVisible(m_extPopupHwnd)) InvalidateRect(m_extPopupHwnd, nullptr, TRUE);
-    if (m_previewHwnd && IsWindowVisible(m_previewHwnd)) InvalidateRect(m_previewHwnd, nullptr, TRUE);
 }
 
 void TabManager::ApplyProfilePreferences() {
@@ -798,7 +779,7 @@ void TabManager::FetchFaviconForTab(int tab_id) {
     BrowserTab* tab = FindTabById(tab_id);
     if (!tab || !tab->webview || tab->is_internal_page) return;
     const BrowserTab* act = ActiveTab();
-    if (act && act->id != tab->id && tab->id != m_splitTabId) {
+    if (act && act->id != tab->id) {
         tab->favicon_pending = true;
         return;
     }
@@ -846,8 +827,7 @@ void TabManager::PushSnapshotToInternalTabs(bool force) {
     bool has_visible_target = flyout_live;
     for (auto& tab : m_tabs) {
         if (!tab || !tab->webview || !tab->is_internal_page) continue;
-        const bool is_visible = !host_minimized &&
-                                ((tab->id == active_id) || (m_splitTabId != -1 && tab->id == m_splitTabId));
+        const bool is_visible = !host_minimized && (tab->id == active_id);
         if (ShouldPushSnapshotToTab(true, is_visible)) {
             has_visible_target = true;
         } else {
@@ -872,7 +852,7 @@ void TabManager::PushSnapshotToInternalTabs(bool force) {
                                 Utf8ToWide(SerializeSnapshotJson(m_snapshotProvider())) + L");}";
     for (auto& tab : m_tabs) {
         if (!tab || !tab->webview || !tab->is_internal_page) continue;
-        const bool is_visible = (tab->id == active_id) || (m_splitTabId != -1 && tab->id == m_splitTabId);
+        const bool is_visible = (tab->id == active_id);
         if (ShouldPushSnapshotToTab(true, is_visible)) {
             tab->snapshot_dirty = false;
             tab->webview->ExecuteScript(script.c_str(), nullptr);
@@ -1127,7 +1107,7 @@ void TabManager::PrewarmPooledController() {
 void TabManager::NavigateActive(const std::wstring& raw_input) {
     BrowserTab* tab = ActiveTab();
     if (!tab) return;
-    const std::string normalized = NormalizeAddressInputWithCustom(WideToUtf8(raw_input), m_config.search_engine, m_config.custom_search_url, m_config.search_keywords);
+    const std::string normalized = NormalizeAddressInputWithCustom(WideToUtf8(raw_input), m_config.search_engine, m_config.custom_search_url);
     tab->url = Utf8ToWide(normalized);
 
     if (!tab->is_private && tab->url == kNewTabUrlW) {
@@ -1204,19 +1184,10 @@ void TabManager::ForceReloadWebTabs() {
 
 void TabManager::LayoutVisibleControllers() {
     const int active_id = (ActiveTab()) ? ActiveTab()->id : -1;
-    const bool has_split = HasSplitView();
-    const int div_x = SplitDividerX();
-    constexpr int kDividerHalf = 3;
-    RECT left_rc = m_viewport;
-    RECT right_rc = m_viewport;
-    if (has_split) {
-        left_rc.right = std::max<LONG>(left_rc.left + 80, div_x - kDividerHalf);
-        right_rc.left = std::min<LONG>(right_rc.right - 80, div_x + kDividerHalf);
-    }
     for (auto& tab : m_tabs) {
         if (!tab || !tab->controller) continue;
         if (tab->id == active_id) {
-            const RECT target_rc = has_split ? left_rc : m_viewport;
+            const RECT target_rc = m_viewport;
             if (!ShouldSkipRectUpdate(tab->last_bounds.left, tab->last_bounds.top, tab->last_bounds.right, tab->last_bounds.bottom,
                                       target_rc.left, target_rc.top, target_rc.right, target_rc.bottom, tab->has_last_bounds)) {
                 tab->controller->put_Bounds(target_rc);
@@ -1232,17 +1203,6 @@ void TabManager::LayoutVisibleControllers() {
                     tab->controller->put_ZoomFactor(tz);
                     m_applyingZoom = false;
                 }
-            }
-            if (!ShouldSkipVisibilityUpdate(tab->last_visible, true)) {
-                tab->controller->put_IsVisible(TRUE);
-                tab->last_visible = 1;
-            }
-        } else if (has_split && tab->id == m_splitTabId) {
-            if (!ShouldSkipRectUpdate(tab->last_bounds.left, tab->last_bounds.top, tab->last_bounds.right, tab->last_bounds.bottom,
-                                      right_rc.left, right_rc.top, right_rc.right, right_rc.bottom, tab->has_last_bounds)) {
-                tab->controller->put_Bounds(right_rc);
-                tab->last_bounds = right_rc;
-                tab->has_last_bounds = true;
             }
             if (!ShouldSkipVisibilityUpdate(tab->last_visible, true)) {
                 tab->controller->put_IsVisible(TRUE);

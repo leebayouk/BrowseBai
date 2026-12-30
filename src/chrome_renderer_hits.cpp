@@ -16,15 +16,11 @@ bool ChromeRenderer::StepTabAnimations(const ChromeRenderState& state, float dt_
     const float strip_right_limit = static_cast<float>(state.width) - win_w * 3.0f - 40.0f * s;
     const float strip_avail = std::max<float>(120.0f, strip_right_limit - 8.0f * s);
     const int active_idx = state.tabs->ActiveIndex();
-    const int split_idx = state.tabs->SplitTabIndex();
 
     int pinned_count = 0, normal_count = 0;
     const int tab_count = static_cast<int>(state.tabs->Tabs().size());
     for (int i = 0; i < tab_count; ++i) {
         const auto& t = state.tabs->Tabs()[i];
-        const bool collapsed = !t->group_name.empty() && state.tabs->IsGroupCollapsed(t->group_name) &&
-                               (i != active_idx) && (i != split_idx);
-        if (collapsed) continue;
         if (t->is_pinned) ++pinned_count;
         else ++normal_count;
     }
@@ -38,18 +34,8 @@ bool ChromeRenderer::StepTabAnimations(const ChromeRenderState& state, float dt_
 
     const float alpha = ComputeExpSmoothAlpha(dt_sec, 34.0f);
     float target_x = 8.0f * s + ws_offset - state.tab_scroll_x;
-    std::wstring prev_group;
     for (int i = 0; i < tab_count; ++i) {
         const auto& tab = state.tabs->Tabs()[i];
-        if (!tab->group_name.empty() && tab->group_name != prev_group) {
-            const float gw = std::clamp(static_cast<float>(tab->group_name.size()) * 7.2f * s + 18.0f * s, 44.0f * s, 92.0f * s);
-            target_x += gw + 4.0f * s;
-        }
-        prev_group = tab->group_name;
-
-        const bool collapsed = !tab->group_name.empty() && state.tabs->IsGroupCollapsed(tab->group_name) &&
-                               (i != active_idx) && (i != split_idx);
-        if (collapsed) continue;
 
         const float tw = tab->is_pinned ? static_cast<float>(m_metrics.pinned_tab_w) : normal_w;
         if (state.is_dragging_tab && state.drag_tab_index == i && state.drag_tab_x >= 0.0f) {
@@ -231,22 +217,12 @@ float ChromeRenderer::MaxTabScrollX(int client_w, const TabManager* tabs) const 
     const float s = m_metrics.scale;
     const float strip_avail = std::max<float>(120.0f, static_cast<float>(client_w - m_metrics.win_btn_w * 3) - 48.0f * s);
     const int active_idx = tabs->ActiveIndex();
-    const int split_idx = tabs->SplitTabIndex();
     const int tab_count = static_cast<int>(tabs->Tabs().size());
 
     int pinned_count = 0;
     int normal_count = 0;
-    float group_pills_w = 0.0f;
-    std::wstring prev_group;
     for (int i = 0; i < tab_count; ++i) {
         const auto& t = tabs->Tabs()[i];
-        if (!t->group_name.empty() && t->group_name != prev_group) {
-            group_pills_w += std::clamp(static_cast<float>(t->group_name.size()) * 7.2f * s + 18.0f * s, 44.0f * s, 92.0f * s) + 4.0f * s;
-        }
-        prev_group = t->group_name;
-        const bool collapsed = !t->group_name.empty() && tabs->IsGroupCollapsed(t->group_name) &&
-                               (i != active_idx) && (i != split_idx);
-        if (collapsed) continue;
         if (t->is_pinned) ++pinned_count;
         else ++normal_count;
     }
@@ -383,42 +359,8 @@ void ChromeRenderer::RebuildHitRegions(const ChromeRenderState& state) {
         float x = strip_left - state.tab_scroll_x;
         const int tab_count = state.tabs ? static_cast<int>(state.tabs->Tabs().size()) : 0;
         const int active_idx_hit = state.tabs ? state.tabs->ActiveIndex() : -1;
-        std::wstring prev_group;
-        for (int i = 0; i < tab_count; ++i) {
+            for (int i = 0; i < tab_count; ++i) {
             const auto& tab = state.tabs->Tabs()[i];
-            if (!tab->group_name.empty() && tab->group_name != prev_group) {
-                std::wstring pill_lbl = tab->group_name;
-                if (state.tabs->IsGroupCollapsed(tab->group_name)) {
-                    int hidden_n = 0;
-                    for (int gi = i; gi < tab_count; ++gi) {
-                        const auto& gt = state.tabs->Tabs()[static_cast<size_t>(gi)];
-                        if (!gt || gt->group_name != tab->group_name) break;
-                        if (gi != active_idx_hit && gi != state.tabs->SplitTabIndex()) ++hidden_n;
-                    }
-                    if (hidden_n > 0) {
-                        pill_lbl += L" +";
-                        pill_lbl += std::to_wstring(hidden_n);
-                    }
-                }
-                const float gw = std::clamp(static_cast<float>(pill_lbl.size()) * 7.2f * s + 18.0f * s, 44.0f * s, 108.0f * s);
-                D2D1_RECT_F gr = D2D1::RectF(x, 7.0f * s, x + gw, tab_h - 5.0f * s);
-                if (gr.right > strip_left && gr.left < strip_right_limit) {
-                    HitRegion hr;
-                    hr.kind = HitKind::TabGroupPill;
-                    hr.index = i;
-                    hr.rect = gr;
-                    hr.group_name = tab->group_name;
-                    hr.group_label = std::move(pill_lbl);
-                    hr.color_rgb = tab->group_color;
-                    m_hits.push_back(std::move(hr));
-                }
-                x += gw + 4.0f * s;
-            }
-            prev_group = tab->group_name;
-
-            const bool collapsed = !tab->group_name.empty() && state.tabs->IsGroupCollapsed(tab->group_name) &&
-                                   (i != active_idx_hit) && (i != state.tabs->SplitTabIndex());
-            if (collapsed) continue;
 
             const float tw = tab->is_pinned ? static_cast<float>(m_metrics.pinned_tab_w) : normal_w;
             float draw_x = x;
@@ -569,13 +511,7 @@ void ChromeRenderer::RebuildHitRegions(const ChromeRenderState& state) {
 
 
 
-    if (state.has_split_view) {
-        const int top_y = lay.top_total_h;
-        const int bot_h = lay.bottom_h;
-        const float dx = static_cast<float>(state.split_divider_x);
-        m_hits.push_back({HitKind::SplitDivider, -1, D2D1::RectF(dx - 4.0f, static_cast<float>(top_y), dx + 4.0f, static_cast<float>(h - bot_h))});
-    }
-    if (state.show_native_start) {
+if (state.show_native_start) {
         const int top_y = lay.top_total_h;
         const int bot_h = lay.bottom_h;
         const float area_h = std::max<float>(240.0f, static_cast<float>(h - top_y - bot_h));
@@ -740,13 +676,9 @@ int ChromeRenderer::TabDropIndexForPoint(const ChromeRenderState& state, float p
     const float strip_avail = std::max<float>(120.0f, strip_right_limit - strip_left);
     int pinned_count = 0, normal_count = 0;
     const int active_idx = state.tabs->ActiveIndex();
-    const int split_idx = state.tabs->SplitTabIndex();
     for (int i = 0; i < tab_count; ++i) {
         const auto& t = state.tabs->Tabs()[static_cast<size_t>(i)];
         if (!t) continue;
-        const bool collapsed = !t->group_name.empty() && state.tabs->IsGroupCollapsed(t->group_name) &&
-                               (i != active_idx) && (i != split_idx);
-        if (collapsed) continue;
         if (t->is_pinned) ++pinned_count;
         else ++normal_count;
     }
@@ -768,19 +700,10 @@ int ChromeRenderer::TabDropIndexForPoint(const ChromeRenderState& state, float p
     }
 
     float x = strip_left - state.tab_scroll_x;
-    std::wstring prev_group;
     int last_visible = -1;
     for (int i = 0; i < tab_count; ++i) {
         const auto& tab = state.tabs->Tabs()[static_cast<size_t>(i)];
         if (!tab) continue;
-        if (!tab->group_name.empty() && tab->group_name != prev_group) {
-            const float gw = std::clamp(static_cast<float>(tab->group_name.size()) * 7.2f * s + 18.0f * s, 44.0f * s, 92.0f * s);
-            x += gw + 4.0f * s;
-        }
-        prev_group = tab->group_name;
-        const bool collapsed = !tab->group_name.empty() && state.tabs->IsGroupCollapsed(tab->group_name) &&
-                               (i != active_idx) && (i != split_idx);
-        if (collapsed) continue;
         const float tw = tab->is_pinned ? static_cast<float>(m_metrics.pinned_tab_w) : normal_w;
         if (probe_x < x + tw) {
             int cand = i;
@@ -816,8 +739,6 @@ const wchar_t* ChromeRenderer::TooltipForHit(HitKind kind) const {
         case HitKind::CopyUrl: return L"Copy URL";
         case HitKind::BoostToggle: return L"Boost Mode (Click to toggle HighQoS)";
         case HitKind::RamBadge: return L"Live RAM Usage (Click for Task Manager, Right-click to trim RAM)";
-        case HitKind::TabGroupPill: return L"Tab Group (Click to collapse / expand)";
-        case HitKind::SplitDivider: return L"Drag to resize Split View";
         case HitKind::StartSearch: return L"Search or enter URL (Ctrl+L)";
         case HitKind::StartAddQuickLink: return L"Add a custom shortcut";
         case HitKind::StartRecentTabs: return L"Recent Tabs & Browsing History (Right-click to reopen closed tab)";

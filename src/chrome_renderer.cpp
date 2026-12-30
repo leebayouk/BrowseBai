@@ -422,8 +422,6 @@ void ChromeRenderer::TrimCaches() {
     m_textLayoutLru.clear();
     m_cachedUrlLayoutPtr = nullptr;
     m_qlAnimPos.clear();
-    m_startSnowParticles.clear();
-    m_startSnowParticles.shrink_to_fit();
     if (m_faviconCache.size() > 128) m_faviconCache.clear();
     if (m_extIconCache.size() > 64) m_extIconCache.clear();
     if (m_qlIconCache.size() > 64) m_qlIconCache.clear();
@@ -900,17 +898,7 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state, const R
             m_rt->PopAxisAlignedClip();
         }
 
-        if (state.has_split_view && m_brDynamic &&
-            ShouldPaintRegion(state.split_divider_x - 4, top_h, state.split_divider_x + 4, h - bot_h, dirty_ptr)) {
-            const bool div_hov = (state.hover.kind == HitKind::SplitDivider);
-            m_brDynamic->SetColor(D2D1::ColorF(div_hov ? m_accentRgb : m_theme.border));
-            m_rt->FillRectangle(D2D1::RectF(static_cast<float>(state.split_divider_x - 3), static_cast<float>(top_h),
-                                            static_cast<float>(state.split_divider_x + 3), static_cast<float>(h - bot_h)),
-                                m_brDynamic.Get());
-        }
-
-        
-        const HRESULT hr = m_rt->EndDraw();
+const HRESULT hr = m_rt->EndDraw();
         if (hr == D2DERR_RECREATE_TARGET) {
             ReleaseResources();
             if (use_dcomp) ResetSharedGpuDevices();
@@ -975,12 +963,6 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state, const R
         if (m_startStrip.dc) {
             BitBlt(paint_dc, left_w, top_h, start_w, start_h, m_startStrip.dc, 0, 0, SRCCOPY);
         }
-    }
-    if (state.has_split_view) {
-        RECT div_rc{state.split_divider_x - 3, top_h, state.split_divider_x + 3, h - bot_h};
-        const bool div_hov = (state.hover.kind == HitKind::SplitDivider);
-        SetDCBrushColor(paint_dc, div_hov ? RGB(56, 189, 248) : RGB(36, 48, 68));
-        FillRect(paint_dc, &div_rc, reinterpret_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
     }
 }
 

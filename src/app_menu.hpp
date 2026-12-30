@@ -33,21 +33,16 @@ enum class AppMenuCommand {
     ToggleFullscreen,
     FindInPage,
     Print,
-    SplitView,
-    ToggleCopyUnlock,
     ToggleVerticalTabs,
     ToggleCompactMode,
     Settings,
     CheckUpdates,
-    CheckDependencies,
     Exit,
 };
 
 struct AppMenuState {
     bool bookmarks_bar_visible = false;
     bool update_available = false;
-    bool split_view_active = false;
-    bool copy_unlock_active = false;
     bool vertical_tabs_enabled = false;
     bool compact_mode = false;
     int64_t combined_ram_bytes = 0;
