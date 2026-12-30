@@ -1,10 +1,13 @@
 #include "browser_window.hpp"
+#include <algorithm>
 
 namespace browsebai {
 
 UiPageSnapshot BrowserWindow::BuildSnapshot() const {
     UiPageSnapshot s;
     s.app_version = kAppVersionUtf8;
+    s.active_profile = m_profileName;
+    s.profiles = m_config.profiles;
     s.search_engine = m_config.search_engine;
     s.custom_search_url = m_config.custom_search_url;
     s.accent_color = m_config.accent_color;
@@ -391,6 +394,46 @@ void BrowserWindow::HandleInternalUiAction(const std::string& action, const std:
         try { m_config.hard_discard_minutes = std::stoull(value); } catch (...) {}
         ScheduleConfigSave();
         m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "create_profile") {
+        const std::string pn = NormalizeProfileName(value);
+        if (pn.empty()) {
+            ShowToast(L"Enter a valid profile name (letters, numbers, spaces, - _).");
+            return;
+        }
+        const std::string pn_l = ToLowerAscii(pn);
+        const bool exists = std::any_of(m_config.profiles.begin(), m_config.profiles.end(),
+                                        [&](const std::string& p) { return ToLowerAscii(p) == pn_l; });
+        if (!exists && m_config.profiles.size() < 12) {
+            m_config.profiles.push_back(pn);
+            ScheduleConfigSave();
+        }
+        LaunchNewWindow(m_config.home_url, false, nullptr, nullptr, &pn);
+        m_sounds.Play(UiSoundKind::TabOpen);
+        ShowToast(L"Opened isolated profile: " + Utf8ToWide(pn));
+        m_tabs->PushSnapshotToInternalTabs(true);
+        return;
+    }
+    if (action == "open_profile") {
+        const std::string pn = NormalizeProfileName(value);
+        LaunchNewWindow(m_config.home_url, false, nullptr, nullptr, &pn);
+        m_sounds.Play(UiSoundKind::TabOpen);
+        ShowToast(pn.empty() ? L"Opened Default profile window." : (L"Opened profile: " + Utf8ToWide(pn)));
+        return;
+    }
+    if (action == "delete_profile") {
+        const std::string pn = NormalizeProfileName(value);
+        if (pn.empty()) return;
+        const std::string pn_l = ToLowerAscii(pn);
+        std::erase_if(m_config.profiles, [&](const std::string& p) { return ToLowerAscii(p) == pn_l; });
+        if (ToLowerAscii(m_profileName) == pn_l) {
+            m_tabs->DeleteCurrentProfile();
+        }
+        ScheduleConfigSave();
+        m_sounds.Play(UiSoundKind::Click);
+        ShowToast(L"Removed profile: " + Utf8ToWide(pn));
+        m_tabs->PushSnapshotToInternalTabs(true);
         return;
     }
     if (action == "set_memory_mode") {

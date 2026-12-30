@@ -678,6 +678,7 @@ ChromeLayoutResult ChromeRenderer::ComputeLayout(const ChromeRenderState& state,
     in.show_ram_badge = (state.total_ram_mb > 0);
     in.shield_enabled = state.shield_enabled;
     in.pinned_ext_count = state.pinned_extensions ? state.pinned_extensions->size() : 0;
+    in.profile_label_len = state.active_profile_name.size();
     in.edit_text_height_px = edit_h_px;
     return ComputeChromeLayout(in);
 }

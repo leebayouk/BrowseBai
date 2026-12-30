@@ -2,6 +2,17 @@
 
 All notable changes to BrowseBai are documented here.
 
+## v4.0.0
+- **Window-Level Isolated Profiles (Zero Extra Browser Processes)** (`src/core_logic.hpp/.cpp`, `src/config.hpp/.cpp`, `src/tab_manager.hpp/.cpp`, `src/tab_manager_events.cpp`, `src/tab_manager_flyouts.cpp`, `src/browser_window.hpp/.cpp`, `src/main.cpp`, `src/app_menu.hpp/.cpp`, `src/internal_pages.hpp/.cpp`, `src/window_actions.cpp`):
+  - Unified all WebView2 controller creation paths through `TabManager::CreateControllerForProfile()` using `ICoreWebView2Environment10::CreateCoreWebView2ControllerOptions` + `put_ProfileName()` so multiple isolated profiles share a single WebView2 environment and browser process with isolated cookies, logins, caches, and site data.
+  - Added `NormalizeProfileName()`, `IsDefaultProfileName()`, and `FormatProfileWindowTitle()` enforcing WebView2's strict ASCII profile-name rules.
+  - Persisted named profiles in `config.ini` (`profile=<name>`, up to 12 profiles), blocked cross-profile tab drag-merging in `FindTabDropTargetWindow()`, added active profile labels in the window title and App Menu footer, and wired `ICoreWebView2Profile8::Delete()` via `TabManager::DeleteCurrentProfile()`.
+  - Added an **Isolated Profiles** card in **Settings -> General** to create, open, and remove isolated profile windows in one click.
+- **Compact Toolbar Profile Switcher Pill** (`src/chrome_layout.hpp/.cpp`, `src/chrome_renderer.hpp`, `src/chrome_renderer.cpp`, `src/chrome_renderer_hits.cpp`, `src/chrome_renderer_tabs.cpp`, `src/browser_window.hpp/.cpp`, `src/window_input.cpp`):
+  - Added `HitKind::ProfileSwitcher` right next to the App Menu: renders as a clean 30px avatar button on the Default profile and expands into a compact accent-bordered profile pill (`52..92dp`) when running a named profile.
+  - Clicking opens a native dark profile menu to launch Default or any saved profile window, open an InPrivate tab, or jump straight to **Manage Profiles...**.
+- Expanded pure-logic C++20 unit tests to 416 suites.
+
 ## v3.9.3
 - **Live RAM Engine Upgrades** (`src/core_logic.hpp/.cpp`, `src/browser_window.hpp/.cpp`, `src/window_input.cpp`, `src/window_actions.cpp`):
   - Extended `ShouldApplyLowMemTargetToBgTab()` to apply `MemoryUsageTargetLevel::LOW` to all non-audible, non-suspended background tabs immediately on tab switch (keeping scripts alive until idle `TrySuspend()` kicks in).

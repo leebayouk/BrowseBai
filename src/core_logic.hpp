@@ -497,6 +497,9 @@ struct LiveTabCandidate {
     uint64_t last_active_ms = 0;
 };
 int SelectLruDiscardCandidateIndex(const std::vector<LiveTabCandidate>& candidates, size_t max_live_tabs) noexcept;
+std::string NormalizeProfileName(std::string_view raw);
+bool IsDefaultProfileName(std::string_view name);
+std::string FormatProfileWindowTitle(std::string_view profile_name);
 bool IsExtensionStoreHost(std::string_view host) noexcept;
 bool IsFacebookStoryHost(std::string_view host) noexcept;
 bool IsPreviewableLinkUrl(std::string_view url) noexcept;

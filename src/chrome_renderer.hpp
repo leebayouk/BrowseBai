@@ -55,6 +55,7 @@ enum class HitKind {
     Bookmark,
     Downloads,
     Extensions,
+    ProfileSwitcher,
     AppMenu,
     PinnedExtension,
     ExtensionsOverflow,
@@ -158,6 +159,7 @@ struct ChromeRenderState {
     uint64_t total_ram_mb = 0;
     bool ram_trim_flash = false;
     bool boost_mode = false;
+    std::string_view active_profile_name;
     std::string_view chrome_theme = "oled";
     bool is_dragging_tab = false;
     int drag_tab_index = -1;

@@ -55,6 +55,7 @@ struct AppMenuState {
     int default_zoom_percent = 100;
     float dpi_scale = 1.0f;
     uint32_t accent_rgb = 0x38BDF8u;
+    std::string profile_name;
 };
 
 class AppMenuPopup {

@@ -70,6 +70,7 @@ struct ChromeLayoutInput {
     bool shield_enabled = true;
     int blocked_count = 0;
     size_t pinned_ext_count = 0;
+    size_t profile_label_len = 0;
     int edit_text_height_px = 20;
 };
 
@@ -93,6 +94,7 @@ struct ChromeLayoutResult {
     int visible_pinned_ext_count = 0;
     bool has_overflow_ext = false;
     float toolbar_divider_x = 0.0f;
+    float profile_pill_w = 0.0f;
 
     LayoutRect nav_group_pill{};
     LayoutRect url_pill{};

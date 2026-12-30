@@ -107,12 +107,12 @@ BrowserWindow* FindBrowserWindowByHwnd(HWND hwnd) {
 
 BrowserWindow* OpenInProcessWindow(HINSTANCE hInst, const std::wstring& startup_url, bool skip_auto_update,
                                    bool initial_private, std::unique_ptr<BrowserTab> adopted_tab,
-                                   const POINT* spawn_screen_pt) {
+                                   const POINT* spawn_screen_pt, const std::string& profile_name) {
     if (!g_sharedConfig) {
         g_sharedConfig = std::make_unique<AppConfig>(LoadConfig());
     }
     auto win = std::make_unique<BrowserWindow>(*g_sharedConfig);
-    if (!win->Create(hInst, startup_url, skip_auto_update, initial_private, std::move(adopted_tab), spawn_screen_pt)) {
+    if (!win->Create(hInst, startup_url, skip_auto_update, initial_private, std::move(adopted_tab), spawn_screen_pt, profile_name)) {
         return nullptr;
     }
     BrowserWindow* raw = win.get();
@@ -152,6 +152,7 @@ size_t GetOpenWindowCount() {
 BrowserWindow* FindTabDropTargetWindow(const BrowserWindow* source, POINT screen_pt) {
     for (auto& w : g_windows) {
         if (!w || w.get() == source) continue;
+        if (source && w->ProfileName() != source->ProfileName()) continue;
         HWND hw = w->Hwnd();
         if (!hw || !IsWindowVisible(hw) || IsIconic(hw)) continue;
         RECT rc{};

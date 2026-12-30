@@ -222,9 +222,10 @@ std::string TabHostUtf8(const BrowserTab& tab) {
     return !tab.cached_page_host.empty() ? tab.cached_page_host : ExtractHost(WideToUtf8(tab.url));
 }
 
-TabManager::TabManager(HWND parent_hwnd, AppConfig& config)
+TabManager::TabManager(HWND parent_hwnd, AppConfig& config, const std::string& profile_name)
     : m_hwnd(parent_hwnd),
       m_config(config),
+      m_profileName(NormalizeProfileName(profile_name)),
       m_alive(std::make_shared<std::atomic<bool>>(true)) {
     const uint64_t seed = GetTickCount64() ^
         (static_cast<uint64_t>(GetCurrentProcessId()) << 17) ^
@@ -555,7 +556,6 @@ int TabManager::CreateTab(const std::wstring& initial_url, bool activate, bool i
         EnsureEnvironmentInitialized();
         if (m_envReady) {
             AttachWebViewToTab(tab_id);
-            EnforceLiveTabCap();
         }
     }
     NotifyChanged(true);
@@ -699,7 +699,6 @@ void TabManager::ActivateTab(int index) {
                     EnsureEnvironmentInitialized();
                     if (m_envReady) {
                         AttachWebViewToTab(tab->id);
-                        EnforceLiveTabCap();
                     }
                 }
             }
@@ -890,6 +889,46 @@ void TabManager::FlushPendingSnapshot() {
     PushSnapshotToInternalTabs(true);
 }
 
+HRESULT TabManager::CreateControllerForProfile(HWND target_hwnd, bool is_private,
+                                               ICoreWebView2CreateCoreWebView2ControllerCompletedHandler* handler) {
+    if (!m_env || !handler) return E_POINTER;
+    if (is_private || !m_profileName.empty()) {
+        ComPtr<ICoreWebView2Environment10> env10;
+        if (SUCCEEDED(m_env.As(&env10)) && env10) {
+            ComPtr<ICoreWebView2ControllerOptions> opts;
+            if (SUCCEEDED(env10->CreateCoreWebView2ControllerOptions(&opts)) && opts) {
+                if (!m_profileName.empty()) {
+                    const std::wstring pw = Utf8ToWide(m_profileName);
+                    if (FAILED(opts->put_ProfileName(pw.c_str()))) {
+                        return E_INVALIDARG;
+                    }
+                }
+                if (is_private) {
+                    opts->put_IsInPrivateModeEnabled(TRUE);
+                }
+                return env10->CreateCoreWebView2ControllerWithOptions(target_hwnd, opts.Get(), handler);
+            }
+        }
+    }
+    return m_env->CreateCoreWebView2Controller(target_hwnd, handler);
+}
+
+bool TabManager::DeleteCurrentProfile() {
+    if (m_profileName.empty()) return false;
+    for (const auto& t : m_tabs) {
+        if (!t || !t->webview || t->is_private) continue;
+        ComPtr<ICoreWebView2_13> wv13;
+        ComPtr<ICoreWebView2Profile> prof;
+        ComPtr<ICoreWebView2Profile8> prof8;
+        if (SUCCEEDED(t->webview.As(&wv13)) && wv13 &&
+            SUCCEEDED(wv13->get_Profile(&prof)) && prof &&
+            SUCCEEDED(prof.As(&prof8)) && prof8) {
+            return SUCCEEDED(prof8->Delete());
+        }
+    }
+    return false;
+}
+
 void TabManager::NavigateTabToCurrentUrl(BrowserTab* tab) {
     if (!tab || !tab->webview) return;
     const std::string url_utf8 = WideToUtf8(tab->url);
@@ -1037,8 +1076,8 @@ void TabManager::PrewarmPooledController() {
         return;
     }
     auto alive = m_alive;
-    m_env->CreateCoreWebView2Controller(
-        m_hwnd,
+    CreateControllerForProfile(
+        m_hwnd, false,
         Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
             [this, alive](HRESULT hr, ICoreWebView2Controller* controller) -> HRESULT {
                 if (!alive->load(std::memory_order_acquire) || FAILED(hr) || !controller) {

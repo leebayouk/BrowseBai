@@ -148,7 +148,7 @@ struct BrowserTab {
 
 class TabManager {
 public:
-    TabManager(HWND parent_hwnd, AppConfig& config);
+    TabManager(HWND parent_hwnd, AppConfig& config, const std::string& profile_name = {});
     ~TabManager();
 
     void Initialize(std::function<void(bool sync_url_bar)> on_state_changed,
@@ -198,6 +198,8 @@ public:
     void PreconnectOrigin(const std::string& origin);
     size_t DiscardAllBackgroundTabs();
     void FlushDirtyConfig();
+    const std::string& ProfileName() const { return m_profileName; }
+    bool DeleteCurrentProfile();
     static constexpr UINT_PTR kSnapshotFlushTimerId = 14;
     void PushSnapshotToInternalTabs(bool force = false);
     void FlushPendingSnapshot();
@@ -356,6 +358,8 @@ private:
     void ApplyProfileSettingsToTab(ICoreWebView2* webview);
     void FetchFaviconForTab(int tab_id);
     void NavigateTabToCurrentUrl(BrowserTab* tab);
+    HRESULT CreateControllerForProfile(HWND target_hwnd, bool is_private,
+                                       ICoreWebView2CreateCoreWebView2ControllerCompletedHandler* handler);
     void AttachWebViewToTab(int tab_id);
     void ConfigureAttachedController(int tab_id, ICoreWebView2Controller* controller, bool skip_initial_navigate = false, bool already_preconfigured = false);
     ICoreWebView2WebResourceResponse* GetOrCreateSeenOkResponse();
@@ -387,6 +391,7 @@ private:
 
     HWND m_hwnd = nullptr;
     AppConfig& m_config;
+    std::string m_profileName;
     RECT m_viewport{};
     Microsoft::WRL::ComPtr<ICoreWebView2Environment> m_env;
     std::vector<std::unique_ptr<BrowserTab>> m_tabs;

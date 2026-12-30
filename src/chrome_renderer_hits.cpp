@@ -509,6 +509,7 @@ void ChromeRenderer::RebuildHitRegions(const ChromeRenderState& state) {
         rx -= (bw + bgap);
     };
     push_right(HitKind::AppMenu, -1, bw30);
+    push_right(HitKind::ProfileSwitcher, -1, lay.profile_pill_w > 0.0f ? lay.profile_pill_w : bw30);
     push_right(HitKind::Downloads, -1, bw30);
     push_right(HitKind::Extensions, -1, bw30);
     if (lay.has_overflow_ext) {
@@ -830,6 +831,7 @@ const wchar_t* ChromeRenderer::TooltipForHit(HitKind kind) const {
         case HitKind::Bookmark: return L"Bookmark Page (Ctrl+D)";
         case HitKind::Downloads: return L"Downloads (Ctrl+J)";
         case HitKind::Extensions: return L"Extensions & Store";
+        case HitKind::ProfileSwitcher: return L"Switch Profile (Click to open or manage isolated profiles)";
         case HitKind::AppMenu: return L"BrowseBai Menu (Tabs, Zoom, Print, Tools, Settings)";
         case HitKind::Minimize: return L"Minimize";
         case HitKind::Maximize: return L"Maximize / Restore";

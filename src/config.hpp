@@ -1,5 +1,5 @@
 #pragma once
-// bb-internal-rev: 393-leebayouk
+// bb-internal-rev: 400-leebayouk
 
 #include <cstdint>
 #include <filesystem>
@@ -93,6 +93,7 @@ struct AppConfig {
     std::vector<std::wstring> session_tabs;
     std::vector<SearchKeywordRule> search_keywords;
     std::vector<BookmarkItem> reading_list;
+    std::vector<std::string> profiles;
 };
 
 std::vector<QuickLinkItem> DefaultQuickLinks();

@@ -94,18 +94,7 @@ void TabManager::AttachWebViewToTab(int tab_id) {
             return S_OK;
         });
 
-    if (is_private) {
-        ComPtr<ICoreWebView2Environment10> env10;
-        if (SUCCEEDED(m_env.As(&env10)) && env10) {
-            ComPtr<ICoreWebView2ControllerOptions> ctrl_opts;
-            if (SUCCEEDED(env10->CreateCoreWebView2ControllerOptions(&ctrl_opts)) && ctrl_opts) {
-                ctrl_opts->put_IsInPrivateModeEnabled(TRUE);
-                env10->CreateCoreWebView2ControllerWithOptions(m_hwnd, ctrl_opts.Get(), on_controller.Get());
-                return;
-            }
-        }
-    }
-    m_env->CreateCoreWebView2Controller(m_hwnd, on_controller.Get());
+    CreateControllerForProfile(m_hwnd, is_private, on_controller.Get());
 }
 
 void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller* controller, bool skip_initial_navigate, bool already_preconfigured) {
@@ -151,6 +140,7 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
                 }
             }
             LayoutVisibleControllers();
+            EnforceLiveTabCap();
             {
                 const std::string init_host = tab->is_internal_page ? std::string{} : TabHostUtf8(*tab);
                 tab->zoom_factor = tab->is_internal_page ? 1.0 : ResolveZoomForHost(init_host, m_config.default_zoom, m_config.zoom_by_host);
@@ -1665,19 +1655,7 @@ void TabManager::OpenTabForNewWindowRequest(ICoreWebView2NewWindowRequestedEvent
             return S_OK;
         });
 
-    if (is_private) {
-        ComPtr<ICoreWebView2Environment10> env10;
-        if (SUCCEEDED(m_env.As(&env10)) && env10) {
-            ComPtr<ICoreWebView2ControllerOptions> ctrl_opts;
-            if (SUCCEEDED(env10->CreateCoreWebView2ControllerOptions(&ctrl_opts)) && ctrl_opts) {
-                ctrl_opts->put_IsInPrivateModeEnabled(TRUE);
-                if (SUCCEEDED(env10->CreateCoreWebView2ControllerWithOptions(m_hwnd, ctrl_opts.Get(), on_controller.Get()))) {
-                    return;
-                }
-            }
-        }
-    }
-    if (FAILED(m_env->CreateCoreWebView2Controller(m_hwnd, on_controller.Get()))) {
+    if (FAILED(CreateControllerForProfile(m_hwnd, is_private, on_controller.Get()))) {
         deferral->Complete();
     }
 }

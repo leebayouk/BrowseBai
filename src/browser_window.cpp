@@ -1,4 +1,5 @@
 #include "browser_window.hpp"
+#include <algorithm>
 
 namespace browsebai {
 
@@ -29,9 +30,10 @@ bool BrowserWindow::AcceptDroppedTab(std::unique_ptr<BrowserTab> tab, POINT scre
 
 bool BrowserWindow::Create(HINSTANCE hInst, const std::wstring& startup_url, bool skip_auto_update,
             bool initial_private, std::unique_ptr<BrowserTab> adopted_tab,
-            const POINT* spawn_screen_pt) {
+            const POINT* spawn_screen_pt, const std::string& profile_name) {
     m_skipAutoUpdate = skip_auto_update;
     m_hInst = hInst;
+    m_profileName = NormalizeProfileName(profile_name);
 
     INITCOMMONCONTROLSEX icc{sizeof(icc), ICC_WIN95_CLASSES};
     InitCommonControlsEx(&icc);
@@ -64,8 +66,9 @@ bool BrowserWindow::Create(HINSTANCE hInst, const std::wstring& startup_url, boo
 
     const int init_x = spawn_screen_pt ? std::max<int>(0, spawn_screen_pt->x - 160) : CW_USEDEFAULT;
     const int init_y = spawn_screen_pt ? std::max<int>(0, spawn_screen_pt->y - 24) : CW_USEDEFAULT;
+    const std::wstring wtitle = Utf8ToWide(FormatProfileWindowTitle(m_profileName));
     m_hwnd = CreateWindowExW(
-        0, wc.lpszClassName, L"BrowseBai",
+        0, wc.lpszClassName, wtitle.c_str(),
         WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
         init_x, init_y, 1280, 820,
         nullptr, nullptr, hInst, this);
@@ -100,7 +103,7 @@ bool BrowserWindow::Create(HINSTANCE hInst, const std::wstring& startup_url, boo
     CreateTooltipControl();
     CreateHoverPreviewWindow();
 
-    m_tabs = std::make_unique<TabManager>(m_hwnd, m_config);
+    m_tabs = std::make_unique<TabManager>(m_hwnd, m_config, m_profileName);
     m_tabs->SetWebContextMenuHandler(
         [this](std::vector<DarkContextMenuItem> items, std::function<void(int)> on_sel, std::function<void()> on_dis) {
             POINT pt{};
@@ -572,6 +575,7 @@ ChromeRenderState BrowserWindow::BuildRenderState() const {
     st.total_ram_mb = m_cachedRamMb;
     st.ram_trim_flash = m_ramTrimFlash;
     st.boost_mode = m_config.boost_mode;
+    st.active_profile_name = m_profileName;
     st.chrome_theme = m_config.chrome_theme;
     st.vertical_tabs_enabled = m_config.vertical_tabs_enabled;
     st.sidebar_collapsed = m_config.sidebar_collapsed;
@@ -711,8 +715,83 @@ void BrowserWindow::FlushConfigSave(bool sync) {
 }
 
 void BrowserWindow::LaunchNewWindow(const std::wstring& initial_url, bool initial_private,
-                     std::unique_ptr<BrowserTab> adopted_tab, const POINT* spawn_pt) {
-    OpenInProcessWindow(m_hInst, initial_url, true, initial_private, std::move(adopted_tab), spawn_pt);
+                     std::unique_ptr<BrowserTab> adopted_tab, const POINT* spawn_pt,
+                     const std::string* profile_override) {
+    const std::string target_profile = profile_override ? NormalizeProfileName(*profile_override) : m_profileName;
+    OpenInProcessWindow(m_hInst, initial_url, true, initial_private, std::move(adopted_tab), spawn_pt, target_profile);
+}
+
+void BrowserWindow::ShowProfileSwitcherAt(const D2D1_RECT_F& btn_rect) {
+    POINT pt{static_cast<LONG>(btn_rect.right), static_cast<LONG>(btn_rect.bottom + 4.0f)};
+    ClientToScreen(m_hwnd, &pt);
+    std::vector<DarkContextMenuItem> items;
+    {
+        DarkContextMenuItem hdr{};
+        hdr.label = L"ISOLATED PROFILES";
+        hdr.is_header = true;
+        items.push_back(std::move(hdr));
+    }
+    {
+        DarkContextMenuItem def{};
+        def.id = 1000;
+        def.label = L"Default";
+        def.shortcut = m_profileName.empty() ? L"Active" : L"";
+        def.is_checked = m_profileName.empty();
+        items.push_back(std::move(def));
+    }
+    const std::string cur_l = ToLowerAscii(m_profileName);
+    for (size_t i = 0; i < m_config.profiles.size(); ++i) {
+        const std::string& pf = m_config.profiles[i];
+        const bool is_cur = (ToLowerAscii(pf) == cur_l);
+        DarkContextMenuItem row{};
+        row.id = 1001 + static_cast<int>(i);
+        row.label = Utf8ToWide(pf);
+        row.shortcut = is_cur ? L"Active" : L"";
+        row.is_checked = is_cur;
+        items.push_back(std::move(row));
+    }
+    {
+        DarkContextMenuItem sep{};
+        sep.is_separator = true;
+        items.push_back(std::move(sep));
+    }
+    {
+        DarkContextMenuItem priv{};
+        priv.id = 2001;
+        priv.label = L"New InPrivate Tab";
+        priv.shortcut = L"Ctrl+Shift+N";
+        items.push_back(std::move(priv));
+    }
+    {
+        DarkContextMenuItem mgr{};
+        mgr.id = 2002;
+        mgr.label = L"Manage Profiles...";
+        items.push_back(std::move(mgr));
+    }
+    const float sc = m_renderer.Metrics().scale;
+    const uint32_t acc = GetAccentPalette(m_config.accent_color).rgb;
+    m_ctxMenu.Show(m_hInst, m_hwnd, pt.x, pt.y, true, sc, acc, std::move(items),
+        [this](int cmd) {
+            if (cmd == 1000) {
+                const std::string def_p;
+                LaunchNewWindow(m_config.home_url, false, nullptr, nullptr, &def_p);
+                m_sounds.Play(UiSoundKind::TabOpen);
+                ShowToast(L"Opened Default profile window.");
+            } else if (cmd >= 1001 && cmd < 1001 + static_cast<int>(m_config.profiles.size())) {
+                const std::string pn = m_config.profiles[static_cast<size_t>(cmd - 1001)];
+                LaunchNewWindow(m_config.home_url, false, nullptr, nullptr, &pn);
+                m_sounds.Play(UiSoundKind::TabOpen);
+                ShowToast(L"Opened profile: " + Utf8ToWide(pn));
+            } else if (cmd == 2001 && m_tabs) {
+                m_tabs->CreateTab(m_config.home_url, true, true);
+                FocusNewTabSearch();
+            } else if (cmd == 2002 && m_tabs) {
+                m_settingsCatTarget = "general";
+                ++m_settingsCatSeq;
+                m_tabs->OpenOrFocusInternalTab(kSettingsUrlW);
+                m_tabs->PushSnapshotToInternalTabs(true);
+            }
+        });
 }
 
 void BrowserWindow::ShowAppMenuAt(const D2D1_RECT_F& btn_rect) {
@@ -740,6 +819,7 @@ void BrowserWindow::ShowAppMenuAt(const D2D1_RECT_F& btn_rect) {
     st.default_zoom_percent = static_cast<int>(std::lround(ActiveTabBaselineZoom() * 100.0));
     st.dpi_scale = m_renderer.Metrics().scale;
     st.accent_rgb = GetAccentPalette(m_config.accent_color).rgb;
+    st.profile_name = m_profileName;
 
     m_appMenu.Show(m_hInst, m_hwnd, pt.x, pt.y, st, [this](AppMenuCommand cmd) {
         HandleAppMenuCommand(cmd);
@@ -1671,6 +1751,13 @@ void BrowserWindow::InvalidateHoverTransition(const HitRegion& prev_hit, const H
     if (!m_hwnd || m_isFullscreen) return;
     if (prev_hit.kind != HitKind::None) InvalidateChromeRect(prev_hit.rect, 12);
     if (next_hit.kind != HitKind::None) InvalidateChromeRect(next_hit.rect, 12);
+    if (prev_hit.kind == HitKind::UrlBar || next_hit.kind == HitKind::UrlBar ||
+        prev_hit.kind == HitKind::CopyUrl || next_hit.kind == HitKind::CopyUrl) {
+        D2D1_RECT_F crc{};
+        if (m_renderer.GetHitRect(HitKind::CopyUrl, crc)) InvalidateChromeRect(crc, 6);
+        D2D1_RECT_F urc{};
+        if (m_renderer.GetHitRect(HitKind::UrlBar, urc)) InvalidateChromeRect(urc, 6);
+    }
 }
 
 void BrowserWindow::InvalidateLoadingProgressBar() {

@@ -141,13 +141,17 @@ ChromeLayoutResult ComputeChromeLayout(const ChromeLayoutInput& in) {
     const float nav_group_r = nav_group_l + btn_w * 4.0f + gap * 3.0f + 6.0f * s;
     const float nav_left = nav_group_r + 8.0f * s;
 
-    // Right toolbar: [Pinned/Overflow + Extensions] + [Downloads] + [AppMenu] + [Window controls if vertical_tabs]
+    // Right toolbar: [Pinned/Overflow + Extensions] + [Downloads] + [Profile] + [AppMenu] + [Window controls if vertical_tabs]
     float right_cursor = static_cast<float>(w) - pad;
     if (in.vertical_tabs_enabled) {
         right_cursor = static_cast<float>(w) - win_btn_w * 3.0f - pad;
     }
-    // Core right tools: Extensions, Downloads, AppMenu (3 uniform 30dp buttons)
-    const float tools_fixed_w = (btn_w + gap) * 3.0f;
+    const float prof_w = (in.profile_label_len > 0)
+        ? std::clamp(static_cast<float>(in.profile_label_len) * 6.5f * s + 24.0f * s, 52.0f * s, 92.0f * s)
+        : btn_w;
+    r.profile_pill_w = prof_w;
+    // Core right tools: Extensions, Downloads, Profile Switcher, AppMenu
+    const float tools_fixed_w = (btn_w + gap) * 3.0f + (prof_w + gap);
     // Unified Omnibox: Shield button + optional Zoom pill + Bookmark ribbon inside url_pill
     const float inline_bm_w = 26.0f * s;
     const float inline_zoom_w = in.show_zoom_pill ? (44.0f * s + 3.0f * s) : 0.0f;

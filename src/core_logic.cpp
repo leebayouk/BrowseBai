@@ -2236,6 +2236,35 @@ int SelectLruDiscardCandidateIndex(const std::vector<LiveTabCandidate>& candidat
     return (live_count > max_live_tabs) ? victim : -1;
 }
 
+std::string NormalizeProfileName(std::string_view raw) {
+    std::string out;
+    out.reserve(std::min<size_t>(32u, raw.size()));
+    for (char c : raw) {
+        const unsigned char uc = static_cast<unsigned char>(c);
+        const bool ok = (uc >= 'a' && uc <= 'z') || (uc >= 'A' && uc <= 'Z') ||
+                        (uc >= '0' && uc <= '9') || c == '#' || c == '@' || c == '$' ||
+                        c == '(' || c == ')' || c == '+' || c == '-' || c == '_' ||
+                        c == '~' || c == '.' || c == ' ';
+        if (!ok) continue;
+        if (c == ' ' && (out.empty() || out.back() == ' ')) continue;
+        out.push_back(c);
+        if (out.size() >= 32u) break;
+    }
+    while (!out.empty() && (out.back() == ' ' || out.back() == '.')) out.pop_back();
+    while (!out.empty() && out.front() == ' ') out.erase(out.begin());
+    if (ToLowerAscii(out) == "default") return {};
+    return out;
+}
+
+bool IsDefaultProfileName(std::string_view name) {
+    return NormalizeProfileName(name).empty();
+}
+
+std::string FormatProfileWindowTitle(std::string_view profile_name) {
+    const std::string norm = NormalizeProfileName(profile_name);
+    return norm.empty() ? std::string("BrowseBai") : ("BrowseBai - " + norm);
+}
+
 bool IsExtensionStoreHost(std::string_view host) noexcept {
     auto eq_ci = [](std::string_view a, std::string_view b) noexcept {
         if (a.size() != b.size()) return false;

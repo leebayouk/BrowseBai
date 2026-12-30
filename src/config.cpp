@@ -268,6 +268,14 @@ AppConfig LoadConfigUnlocked() {
             if (tab != std::string::npos && cfg.reading_list.size() < 100) {
                 cfg.reading_list.push_back({Utf8ToWide(body.substr(0, tab)), Utf8ToWide(body.substr(tab + 1))});
             }
+        } else if (line.starts_with("profile=")) {
+            const std::string pn = NormalizeProfileName(line.substr(8));
+            if (!pn.empty() && cfg.profiles.size() < 12) {
+                const std::string pn_l = ToLowerAscii(pn);
+                const bool dup = std::any_of(cfg.profiles.begin(), cfg.profiles.end(),
+                                             [&](const std::string& p) { return ToLowerAscii(p) == pn_l; });
+                if (!dup) cfg.profiles.push_back(pn);
+            }
         } else if (line.starts_with("bm=")) {
             const auto body = line.substr(3);
             const auto tab = body.find('\t');
@@ -400,6 +408,10 @@ void SaveConfigUnlocked(const AppConfig& cfg) {
         }
         for (const auto& rl : cfg.reading_list) {
             out << "rl=" << sanitize(WideToUtf8(rl.title)) << "\t" << sanitize(WideToUtf8(rl.url)) << "\n";
+        }
+        for (const auto& pf : cfg.profiles) {
+            const std::string pn = NormalizeProfileName(pf);
+            if (!pn.empty()) out << "profile=" << pn << "\n";
         }
         for (const auto& bm : cfg.bookmarks) {
             out << "bm=" << sanitize(WideToUtf8(bm.title)) << "\t" << sanitize(WideToUtf8(bm.url)) << "\n";

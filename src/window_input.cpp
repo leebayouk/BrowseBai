@@ -286,6 +286,7 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                     KillTimer(m_hwnd, kRamFlashTimerId);
                     KillTimer(m_hwnd, TabManager::kSnapshotFlushTimerId);
                     m_ramTrimFlash = false;
+                    m_externalFullscreen = false;
                     m_hoverWakeTabId = -1;
                     m_mruStrip.Hide();
                     m_mruStrip.TrimResources();
@@ -323,6 +324,7 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
             }
             if (m_isMinimized) {
                 m_isMinimized = false;
+                m_externalFullscreen = false;
                 SetHostEcoQoS(false);
                 if (m_tabs) m_tabs->SetWindowMinimized(false);
                 if (!m_config.start_wallpaper_path.empty() && m_renderer.NeedsStartWallpaperDecode(m_config.start_wallpaper_path)) {
@@ -683,6 +685,10 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                         }
                         const std::wstring tip = Utf8ToWide(FormatRamBadgeTooltip(m_cachedRamMb, m_tabs->Tabs().size(), sleeping));
                         UpdateTooltipText(tip.c_str());
+                    } else if (hit.kind == HitKind::ProfileSwitcher) {
+                        const std::wstring tip = L"Profile: " + (m_profileName.empty() ? std::wstring(L"Default") : Utf8ToWide(m_profileName))
+                            + L" (Click to switch or manage isolated profiles)";
+                        UpdateTooltipText(tip.c_str());
                     } else if (hit.kind == HitKind::ShieldToggle && m_tabs) {
                         const bool seen_on = (m_config.seen_block_stories || m_config.seen_block_messages || m_config.seen_block_typing);
                         UpdateTooltipText(seen_on ? L"Tools & Social Seen Blocker (Active)" : L"Tools & Social Seen Blocker");
@@ -893,6 +899,9 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                 ClientToScreen(m_hwnd, &anc);
                 m_tabs->OpenToolbarFlyout(m_hInst, anc.x, anc.y, "extensions", m_renderer.Metrics().scale);
 
+            } else if (hit.kind == HitKind::ProfileSwitcher) {
+                m_sounds.Play(UiSoundKind::Click);
+                ShowProfileSwitcherAt(hit.rect);
             } else if (hit.kind == HitKind::AppMenu) {
                 m_sounds.Play(UiSoundKind::Click);
                 ShowAppMenuAt(hit.rect);

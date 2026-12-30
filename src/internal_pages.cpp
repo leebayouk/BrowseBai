@@ -323,6 +323,9 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
       << "<div class='row set-row'><div><div class='row-title'>Mouse Gestures (Right-Click + Drag)</div><div class='row-desc'>Drag Left = Back, Right = Forward, Down = Close Tab, Up = Reopen Tab</div></div><label class='switch'><input id='chk-gestures' type='checkbox' onchange=\"send('toggle_mouse_gestures',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
       << "<div class='row set-row'><div><div class='row-title'>Restore Open Tabs on Startup</div><div class='row-desc'>Reopen your previous tabs automatically</div></div><label class='switch'><input id='chk-restore' type='checkbox' onchange=\"send('toggle_restore',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
       << "</section>"
+      << "<section class='card'><h2>Isolated Profiles <span id='active-prof-badge' class='badge'>Default</span></h2>"
+      << "<div class='row set-row' style='flex-direction:column;align-items:stretch;gap:6px'><div class='row-title'>Window-Level Isolated Profiles (Zero Extra Browser Processes)</div><div class='row-desc'>Separate logins, cookies, and storage under one shared WebView2 runtime</div><div class='actions'><input id='inp-new-prof' class='inp' placeholder='Profile name (e.g. Dev, Gaming, Work)' onkeydown=\"if(event.key==='Enter'&&this.value.trim()){send('create_profile',this.value);this.value='';}\"><button class='btn primary' onclick=\"const el=document.getElementById('inp-new-prof');if(el&&el.value.trim()){send('create_profile',el.value);el.value='';}\">Create &amp; Open</button></div><div id='profiles-list' class='list'></div></div>"
+      << "</section>"
       << "<section class='card'><h2>Browser Defaults</h2>"
       << "<div class='row set-row'><div><div class='row-title'>Default Windows Browser <span id='def-br-badge' class='badge muted'>Not Set</span></div><div class='row-desc' id='def-br-desc'>Register BrowseBai for HTTP/HTTPS links and .html/.pdf files (per-user, no admin required)</div></div><div class='actions'><button id='btn-unreg-default' class='btn danger' style='display:none' onclick=\"send('unregister_default_browser')\">Unregister</button><button id='btn-set-default' class='btn primary' onclick=\"send('set_default_browser')\">Set as Default</button></div></div>"
       << "<div class='row set-row'><div><div class='row-title'>Auto-Detect Extensions on Startup</div><div class='row-desc'>Scan local Chrome, Edge, and Brave extension folders</div></div><label class='switch'><input id='chk-autodetect' type='checkbox' onchange=\"send('toggle_autodetect',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
@@ -497,6 +500,17 @@ function render(){
   document.getElementById('chk-darkweb').checked=!!STATE.prefer_dark_web;
   document.getElementById('chk-restore').checked=!!STATE.restore_session;
   const gsEl=document.getElementById('chk-gestures'); if(gsEl) gsEl.checked=(STATE.mouse_gestures!==false);
+  const apb=document.getElementById('active-prof-badge'); if(apb) apb.textContent=STATE.active_profile||'Default';
+  const pfEl=document.getElementById('profiles-list');
+  if(pfEl){
+    const curP=STATE.active_profile||'';
+    const listP=['',...(STATE.profiles||[])];
+    pfEl.innerHTML=listP.map(p=>{
+      const lbl=p||'Default';
+      const isCur=(p===curP);
+      return `<div class='row' style='padding:5px 0'><div class='row-main'><div class='row-title'>${esc(lbl)}${isCur?` <span class='badge ok'>Current Window</span>`:''}</div><div class='row-desc'>${p?'Isolated cookies, logins &amp; site data':'Primary BrowseBai profile'}</div></div><div class='actions'><button class='btn primary' onclick=\"send('open_profile','${escJsAttr(p)}')\">Open Window</button>`+(p?`<button class='btn danger' onclick=\"send('delete_profile','${escJsAttr(p)}')\">Delete</button>`:'')+`</div></div>`;
+    }).join('');
+  }
   const kwEl=document.getElementById('kw-list'); if(kwEl){const kws=STATE.search_keywords||[];kwEl.innerHTML=kws.length?kws.map(x=>`<div class='row' style='padding:5px 0'><div class='row-main'><div class='row-title'>${esc(x.keyword)}</div><div class='row-desc'>${esc(x.url_template)}</div></div><button class='btn danger' onclick="send('delete_search_keyword','${escJsAttr(x.keyword)}')">Remove</button></div>`).join(''):`<div class='row-desc'>No custom keywords yet. Built-in yt, gh, rd, w, wiki, and ddg are active.</div>`;}
   document.getElementById('accent-pills').innerHTML=ACCENT_OPTS.map(([id,lbl,hex])=>`<button class="pill ${STATE.accent_color===id?'active':''}" onclick="send('set_accent','${id}')"><span style="display:inline-block;width:8px;height:8px;border-radius:999px;background:${hex};margin-right:5px;vertical-align:middle"></span>${lbl}</button>`).join('');
   document.getElementById('chk-bmbar').checked=!!STATE.show_bookmarks_bar;
@@ -752,6 +766,13 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
     };
 
     j.append("{\"app_version\":"); append_str(snap.app_version);
+    j.append(",\"active_profile\":"); append_str(snap.active_profile);
+    j.append(",\"profiles\":[");
+    for (size_t i = 0; i < snap.profiles.size(); ++i) {
+        if (i) j.push_back(',');
+        append_str(snap.profiles[i]);
+    }
+    j.push_back(']');
     j.append(",\"search_engine\":"); append_str(snap.search_engine);
     j.append(",\"custom_search_url\":"); append_str(snap.custom_search_url);
     j.append(",\"accent_color\":"); append_str(snap.accent_color);

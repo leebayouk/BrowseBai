@@ -165,7 +165,7 @@ inline bool IsClickableHit(HitKind k) { return k != HitKind::None; }
 class BrowserWindow;
 BrowserWindow* OpenInProcessWindow(HINSTANCE hInst, const std::wstring& startup_url, bool skip_auto_update,
                                    bool initial_private = false, std::unique_ptr<BrowserTab> adopted_tab = nullptr,
-                                   const POINT* spawn_screen_pt = nullptr);
+                                   const POINT* spawn_screen_pt = nullptr, const std::string& profile_name = {});
 void RetireBrowserWindow(BrowserWindow* win);
 void CloseAllWindowsForUpdate();
 size_t GetOpenWindowCount();
@@ -183,7 +183,8 @@ public:
 
     bool Create(HINSTANCE hInst, const std::wstring& startup_url = L"", bool skip_auto_update = false,
                 bool initial_private = false, std::unique_ptr<BrowserTab> adopted_tab = nullptr,
-                const POINT* spawn_screen_pt = nullptr);
+                const POINT* spawn_screen_pt = nullptr, const std::string& profile_name = {});
+    const std::string& ProfileName() const { return m_profileName; }
 
 
 
@@ -269,7 +270,9 @@ private:
     void FlushConfigSave(bool sync = false);
 
     void LaunchNewWindow(const std::wstring& initial_url = L"", bool initial_private = false,
-                         std::unique_ptr<BrowserTab> adopted_tab = nullptr, const POINT* spawn_pt = nullptr);
+                         std::unique_ptr<BrowserTab> adopted_tab = nullptr, const POINT* spawn_pt = nullptr,
+                         const std::string* profile_override = nullptr);
+    void ShowProfileSwitcherAt(const D2D1_RECT_F& btn_rect);
 
     void ShowAppMenuAt(const D2D1_RECT_F& btn_rect);
 
@@ -519,6 +522,7 @@ private:
     bool m_lastNativeStartVisible = false;
     UiSoundEngine m_sounds;
     AppConfig& m_config;
+    std::string m_profileName;
     std::shared_ptr<std::atomic<bool>> m_alive = std::make_shared<std::atomic<bool>>(true);
     Microsoft::WRL::ComPtr<BrowserDropTarget> m_dropTarget;
     ScopedBrush m_qlBgBrush;

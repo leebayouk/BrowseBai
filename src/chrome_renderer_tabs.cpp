@@ -294,8 +294,9 @@ void ChromeRenderer::DrawTopChrome(const ChromeRenderState& state, const ChromeL
             m_cachedUrlDomLen = static_cast<UINT32>(Utf8ToWide(parts.domain).size());
             m_cachedUrlLayoutPtr = nullptr;
         }
+        const bool copy_visible = (state.hover.kind == HitKind::UrlBar || state.hover.kind == HitKind::CopyUrl);
         const float tx_l = lay.url_edit.left;
-        const float tx_r = lay.url_edit.right;
+        const float tx_r = copy_visible ? std::max<float>(tx_l + 20.0f, lay.url_edit.right - 24.0f * s) : lay.url_edit.right;
         const float tx_w = std::max<float>(20.0f, tx_r - tx_l);
         const float tx_h = lay.url_pill.Height();
         if (IDWriteTextLayout* ul = GetOrCreateTextLayout(state.active_url_text, m_textFormat.Get(), tx_w, tx_h)) {
@@ -919,6 +920,45 @@ void ChromeRenderer::DrawTopChrome(const ChromeRenderState& state, const ChromeL
                     m_brDynamic.Get(), 1.3f * s, m_roundStroke.Get());
                 m_rt->DrawLine({cx - 4.0f * s, cy + 2.0f * s}, {cx - 4.0f * s, cy - 4.2f * s}, m_brDynamic.Get(), 1.3f * s, m_roundStroke.Get());
                 m_rt->DrawLine({cx - 4.0f * s, cy - 4.2f * s}, {cx + 1.8f * s, cy - 4.2f * s}, m_brDynamic.Get(), 1.3f * s, m_roundStroke.Get());
+            }
+        } else if (hreg.kind == HitKind::ProfileSwitcher) {
+            const bool pressed = (state.pressed_kind == HitKind::ProfileSwitcher);
+            const float ha = hovered ? std::clamp(m_hoverAlpha, 0.25f, 1.0f) : 0.0f;
+            const bool named = !state.active_profile_name.empty();
+            const float prad = named ? ((hreg.rect.bottom - hreg.rect.top) * 0.5f) : (6.0f * s);
+            const D2D1_ROUNDED_RECT prr = D2D1::RoundedRect(hreg.rect, prad, prad);
+            if (m_brDynamic) {
+                if (named) {
+                    m_brDynamic->SetColor(D2D1::ColorF(pressed ? m_theme.pressed_bg : (hovered ? m_theme.hover_bg : m_theme.filter_bg), 0.96f));
+                    m_rt->FillRoundedRectangle(prr, m_brDynamic.Get());
+                    m_brDynamic->SetColor(D2D1::ColorF(m_accentRgb, hovered ? 0.92f : 0.62f));
+                    m_rt->DrawRoundedRectangle(prr, m_brDynamic.Get(), 1.05f);
+                    const float dx = hreg.rect.left + 9.0f * s;
+                    const float dy = (hreg.rect.top + hreg.rect.bottom) * 0.5f;
+                    m_brDynamic->SetColor(D2D1::ColorF(m_accentRgb, 0.95f));
+                    m_rt->FillEllipse(D2D1::Ellipse({dx, dy}, 2.6f * s, 2.6f * s), m_brDynamic.Get());
+                    if (m_badgeFormat) {
+                        const std::wstring pw = Utf8ToWide(std::string(state.active_profile_name));
+                        const D2D1_RECT_F trc = D2D1::RectF(hreg.rect.left + 14.0f * s, hreg.rect.top, hreg.rect.right - 6.0f * s, hreg.rect.bottom);
+                        m_rt->DrawTextW(pw.c_str(), static_cast<UINT32>(pw.size()), m_badgeFormat.Get(),
+                                        trc, hovered ? m_brText.Get() : m_brMuted.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                    }
+                } else {
+                    if (pressed || hovered) {
+                        m_brDynamic->SetColor(D2D1::ColorF(pressed ? m_theme.pressed_bg : m_theme.pill_bg, pressed ? 0.96f : (0.94f * ha)));
+                        m_rt->FillRoundedRectangle(prr, m_brDynamic.Get());
+                        m_brDynamic->SetColor(D2D1::ColorF(m_theme.border, 0.85f * (pressed ? 1.0f : ha)));
+                        m_rt->DrawRoundedRectangle(prr, m_brDynamic.Get(), 1.0f);
+                    }
+                    const float cx = (hreg.rect.left + hreg.rect.right) * 0.5f;
+                    const float cy = (hreg.rect.top + hreg.rect.bottom) * 0.5f;
+                    ID2D1Brush* pbr = hovered ? m_brText.Get() : m_brMuted.Get();
+                    ID2D1StrokeStyle* st = m_roundStroke.Get();
+                    m_rt->DrawEllipse(D2D1::Ellipse({cx, cy - 2.6f * s}, 2.5f * s, 2.5f * s), pbr, 1.45f * s, st);
+                    m_rt->DrawRoundedRectangle(
+                        D2D1::RoundedRect(D2D1::RectF(cx - 4.8f * s, cy + 1.2f * s, cx + 4.8f * s, cy + 5.6f * s), 3.6f * s, 3.6f * s),
+                        pbr, 1.45f * s, st);
+                }
             }
         } else if (hreg.kind == HitKind::ShieldToggle) {
             DrawShieldBadge(hreg.rect, state.shield_enabled, hovered);

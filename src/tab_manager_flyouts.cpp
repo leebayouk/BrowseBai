@@ -359,8 +359,8 @@ void TabManager::OpenToolbarFlyout(HINSTANCE hInst, int anchor_right_x, int anch
 
     auto alive = m_alive;
     HWND popup_hwnd = m_extPopupHwnd;
-    m_env->CreateCoreWebView2Controller(
-        popup_hwnd,
+    CreateControllerForProfile(
+        popup_hwnd, false,
         Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
             [this, alive, popup_hwnd, html](HRESULT hr, ICoreWebView2Controller* ctrl) -> HRESULT {
                 if (!alive->load(std::memory_order_acquire) || m_extPopupHwnd != popup_hwnd) {
@@ -548,8 +548,8 @@ void TabManager::OpenExtensionPopup(HINSTANCE hInst, int anchor_right_x, int anc
     const std::string fallback_html = BuildExtensionFallbackPopupHtml(
         WideToUtf8(ext_name), WideToUtf8(ext_id), ext_enabled, accent_hex);
 
-    m_env->CreateCoreWebView2Controller(
-        popup_hwnd,
+    CreateControllerForProfile(
+        popup_hwnd, false,
         Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
             [this, alive, popup_hwnd, ext_id, ext_name, ext_enabled, url, accent_hex, fallback_html](HRESULT hr, ICoreWebView2Controller* ctrl) -> HRESULT {
                 if (!alive->load(std::memory_order_acquire) || m_extPopupHwnd != popup_hwnd) {
@@ -1131,18 +1131,7 @@ void TabManager::OpenLinkPreviewModal(const std::wstring& url, bool is_private) 
             return S_OK;
         });
 
-    if (is_private) {
-        ComPtr<ICoreWebView2Environment10> env10;
-        if (SUCCEEDED(m_env.As(&env10)) && env10) {
-            ComPtr<ICoreWebView2ControllerOptions> opts;
-            if (SUCCEEDED(env10->CreateCoreWebView2ControllerOptions(&opts)) && opts) {
-                opts->put_IsInPrivateModeEnabled(TRUE);
-                env10->CreateCoreWebView2ControllerWithOptions(target_hwnd, opts.Get(), on_ctrl.Get());
-                return;
-            }
-        }
-    }
-    m_env->CreateCoreWebView2Controller(target_hwnd, on_ctrl.Get());
+    CreateControllerForProfile(target_hwnd, is_private, on_ctrl.Get());
 }
 
 LRESULT CALLBACK TabManager::LinkPreviewWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {

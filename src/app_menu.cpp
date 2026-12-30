@@ -163,6 +163,9 @@ void AppMenuPopup::BuildRows() {
     {
         const float fh = 25.0f * s;
         std::wstring ver = L"v" + std::wstring(kAppVersion);
+        if (!m_state.profile_name.empty()) {
+            ver += L" \u2022 " + Utf8ToWide(m_state.profile_name);
+        }
         if (m_state.combined_ram_bytes > 0) {
             ver += L" \u2022 " + Utf8ToWide(FormatBytes(m_state.combined_ram_bytes));
         }
