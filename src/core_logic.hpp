@@ -159,7 +159,6 @@ std::vector<AutocompleteCandidate> FilterAutocompleteSuggestions(
     std::string_view query,
     const std::vector<AutocompleteCandidate>& pool,
     size_t max_results = 6);
-int NormalizeTrackingLevel(int level); // 0=Off, 1=Basic, 2=Balanced, 3=Strict
 
 
 std::string MakePermissionKey(std::string_view host, std::string_view kind);

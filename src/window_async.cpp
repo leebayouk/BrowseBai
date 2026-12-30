@@ -2,7 +2,184 @@
 
 namespace browsebai {
 
+void BrowserWindow::HandleRightClickContextMenu(int px, int py) {
+    if (!m_tabs) return;
+    const auto hit = m_renderer.HitTestPoint(static_cast<float>(px), static_cast<float>(py));
+    POINT pt{px, py};
+    ClientToScreen(m_hwnd, &pt);
+    const float sc = m_renderer.Metrics().scale;
+    const uint32_t acc = GetAccentPalette(m_config.accent_color).rgb;
 
+    if (hit.kind == HitKind::BookmarkBarItem && hit.index >= 0 &&
+        hit.index < static_cast<int>(m_config.bookmarks.size())) {
+        const int bm_idx = hit.index;
+        std::vector<DarkContextMenuItem> items = {
+            {1, L"Open in New Tab", L"", false, false, false, false},
+            {2, L"Edit Bookmark...", L"", false, false, false, false},
+            {3, L"Copy Link", L"", false, false, false, false},
+            {0, L"", L"", true, false, false, false},
+            {4, L"Remove Bookmark", L"", false, false, true, false},
+        };
+        m_ctxMenu.Show(m_hInst, m_hwnd, pt.x, pt.y, false, sc, acc, std::move(items), [this, bm_idx](int cmd) {
+            if (!m_tabs || bm_idx < 0 || bm_idx >= static_cast<int>(m_config.bookmarks.size())) return;
+            if (cmd == 1) {
+                m_tabs->CreateTab(m_config.bookmarks[static_cast<size_t>(bm_idx)].url, false, false);
+            } else if (cmd == 2) {
+                m_editingBookmarkIndex = bm_idx;
+                ShowAddQuickLinkPopup();
+            } else if (cmd == 3) {
+                CopyTextToClipboard(m_hwnd, m_config.bookmarks[static_cast<size_t>(bm_idx)].url);
+                ShowToast(L"Copied bookmark link.");
+            } else if (cmd == 4) {
+                m_config.bookmarks.erase(m_config.bookmarks.begin() + bm_idx);
+                ++m_config.bookmarks_gen;
+                ScheduleConfigSave();
+                m_renderer.MarkHitsDirty();
+                InvalidateAllChrome();
+                m_tabs->PushSnapshotToInternalTabs();
+            }
+        });
+        return;
+    }
+    if (hit.kind == HitKind::StartQuickLink && hit.index >= 0 &&
+        hit.index < static_cast<int>(m_config.quick_links.size())) {
+        const int ql_idx = hit.index;
+        std::vector<DarkContextMenuItem> items = {
+            {1, L"Open in New Tab", L"", false, false, false, false},
+            {4, L"Edit Quick Link...", L"", false, false, false, false},
+            {2, L"Remove Quick Link", L"", false, false, true, false},
+            {0, L"", L"", true, false, false, false},
+            {3, L"Reset Default Quick Links", L"", false, false, false, false},
+        };
+        m_ctxMenu.Show(m_hInst, m_hwnd, pt.x, pt.y, false, sc, acc, std::move(items), [this, ql_idx](int cmd) {
+            if (!m_tabs) return;
+            if (cmd == 1 && ql_idx >= 0 && ql_idx < static_cast<int>(m_config.quick_links.size())) {
+                m_tabs->CreateTab(m_config.quick_links[static_cast<size_t>(ql_idx)].url, true, false);
+            } else if (cmd == 4 && ql_idx >= 0 && ql_idx < static_cast<int>(m_config.quick_links.size())) {
+                m_editingQuickLinkIndex = ql_idx;
+                ShowAddQuickLinkPopup();
+            } else if (cmd == 2 && ql_idx >= 0 && ql_idx < static_cast<int>(m_config.quick_links.size())) {
+                m_config.quick_links.erase(m_config.quick_links.begin() + ql_idx);
+                m_config.quick_links_customized = true;
+                ScheduleConfigSave();
+                RebuildQuickLinkIcons();
+                m_renderer.MarkHitsDirty();
+                InvalidateAllChrome();
+            } else if (cmd == 3) {
+                m_config.quick_links = DefaultQuickLinks();
+                m_config.quick_links_customized = false;
+                ScheduleConfigSave();
+                RebuildQuickLinkIcons();
+                m_renderer.MarkHitsDirty();
+                InvalidateAllChrome();
+            }
+        });
+        return;
+    }
+    if (hit.kind == HitKind::ShieldToggle) {
+        POINT anc{static_cast<LONG>(hit.rect.right), static_cast<LONG>(hit.rect.bottom + 4.0f)};
+        ClientToScreen(m_hwnd, &anc);
+        m_tabs->OpenToolbarFlyout(m_hInst, anc.x, anc.y, "shield", sc);
+        return;
+    }
+    if (hit.kind == HitKind::Bookmark) {
+        m_tabs->ToggleActiveTabBookmark();
+        InvalidateAllChrome();
+        return;
+    }
+    if (hit.kind == HitKind::PinnedExtension && hit.index >= 0 && hit.index < static_cast<int>(m_pinnedBadges.size())) {
+        const auto pe = m_pinnedBadges[static_cast<size_t>(hit.index)];
+        const D2D1_RECT_F badge_rc = hit.rect;
+        std::vector<DarkContextMenuItem> items = {
+            {1, L"Open Extension Popup", L"", false, false, false, false},
+            {4, L"Open in New Tab", L"", false, false, false, false},
+            {0, L"", L"", true, false, false, false},
+            {2, pe.enabled ? L"Disable Extension" : L"Enable Extension", L"", false, false, false, false},
+        };
+        if (IsValidExtensionId(WideToUtf8(pe.id))) {
+            items.push_back({5, L"Repair / Reinstall", L"", false, false, false, false});
+        }
+        items.push_back({3, L"Unpin from Toolbar", L"", false, false, true, false});
+        m_ctxMenu.Show(m_hInst, m_hwnd, pt.x, pt.y, true, sc, acc, std::move(items), [this, pe, badge_rc](int cmd) {
+            if (!m_tabs) return;
+            if (cmd == 1) {
+                auto info = FindExtensionLaunchInfo(pe.id, pe.name);
+                POINT anc{static_cast<LONG>(badge_rc.right), static_cast<LONG>(badge_rc.bottom + 4.0f)};
+                ClientToScreen(m_hwnd, &anc);
+                m_tabs->OpenExtensionPopup(m_hInst, anc.x, anc.y, pe.id, pe.name, pe.enabled, info.url, m_renderer.Metrics().scale);
+            } else if (cmd == 4) {
+                auto info = FindExtensionLaunchInfo(pe.id, pe.name);
+                if (!info.url.empty()) m_tabs->CreateTab(info.url, true, false);
+                else m_tabs->OpenOrFocusInternalTab(kExtensionsUrlW);
+            } else if (cmd == 2) {
+                HandleInternalUiAction("toggle_ext", WideToUtf8(pe.id) + (pe.enabled ? "::0" : "::1"));
+            } else if (cmd == 5) {
+                StartStoreExtensionInstall(WideToUtf8(pe.id), ExtensionStoreKind::ChromeWebStore, true);
+            } else if (cmd == 3) {
+                HandleInternalUiAction("pin_ext", WideToUtf8(pe.id) + "::0");
+            }
+        });
+        return;
+    }
+    if ((hit.kind == HitKind::Tab || hit.kind == HitKind::TabClose || hit.kind == HitKind::TabMute) &&
+        hit.index >= 0 && hit.index < static_cast<int>(m_tabs->Tabs().size())) {
+        const int tidx = hit.index;
+        const auto& tab = m_tabs->Tabs()[static_cast<size_t>(tidx)];
+        std::vector<DarkContextMenuItem> items = {
+            {1, tab->is_pinned ? L"Unpin Tab" : L"Pin Tab", L"", false, tab->is_pinned, false, false},
+            {2, tab->is_muted ? L"Unmute Tab" : L"Mute Tab", L"", false, tab->is_muted, false, false},
+            {3, L"Duplicate Tab", L"", false, false, false, false},
+            {17, L"Keep Site Awake (RAM Guard)", L"", false, m_tabs->IsTabProtectedFromSleep(tab.get()), false, false},
+            {6, L"New InPrivate Tab", L"Ctrl+Shift+N", false, false, false, false},
+        };
+        if (tidx != m_tabs->ActiveIndex() && !tab->is_suspended && !tab->is_internal_page && !tab->is_native_start) {
+            items.push_back({16, L"Put Tab to Sleep", L"", false, false, false, false});
+        }
+        items.push_back({0, L"", L"", true, false, false, false});
+        items.push_back({4, L"Close Other Tabs", L"", false, false, true, false});
+        items.push_back({5, L"Close Tabs to Right", L"", false, false, true, false});
+        items.push_back({18, L"Close Duplicate Tabs", L"", false, false, true, false});
+
+        m_ctxMenu.Show(m_hInst, m_hwnd, pt.x, pt.y, false, sc, acc, std::move(items), [this, tidx](int cmd) {
+            if (!m_tabs || tidx < 0 || tidx >= static_cast<int>(m_tabs->Tabs().size())) return;
+            if (cmd == 1) { m_tabs->ToggleTabPin(tidx); LayoutControls(); }
+            else if (cmd == 2) m_tabs->ToggleTabMute(tidx);
+            else if (cmd == 3) m_tabs->DuplicateTab(tidx);
+            else if (cmd == 4) m_tabs->CloseOtherTabs(tidx);
+            else if (cmd == 5) m_tabs->CloseTabsToRight(tidx);
+            else if (cmd == 18) {
+                const size_t closed_dups = m_tabs->CloseDuplicateTabs();
+                ShowToast(closed_dups > 0 ? (L"Closed " + std::to_wstring(closed_dups) + L" duplicate tab(s).") : L"No duplicate tabs found.");
+            }
+            else if (cmd == 6) m_tabs->CreateTab(m_config.home_url, true, true);
+            else if (cmd == 16) { if (m_tabs->SleepTab(tidx)) ShowToast(L"Tab put to sleep to free RAM."); }
+            else if (cmd == 17) { const bool prot = m_tabs->ToggleSiteProtectedForTab(tidx); ShowToast(prot ? L"Site protected from RAM trimming and sleep." : L"Site returned to automatic RAM management."); }
+        });
+        return;
+    }
+    if (hit.kind == HitKind::None && m_tabs->IsActiveTabNativeStart()) {
+        const int top_h = m_renderer.TopChromeTotalHeight(false, m_config.show_bookmarks_bar, HasUpdateBanner(),
+                                                          HasPermissionBanner(), HasExtensionPromptBar(),
+                                                          m_config.vertical_tabs_enabled, m_config.compact_mode);
+        const int left_w = static_cast<int>(std::lround(m_sidebarAnimW));
+        if (py >= top_h && px >= left_w) {
+            std::vector<DarkContextMenuItem> items = {
+                {2, L"Choose Custom Wallpaper...", L"", false, false, false, false},
+                {3, L"Customize Start Page...", L"", false, false, false, false},
+            };
+            m_ctxMenu.Show(m_hInst, m_hwnd, pt.x, pt.y, false, sc, acc, std::move(items), [this](int cmd) {
+                if (!m_tabs) return;
+                if (cmd == 2) {
+                    HandleInternalUiAction("pick_start_wallpaper", "");
+                } else if (cmd == 3) {
+                    m_settingsCatTarget = "appearance";
+                    ++m_settingsCatSeq;
+                    m_tabs->OpenOrFocusInternalTab(kSettingsUrlW);
+                }
+            });
+        }
+    }
+}
 
 bool BrowserWindow::HandleAsyncAppMessage(UINT msg, WPARAM wp, LPARAM lp, LRESULT& out_res) {
     (void)wp;

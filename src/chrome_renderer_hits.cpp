@@ -356,7 +356,6 @@ void ChromeRenderer::RebuildHitRegions(const ChromeRenderState& state) {
 
         float x = strip_left - state.tab_scroll_x;
         const int tab_count = state.tabs ? static_cast<int>(state.tabs->Tabs().size()) : 0;
-        const int active_idx_hit = state.tabs ? state.tabs->ActiveIndex() : -1;
             for (int i = 0; i < tab_count; ++i) {
             const auto& tab = state.tabs->Tabs()[i];
 
@@ -673,7 +672,6 @@ int ChromeRenderer::TabDropIndexForPoint(const ChromeRenderState& state, float p
     const float strip_right_limit = static_cast<float>(w) - win_w * 3.0f - 40.0f * s;
     const float strip_avail = std::max<float>(120.0f, strip_right_limit - strip_left);
     int pinned_count = 0, normal_count = 0;
-    const int active_idx = state.tabs->ActiveIndex();
     for (int i = 0; i < tab_count; ++i) {
         const auto& t = state.tabs->Tabs()[static_cast<size_t>(i)];
         if (!t) continue;
