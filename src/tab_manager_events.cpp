@@ -331,8 +331,7 @@ void TabManager::WireContextMenuEvents(BrowserTab& tab) {
                                     constexpr int kCmdOpenBgTab = -101;
                                     constexpr int kCmdOpenInPrivate = -102;
                                     constexpr int kCmdSearchBg = -104;
-                                            constexpr int kCmdPreviewLink = -106;
-
+    
                                     if (!link_url.empty()) {
                                         DarkContextMenuItem bg;
                                         bg.id = kCmdOpenBgTab;
@@ -341,15 +340,7 @@ void TabManager::WireContextMenuEvents(BrowserTab& tab) {
                                         menu_items.push_back(std::move(bg));
 
 
-                                        if (IsPreviewableLinkUrl(WideToUtf8(link_url))) {
-                                            DarkContextMenuItem prev;
-                                            prev.id = kCmdPreviewLink;
-                                            prev.label = L"Preview link";
-                                            prev.shortcut = L"Shift+Click";
-                                            menu_items.push_back(std::move(prev));
-                                        }
-
-                                        DarkContextMenuItem priv;
+DarkContextMenuItem priv;
                                         priv.id = kCmdOpenInPrivate;
                                         priv.label = L"Open link in InPrivate tab";
                                         menu_items.push_back(std::move(priv));

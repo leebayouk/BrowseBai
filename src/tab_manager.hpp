@@ -20,7 +20,6 @@
 #include "core_logic.hpp"
 #include "internal_pages.hpp"
 #include "ui_popups.hpp"
-#include "mru_strip_popup.hpp"
 
 namespace browsebai {
 

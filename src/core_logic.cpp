@@ -1839,11 +1839,6 @@ std::string NormalizeTranslateLangCode(std::string_view raw_lang) {
     return "en";
 }
 
-double ClampMediaPlaybackSpeed(double speed) noexcept {
-    if (!(speed >= 0.25)) return 1.0;
-    return std::clamp(speed, 0.25, 4.0);
-}
-
 std::string SanitizeDownloadFilename(std::string_view raw, std::string_view default_ext) {
     std::string out;
     out.reserve(std::min<size_t>(raw.size(), 96u) + default_ext.size() + 2u);

@@ -614,7 +614,7 @@ void TabManager::OpenExtensionPopup(HINSTANCE hInst, int anchor_right_x, int anc
                                     ReloadOrStop();
                                 } else if (msg.starts_with("ext_tabs_create:")) {
                                     const std::string nu = msg.substr(16);
-                                    if (IsPreviewableLinkUrl(nu)) {
+                                    if (IsRestorableTabUrl(nu)) {
                                         CreateTab(Utf8ToWide(nu), true, false);
                                     }
                                 } else if (msg.starts_with("ext_popup_mgr:") && m_onInternalAction) {

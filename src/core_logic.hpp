@@ -346,7 +346,6 @@ std::string NormalizeAddressInputWithCustom(std::string_view raw_input,
                                             std::string_view engine_id,
                                             std::string_view custom_search_url);
 std::string NormalizeTranslateLangCode(std::string_view raw_lang);
-double ClampMediaPlaybackSpeed(double speed) noexcept;
 std::string SanitizeDownloadFilename(std::string_view raw, std::string_view default_ext);
 std::string FindInlineAutocompleteUrl(std::string_view typed,
                                       const std::vector<AutocompleteCandidate>& candidates);
