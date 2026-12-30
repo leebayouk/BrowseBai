@@ -289,6 +289,7 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                     CloseFindBar();
                     m_findBar.TrimResources();
                     m_toast.Hide();
+                    m_toast.TrimResources();
                     SyncStartSearchEditVisibility();
                     if (m_tabs) { m_tabs->CloseExtensionPopup(); m_tabs->CloseLinkPreviewModal(); }
                     UpdateHoverPreview(L"");

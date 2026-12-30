@@ -140,6 +140,7 @@ private:
     static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
 
     HWND m_hwnd = nullptr;
+    PopupFadeAnimator m_fade;
     float m_scale = 1.0f;
     uint32_t m_accentRgb = 0x38BDF8u;
     ThemeTokens m_theme = kThemeTokens;

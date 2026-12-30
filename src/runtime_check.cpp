@@ -264,10 +264,10 @@ bool DownloadUrlToFile(const std::wstring& url, const std::filesystem::path& des
     uc.dwUrlPathLength = 2048;
     if (!WinHttpCrackUrl(url.c_str(), 0, 0, &uc) || uc.nScheme != INTERNET_SCHEME_HTTPS) return false;
 
-    ScopedWinHttpHandle hSession(WinHttpOpen(L"BrowseBai-RuntimeCheck/3.2", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+    ScopedWinHttpHandle hSession(WinHttpOpen(L"BrowseBai-RuntimeCheck/3.9", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
                                              WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0));
     if (!hSession.h) {
-        hSession.h = WinHttpOpen(L"BrowseBai-RuntimeCheck/3.2", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+        hSession.h = WinHttpOpen(L"BrowseBai-RuntimeCheck/3.9", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
                                  WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     }
     if (!hSession.h) return false;

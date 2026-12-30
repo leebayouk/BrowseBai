@@ -2,6 +2,30 @@
 
 All notable changes to BrowseBai are documented here.
 
+## v3.9.2
+- **DXGI Flip-Model Dirty-Rect Contract Fix** (`src/chrome_renderer.cpp`):
+  - Updated `Present1()` to submit `draw_arr` (the actual union rect updated in the back buffer) as `pDirtyRects` while continuing to save `present_arr` into `m_prevDirtyRect` for the next frame, keeping 2-buffer incremental presents aligned with Microsoft's DXGI flip-model contract.
+- **WebView2 Memory Target & Suspend/Resume Ordering** (`src/tab_manager.cpp`, `src/tab_manager_ram.cpp`, `src/tab_manager_events.cpp`):
+  - Removed the ignored pre-`Resume()` `put_MemoryUsageTargetLevel(NORMAL)` call in `PreResumeTabById()` and only reset `low_mem_target = false` after `Resume()` succeeds.
+  - Skipped redundant `put_MemoryUsageTargetLevel()` COM calls in `ActivateTab()` when a tab was just resumed or already at `NORMAL`, and in `SetWindowMinimized()` when `low_mem_target` already matches the target state.
+  - Preserved `low_mem_target = already_preconfigured` in `AttachWebViewToTab()` so recycled pooled controllers attached to background tabs stay accurately tracked.
+- **Memory & CPU Cleanup** (`src/chrome_renderer.cpp`, `src/chrome_renderer_start.cpp`, `src/tab_manager_events.cpp`, `src/runtime_check.cpp`):
+  - Added `shrink_to_fit()` after clearing `m_pendingWallpaperPbgra` and `m_startSnowParticles` (on disable/reset/minimize), cleared `m_loadedWallpaperPath` in `ReleaseStartWallpaper()`, and cleared `m_qlAnimPos` inside `TrimCaches()`.
+  - Removed the unused duplicate `CopyTextToClipboard()` from `src/tab_manager_events.cpp` (which had an unchecked `SetClipboardData()` path).
+  - Disconnected YouTube Ad Guard's `MutationObserver` and canceled pending `requestAnimationFrame` when disabled (reconnecting cleanly on re-enable), and gated the Extension Store observer's `getElementById()` check to detail pages or URL changes.
+  - Updated the RuntimeCheck WinHTTP User-Agent string from `3.2` to `3.9`.
+
+## v3.9.1
+- **Live RAM Badge Real-Time Repaint & Startup Sync** (`src/window_async.cpp`):
+  - Fixed `WM_APP_RAM_READY` updating `m_cachedRamMb` without repainting the toolbar RAM readout; now triggers layout on the initial `0 -> >0` transition and surgically invalidates only the `HitKind::RamBadge` rect when MB changes.
+- **Performance & Memory Management Cleanup** (`src/window_actions.cpp`, `src/tab_manager.hpp`, `src/tab_manager_ram.cpp`, `src/window_input.cpp`):
+  - Removed the duplicate synchronous `QueryCombinedJobRamBytes()` call right after `RefreshCachedRamMb()` in `trim_ram_now` / `discard_all_bg`.
+  - Extracted `TabManager::DiscardTabController()` to unify Stage 2 idle hard-discard and manual background discard, fixing the missing `low_mem_target = false` reset on idle hard-discard, and synced `low_mem_target = true` in `TrySuspend()` completion callbacks.
+  - Added the missing `m_toast.TrimResources()` call when minimizing the window.
+- **UI Smoothness & Hygiene** (`src/ui_popups.hpp`, `src/ui_popups.cpp`, `src/chrome_renderer_tabs.cpp`, `src/tab_manager_downloads.cpp`, `src/updater.cpp`):
+  - Added smooth 75ms `PopupFadeAnimator` fade-in to `ToastPopup` with proper timer teardown on `Hide()` and destruction.
+  - Replaced the last hardcoded slate checkmark color (`0x0B1526`) in the completed-download badge with `m_theme.base_bg` and updated WinHTTP User-Agent strings to `3.9`.
+
 ## v3.9.0
 - **Toolbar Button Arrangement & Architectural Symmetry** (`src/chrome_layout.hpp/.cpp`, `src/chrome_renderer_hits.cpp`, `src/chrome_renderer_tabs.cpp`):
   - Grouped the **Boost Mode** and **Live RAM** pills into a unified **Performance Capsule** (`status_capsule`) with a crisp 1px inner hairline separator mirroring the left **Navigation Capsule** (`Back`, `Forward`, `Reload`, `Home`), plus subtle 1px top specular highlights on capsules and the recessed Omnibox.

@@ -588,6 +588,7 @@ constexpr UINT_PTR kToastHideTimerId = 4201;
 } // namespace
 
 ToastPopup::~ToastPopup() {
+    m_fade.Stop(m_hwnd);
     ReleaseD2D();
     if (m_hwnd) {
         DestroyWindow(m_hwnd);
@@ -605,6 +606,7 @@ void ToastPopup::SetChromeTheme(std::string_view theme_id) {
 }
 
 void ToastPopup::Hide() {
+    m_fade.Stop(m_hwnd);
     if (m_hwnd) {
         KillTimer(m_hwnd, kToastHideTimerId);
         ShowWindow(m_hwnd, SW_HIDE);
@@ -742,6 +744,7 @@ void ToastPopup::Show(HINSTANCE hInst, HWND owner, float dpi_scale, uint32_t acc
     }
 
     SetWindowPos(m_hwnd, HWND_TOP, br.x, br.y, m_width, m_height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    m_fade.Begin(m_hwnd, 75);
     InvalidateRect(m_hwnd, nullptr, FALSE);
     KillTimer(m_hwnd, kToastHideTimerId);
     SetTimer(m_hwnd, kToastHideTimerId, 2600, nullptr);
@@ -774,6 +777,7 @@ LRESULT CALLBACK ToastPopup::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
             self->Hide();
             return 0;
         case WM_TIMER:
+            if (self->m_fade.HandleTimer(hwnd, wp)) return 0;
             if (wp == kToastHideTimerId) {
                 self->Hide();
             }

@@ -925,7 +925,7 @@ bool FetchGoogleTranslateText(const std::string& utf8_text, const std::string& t
             L"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36",
             WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
         if (!h) {
-            h = WinHttpOpen(L"BrowseBai/3.7", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+            h = WinHttpOpen(L"BrowseBai/3.9", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
         }
         if (h) WinHttpSetTimeouts(h, 5000, 5000, 8000, 15000);
         return h;
@@ -1008,7 +1008,7 @@ void TabManager::PreconnectOrigin(const std::string& origin) {
     GlobalBgWorker().Enqueue([hp]() {
         static HINTERNET s_preSess = []() -> HINTERNET {
             HINTERNET h = WinHttpOpen(
-                L"BrowseBai/3.7", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+                L"BrowseBai/3.9", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
             if (h) WinHttpSetTimeouts(h, 1500, 1500, 1500, 1500);
             return h;
         }();
@@ -1110,7 +1110,7 @@ bool DownloadFacebookCdnToFile(const std::string& url, const std::filesystem::pa
             L"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36",
             WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
         if (!h) {
-            h = WinHttpOpen(L"BrowseBai/3.7", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+            h = WinHttpOpen(L"BrowseBai/3.9", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
         }
         if (h) WinHttpSetTimeouts(h, 8000, 10000, 15000, 45000);
         return h;

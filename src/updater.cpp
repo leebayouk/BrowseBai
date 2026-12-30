@@ -81,10 +81,10 @@ bool HttpGetUrl(const std::wstring& full_url,
         return false;
     }
 
-    ScopedWinHttp hSession(WinHttpOpen(L"BrowseBai-Updater/1.7", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+    ScopedWinHttp hSession(WinHttpOpen(L"BrowseBai-Updater/3.9", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
                                        WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0));
     if (!hSession) {
-        hSession.h = WinHttpOpen(L"BrowseBai-Updater/1.7", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+        hSession.h = WinHttpOpen(L"BrowseBai-Updater/3.9", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
                                  WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     }
     if (!hSession) {
@@ -204,10 +204,10 @@ bool HttpGetRedirectLocation(const std::wstring& full_url,
         return false;
     }
 
-    ScopedWinHttp hSession(WinHttpOpen(L"BrowseBai-Updater/1.7", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+    ScopedWinHttp hSession(WinHttpOpen(L"BrowseBai-Updater/3.9", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
                                        WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0));
     if (!hSession) {
-        hSession.h = WinHttpOpen(L"BrowseBai-Updater/1.7", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+        hSession.h = WinHttpOpen(L"BrowseBai-Updater/3.9", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
                                  WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     }
     if (!hSession) {

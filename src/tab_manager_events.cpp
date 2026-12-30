@@ -27,25 +27,6 @@ void DownloadFacebookStoryToDisk(const FbStoryDownloadRequest& req, const std::w
 
 namespace {
 
-void CopyTextToClipboard(HWND owner, const std::wstring& text) {
-    if (text.empty()) return;
-    if (!OpenClipboard(owner)) return;
-    EmptyClipboard();
-    const size_t bytes = (text.size() + 1) * sizeof(wchar_t);
-    HGLOBAL hMem = GlobalAlloc(GMEM_MOVEABLE, bytes);
-    if (hMem) {
-        void* ptr = GlobalLock(hMem);
-        if (ptr) {
-            memcpy(ptr, text.c_str(), bytes);
-            GlobalUnlock(hMem);
-            SetClipboardData(CF_UNICODETEXT, hMem);
-        } else {
-            GlobalFree(hMem);
-        }
-    }
-    CloseClipboard();
-}
-
 std::string MapWebErrorStatus(COREWEBVIEW2_WEB_ERROR_STATUS st) {
     switch (st) {
         case COREWEBVIEW2_WEB_ERROR_STATUS_HOST_NAME_NOT_RESOLVED: return "ERR_NAME_NOT_RESOLVED";
@@ -152,11 +133,12 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
                 ApplyProfileSettingsToTab(tab->webview.Get());
                 if (!tab->is_private) m_profilePrefsApplied = true;
             }
-    tab->low_mem_target = false;
-    if (ActiveTab() == tab) {
+    tab->low_mem_target = already_preconfigured;
+    if (ActiveTab() == tab && tab->low_mem_target) {
         ComPtr<ICoreWebView2_19> wv19;
-        if (SUCCEEDED(tab->webview.As(&wv19)) && wv19) {
-            wv19->put_MemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL);
+        if (SUCCEEDED(tab->webview.As(&wv19)) && wv19 &&
+            SUCCEEDED(wv19->put_MemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL))) {
+            tab->low_mem_target = false;
         }
     }
 
@@ -1234,23 +1216,30 @@ void TabManager::WireNavigationEvents(BrowserTab& tab, int tab_id) {
       if (!window.__bbYtAdGuard || ytRaf) return;
       ytRaf = requestAnimationFrame(() => { ytRaf = 0; skipActiveAd(); });
     };
-    window.__bbYtSync = () => { ensureYtStyle(); skipActiveAd(); };
+    let ytObsActive = false;
+    const bindYt = () => {
+      ensureYtStyle();
+      skipActiveAd();
+      if (window.__bbYtAdGuard && document.body && !ytObsActive) {
+        if (!window.__bbYtObs) window.__bbYtObs = new MutationObserver(scheduleSkip);
+        window.__bbYtObs.observe(document.body, {subtree: true, childList: true, attributes: true, attributeFilter: ['class']});
+        ytObsActive = true;
+      }
+    };
+    window.__bbYtSync = () => { bindYt(); };
     window.__bbYtDisable = () => {
       window.__bbYtAdGuard = false;
+      if (window.__bbYtObs && ytObsActive) {
+        window.__bbYtObs.disconnect();
+        ytObsActive = false;
+      }
+      if (ytRaf) { cancelAnimationFrame(ytRaf); ytRaf = 0; }
       const el = document.getElementById('bb-yt-ad-guard');
       if (el) el.remove();
       if (savedMuted !== null) {
         const v = document.querySelector('.html5-video-player video');
         if (v) v.muted = savedMuted;
         savedMuted = null;
-      }
-    };
-    const bindYt = () => {
-      ensureYtStyle();
-      skipActiveAd();
-      if (!window.__bbYtObs && document.body) {
-        window.__bbYtObs = new MutationObserver(scheduleSkip);
-        window.__bbYtObs.observe(document.body, {subtree: true, childList: true, attributes: true, attributeFilter: ['class']});
       }
     };
     if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', bindYt, {once: true}); }
@@ -2420,7 +2409,8 @@ void TabManager::InjectHostSpecificScriptsOnTab(BrowserTab& tab) {
   window.addEventListener('popstate', sched);
   window.addEventListener('hashchange', sched);
   if (document.body) {
-    new MutationObserver(() => { if (location.href !== lastHref || !document.getElementById('bb-store-install-btn')) sched(); }).observe(document.body, {childList: true, subtree: true});
+    const isStoreDetail = () => { const p = (location.pathname || '').toLowerCase(); return isEdgeStore ? p.includes('/addons/detail/') : p.includes('/detail/'); };
+    new MutationObserver(() => { if (location.href !== lastHref || (isStoreDetail() && !document.getElementById('bb-store-install-btn'))) sched(); }).observe(document.body, {childList: true, subtree: true});
   }
   syncBtn();
 })();)JS";

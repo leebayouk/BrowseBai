@@ -682,13 +682,15 @@ void TabManager::ActivateTab(int index) {
         const bool is_split = (m_splitTabId != -1 && tab->id == m_splitTabId);
         if (active || is_split) {
             tab->last_active_ms = now;
+            bool resumed_now = false;
             if (tab->is_suspended || tab->is_discarded) {
                 tab->is_suspended = false;
                 tab->is_discarded = false;
                 if (tab->webview) {
                     ComPtr<ICoreWebView2_3> wv3;
-                    if (SUCCEEDED(tab->webview.As(&wv3)) && wv3) {
-                        wv3->Resume();
+                    if (SUCCEEDED(tab->webview.As(&wv3)) && wv3 && SUCCEEDED(wv3->Resume())) {
+                        tab->low_mem_target = false;
+                        resumed_now = true;
                     }
                 } else if (!tab->is_native_start) {
                     EnsureEnvironmentInitialized();
@@ -701,11 +703,11 @@ void TabManager::ActivateTab(int index) {
                 tab->favicon_pending = false;
                 FetchFaviconForTab(tab->id);
             }
-            if (tab->webview) {
-                tab->low_mem_target = false;
+            if (tab->webview && !resumed_now && tab->low_mem_target) {
                 ComPtr<ICoreWebView2_19> wv19;
-                if (SUCCEEDED(tab->webview.As(&wv19)) && wv19) {
-                    wv19->put_MemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL);
+                if (SUCCEEDED(tab->webview.As(&wv19)) && wv19 &&
+                    SUCCEEDED(wv19->put_MemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL))) {
+                    tab->low_mem_target = false;
                 }
             }
         } else if (tab->webview && !tab->low_mem_target &&

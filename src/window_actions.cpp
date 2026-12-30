@@ -410,7 +410,6 @@ void BrowserWindow::HandleInternalUiAction(const std::string& action, const std:
         const size_t n = m_tabs->DiscardAllBackgroundTabs();
         TrimHostWorkingSet();
         RefreshCachedRamMb();
-        m_cachedRamMb = static_cast<uint64_t>(std::max<int64_t>(0, QueryCombinedJobRamBytes() / (1024LL * 1024LL)));
         m_bannerNotice = n > 0
             ? (L"Discarded " + std::to_wstring(n) + L" background tab(s) and trimmed host RAM.")
             : L"No eligible background tabs to discard; trimmed host RAM.";

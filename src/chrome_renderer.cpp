@@ -421,6 +421,9 @@ void ChromeRenderer::TrimCaches() {
     m_textLayoutCache.clear();
     m_textLayoutLru.clear();
     m_cachedUrlLayoutPtr = nullptr;
+    m_qlAnimPos.clear();
+    m_startSnowParticles.clear();
+    m_startSnowParticles.shrink_to_fit();
     if (m_faviconCache.size() > 128) m_faviconCache.clear();
     if (m_extIconCache.size() > 64) m_extIconCache.clear();
     if (m_qlIconCache.size() > 64) m_qlIconCache.clear();
@@ -920,13 +923,14 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state, const R
             DXGI_PRESENT_PARAMETERS pp{};
             RECT drect{};
             if (m_swapHasPresented && has_present_dirty) {
-                drect.left = static_cast<LONG>(present_arr[0]);
-                drect.top = static_cast<LONG>(present_arr[1]);
-                drect.right = static_cast<LONG>(present_arr[2]);
-                drect.bottom = static_cast<LONG>(present_arr[3]);
+                drect.left = static_cast<LONG>(draw_arr[0]);
+                drect.top = static_cast<LONG>(draw_arr[1]);
+                drect.right = static_cast<LONG>(draw_arr[2]);
+                drect.bottom = static_cast<LONG>(draw_arr[3]);
                 pp.DirtyRectsCount = 1;
                 pp.pDirtyRects = &drect;
-                m_prevDirtyRect = drect;
+                m_prevDirtyRect = {static_cast<LONG>(present_arr[0]), static_cast<LONG>(present_arr[1]),
+                                   static_cast<LONG>(present_arr[2]), static_cast<LONG>(present_arr[3])};
             } else {
                 m_prevDirtyRect = {};
             }

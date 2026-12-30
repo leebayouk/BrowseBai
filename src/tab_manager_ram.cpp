@@ -53,24 +53,7 @@ void TabManager::CheckIdleSuspension() {
 
         // Stage 2: Hard Discard long-sleeping background tabs to reclaim 100% renderer & host tab RAM
         if (tab->controller && ShouldHardDiscardTab(st, now, discard_ms)) {
-            ApplyAdShieldFilters(*tab, false);
-            UnregisterTabTokens(*tab);
-            tab->controller->Close();
-            tab->controller.Reset();
-            tab->webview.Reset();
-            tab->has_last_bounds = false;
-            tab->last_visible = -1;
-            tab->is_suspended = true;
-            tab->is_discarded = true;
-            tab->is_loading = false;
-            tab->is_navigating = false;
-            tab->is_playing_audio = false;
-            tab->find_events_wired = false;
-            tab->dark_css_injected = false;
-            tab->copy_unlock_injected = false;
-            tab->helper_script_id.clear();
-            tab->media_speed = 1.0;
-            tab->media_boost_pct = 100;
+            DiscardTabController(*tab);
             NotifyChanged(false);
             PushSnapshotToInternalTabs();
             continue;
@@ -88,6 +71,7 @@ void TabManager::CheckIdleSuspension() {
                     if (SUCCEEDED(err) && is_successful) {
                         if (BrowserTab* t = FindTabById(tid); t && ActiveTab() != t && t->id != m_splitTabId) {
                             t->is_suspended = true;
+                            t->low_mem_target = true;
                             NotifyChanged(false);
                             PushSnapshotToInternalTabs();
                         }
@@ -152,14 +136,14 @@ void TabManager::SetWindowMinimized(bool minimized) {
     }
     auto apply_mem_level = [this, minimized](BrowserTab* tab) {
         if (!tab || !tab->webview || tab->is_suspended) return;
+        const bool want_low = minimized && !tab->is_playing_audio && !IsTabProtectedFromSleep(tab);
+        if (tab->low_mem_target == want_low) return;
         ComPtr<ICoreWebView2_19> wv19;
-        if (SUCCEEDED(tab->webview.As(&wv19)) && wv19) {
-            const bool keep_normal = !minimized || tab->is_playing_audio || IsTabProtectedFromSleep(tab);
-            if (SUCCEEDED(wv19->put_MemoryUsageTargetLevel(
-                    keep_normal ? COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL
-                                : COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW))) {
-                tab->low_mem_target = !keep_normal;
-            }
+        if (SUCCEEDED(tab->webview.As(&wv19)) && wv19 &&
+            SUCCEEDED(wv19->put_MemoryUsageTargetLevel(
+                want_low ? COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW
+                         : COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL))) {
+            tab->low_mem_target = want_low;
         }
     };
     apply_mem_level(ActiveTab());
@@ -173,32 +157,37 @@ void TabManager::SetWindowMinimized(bool minimized) {
     }
 }
 
+void TabManager::DiscardTabController(BrowserTab& tab) {
+    ApplyAdShieldFilters(tab, false);
+    UnregisterTabTokens(tab);
+    if (tab.controller) {
+        tab.controller->Close();
+        tab.controller.Reset();
+    }
+    tab.webview.Reset();
+    tab.has_last_bounds = false;
+    tab.last_visible = -1;
+    tab.is_suspended = true;
+    tab.is_discarded = true;
+    tab.is_loading = false;
+    tab.is_navigating = false;
+    tab.is_playing_audio = false;
+    tab.find_events_wired = false;
+    tab.dark_css_injected = false;
+    tab.copy_unlock_injected = false;
+    tab.low_mem_target = false;
+    tab.helper_script_id.clear();
+    tab.media_speed = 1.0;
+    tab.media_boost_pct = 100;
+}
+
 size_t TabManager::DiscardAllBackgroundTabs() {
     size_t count = 0;
     for (int i = 0; i < static_cast<int>(m_tabs.size()); ++i) {
         auto& tab = m_tabs[i];
         if (!tab || !tab->controller || tab->is_native_start) continue;
         if (i == m_activeIndex || tab->is_pinned || tab->is_playing_audio || tab->id == m_splitTabId || IsTabProtectedFromSleep(tab.get())) continue;
-
-        ApplyAdShieldFilters(*tab, false);
-        UnregisterTabTokens(*tab);
-        tab->controller->Close();
-        tab->controller.Reset();
-        tab->webview.Reset();
-        tab->has_last_bounds = false;
-        tab->last_visible = -1;
-        tab->is_suspended = true;
-        tab->is_discarded = true;
-        tab->is_loading = false;
-        tab->is_navigating = false;
-        tab->is_playing_audio = false;
-        tab->find_events_wired = false;
-        tab->dark_css_injected = false;
-        tab->copy_unlock_injected = false;
-        tab->low_mem_target = false;
-        tab->helper_script_id.clear();
-        tab->media_speed = 1.0;
-        tab->media_boost_pct = 100;
+        DiscardTabController(*tab);
         ++count;
     }
     EvictStalePooledController(true);
@@ -663,6 +652,7 @@ bool TabManager::SleepTab(int index) {
                 if (SUCCEEDED(err) && ok) {
                     if (BrowserTab* t = FindTabById(tid); t && ActiveTab() != t && t->id != m_splitTabId) {
                         t->is_suspended = true;
+                        t->low_mem_target = true;
                         NotifyChanged(false);
                         PushSnapshotToInternalTabs();
                     }
@@ -963,14 +953,11 @@ bool TabManager::PreResumeTabById(int tab_id) {
     if (!ShouldHoverWakeTab(t->is_suspended, t->is_discarded, is_active, t->is_native_start)) {
         return false;
     }
-    t->low_mem_target = false;
-    ComPtr<ICoreWebView2_19> wv19;
-    if (SUCCEEDED(t->webview.As(&wv19)) && wv19) {
-        wv19->put_MemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL);
-    }
+    // WebView2 ignores put_MemoryUsageTargetLevel() while suspended; Resume() restores NORMAL automatically.
     ComPtr<ICoreWebView2_3> wv3;
     if (SUCCEEDED(t->webview.As(&wv3)) && wv3 && SUCCEEDED(wv3->Resume())) {
         t->is_suspended = false;
+        t->low_mem_target = false;
         t->last_active_ms = GetTickCount64();
         NotifyChanged(false);
         return true;

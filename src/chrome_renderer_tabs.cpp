@@ -744,7 +744,7 @@ void ChromeRenderer::DrawTopChrome(const ChromeRenderState& state, const ChromeL
                     const float br = 4.4f * s;
                     m_brDynamic->SetColor(D2D1::ColorF(0x10B981u, done_alpha));
                     m_rt->FillEllipse(D2D1::Ellipse({bx, by}, br, br), m_brDynamic.Get());
-                    m_brDynamic->SetColor(D2D1::ColorF(0x0B1526u, done_alpha));
+                    m_brDynamic->SetColor(D2D1::ColorF(m_theme.base_bg, done_alpha));
                     ID2D1StrokeStyle* st = m_roundStroke.Get();
                     m_rt->DrawLine({bx - 1.9f * s, by + 0.1f * s}, {bx - 0.4f * s, by + 1.6f * s}, m_brDynamic.Get(), 1.3f * s, st);
                     m_rt->DrawLine({bx - 0.4f * s, by + 1.6f * s}, {bx + 2.1f * s, by - 1.5f * s}, m_brDynamic.Get(), 1.3f * s, st);

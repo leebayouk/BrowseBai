@@ -543,7 +543,20 @@ bool BrowserWindow::HandleAsyncAppMessage(UINT msg, WPARAM wp, LPARAM lp, LRESUL
         }
 
         case WM_APP_RAM_READY: {
+            const uint64_t prev_mb = m_cachedRamMb;
             m_cachedRamMb = static_cast<uint64_t>(wp);
+            if (m_cachedRamMb != prev_mb && !m_isFullscreen && !m_isMinimized) {
+                if ((prev_mb == 0) != (m_cachedRamMb == 0)) {
+                    m_renderer.MarkHitsDirty();
+                    LayoutControls();
+                    InvalidateAllChrome();
+                } else {
+                    D2D1_RECT_F rrc{};
+                    if (m_renderer.GetHitRect(HitKind::RamBadge, rrc)) {
+                        InvalidateChromeRect(rrc, 6);
+                    }
+                }
+            }
             out_res = 0;
             return true;
         }

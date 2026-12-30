@@ -373,6 +373,7 @@ private:
     void EnsureFbStoryScriptOnTab(BrowserTab& tab, bool trigger_save = false);
     static LRESULT CALLBACK LinkPreviewWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
     void RecycleOrCloseController(BrowserTab& tab);
+    void DiscardTabController(BrowserTab& tab);
     void EvictStalePooledController(bool force);
     BrowserTab* FindTabById(int tab_id);
     DownloadItem* FindDownloadById(int dl_id);

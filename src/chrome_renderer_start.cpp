@@ -125,6 +125,7 @@ void ChromeRenderer::SetDecodedStartWallpaper(const std::wstring& path, uint32_t
     if (path.empty() || w == 0 || h == 0 || pbgra.size() < static_cast<size_t>(w) * h * 4u) {
         m_pendingWallpaperPath.clear();
         m_pendingWallpaperPbgra.clear();
+        m_pendingWallpaperPbgra.shrink_to_fit();
         m_pendingWallpaperW = 0;
         m_pendingWallpaperH = 0;
         return;
@@ -135,6 +136,7 @@ void ChromeRenderer::SetDecodedStartWallpaper(const std::wstring& path, uint32_t
         if (SUCCEEDED(m_rt->CreateBitmap(D2D1::SizeU(w, h), pbgra.data(), w * 4, props, m_startWallpaperBitmap.GetAddressOf()))) {
             m_pendingWallpaperPath.clear();
             m_pendingWallpaperPbgra.clear();
+            m_pendingWallpaperPbgra.shrink_to_fit();
             m_pendingWallpaperW = 0;
             m_pendingWallpaperH = 0;
             return;
@@ -148,6 +150,7 @@ void ChromeRenderer::SetDecodedStartWallpaper(const std::wstring& path, uint32_t
 
 void ChromeRenderer::ReleaseStartWallpaper() {
     m_startWallpaperBitmap.Reset();
+    m_loadedWallpaperPath.clear();
     m_pendingWallpaperPbgra.clear();
     m_pendingWallpaperPbgra.shrink_to_fit();
     m_pendingWallpaperPath.clear();
@@ -169,6 +172,7 @@ ID2D1Bitmap* ChromeRenderer::GetOrLoadStartWallpaper(std::wstring_view path) {
         m_loadedWallpaperPath.clear();
         m_pendingWallpaperPath.clear();
         m_pendingWallpaperPbgra.clear();
+        m_pendingWallpaperPbgra.shrink_to_fit();
         m_wallpaperAttempted = false;
         return nullptr;
     }
@@ -200,6 +204,7 @@ void ChromeRenderer::StepStartSnow(float dt_sec, float elapsed_sec, std::string_
     const size_t target_n = ResolveSnowParticleCount(intensity);
     if (target_n == 0) {
         m_startSnowParticles.clear();
+        m_startSnowParticles.shrink_to_fit();
         return;
     }
     if (m_startSnowParticles.size() != target_n) {
@@ -210,6 +215,7 @@ void ChromeRenderer::StepStartSnow(float dt_sec, float elapsed_sec, std::string_
 
 void ChromeRenderer::ResetStartSnow() {
     m_startSnowParticles.clear();
+    m_startSnowParticles.shrink_to_fit();
 }
 
 void ChromeRenderer::DrawStartPage(const ChromeRenderState& state, int left_w, int top_h, int start_w, int start_h) {
@@ -277,7 +283,10 @@ void ChromeRenderer::DrawStartPage(const ChromeRenderState& state, int left_w, i
     // Per-Preset Ambient Start Page UI Effects (Start Page ONLY, skipped cleanly when Intensity is Off)
     const size_t target_n = ResolveSnowParticleCount(state.snow_intensity);
     if (target_n == 0) {
-        if (!m_startSnowParticles.empty()) m_startSnowParticles.clear();
+        if (!m_startSnowParticles.empty()) {
+            m_startSnowParticles.clear();
+            m_startSnowParticles.shrink_to_fit();
+        }
     } else if (m_brDynamic) {
         const StartBgEffectKind eff = ResolveStartBgEffect(state.start_bg_preset);
         if (m_startSnowParticles.size() != target_n) {
