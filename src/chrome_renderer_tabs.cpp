@@ -290,7 +290,7 @@ void ChromeRenderer::DrawTopChrome(const ChromeRenderState& state, const ChromeL
         const bool copy_visible = (state.hover.kind == HitKind::UrlBar || state.hover.kind == HitKind::CopyUrl);
         const bool use_domain_only = state.minimal_url_bar && !copy_visible;
         const std::wstring disp_url = use_domain_only
-            ? Utf8ToWide(FormatIdleOmniboxUrl(WideToUtf8(state.active_url_text)))
+            ? Utf8ToWide(FormatIdleOmniboxUrl(WideToUtf8(std::wstring(state.active_url_text))))
             : std::wstring(state.active_url_text);
         if (m_cachedUrlText != disp_url) {
             m_cachedUrlText = disp_url;
