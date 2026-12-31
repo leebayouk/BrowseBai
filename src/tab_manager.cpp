@@ -227,6 +227,9 @@ TabManager::TabManager(HWND parent_hwnd, AppConfig& config, const std::string& p
       m_config(config),
       m_profileName(NormalizeProfileName(profile_name)),
       m_alive(std::make_shared<std::atomic<bool>>(true)) {
+    if (!m_profileName.empty()) {
+        m_profileData = LoadProfileLocalData(m_profileName);
+    }
     const uint64_t seed = GetTickCount64() ^
         (static_cast<uint64_t>(GetCurrentProcessId()) << 17) ^
         reinterpret_cast<uintptr_t>(this);
@@ -401,11 +404,12 @@ void TabManager::Initialize(std::function<void(bool sync_url_bar)> on_state_chan
     } else if (initial_private) {
         CreateTab(m_config.home_url, true, true);
         EnsureEnvironmentInitialized();
-    } else if (m_config.restore_session && !m_config.session_tabs.empty()) {
-        for (size_t i = 0; i < m_config.session_tabs.size(); ++i) {
-            const auto rec = ParseSessionTabRecord(WideToUtf8(m_config.session_tabs[i]));
+    } else if (m_config.restore_session && !(m_profileName.empty() ? m_config.session_tabs : m_profileData.session_tabs).empty()) {
+        const auto& sess = m_profileName.empty() ? m_config.session_tabs : m_profileData.session_tabs;
+        for (size_t i = 0; i < sess.size(); ++i) {
+            const auto rec = ParseSessionTabRecord(WideToUtf8(sess[i]));
             if (rec.url.empty()) continue;
-            const bool is_last = (i + 1 == m_config.session_tabs.size());
+            const bool is_last = (i + 1 == sess.size());
             const int idx = CreateTab(Utf8ToWide(rec.url), is_last, false, !is_last);
             if (idx >= 0 && idx < static_cast<int>(m_tabs.size()) && m_tabs[static_cast<size_t>(idx)]) {
                 auto& t = m_tabs[static_cast<size_t>(idx)];

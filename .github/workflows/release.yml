@@ -23,18 +23,18 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v6
 
-      - name: Cache Microsoft.Web.WebView2 SDK (1.0.4402.50)
+      - name: Cache Microsoft.Web.WebView2 SDK (1.0.4443.33)
         id: cache-webview2
         uses: actions/cache@v5
         with:
           path: third_party/webview2
-          key: webview2-${{ runner.os }}-1.0.4402.50
+          key: webview2-${{ runner.os }}-1.0.4443.33
 
-      - name: Download and verify Microsoft.Web.WebView2 SDK (1.0.4402.50)
+      - name: Download and verify Microsoft.Web.WebView2 SDK (1.0.4443.33)
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $ver = "1.0.4402.50"
+          $ver = "1.0.4443.33"
           $dllPath = "third_party/webview2/build/native/x64/WebView2Loader.dll"
           if (-not (Test-Path $dllPath)) {
             $expectedSha256 = "${{ vars.WEBVIEW2_NUPKG_SHA256 }}"
@@ -81,7 +81,7 @@ jobs:
       - name: Package release ZIP and SHA256SUMS.txt
         shell: pwsh
         run: |
-          $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } else { "v4.2.0-dev" }
+          $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } else { "v4.2.1-dev" }
           $stage = "dist/BrowseBai"
           New-Item -ItemType Directory -Force -Path "$stage" | Out-Null
           Copy-Item "build/Release/BrowseBai.exe" "$stage/BrowseBai.exe"

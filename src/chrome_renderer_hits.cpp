@@ -203,7 +203,12 @@ bool ChromeRenderer::StepTabAnimations(const ChromeRenderState& state, float dt_
             g.progress = std::min<float>(1.0f, g.progress + step_dt);
         }
         std::erase_if(m_closingTabs, [](const ClosingTabGhost& g) { return g.progress >= 1.0f; });
-        if (!m_closingTabs.empty()) moving = true;
+        if (!m_closingTabs.empty()) {
+            moving = true;
+        } else {
+            m_hitsDirty = true;
+            ForceFullRepaint();
+        }
     }
     // Silky 60fps eased hover fade across toolbar buttons, pills, tabs, and Start Page cards
     if (state.hover.kind != m_lastHoverKind || state.hover.index != m_lastHoverIdx) {

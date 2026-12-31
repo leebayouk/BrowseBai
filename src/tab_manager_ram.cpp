@@ -202,6 +202,8 @@ void TabManager::DiscardTabController(BrowserTab& tab) {
     tab.is_playing_audio = false;
     tab.find_events_wired = false;
     tab.low_mem_target = false;
+    tab.ram_mb = 0;
+    tab.renderer_pid = 0;
     tab.helper_script_id.clear();
     tab.favicon.bgra.clear();
     tab.favicon.bgra.shrink_to_fit();
@@ -584,6 +586,76 @@ std::vector<UiProcessEntry> TabManager::CollectProcessList() const {
         });
     }
     return out;
+}
+
+
+void TabManager::RefreshTabRamAttributionAsync() {
+    if (!m_env) return;
+    ComPtr<ICoreWebView2Environment13> env13;
+    if (FAILED(m_env.As(&env13)) || !env13) return;
+    auto alive = m_alive;
+    env13->GetProcessExtendedInfos(
+        Callback<ICoreWebView2GetProcessExtendedInfosCompletedHandler>(
+            [this, alive](HRESULT err, ICoreWebView2ProcessExtendedInfoCollection* col) -> HRESULT {
+                if (!alive->load(std::memory_order_acquire) || FAILED(err) || !col) return S_OK;
+                for (auto& t : m_tabs) {
+                    if (t) { t->ram_mb = 0; t->renderer_pid = 0; }
+                }
+                UINT32 cnt = 0;
+                if (FAILED(col->get_Count(&cnt))) return S_OK;
+                auto read_ws_mb = [](DWORD pid) -> uint64_t {
+                    HANDLE hp = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ, FALSE, pid);
+                    if (!hp) return 0;
+                    PROCESS_MEMORY_COUNTERS_EX pmc{};
+                    pmc.cb = sizeof(pmc);
+                    uint64_t mb = 0;
+                    if (K32GetProcessMemoryInfo(hp, reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&pmc), sizeof(pmc))) {
+                        mb = static_cast<uint64_t>(pmc.WorkingSetSize / (1024ULL * 1024ULL));
+                    }
+                    CloseHandle(hp);
+                    return mb;
+                };
+                for (UINT32 i = 0; i < cnt; ++i) {
+                    ComPtr<ICoreWebView2ProcessExtendedInfo> ext;
+                    if (FAILED(col->GetValueAtIndex(i, &ext)) || !ext) continue;
+                    ComPtr<ICoreWebView2ProcessInfo> pi;
+                    if (FAILED(ext->get_ProcessInfo(&pi)) || !pi) continue;
+                    COREWEBVIEW2_PROCESS_KIND kind{};
+                    INT32 pid = 0;
+                    if (FAILED(pi->get_Kind(&kind)) || FAILED(pi->get_ProcessId(&pid)) ||
+                        kind != COREWEBVIEW2_PROCESS_KIND_RENDERER || pid <= 0) {
+                        continue;
+                    }
+                    ComPtr<ICoreWebView2FrameInfoCollection> frames;
+                    if (FAILED(ext->get_AssociatedFrameInfos(&frames)) || !frames) continue;
+                    ComPtr<ICoreWebView2FrameInfoCollectionIterator> it;
+                    if (FAILED(frames->GetIterator(&it)) || !it) continue;
+                    const uint64_t proc_mb = read_ws_mb(static_cast<DWORD>(pid));
+                    BOOL has_cur = FALSE;
+                    while (SUCCEEDED(it->get_HasCurrent(&has_cur)) && has_cur) {
+                        ComPtr<ICoreWebView2FrameInfo> fi;
+                        if (SUCCEEDED(it->GetCurrent(&fi)) && fi) {
+                            LPWSTR src_raw = nullptr;
+                            if (SUCCEEDED(fi->get_Source(&src_raw)) && src_raw) {
+                                const std::wstring f_url(src_raw);
+                                CoTaskMemFree(src_raw);
+                                const std::string f_host = ExtractHost(WideToUtf8(f_url));
+                                for (auto& t : m_tabs) {
+                                    if (!t || t->is_discarded || t->is_native_start || t->is_internal_page) continue;
+                                    if (t->url == f_url || (!f_host.empty() && t->cached_page_host == f_host && t->ram_mb == 0)) {
+                                        t->ram_mb = proc_mb;
+                                        t->renderer_pid = static_cast<uint32_t>(pid);
+                                    }
+                                }
+                            }
+                        }
+                        BOOL moved = FALSE;
+                        if (FAILED(it->MoveNext(&moved)) || !moved) break;
+                    }
+                }
+                PushSnapshotToInternalTabs(true);
+                return S_OK;
+            }).Get());
 }
 
 bool TabManager::TerminateProcessByPid(uint32_t pid) {

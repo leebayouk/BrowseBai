@@ -526,7 +526,7 @@ void TabManager::WireTabLifecycleEvents(BrowserTab& tab, int tab_id) {
                         }
                         if (ShouldReplaceTabWithCrashPage(kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED)) {
                             if (BrowserTab* t = FindTabById(tab_id); t && t->webview) {
-                                const std::string_view acc_hex = GetAccentPalette(m_config.accent_color).hex;
+                                const std::string_view acc_hex = GetAccentPalette(ResolveProfileAccentId(m_profileName, m_config.accent_color, m_config.profile_accents)).hex;
                                 const std::string html = BuildCrashRecoveryHtml(WideToUtf8(t->title), WideToUtf8(t->url), acc_hex);
                                 t->webview->NavigateToString(Utf8ToWide(html).c_str());
                                 NotifyChanged(false);
@@ -548,17 +548,6 @@ void TabManager::WireTabLifecycleEvents(BrowserTab& tab, int tab_id) {
                         std::string msg = WideToUtf8(msg_raw);
                         CoTaskMemFree(msg_raw);
 
-                        // Authenticated Shift+Click Link Preview modal trigger from top-frame helper script
-                        const std::string preview_pfx = "__bb_preview:" + m_previewNonce + "|";
-// Authenticated Mouse Gesture command from top-frame page script
-                        if (!t->is_internal_page && msg.starts_with("__bb_gesture:")) {
-return S_OK;
-                        }
-
-                        // Authenticated Native Facebook Story Downloader message
-                        if (!t->is_internal_page && msg.starts_with("__bb_fbstory_none:")) {
-return S_OK;
-                        }
 // Authenticated Page Translate chunk request from top-frame page script
                         if (!t->is_internal_page && msg.starts_with("__bb_tr:")) {
                             const auto treq = ParseTranslateChunkMessage(msg, m_previewNonce);

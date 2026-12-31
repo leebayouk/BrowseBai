@@ -8,7 +8,7 @@ void BrowserWindow::HandleRightClickContextMenu(int px, int py) {
     POINT pt{px, py};
     ClientToScreen(m_hwnd, &pt);
     const float sc = m_renderer.Metrics().scale;
-    const uint32_t acc = GetAccentPalette(m_config.accent_color).rgb;
+    const uint32_t acc = ActiveAccentRgb();
 
     if (hit.kind == HitKind::BookmarkBarItem && hit.index >= 0 &&
         hit.index < static_cast<int>(m_config.bookmarks.size())) {
@@ -230,8 +230,19 @@ bool BrowserWindow::HandleAsyncAppMessage(UINT msg, WPARAM wp, LPARAM lp, LRESUL
                 if (info->finished) {
                     m_updateInProgress = false;
                     if (info->success) {
+                        if (!info->needs_relaunch && m_config.apply_update_on_exit && HasStagedUpdateForExit()) {
+                            m_updateStagedForExit = true;
+                            m_updateBannerDismissed = true;
+                            m_lastUpdate.message = info->stage_text;
+                            ShowToast(info->stage_text);
+                            LayoutControls();
+                            InvalidateAllChrome();
+                            if (m_tabs) m_tabs->PushSnapshotToInternalTabs();
+                            out_res = 0;
+                            return true;
+                        }
                         if (m_tabs) {
-                m_tabs->SaveSessionTabs();
+                            m_tabs->SaveSessionTabs();
                             m_tabs->FlushDirtyConfig();
                         }
                         FlushConfigSave(true);
@@ -244,12 +255,12 @@ bool BrowserWindow::HandleAsyncAppMessage(UINT msg, WPARAM wp, LPARAM lp, LRESUL
                                 LayoutControls();
                                 InvalidateAllChrome();
                                 out_res = 0;
-            return true;
+                                return true;
                             }
                         }
                         CloseAllWindowsForUpdate();
                         out_res = 0;
-            return true;
+                        return true;
                     }
                     m_updateErrorText = info->stage_text;
                     m_lastUpdate.message = info->stage_text;

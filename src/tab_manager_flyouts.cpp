@@ -544,7 +544,7 @@ void TabManager::OpenExtensionPopup(HINSTANCE hInst, int anchor_right_x, int anc
 
     auto alive = m_alive;
     HWND popup_hwnd = m_extPopupHwnd;
-    const std::string accent_hex = std::string(GetAccentPalette(m_config.accent_color).hex);
+    const std::string accent_hex = std::string(GetAccentPalette(ResolveProfileAccentId(m_profileName, m_config.accent_color, m_config.profile_accents)).hex);
     const std::string fallback_html = BuildExtensionFallbackPopupHtml(
         WideToUtf8(ext_name), WideToUtf8(ext_id), ext_enabled, accent_hex);
 

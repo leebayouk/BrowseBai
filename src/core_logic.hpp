@@ -465,6 +465,11 @@ float ComputeTabOpenWidthScale(float progress) noexcept;
 float ComputeTabCloseShrinkScale(float progress) noexcept;
 std::string ResolveProfileAccentId(std::string_view profile_name, std::string_view global_accent,
                                    const std::unordered_map<std::string, std::string>& profile_accents);
+std::string SanitizePasteAndGoText(std::string_view raw);
+std::string GetSiteTranslateRule(std::string_view host,
+                                 const std::vector<std::string>& always_sites,
+                                 const std::vector<std::string>& never_sites);
+std::string SanitizeProfileFolderName(std::string_view profile_name);
 bool IsExtensionStoreHost(std::string_view host) noexcept;
 
 struct StoreInstallRequest {

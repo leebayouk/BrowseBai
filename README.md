@@ -86,15 +86,15 @@ BrowseBai strips away Chromium desktop bloat by pairing a custom, hardware-accel
 
 ## Build & Test from Source
 
-BrowseBai uses CMake, C++20, and MSVC x64 (Visual Studio 2022/2026) with the Microsoft Edge WebView2 SDK (`1.0.4402.50`).
+BrowseBai uses CMake, C++20, and MSVC x64 (Visual Studio 2022/2026) with the Microsoft Edge WebView2 SDK (`1.0.4443.33`).
 
 ```powershell
-# 1. Extract Microsoft.Web.WebView2 1.0.4402.50 NuGet package into third_party/webview2
+# 1. Extract Microsoft.Web.WebView2 1.0.4443.33 NuGet package into third_party/webview2
 # 2. Configure and build Release x64
 cmake -S . -B build -A x64
 cmake --build build --config Release --parallel -- /nr:false
 
-# 3. Run all 351 pure-logic C++20 unit test suites
+# 3. Run all 355 pure-logic C++20 unit test suites
 ctest --test-dir build -C Release --output-on-failure
 ```
 

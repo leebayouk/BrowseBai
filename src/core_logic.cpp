@@ -2006,6 +2006,47 @@ std::string ResolveProfileAccentId(std::string_view profile_name, std::string_vi
     return NormalizeAccentId(global_accent);
 }
 
+std::string SanitizePasteAndGoText(std::string_view raw) {
+    size_t pos = 0;
+    while (pos < raw.size()) {
+        const size_t nl = raw.find_first_of("\r\n", pos);
+        const std::string line = Trim(nl == std::string_view::npos ? raw.substr(pos) : raw.substr(pos, nl - pos));
+        if (!line.empty()) {
+            return (line.size() > 2048u) ? line.substr(0, 2048u) : line;
+        }
+        if (nl == std::string_view::npos) break;
+        pos = nl + 1;
+    }
+    return {};
+}
+
+std::string GetSiteTranslateRule(std::string_view host,
+                                 const std::vector<std::string>& always_sites,
+                                 const std::vector<std::string>& never_sites) {
+    const std::string norm = NormalizeProtectedHost(host);
+    if (norm.empty()) return {};
+    for (const auto& s : never_sites) {
+        if (NormalizeProtectedHost(s) == norm) return "never";
+    }
+    for (const auto& s : always_sites) {
+        if (NormalizeProtectedHost(s) == norm) return "always";
+    }
+    return {};
+}
+
+std::string SanitizeProfileFolderName(std::string_view profile_name) {
+    const std::string norm = NormalizeProfileName(profile_name);
+    if (norm.empty()) return {};
+    std::string out;
+    out.reserve(norm.size());
+    for (unsigned char c : norm) {
+        if (std::isalnum(c) || c == '-' || c == '_') out.push_back(static_cast<char>(std::tolower(c)));
+        else if (c == ' ') out.push_back('_');
+    }
+    while (!out.empty() && out.back() == '_') out.pop_back();
+    return out;
+}
+
 bool IsExtensionStoreHost(std::string_view host) noexcept {
     auto eq_ci = [](std::string_view a, std::string_view b) noexcept {
         if (a.size() != b.size()) return false;

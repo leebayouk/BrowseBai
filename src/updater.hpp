@@ -38,6 +38,9 @@ bool LaunchUpdatedBrowseBai(uint32_t old_pid);
 
 bool DownloadAndApplyUpdate(const UpdateCheckResult& info,
                             std::wstring& status_out,
-                            const UpdateProgressCallback& on_progress = nullptr);
+                            const UpdateProgressCallback& on_progress = nullptr,
+                            bool stage_for_exit_only = false);
+bool HasStagedUpdateForExit();
+bool ApplyStagedUpdateOnExit();
 
 } // namespace browsebai

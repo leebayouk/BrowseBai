@@ -69,6 +69,8 @@ struct UiTaskTabEntry {
     bool low_mem = false;
     bool is_private = false;
     bool audible = false;
+    uint64_t ram_mb = 0;
+    uint32_t renderer_pid = 0;
 };
 
 struct UiProcessEntry {
@@ -79,7 +81,7 @@ struct UiProcessEntry {
 };
 
 struct UiPageSnapshot {
-    std::string app_version = "4.2.0";
+    std::string app_version = "4.2.1";
     std::string active_profile;
     std::vector<std::string> profiles;
     std::string search_engine = "google";
@@ -112,6 +114,8 @@ struct UiPageSnapshot {
     bool vertical_tabs_enabled = false;
     bool compact_mode = false;
     bool auto_install_updates = true;
+    bool apply_update_on_exit = false;
+    bool update_staged_for_exit = false;
     bool seen_block_stories = false;
     bool seen_block_messages = false;
     bool seen_block_typing = false;
@@ -148,6 +152,7 @@ struct UiPageSnapshot {
     std::string active_url;
     std::string active_host;
     bool active_site_protected = false;
+    std::string active_site_translate_rule;
     int active_zoom_pct = 100;
     bool default_browser_registered = false;
     bool is_default_browser = false;

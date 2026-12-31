@@ -281,7 +281,7 @@ void BrowserWindow::RebuildBookmarkIcons() {
     std::vector<std::string> to_load;
     std::vector<QuickLinkIconBadge> next;
     next.reserve(m_config.bookmarks.size());
-    for (const auto& bm : m_config.bookmarks) {
+    for (const auto& bm : ActiveBookmarks()) {
         const std::string host = ExtractHost(WideToUtf8(bm.url));
         QuickLinkIconBadge badge;
         badge.host = host;
@@ -550,7 +550,7 @@ LRESULT CALLBACK BrowserWindow::QuickLinkAddWndProc(HWND hwnd, UINT msg, WPARAM 
 
             FillRect(dc, &r, self->m_qlBgBrush ? self->m_qlBgBrush.Get() : reinterpret_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
 
-            const auto pal = GetAccentPalette(self->m_config.accent_color);
+            const auto pal = GetAccentPalette(self->ActiveAccentId());
             const COLORREF acc_rgb = RGB((pal.rgb >> 16) & 0xFF, (pal.rgb >> 8) & 0xFF, pal.rgb & 0xFF);
             HGDIOBJ old_p = SelectObject(dc, GetStockObject(DC_PEN));
             HGDIOBJ old_b = SelectObject(dc, GetStockObject(DC_BRUSH));

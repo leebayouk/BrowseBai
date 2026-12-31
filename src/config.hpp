@@ -1,5 +1,5 @@
 #pragma once
-// bb-internal-rev: 420-leebayouk
+// bb-internal-rev: 421-leebayouk
 
 #include <cstdint>
 #include <filesystem>
@@ -50,6 +50,7 @@ struct AppConfig {
     bool show_home_button = true;
     bool auto_hide_downloads_btn = false;
     bool auto_install_updates = true;
+    bool apply_update_on_exit = false;
     bool seen_block_stories = false;
     bool seen_block_messages = false;
     bool seen_block_typing = false;
@@ -101,8 +102,15 @@ std::vector<QuickLinkItem> DefaultQuickLinks();
 std::unordered_set<std::string> DefaultNeverSleepSites();
 std::filesystem::path GetAppDataDir();
 std::filesystem::path GetExeDir();
+struct ProfileLocalData {
+    std::vector<BookmarkItem> bookmarks;
+    std::vector<std::wstring> session_tabs;
+};
+
 AppConfig LoadConfig();
 void SaveConfig(const AppConfig& cfg);
+ProfileLocalData LoadProfileLocalData(const std::string& profile_name);
+void SaveProfileLocalData(const std::string& profile_name, const ProfileLocalData& data);
 
 std::string WideToUtf8(const std::wstring& w);
 std::wstring Utf8ToWide(const std::string& s);

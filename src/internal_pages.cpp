@@ -397,7 +397,8 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
       // 6. SYSTEM & UPDATES
       << "<div class='set-pane' data-pane='system'>"
       << "<section class='card'><h2>Updates &amp; About</h2>"
-      << "<div class='row set-row'><div><div class='row-title'>Auto-Update on Every Launch</div><div class='row-desc'>Checks GitHub Releases on launch, verifies SHA-256, and restarts</div></div><label class='switch'><input id='chk-autoupd' type='checkbox' onchange=\"send('toggle_autoupdate',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
+      << "<div class='row set-row'><div><div class='row-title'>Auto-Update on Every Launch</div><div class='row-desc'>Checks GitHub Releases on launch, verifies SHA-256, and installs</div></div><label class='switch'><input id='chk-autoupd' type='checkbox' onchange=\"send('toggle_autoupdate',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
+      << "<div class='row set-row'><div><div class='row-title'>Apply Verified Updates on Exit</div><div class='row-desc'>Stage SHA-256 verified updates quietly in the background and apply when you close BrowseBai</div></div><label class='switch'><input id='chk-upd-exit' type='checkbox' onchange=\"send('toggle_update_on_exit',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
       << "<div class='row set-row' style='flex-direction:column;align-items:stretch;gap:8px'><div style='display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap'>"
       << "<div><div class='row-title' id='ver-title'></div><div class='row-desc' id='upd-status'></div></div>"
       << "<div class='actions'><button class='btn' onclick=\"send('check_update')\">Check for Updates</button><button id='btn-install-upd' class='btn ok' style='display:none' onclick=\"send('apply_update')\">Install Update (SHA-256)</button></div></div>"
@@ -406,7 +407,7 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
 
       // 7. ABOUT
       << "<div class='set-pane' data-pane='about'>"
-      << "<section class='card'><h2>About BrowseBai <span id='about-ver-badge' class='badge'>v4.2.0</span></h2>"
+      << "<section class='card'><h2>About BrowseBai <span id='about-ver-badge' class='badge'>v4.2.1</span></h2>"
       << "<div class='row set-row' style='flex-direction:column;align-items:stretch;gap:6px'>"
       << "<div class='row-title'>Built by leebayouk &amp; Gemini</div>"
       << "<div class='row-desc'>BrowseBai is an ultra-light, minimalist Windows browser built for speed, low RAM, and zero clutter. Crafted by leebayouk in collaboration with Gemini, it keeps only what matters daily: 56px True OLED chrome, isolated profiles, active RAM &amp; EcoQoS management, Meta/Social Seen Blocker, YouTube Ad Guard, and built-in Page Translation.</div>"
@@ -556,6 +557,7 @@ function render(){
   if(dbUnreg) dbUnreg.style.display=STATE.default_browser_registered?'inline-block':'none';
   document.getElementById('chk-autodetect').checked=!!STATE.auto_detect_extensions;
   document.getElementById('chk-autoupd').checked=!!STATE.auto_install_updates;
+  const ueEl=document.getElementById('chk-upd-exit'); if(ueEl) ueEl.checked=!!STATE.apply_update_on_exit;
   document.getElementById('chk-clear-exit').checked=!!STATE.clear_on_exit;
   document.getElementById('ver-title').textContent=`BrowseBai v${STATE.app_version} • GitHub SHA-256 Auto-Updater`;
   const avb=document.getElementById('about-ver-badge'); if(avb) avb.textContent='v'+(STATE.app_version||'4.0.2');
@@ -804,6 +806,8 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
         j.append(",\"low_mem\":"); append_bool(t.low_mem);
         j.append(",\"is_private\":"); append_bool(t.is_private);
         j.append(",\"audible\":"); append_bool(t.audible);
+        j.append(",\"ram_mb\":"); append_u64(t.ram_mb);
+        j.append(",\"renderer_pid\":"); append_u64(t.renderer_pid);
         j.push_back('}');
     }
     j.push_back(']');
@@ -839,6 +843,8 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
     j.append(",\"vertical_tabs_enabled\":"); append_bool(snap.vertical_tabs_enabled);
     j.append(",\"compact_mode\":"); append_bool(snap.compact_mode);
     j.append(",\"auto_install_updates\":"); append_bool(snap.auto_install_updates);
+    j.append(",\"apply_update_on_exit\":"); append_bool(snap.apply_update_on_exit);
+    j.append(",\"update_staged_for_exit\":"); append_bool(snap.update_staged_for_exit);
     j.append(",\"seen_block_stories\":"); append_bool(snap.seen_block_stories);
     j.append(",\"seen_block_messages\":"); append_bool(snap.seen_block_messages);
     j.append(",\"seen_block_typing\":"); append_bool(snap.seen_block_typing);
@@ -931,6 +937,7 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
     j.append(",\"active_url\":"); append_str(snap.active_url);
     j.append(",\"active_host\":"); append_str(snap.active_host);
     j.append(",\"active_site_protected\":"); append_bool(snap.active_site_protected);
+    j.append(",\"active_site_translate_rule\":"); append_str(snap.active_site_translate_rule);
     j.append(",\"active_zoom_pct\":"); append_i64(snap.active_zoom_pct);
     j.append(",\"default_browser_registered\":"); append_bool(snap.default_browser_registered);
     j.append(",\"is_default_browser\":"); append_bool(snap.is_default_browser);
@@ -987,6 +994,7 @@ function renderPage(){
       if(t.discarded) badges.push('Discarded');
       else if(t.suspended) badges.push('Sleeping');
       else if(t.low_mem) badges.push('Low Mem');
+      if(t.ram_mb>0) badges.push(t.ram_mb+' MB');
       const sub=(t.host||'Internal Page')+(badges.length?(' · '+badges.join(' · ')):'');
       return `<div class='row'><div class='row-main'><div class='row-title'>${esc(t.title||'New Tab')}</div><div class='row-desc'>${esc(sub)}</div></div>`
         +`<div class='actions'>`
@@ -1205,6 +1213,7 @@ function render(){
       +`<div class='list'>`
       +`<div class='sec'>Page &amp; Translation</div>`
       +`<div class='row'><div class='row-main'><div class='row-t'>Translate</div></div><div class='row-acts'><select class='sel' title='Target language' onchange="send('set_translate_lang',this.value)">${langOpts}</select><button class='btn' title='Translate or restore page (scroll-aware)' onclick="send('translate_active_tab')">Go</button><button class='btn ${STATE.auto_translate_english?'pri':''}' onclick="send('toggle_auto_translate','${STATE.auto_translate_english?'0':'1'}')">Auto</button></div></div>`
+      +(STATE.active_host?`<div class='row'><div class='row-main'><div class='row-t'>Site Rule</div><div class='row-sub'>${esc(STATE.active_host)}</div></div><div class='row-acts'><button class='btn ${STATE.active_site_translate_rule==='always'?'pri':''}' onclick="send('set_site_translate','${STATE.active_site_translate_rule==='always'?'reset':'always'}')">Always</button><button class='btn ${STATE.active_site_translate_rule==='never'?'pri':''}' onclick="send('set_site_translate','${STATE.active_site_translate_rule==='never'?'reset':'never'}')">Never</button></div></div>`:'')
       +`<div class='row'><div class='row-main'><div class='row-t'>Page Zoom</div></div><div class='row-acts'><button class='btn' onclick="send('zoom_out')">&minus;</button><button class='btn' onclick="send('zoom_reset')">${zPct}%</button><button class='btn' onclick="send('zoom_in')">+</button></div></div>`
       +`<div class='sec'>Media</div>`
       +`<div class='row'><div class='row-main'><div class='row-t'>YouTube Ad Guard</div></div><button class='btn ${STATE.youtube_ad_guard!==false?'pri':''}' onclick="send('toggle_yt_ad_guard','${STATE.youtube_ad_guard!==false?'0':'1'}')">${STATE.youtube_ad_guard!==false?'On':'Off'}</button></div>`

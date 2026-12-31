@@ -225,15 +225,30 @@ double TabManager::ActiveZoomFactor() const {
     return tab ? tab->zoom_factor : 1.0;
 }
 
+std::vector<BookmarkItem>& TabManager::ActiveBookmarks() {
+    return m_profileName.empty() ? m_config.bookmarks : m_profileData.bookmarks;
+}
+
+const std::vector<BookmarkItem>& TabManager::ActiveBookmarks() const {
+    return m_profileName.empty() ? m_config.bookmarks : m_profileData.bookmarks;
+}
+
+void TabManager::SaveProfileBookmarksNow() {
+    if (!m_profileName.empty()) {
+        SaveProfileLocalData(m_profileName, m_profileData);
+    }
+}
+
 bool TabManager::IsActiveTabBookmarked() const {
-    if (m_config.bookmarks.empty()) return false;
+    const auto& bms = ActiveBookmarks();
+    if (bms.empty()) return false;
     const auto* tab = ActiveTab();
     if (!tab || tab->is_internal_page || tab->is_native_start || tab->url.empty()) return false;
     if (m_bmCacheGen == m_config.bookmarks_gen && m_bmCacheUrl == tab->url) {
         return m_bmCacheResult;
     }
     bool found = false;
-    for (const auto& bm : m_config.bookmarks) {
+    for (const auto& bm : bms) {
         if (bm.url == tab->url) { found = true; break; }
     }
     m_bmCacheUrl = tab->url;
@@ -245,15 +260,22 @@ bool TabManager::IsActiveTabBookmarked() const {
 bool TabManager::ToggleActiveTabBookmark() {
     const auto* tab = ActiveTab();
     if (!tab || !IsRestorableTabUrl(WideToUtf8(tab->url))) return false;
-    auto it = std::find_if(m_config.bookmarks.begin(), m_config.bookmarks.end(),
+    auto& bms = ActiveBookmarks();
+    auto it = std::find_if(bms.begin(), bms.end(),
                            [&](const BookmarkItem& b) { return b.url == tab->url; });
-    if (it != m_config.bookmarks.end()) {
-        m_config.bookmarks.erase(it);
+    if (it != bms.end()) {
+        bms.erase(it);
     } else {
-        m_config.bookmarks.push_back({tab->title, tab->url});
+        bms.push_back({tab->title, tab->url});
     }
-    if (m_onConfigDirty) m_onConfigDirty();
-    else SaveConfig(m_config);
+    ++m_config.bookmarks_gen;
+    if (!m_profileName.empty()) {
+        SaveProfileBookmarksNow();
+    } else if (m_onConfigDirty) {
+        m_onConfigDirty();
+    } else {
+        SaveConfig(m_config);
+    }
     NotifyChanged(false);
     PushSnapshotToInternalTabs();
     return true;
@@ -370,21 +392,26 @@ void TabManager::DismissDownloadById(int dl_id) {
 }
 
 void TabManager::SaveSessionTabs() {
-    m_config.session_tabs.clear();
-    if (!m_config.restore_session) return;
-    m_config.session_tabs.reserve(m_tabs.size());
-    for (const auto& tab : m_tabs) {
-        if (tab && !tab->is_private) {
-            const std::string tab_u8 = WideToUtf8(tab->url);
-            if (!IsRestorableTabUrl(tab_u8)) continue;
-            SessionTabRecord rec;
-            rec.url = tab_u8;
-            rec.pinned = tab->is_pinned;
-                        const std::string encoded = SerializeSessionTabRecord(rec);
-            if (!encoded.empty()) {
-                m_config.session_tabs.push_back(Utf8ToWide(encoded));
+    auto& dst = m_profileName.empty() ? m_config.session_tabs : m_profileData.session_tabs;
+    dst.clear();
+    if (m_config.restore_session) {
+        dst.reserve(m_tabs.size());
+        for (const auto& tab : m_tabs) {
+            if (tab && !tab->is_private) {
+                const std::string tab_u8 = WideToUtf8(tab->url);
+                if (!IsRestorableTabUrl(tab_u8)) continue;
+                SessionTabRecord rec;
+                rec.url = tab_u8;
+                rec.pinned = tab->is_pinned;
+                const std::string encoded = SerializeSessionTabRecord(rec);
+                if (!encoded.empty()) {
+                    dst.push_back(Utf8ToWide(encoded));
+                }
             }
         }
+    }
+    if (!m_profileName.empty()) {
+        SaveProfileLocalData(m_profileName, m_profileData);
     }
 }
 

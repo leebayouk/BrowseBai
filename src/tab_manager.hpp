@@ -127,6 +127,8 @@ struct BrowserTab {
     bool is_navigating = false;
     uint64_t suppress_zoom_until_ms = 0;
     uint64_t last_active_ms = 0;
+    uint64_t ram_mb = 0;
+    uint32_t renderer_pid = 0;
     std::string cached_page_host;
     std::wstring helper_script_id;
     bool favicon_pending = false;
@@ -172,6 +174,10 @@ public:
     }
     bool HasProtectedOrAudibleLiveTab() const;
     std::vector<UiProcessEntry> CollectProcessList() const;
+    void RefreshTabRamAttributionAsync();
+    std::vector<BookmarkItem>& ActiveBookmarks();
+    const std::vector<BookmarkItem>& ActiveBookmarks() const;
+    void SaveProfileBookmarksNow();
     bool TerminateProcessByPid(uint32_t pid);
     static void ReleaseSharedEnvironment();
     void NavigateActive(const std::wstring& raw_input);
@@ -343,6 +349,7 @@ private:
     HWND m_hwnd = nullptr;
     AppConfig& m_config;
     std::string m_profileName;
+    ProfileLocalData m_profileData;
     RECT m_viewport{};
     Microsoft::WRL::ComPtr<ICoreWebView2Environment> m_env;
     std::vector<std::unique_ptr<BrowserTab>> m_tabs;

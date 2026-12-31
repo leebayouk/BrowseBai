@@ -43,6 +43,8 @@ UiPageSnapshot BrowserWindow::BuildSnapshot() const {
     s.vertical_tabs_enabled = m_config.vertical_tabs_enabled;
     s.compact_mode = m_config.compact_mode;
     s.auto_install_updates = m_config.auto_install_updates;
+    s.apply_update_on_exit = m_config.apply_update_on_exit;
+    s.update_staged_for_exit = m_updateStagedForExit;
     s.seen_block_stories = m_config.seen_block_stories;
     s.seen_block_messages = m_config.seen_block_messages;
     s.seen_block_typing = m_config.seen_block_typing;
@@ -58,11 +60,11 @@ s.boost_mode = m_config.boost_mode;
     }
     s.total_ram_mb = m_cachedRamMb;
     s.open_windows = GetOpenWindowCount();
-    {
-        const auto dbs = QueryDefaultBrowserStatus();
-        s.default_browser_registered = dbs.registered;
-        s.is_default_browser = dbs.is_default_https || dbs.is_default_http;
+    if (!m_defaultBrowserQueried) {
+        RefreshDefaultBrowserStatusCache();
     }
+    s.default_browser_registered = m_cachedDefaultBrowser.registered;
+    s.is_default_browser = m_cachedDefaultBrowser.is_default_https || m_cachedDefaultBrowser.is_default_http;
     if (m_tabs) {
         const auto& tabs = m_tabs->Tabs();
         const int ai = m_tabs->ActiveIndex();
@@ -84,6 +86,8 @@ s.boost_mode = m_config.boost_mode;
             te.low_mem = t->low_mem_target;
             te.is_private = t->is_private;
             te.audible = t->is_playing_audio;
+            te.ram_mb = t->ram_mb;
+            te.renderer_pid = t->renderer_pid;
             s.task_tabs.push_back(std::move(te));
         }
         const auto* active_t = m_tabs->ActiveTab();
@@ -96,8 +100,9 @@ s.boost_mode = m_config.boost_mode;
     for (const auto& ql : m_config.quick_links) {
         s.quick_links.push_back({WideToUtf8(ql.title), WideToUtf8(ql.url)});
     }
-    s.bookmarks.reserve(m_config.bookmarks.size());
-    for (const auto& bm : m_config.bookmarks) {
+    const auto& bms = ActiveBookmarks();
+    s.bookmarks.reserve(bms.size());
+    for (const auto& bm : bms) {
         s.bookmarks.push_back({WideToUtf8(bm.title), WideToUtf8(bm.url)});
     }
     s.history.reserve(m_config.history.size());
@@ -144,6 +149,7 @@ s.boost_mode = m_config.boost_mode;
         s.active_url = WideToUtf8(tab->url);
         s.active_host = ExtractHost(s.active_url);
         s.active_site_protected = m_tabs->IsActiveSiteProtected();
+        s.active_site_translate_rule = GetSiteTranslateRule(s.active_host, m_config.translate_always_sites, m_config.translate_never_sites);
         s.active_zoom_pct = static_cast<int>(std::lround(m_tabs->ActiveZoomFactor() * 100.0));
     }
     s.never_sleep_sites.assign(m_config.never_sleep_sites.begin(), m_config.never_sleep_sites.end());
@@ -158,7 +164,8 @@ void BrowserWindow::HandleInternalUiAction(const std::string& action, const std:
     if (action == "open_internal") {
         const std::wstring target = Utf8ToWide(value);
         if (target == kExtensionsUrlW) RefreshExtensionsAndMaybeDetect(false);
-        if (target == kSettingsUrlW || target == kTasksUrlW) RefreshCachedRamMb();
+        if (target == kSettingsUrlW) { RefreshCachedRamMb(); RefreshDefaultBrowserStatusCache(); }
+        if (target == kTasksUrlW) { RefreshCachedRamMb(); m_tabs->RefreshTabRamAttributionAsync(); }
         m_tabs->OpenOrFocusInternalTab(target);
         return;
     }
@@ -439,6 +446,7 @@ if (action == "set_suspend") {
     if (action == "refresh_tasks") {
         RefreshCachedRamMb();
         m_cachedRamMb = static_cast<uint64_t>(std::max<int64_t>(0, QueryCombinedJobRamBytes() / (1024LL * 1024LL)));
+        m_tabs->RefreshTabRamAttributionAsync();
         m_tabs->PushSnapshotToInternalTabs(true);
         return;
     }
@@ -642,6 +650,7 @@ if (action == "jump_tab") {
     }
     if (action == "set_default_browser") {
         const bool ok = RegisterDefaultBrowserUser(true);
+        RefreshDefaultBrowserStatusCache();
         m_sounds.Play(UiSoundKind::Click);
         m_bannerNotice = ok
             ? L"Registered BrowseBai for HTTP/HTTPS and .html/.pdf. Select BrowseBai in Windows Default Apps."
@@ -652,6 +661,7 @@ if (action == "jump_tab") {
     }
     if (action == "unregister_default_browser") {
         UnregisterDefaultBrowserUser();
+        RefreshDefaultBrowserStatusCache();
         m_sounds.Play(UiSoundKind::Click);
         m_bannerNotice = L"Removed BrowseBai per-user default browser registration.";
         ShowToast(m_bannerNotice);
@@ -880,6 +890,13 @@ if (action == "set_start_card_style") {
     }
     if (action == "toggle_autoupdate") {
         m_config.auto_install_updates = (value == "1");
+        ScheduleConfigSave();
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "toggle_update_on_exit") {
+        m_config.apply_update_on_exit = (value == "1");
+        m_sounds.Play(UiSoundKind::Click);
         ScheduleConfigSave();
         m_tabs->PushSnapshotToInternalTabs();
         return;
@@ -1139,7 +1156,7 @@ void BrowserWindow::OpenQuickSwitcher() {
     m_ctxMenu.Hide();
     HideAutocomplete();
     const float sc = m_renderer.Metrics().scale;
-    const uint32_t acc = GetAccentPalette(m_config.accent_color).rgb;
+    const uint32_t acc = ActiveAccentRgb();
 
     m_quickSwitcher.Show(
         m_hInst, m_hwnd, sc, acc,
@@ -1241,14 +1258,6 @@ void BrowserWindow::OpenQuickSwitcher() {
                 } else if (row.payload_id == 112) {
                     const size_t closed_dups = m_tabs->CloseDuplicateTabs();
                     ShowToast(closed_dups > 0 ? (L"Closed " + std::to_wstring(closed_dups) + L" duplicate tab(s).") : L"No duplicate tabs found.");
-                } else if (row.payload_id == 113) {
-                    HandleInternalUiAction("toggle_reader_mode", "");
-                } else if (row.payload_id == 114) {
-                } else if (row.payload_id == 115) {
-                } else if (row.payload_id == 117) {
-                    OpenAnchoredToolbarFlyout("shortcuts");
-                } else if (row.payload_id == 118) {
-                    HandleInternalUiAction("save_fb_story", "");
                 } else if (row.payload_id == 119) {
                     HandleInternalUiAction("toggle_boost_mode", m_config.boost_mode ? "0" : "1");
                 }

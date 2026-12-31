@@ -143,6 +143,8 @@ AppConfig LoadConfigUnlocked() {
             cfg.auto_hide_downloads_btn = (line.substr(20) == "1");
         } else if (line.starts_with("auto_update=")) {
             cfg.auto_install_updates = (line.substr(12) != "0");
+        } else if (line.starts_with("update_on_exit=")) {
+            cfg.apply_update_on_exit = (line.substr(15) == "1");
         } else if (line.starts_with("seen_block_stories=")) {
             cfg.seen_block_stories = (line.substr(19) == "1");
         } else if (line.starts_with("seen_block_messages=")) {
@@ -327,6 +329,7 @@ void SaveConfigUnlocked(const AppConfig& cfg) {
         out << "show_home_button=" << (cfg.show_home_button ? "1" : "0") << "\n";
         out << "auto_hide_downloads=" << (cfg.auto_hide_downloads_btn ? "1" : "0") << "\n";
         out << "auto_update=" << (cfg.auto_install_updates ? "1" : "0") << "\n";
+        out << "update_on_exit=" << (cfg.apply_update_on_exit ? "1" : "0") << "\n";
         out << "seen_block_stories=" << (cfg.seen_block_stories ? "1" : "0") << "\n";
         out << "seen_block_messages=" << (cfg.seen_block_messages ? "1" : "0") << "\n";
         out << "seen_block_typing=" << (cfg.seen_block_typing ? "1" : "0") << "\n";
@@ -440,6 +443,64 @@ AppConfig LoadConfig() {
 void SaveConfig(const AppConfig& cfg) {
     std::lock_guard<std::mutex> lk(ConfigIoMutex());
     SaveConfigUnlocked(cfg);
+}
+
+ProfileLocalData LoadProfileLocalData(const std::string& profile_name) {
+    ProfileLocalData data;
+    const std::string safe = SanitizeProfileFolderName(profile_name);
+    if (safe.empty()) return data;
+    std::lock_guard<std::mutex> lk(ConfigIoMutex());
+    const auto file = GetAppDataDir() / L"Profiles" / Utf8ToWide(safe) / L"profile_data.ini";
+    std::ifstream in(file);
+    if (!in.is_open()) return data;
+    std::string raw_line;
+    bool first = true;
+    while (std::getline(in, raw_line)) {
+        const std::string line(StripConfigLineEndingAndBom(raw_line, first));
+        first = false;
+        if (line.starts_with("session=")) {
+            const auto u = line.substr(8);
+            if (!u.empty()) data.session_tabs.push_back(Utf8ToWide(u));
+        } else if (line.starts_with("bm=")) {
+            const auto body = line.substr(3);
+            const auto tab = body.find('\t');
+            if (tab != std::string::npos) {
+                data.bookmarks.push_back({Utf8ToWide(body.substr(0, tab)), Utf8ToWide(body.substr(tab + 1))});
+            }
+        }
+    }
+    return data;
+}
+
+void SaveProfileLocalData(const std::string& profile_name, const ProfileLocalData& data) {
+    const std::string safe = SanitizeProfileFolderName(profile_name);
+    if (safe.empty()) return;
+    std::lock_guard<std::mutex> lk(ConfigIoMutex());
+    std::error_code ec;
+    const auto dir = GetAppDataDir() / L"Profiles" / Utf8ToWide(safe);
+    std::filesystem::create_directories(dir, ec);
+    const auto tmp = dir / L"profile_data.ini.tmp";
+    const auto dst = dir / L"profile_data.ini";
+    {
+        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+        if (!out.is_open()) return;
+        for (const auto& st : data.session_tabs) {
+            out << "session=" << SanitizeConfigValue(WideToUtf8(st)) << "\n";
+        }
+        for (const auto& bm : data.bookmarks) {
+            out << "bm=" << SanitizeConfigValue(WideToUtf8(bm.title)) << "\t"
+                << SanitizeConfigValue(WideToUtf8(bm.url)) << "\n";
+        }
+        out.flush();
+        if (!out.good()) {
+            out.close();
+            std::filesystem::remove(tmp, ec);
+            return;
+        }
+    }
+    if (!MoveFileExW(tmp.c_str(), dst.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        std::filesystem::remove(tmp, ec);
+    }
 }
 
 } // namespace browsebai

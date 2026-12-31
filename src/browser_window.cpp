@@ -110,7 +110,7 @@ bool BrowserWindow::Create(HINSTANCE hInst, const std::wstring& startup_url, boo
             POINT pt{};
             GetCursorPos(&pt);
             const float sc = m_renderer.Metrics().scale;
-            const uint32_t acc = GetAccentPalette(m_config.accent_color).rgb;
+            const uint32_t acc = ActiveAccentRgb();
             m_ctxMenu.Show(m_hInst, m_hwnd, pt.x, pt.y, false, sc, acc, std::move(items), std::move(on_sel), std::move(on_dis));
         });
     m_tabs->SetFindMatchesHandler([this](int active_idx, int match_count) {
@@ -164,8 +164,6 @@ bool BrowserWindow::Create(HINSTANCE hInst, const std::wstring& startup_url, boo
                 m_renderer.MarkHitsDirty();
             }
             UpdateLoadingTimer();
-    SetHostEcoQoS(false);
-    StartNetworkChangeMonitor();
             const int cur_tid = (m_tabs->ActiveTab()) ? m_tabs->ActiveTab()->id : -1;
             if (m_findBar.IsVisible() && cur_tid != m_lastFindTabId) {
                 CloseFindBar();
@@ -234,6 +232,8 @@ bool BrowserWindow::Create(HINSTANCE hInst, const std::wstring& startup_url, boo
     if (!m_skipAutoUpdate) StartUpdateCheckAsync(false);
 
     m_cachedRamMb = static_cast<uint64_t>(std::max<int64_t>(0, QueryCombinedJobRamBytes() / (1024LL * 1024LL)));
+    SetHostEcoQoS(false);
+    StartNetworkChangeMonitor();
     SetTimer(m_hwnd, kSuspendTimerId, 30000, nullptr);
     SyncRamPollTimer();
     return true;
@@ -320,13 +320,14 @@ void BrowserWindow::StartUpdateDownloadAsync() {
     if (m_tabs) m_tabs->PushSnapshotToInternalTabs();
 
     auto info = m_lastUpdate;
-    GlobalBgWorker().Enqueue([alive = m_alive, hwnd = m_hwnd, info]() {
+    const bool stage_only = m_config.apply_update_on_exit;
+    GlobalBgWorker().Enqueue([alive = m_alive, hwnd = m_hwnd, info, stage_only]() {
         if (!alive->load(std::memory_order_acquire)) return;
         std::wstring status;
         DownloadAndApplyUpdate(info, status, [alive, hwnd](const UpdateProgressInfo& p) {
             if (!alive->load(std::memory_order_acquire)) return;
             PostOwnedMessage(hwnd, WM_APP_UPDATE_PROGRESS, std::make_unique<UpdateProgressInfo>(p), alive);
-        });
+        }, stage_only);
     });
 }
 
@@ -412,7 +413,7 @@ void BrowserWindow::OpenFindBar() {
         if (m_tabs) m_tabs->StopFindInTabById(stop_tid);
     };
     m_findBar.Show(m_hInst, m_hwnd, fr.left, fr.top, fr.width, fr.height,
-                   sc, GetAccentPalette(m_config.accent_color).rgb, std::move(cb));
+                   sc, ActiveAccentRgb(), std::move(cb));
 }
 
 void BrowserWindow::CloseFindBar() {
@@ -460,7 +461,7 @@ void BrowserWindow::FocusNewTabSearch() {
 
 void BrowserWindow::SyncUrlEditVisibility() {
     if (!m_urlEdit || m_isFullscreen) return;
-    const bool focused = (GetFocus() == m_urlEdit);
+    const bool focused = (GetFocus() == m_urlEdit) || m_urlCtxMenuOpen;
     const bool want_show = focused;
     if (want_show && !IsWindowVisible(m_urlEdit)) {
         ShowWindow(m_urlEdit, SW_SHOW);
@@ -509,7 +510,7 @@ ChromeRenderState BrowserWindow::BuildRenderState() const {
     st.height = std::max<int>(200, rc.bottom - rc.top);
     st.is_fullscreen = m_isFullscreen;
     st.show_bookmarks_bar = EffectiveBookmarksBarVisible();
-    st.bookmarks = &m_config.bookmarks;
+    st.bookmarks = &ActiveBookmarks();
     st.has_update_banner = HasUpdateBanner();
     st.update_in_progress = m_updateInProgress;
     st.update_percent = m_updatePercent;
@@ -658,14 +659,35 @@ void BrowserWindow::ShowToast(const std::wstring& message) {
     if (!m_hwnd || message.empty()) return;
     const float s = m_renderer.Metrics().scale;
     const int bot_h = 0;
-    const uint32_t acc_rgb = GetAccentPalette(m_config.accent_color).rgb;
+    const uint32_t acc_rgb = ActiveAccentRgb();
     m_toast.Show(m_hInst, m_hwnd, s, acc_rgb, message, bot_h + static_cast<int>(std::lround(16.0f * s)));
 }
 
+std::string BrowserWindow::ActiveAccentId() const {
+    return ResolveProfileAccentId(m_profileName, m_config.accent_color, m_config.profile_accents);
+}
+
+uint32_t BrowserWindow::ActiveAccentRgb() const {
+    return GetAccentPalette(ActiveAccentId()).rgb;
+}
+
+std::vector<BookmarkItem>& BrowserWindow::ActiveBookmarks() {
+    return m_tabs ? m_tabs->ActiveBookmarks() : m_config.bookmarks;
+}
+
+const std::vector<BookmarkItem>& BrowserWindow::ActiveBookmarks() const {
+    return m_tabs ? m_tabs->ActiveBookmarks() : m_config.bookmarks;
+}
+
+void BrowserWindow::RefreshDefaultBrowserStatusCache() const {
+    m_cachedDefaultBrowser = QueryDefaultBrowserStatus();
+    m_defaultBrowserQueried = true;
+}
+
 void BrowserWindow::ApplyAccentColor() {
-    const auto pal = GetAccentPalette(ResolveProfileAccentId(m_profileName, m_config.accent_color, m_config.profile_accents));
-    m_renderer.SetAccentRgb(pal.rgb);
-    m_autoPopup.SetAccentRgb(pal.rgb);
+    const uint32_t rgb = ActiveAccentRgb();
+    m_renderer.SetAccentRgb(rgb);
+    m_autoPopup.SetAccentRgb(rgb);
 }
 
 void BrowserWindow::ApplyChromeTheme() {
@@ -869,7 +891,7 @@ void BrowserWindow::ShowAppMenuAt(const D2D1_RECT_F& btn_rect) {
     st.zoom_percent = static_cast<int>(std::lround((m_tabs ? m_tabs->ActiveZoomFactor() : 1.0) * 100.0));
     st.default_zoom_percent = static_cast<int>(std::lround(ActiveTabBaselineZoom() * 100.0));
     st.dpi_scale = m_renderer.Metrics().scale;
-    st.accent_rgb = GetAccentPalette(m_config.accent_color).rgb;
+    st.accent_rgb = ActiveAccentRgb();
     st.profile_name = m_profileName;
 
     m_appMenu.Show(m_hInst, m_hwnd, pt.x, pt.y, st, [this](AppMenuCommand cmd) {
@@ -1293,7 +1315,7 @@ void BrowserWindow::RenderAutocompleteList() {
     const int left_x = edit_rc.left - static_cast<int>((is_start_box ? 34.0f : 20.0f) * s);
     const int top_y = edit_rc.bottom + static_cast<int>((is_start_box ? 12.0f : 6.0f) * s);
     const int width = (edit_rc.right - edit_rc.left) + static_cast<int>((is_start_box ? 50.0f : 30.0f) * s);
-    const uint32_t acc_rgb = GetAccentPalette(m_config.accent_color).rgb;
+    const uint32_t acc_rgb = ActiveAccentRgb();
 
     if (!rows.empty() && m_tabs) {
         const std::string origin = ExtractPreconnectOrigin(WideToUtf8(rows[0].url));
@@ -1938,8 +1960,8 @@ LRESULT CALLBACK BrowserWindow::UrlEditProc(HWND hwnd, UINT msg, WPARAM wp, LPAR
             }
             CloseClipboard();
         }
-        while (!clip.empty() && (clip.back() == L'\r' || clip.back() == L'\n' || clip.back() == L' ')) clip.pop_back();
-        const bool has_clip = !clip.empty();
+        const std::wstring clean_clip = Utf8ToWide(SanitizePasteAndGoText(WideToUtf8(clip)));
+        const bool has_clip = !clean_clip.empty();
         std::vector<DarkContextMenuItem> items = {
             {1, L"Cut", L"Ctrl+X", false, false, false, false},
             {2, L"Copy", L"Ctrl+C", false, false, false, false},
@@ -1951,18 +1973,30 @@ LRESULT CALLBACK BrowserWindow::UrlEditProc(HWND hwnd, UINT msg, WPARAM wp, LPAR
         items.push_back({0, L"", L"", true, false, false, false});
         items.push_back({5, L"Select all", L"Ctrl+A", false, false, false, false});
         const float sc = self->m_renderer.Metrics().scale;
-        const uint32_t acc = GetAccentPalette(ResolveProfileAccentId(self->m_profileName, self->m_config.accent_color, self->m_config.profile_accents)).rgb;
-        self->m_ctxMenu.Show(self->m_hInst, self->m_hwnd, pt.x, pt.y, false, sc, acc, std::move(items), [self, hwnd, clip](int cmd) {
-            if (cmd == 1) SendMessageW(hwnd, WM_CUT, 0, 0);
-            else if (cmd == 2) SendMessageW(hwnd, WM_COPY, 0, 0);
-            else if (cmd == 3) SendMessageW(hwnd, WM_PASTE, 0, 0);
-            else if (cmd == 4 && !clip.empty() && self->m_tabs) {
-                self->HideAutocomplete();
-                self->m_tabs->NavigateActive(clip);
-                SetFocus(self->m_hwnd);
-            }
-            else if (cmd == 5) SendMessageW(hwnd, EM_SETSEL, 0, -1);
-        });
+        const uint32_t acc = self->ActiveAccentRgb();
+        self->m_urlCtxMenuOpen = true;
+        self->m_ctxMenu.Show(self->m_hInst, self->m_hwnd, pt.x, pt.y, false, sc, acc, std::move(items),
+            [self, hwnd, clean_clip](int cmd) {
+                self->m_urlCtxMenuOpen = false;
+                if (cmd == 4 && !clean_clip.empty() && self->m_tabs) {
+                    self->HideAutocomplete();
+                    self->m_tabs->NavigateActive(clean_clip);
+                    SetFocus(self->m_hwnd);
+                    self->SyncUrlEditVisibility();
+                    return;
+                }
+                if (IsWindow(hwnd)) {
+                    SetFocus(hwnd);
+                    if (cmd == 1) SendMessageW(hwnd, WM_CUT, 0, 0);
+                    else if (cmd == 2) SendMessageW(hwnd, WM_COPY, 0, 0);
+                    else if (cmd == 3) SendMessageW(hwnd, WM_PASTE, 0, 0);
+                    else if (cmd == 5) SendMessageW(hwnd, EM_SETSEL, 0, -1);
+                }
+            },
+            [self, hwnd]() {
+                self->m_urlCtxMenuOpen = false;
+                if (IsWindow(hwnd) && GetFocus() != hwnd) self->SyncUrlEditVisibility();
+            });
         return 0;
     }
     if (msg == WM_KILLFOCUS) {

@@ -245,6 +245,11 @@ private:
 
     void ShowToast(const std::wstring& message);
 
+    std::string ActiveAccentId() const;
+    uint32_t ActiveAccentRgb() const;
+    std::vector<BookmarkItem>& ActiveBookmarks();
+    const std::vector<BookmarkItem>& ActiveBookmarks() const;
+    void RefreshDefaultBrowserStatusCache() const;
     void ApplyAccentColor();
     void ApplyChromeTheme();
 
@@ -431,6 +436,10 @@ private:
     float m_loadSpinDeg = 0.0f;
     bool m_suppressAutoChange = false;
     bool m_urlSelectAllOnMouseUp = false;
+    bool m_urlCtxMenuOpen = false;
+    bool m_updateStagedForExit = false;
+    mutable DefaultBrowserStatus m_cachedDefaultBrowser{};
+    mutable bool m_defaultBrowserQueried = false;
     bool m_isDraggingTab = false;
     int m_dragTabIndex = -1;
     float m_dragStartX = 0.0f;

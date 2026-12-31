@@ -11,7 +11,7 @@ bool BrowserWindow::HandleAccelerator(UINT vk, bool ctrl, bool shift) {
     if (vk == VK_F5 && m_tabs) { m_tabs->ReloadOrStop(); return true; }
     if (vk == VK_F6 && !m_isFullscreen && m_urlEdit) { FocusUrlEdit(); return true; }
     if (vk == VK_ESCAPE && m_findBar.IsVisible()) { CloseFindBar(); return true; }
-    if (vk == VK_ESCAPE && shift && !ctrl && !m_isFullscreen && m_tabs) { m_tabs->OpenOrFocusInternalTab(kTasksUrlW); return true; }
+    if (vk == VK_ESCAPE && shift && !ctrl && !m_isFullscreen && m_tabs) { m_tabs->OpenOrFocusInternalTab(kTasksUrlW); m_tabs->RefreshTabRamAttributionAsync(); return true; }
     if (!ctrl && (GetKeyState(VK_MENU) & 0x8000) && m_tabs) {
         if (vk == VK_LEFT) { m_tabs->GoBack(); return true; }
         if (vk == VK_RIGHT) { m_tabs->GoForward(); return true; }
@@ -622,7 +622,7 @@ if (m_dragBookmarkIndex >= 0 && (wp & MK_LBUTTON)) {
                 if (hit.kind == HitKind::Tab && !m_isDraggingTab && m_tabs && hit.index >= 0 && hit.index < static_cast<int>(m_tabs->Tabs().size())) {
                     UpdateTooltipText(L"");
                     const auto& t = m_tabs->Tabs()[static_cast<size_t>(hit.index)];
-                    const uint32_t acc_rgb = GetAccentPalette(m_config.accent_color).rgb;
+                    const uint32_t acc_rgb = ActiveAccentRgb();
                     const auto st_info = DescribeTabHoverStatus(
                         hit.index == m_tabs->ActiveIndex(), t->is_discarded, t->is_suspended,
                         t->is_pinned, t->is_private, t->is_playing_audio, t->is_muted, acc_rgb, t->low_mem_target);
@@ -1254,6 +1254,9 @@ return 0;
                 m_tabs->SaveSessionTabs();
                 m_tabs->FlushDirtyConfig();
                 FlushConfigSave(true);
+                if (AllOtherWindowsClosed(this) && HasStagedUpdateForExit()) {
+                    ApplyStagedUpdateOnExit();
+                }
                 if (m_config.clear_on_exit && !m_clearingBeforeExit && AllOtherWindowsClosed(this)) {
                     m_clearingBeforeExit = true;
                     m_tabs->ClearCacheOnExit([alive = m_alive, hwnd = m_hwnd](bool) {

@@ -571,7 +571,8 @@ UpdateCheckResult CheckForGitHubUpdate() {
 
 bool DownloadAndApplyUpdate(const UpdateCheckResult& info,
                             std::wstring& status_out,
-                            const UpdateProgressCallback& on_progress) {
+                            const UpdateProgressCallback& on_progress,
+                            bool stage_for_exit_only) {
     auto report = [&](int pct, int64_t rec, int64_t tot, const std::wstring& stage, bool fin = false, bool ok = false, bool relaunch = false) {
         if (on_progress) {
             on_progress({pct, rec, tot, stage, fin, ok, relaunch});
@@ -682,6 +683,31 @@ bool DownloadAndApplyUpdate(const UpdateCheckResult& info,
                      L" instead of " + tag_w + L". Update aborted to prevent loop.";
         report(0, 0, 0, status_out, true, false, false);
         return false;
+    }
+
+    if (stage_for_exit_only) {
+        const auto ready_dir = stage_dir / L"ready_on_exit";
+        std::filesystem::remove_all(ready_dir, ec);
+        std::filesystem::create_directories(ready_dir, ec);
+        std::error_code copy_ec;
+        for (const auto& entry : std::filesystem::directory_iterator(payload_dir, copy_ec)) {
+            if (entry.is_regular_file()) {
+                std::filesystem::copy_file(entry.path(), ready_dir / entry.path().filename(),
+                                           std::filesystem::copy_options::overwrite_existing, copy_ec);
+            }
+        }
+        std::filesystem::remove_all(extract_dir, ec);
+        std::filesystem::remove(zip_path, ec);
+        if (!ValidateExeFile(ready_dir / L"BrowseBai.exe")) {
+            std::filesystem::remove_all(ready_dir, ec);
+            status_out = L"Failed to stage verified update for exit.";
+            report(0, 0, 0, status_out, true, false, false);
+            return false;
+        }
+        status_out = L"BrowseBai " + tag_w + L" verified & ready. Will install when you close BrowseBai.";
+        report(100, static_cast<int64_t>(zip_bytes.size()), static_cast<int64_t>(zip_bytes.size()),
+               status_out, true, true, false);
+        return true;
     }
 
     report(98, static_cast<int64_t>(zip_bytes.size()), static_cast<int64_t>(zip_bytes.size()),
@@ -877,6 +903,57 @@ bool DownloadAndApplyUpdate(const UpdateCheckResult& info,
     report(100, static_cast<int64_t>(zip_bytes.size()), static_cast<int64_t>(zip_bytes.size()),
            status_out, true, true, false);
     return true;
+}
+
+
+bool HasStagedUpdateForExit() {
+    std::error_code ec;
+    const auto ready_exe = GetAppDataDir() / L"update_stage" / L"ready_on_exit" / L"BrowseBai.exe";
+    return std::filesystem::exists(ready_exe, ec) && !ec;
+}
+
+bool ApplyStagedUpdateOnExit() {
+    std::error_code ec;
+    const auto stage_dir = GetAppDataDir() / L"update_stage";
+    const auto ready_dir = stage_dir / L"ready_on_exit";
+    if (!ValidateExeFile(ready_dir / L"BrowseBai.exe")) {
+        std::filesystem::remove_all(ready_dir, ec);
+        return false;
+    }
+    const auto exe_dir = GetExeDir();
+    if (IsDirectoryWritable(exe_dir)) {
+        const std::wstring pid_suffix = L"." + std::to_wstring(GetCurrentProcessId()) + L".old";
+        std::vector<std::pair<std::filesystem::path, std::filesystem::path>> moved_backups;
+        bool ok = true;
+        DWORD last_err = 0;
+        for (const auto& entry : std::filesystem::directory_iterator(ready_dir, ec)) {
+            if (!entry.is_regular_file()) continue;
+            const auto src_file = entry.path();
+            const auto dst_file = exe_dir / src_file.filename();
+            std::error_code f_ec;
+            if (std::filesystem::exists(dst_file, f_ec) && !f_ec) {
+                std::string sh, dh;
+                if (ComputeFileSha256Hex(src_file, sh) && ComputeFileSha256Hex(dst_file, dh) && sh == dh) continue;
+                const auto bak = std::filesystem::path(dst_file.wstring() + pid_suffix);
+                std::filesystem::remove(bak, f_ec);
+                if (!MoveFileExW(dst_file.c_str(), bak.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+                    ok = false; break;
+                }
+                moved_backups.push_back({bak, dst_file});
+            }
+            if (!CopyFileWithRetry(src_file, dst_file, last_err)) {
+                ok = false; break;
+            }
+        }
+        if (ok && ValidateExeFile(exe_dir / L"BrowseBai.exe")) {
+            std::filesystem::remove_all(ready_dir, ec);
+            return true;
+        }
+        for (auto it = moved_backups.rbegin(); it != moved_backups.rend(); ++it) {
+            MoveFileExW(it->first.c_str(), it->second.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+        }
+    }
+    return false;
 }
 
 bool LaunchUpdatedBrowseBai(uint32_t old_pid) {

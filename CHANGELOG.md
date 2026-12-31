@@ -2,6 +2,22 @@
 
 All notable changes to BrowseBai are documented here.
 
+## v4.2.1
+- **Audit Bug Fixes & Dead-Code Cleanup** (`src/browser_window.hpp/.cpp`, `src/browser_window_icons.cpp`, `src/window_actions.cpp`, `src/window_async.cpp`, `src/window_input.cpp`, `src/chrome_renderer_hits.cpp`, `src/tab_manager_events.cpp`, `src/tab_manager_flyouts.cpp`):
+  - Fixed omnibox right-click menu hiding `m_urlEdit` on focus loss (`m_urlCtxMenuOpen`), restored edit focus after Cut/Copy/Paste/Select all, and trimmed multi-line clipboard content to the first line via `SanitizePasteAndGoText()`.
+  - Unified per-profile accent colors across all 11 remaining UI surfaces (context menus, Find Bar, Toast, App Menu, Autocomplete, Quick Switcher, Tab Hover Card, Quick Link dialog, Crash Recovery, and Extension popups) via `ActiveAccentId()` / `ActiveAccentRgb()`.
+  - Fixed closing-tab ghost final-frame clear by forcing a flip-chain repaint when `m_closingTabs` empties.
+  - Moved `SetHostEcoQoS(false)` and `StartNetworkChangeMonitor()` out of the hot `NotifyChanged` callback to one-time window startup.
+  - Cached `QueryDefaultBrowserStatus()` in `BrowserWindow` so routine snapshot pushes avoid repeated Registry and disk checks.
+  - Removed orphaned Quick Switcher `113..118` handlers and dead `WebMessageReceived` preview/gesture/fbstory branches.
+- **New Features & WebView2 SDK Upgrade** (`.github/workflows/release.yml`, `README.md`, `src/config.hpp/.cpp`, `src/tab_manager.hpp/.cpp`, `src/tab_manager_ram.cpp`, `src/tab_manager_downloads.cpp`, `src/updater.hpp/.cpp`, `src/internal_pages.hpp/.cpp`):
+  - Bumped pinned `Microsoft.Web.WebView2` NuGet SDK from `1.0.4402.50` to **`1.0.4443.33`**.
+  - Added on-demand **Per-Tab RAM Mapping** (`TabManager::RefreshTabRamAttributionAsync()` via `ICoreWebView2Environment13::GetProcessExtendedInfos`) displaying renderer MB badges on each open tab in `browsebai://tasks`.
+  - Added **Per-Profile Bookmarks & Session Tabs** stored under `%LOCALAPPDATA%\BrowseBai\Profiles\<name>\profile_data.ini` for named profiles while keeping Default profile 100% backward compatible.
+  - Added **Always / Never Site Translate** pills inside the Tools flyout (`GetSiteTranslateRule()`, `set_site_translate`).
+  - Added **Apply Verified Updates on Exit** (`apply_update_on_exit` in Settings -> System & Updates, `DownloadAndApplyUpdate(..., stage_for_exit_only)`, and `ApplyStagedUpdateOnExit()` on final window close).
+- Expanded pure-logic C++20 unit tests to 355 suites (verified under Release and ASan/UBSan).
+
 ## v4.2.0
 - **60fps Tab Open & Close Animations** (`src/core_logic.hpp/.cpp`, `src/chrome_renderer.hpp/.cpp`, `src/chrome_renderer_hits.cpp`, `src/chrome_renderer_tabs.cpp`, `src/window_input.cpp`):
   - Added smooth 60fps cubic ease-out width expansion (`ComputeTabOpenWidthScale`) for newly opened tabs, smooth sliding for the `+` New Tab button (`m_newTabBtnAnimX`), and an accent ring pop (`TriggerNewTabPop`) on `+` click or `Ctrl+T`.
