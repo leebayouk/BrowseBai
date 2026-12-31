@@ -1148,6 +1148,14 @@ if (m_dragBookmarkIndex >= 0 && (wp & MK_LBUTTON)) {
                 if (!keep) {
                     KillTimer(m_hwnd, kDownloadBadgeTimerId);
                     m_dlBadgeTimerActive = false;
+                    if (m_config.auto_hide_downloads_btn) {
+                        const bool dl_now = ShouldShowDownloadsButton();
+                        if (dl_now != m_lastDownloadsBtnVisible) {
+                            m_lastDownloadsBtnVisible = dl_now;
+                            LayoutControls();
+                            InvalidateAllChrome();
+                        }
+                    }
                 }
                 D2D1_RECT_F dl_rc{};
                 if (m_renderer.GetHitRect(HitKind::Downloads, dl_rc)) {

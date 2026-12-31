@@ -542,6 +542,7 @@ if (action == "toggle_yt_ad_guard") {
         SetHostEcoQoS(false);
         m_tabs->ApplyBoostMode();
         SyncRamPollTimer();
+        InvalidateAllChrome();
         ShowToast(m_config.boost_mode ? L"Boost Mode enabled (HighQoS & fast prewarm)." : L"Boost Mode disabled.");
         m_tabs->PushSnapshotToInternalTabs();
         return;

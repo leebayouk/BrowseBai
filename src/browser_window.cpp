@@ -1018,6 +1018,13 @@ void BrowserWindow::PeekDownloadsFlyout(uint64_t auto_hide_ms) {
 
 void BrowserWindow::HandleDownloadEvent(int, DownloadStatus status, const std::wstring&) {
     if (!m_hwnd) return;
+    if (m_config.auto_hide_downloads_btn) {
+        const bool dl_now = ShouldShowDownloadsButton();
+        if (dl_now != m_lastDownloadsBtnVisible) {
+            m_lastDownloadsBtnVisible = dl_now;
+            LayoutControls();
+        }
+    }
     if (status == DownloadStatus::InProgress) {
         PeekDownloadsFlyout(kDownloadAutoPeekStartMs);
     } else if (status == DownloadStatus::Completed) {

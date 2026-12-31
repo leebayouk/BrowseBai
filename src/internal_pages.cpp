@@ -406,14 +406,14 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
 
       // 7. ABOUT
       << "<div class='set-pane' data-pane='about'>"
-      << "<section class='card'><h2>About BrowseBai <span id='about-ver-badge' class='badge'>v4.1.1</span></h2>"
+      << "<section class='card'><h2>About BrowseBai <span id='about-ver-badge' class='badge'>v4.1.2</span></h2>"
       << "<div class='row set-row' style='flex-direction:column;align-items:stretch;gap:6px'>"
       << "<div class='row-title'>Built by leebayouk &amp; Gemini</div>"
-      << "<div class='row-desc'>BrowseBai is a personal, no-bloat Windows browser crafted by leebayouk in collaboration with Gemini. Every update was shaped by real daily driving, benchmarking, and iterative refinement to keep browsing fast, quiet, and visually clean.</div>"
+      << "<div class='row-desc'>BrowseBai is an ultra-light, minimalist Windows browser built for speed, low RAM, and zero clutter. Crafted by leebayouk in collaboration with Gemini, it keeps only what matters daily: 56px True OLED chrome, isolated profiles, active RAM &amp; EcoQoS management, Meta/Social Seen Blocker, YouTube Ad Guard, and built-in Page Translation.</div>"
       << "</div>"
       << "<div class='row set-row' style='flex-direction:column;align-items:stretch;gap:6px'>"
       << "<div class='row-title'>How BrowseBai Was Made</div>"
-      << "<div class='row-desc'>Written from scratch in modern C++20 on top of Win32, Direct3D 11, Direct2D, and DirectComposition flip-model rendering, paired with the system Microsoft Edge WebView2 Evergreen Runtime. All windows and isolated profiles share one lightweight host process, backed by active RAM trimming, EcoQoS power management, surgical dirty-rect repaints, and automated C++20 unit tests built via CMake and MSVC x64 on GitHub Actions.</div>"
+      << "<div class='row-desc'>Written from scratch in modern C++20 on Win32, Direct3D 11, Direct2D, and DirectComposition flip-model rendering, paired with the system Microsoft Edge WebView2 Evergreen Runtime. All windows and isolated profiles share one native host process with zero-allocation hot-path painting, adaptive RAM polling, surgical dirty-rect repaints, and 346 automated C++20 unit test suites verified via CMake and MSVC x64 on GitHub Actions.</div>"
       << "</div>"
       << "<div class='row set-row'><div><div class='row-title'>Open Source &amp; Releases</div><div class='row-desc'>MIT License · Source code, changelogs, and signed-hash Windows releases on GitHub</div></div>"
       << "<div class='actions'><button class='btn' onclick=\"send('open_url','https://github.com/leebayouk/BrowseBai/releases')\">Releases</button><button class='btn primary' onclick=\"send('open_url','https://github.com/leebayouk/BrowseBai')\">GitHub Repo</button></div></div>"

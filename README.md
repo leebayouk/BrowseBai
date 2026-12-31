@@ -1,10 +1,11 @@
 <div align="center">
 
-<img src="docs/assets/browsebai-logo.png" alt="BrowseBai Logo" width="84" height="84" />
+<img src="docs/assets/browsebai-logo.png" alt="BrowseBai Logo" width="88" height="88" />
 
 # BrowseBai
 
-**Ultra-light, minimalist native C++20 Windows browser built with Win32, Direct3D 11 / DirectComposition, and Microsoft Edge WebView2.**
+**Fast, quiet, ultra-compact Windows browser built from scratch in C++20.**  
+Native Win32 + Direct3D 11 / DirectComposition chrome paired with the system WebView2 Evergreen Runtime.
 
 [![Latest Release](https://img.shields.io/github/v/release/leebayouk/BrowseBai?style=flat-square&color=38bdf8)](https://github.com/leebayouk/BrowseBai/releases/latest)
 [![Build Status](https://img.shields.io/github/actions/workflow/status/leebayouk/BrowseBai/release.yml?style=flat-square&label=MSVC%20x64%20CI)](https://github.com/leebayouk/BrowseBai/actions/workflows/release.yml)
@@ -15,40 +16,49 @@
 
 [Download Latest Release](https://github.com/leebayouk/BrowseBai/releases/latest) · [Changelog](CHANGELOG.md) · [Report a Bug](https://github.com/leebayouk/BrowseBai/issues/new?template=bug_report.yml) · [Request a Feature](https://github.com/leebayouk/BrowseBai/issues/new?template=feature_request.yml)
 
+<br />
+
+<img src="docs/assets/preview.png" alt="BrowseBai True OLED Ultra-Compact Preview" width="920" />
+
 </div>
 
 ---
 
-BrowseBai strips away Chromium browser bloat by pairing a custom, hardware-accelerated Win32 + DirectComposition UI shell with the system Microsoft Edge WebView2 Evergreen Runtime. All windows and isolated profiles run inside a single native process, keeping idle RAM low and interactions fast.
+BrowseBai strips away Chromium desktop bloat by pairing a custom, hardware-accelerated Win32 + DirectComposition UI shell with the Microsoft Edge WebView2 Evergreen Runtime already on Windows. All windows and isolated profiles share a single native host process with zero-allocation hot-path rendering, active RAM trimming, and EcoQoS power management.
 
-## Highlights
+## Why BrowseBai?
 
-### Ultra-Compact True OLED Interface
-- **D3D11 + DirectComposition Flip-Model Chrome:** Frameless True OLED Stealth UI (with Classic Slate option), 1px specular highlights, surgical DXGI dirty-rect repaints, and 60fps eased transitions.
-- **Ultra-Compact Mode (56px Chrome):** Slim 26px tab strip + 30px nav bar (or a single 32px top bar with Vertical Tabs `Ctrl+Shift+Y`), 26dp toolbar buttons, and a merged mini RAM/Boost pill that reclaims over 100dp of omnibox width.
-- **Minimalist Progressive Toolbar:** Domain-only idle address bar (expands to full URL on hover or click), auto-hiding Forward button when unavailable, optional Home button toggle, optional Downloads icon auto-hide, and 3-way Bookmarks Bar (`Hidden`, `Start Page`, `Always`).
-- **Window-Level Isolated Profiles:** Separate cookies, logins, and site storage per profile inside one shared WebView2 process, with a compact toolbar profile switcher pill and management in **Settings -> General -> Isolated Profiles**.
-- **Smart Omnibox & Quick Switcher (`Ctrl+K`):** Accent focus halo, hover-only one-click Copy URL button, built-in search bangs (`@yt`, `@gh`, `@rd`, `@w`), and filterable Quick Switcher (`All`, `Audio`, `Sleeping`, `Bookmarks`).
-- **Native Start Page:** Up to 16 shortcuts (4- or 5-column grid) with 2D spring drag-to-arrange and custom wallpapers with Light/Medium/Deep dimmer presets.
+| Pillar | What It Does |
+| :--- | :--- |
+| **Ultra-Compact OLED UI** | Frameless True OLED Stealth chrome (plus Classic Slate), **56px** Ultra-Compact horizontal bar (or **32px** single-row with Vertical Tabs), 26dp buttons, and a merged mini **RAM / Boost** pill. |
+| **Quiet Progressive Toolbar** | Clean domain-only idle address bar (expands on hover or click), auto-hiding Forward button, optional Home/Downloads auto-hide, and 3-way Bookmarks Bar (`Hidden`, `Start Page`, `Always`). |
+| **Active RAM & EcoQoS Engine** | Zero-cost Native Start launch, instant `LOW` memory target on background tabs, 2-stage suspend/discard with favicon GPU eviction, adaptive RAM polling, and automatic fullscreen game EcoQoS. |
+| **Isolated Profiles** | Separate cookies, logins, and site storage per window inside one shared host process, switchable from the toolbar pill or **Settings -> General**. |
+| **Daily Privacy & Utility** | Built-in **Meta / Social Seen Blocker** (Instagram, Facebook, Messenger stories, read receipts, and typing indicator), **YouTube Ad Guard**, **Page Translator**, **Chromium Extensions**, and **IDM handoff**. |
 
-### Active RAM & Performance Engine
-- **Zero-Cost Native Start Launch:** Defers WebView2 environment creation until you navigate to a web page or open an internal HTML page.
-- **Instant Low-Memory Background Tabs:** Non-audible background tabs drop to WebView2 `MemoryUsageTargetLevel::LOW` immediately on tab switch, followed by Stage 1 `TrySuspend()` and Stage 2 hard-discard (also freeing decoded favicon RAM and GPU bitmaps), with a per-site **Never Sleep** exception list.
-- **LRU Live-Tab Cap & Adaptive Polling:** Automatically hard-discards the oldest eligible idle tab past the live cap (default 10), trims host + GPU/D2D caches under memory pressure, and scales RAM polling automatically (5s in Boost Mode, 8s active, 25s unfocused, paused when minimized).
-- **Live Performance Capsule & Task Manager (`Shift+Esc`):** One-click **Boost Mode (HighQoS)** and a live **RAM Badge** (click for `browsebai://tasks`, right-click to trim RAM/GPU caches, middle-click to toggle Boost).
-- **Fullscreen Game Auto-EcoQoS:** Detects external fullscreen apps and games (`SHQueryUserNotificationState`) to drop background tabs to `LOW` and enable host EcoQoS automatically until you switch back.
+## Feature Breakdown
 
-### Privacy, Translation, Downloads & Extensions
-- **Social Seen Blocker (FB / IG / Messenger) & YouTube Ad Guard:** Toggleable story seen, message read receipt, and typing indicator blocking alongside YouTube Ad Guard right in the Tools flyout and Settings.
-- **Built-in Page Translator:** One-click and automatic full-page translation with target language selection in the Tools flyout.
+### Interface & Navigation
+- **D3D11 + DirectComposition Flip-Model Chrome:** Surgical DXGI dirty-rect repaints, 1px specular highlights, zero-allocation omnibox and profile caching, and smooth 60fps transitions.
+- **Horizontal & Vertical Tabs (`Ctrl+Shift+Y`):** Collapsible left tab rail with live tab filtering, pinned tabs, smooth wheel inertia, and direct `Ctrl+Tab` MRU switching.
+- **Smart Omnibox & Quick Switcher (`Ctrl+K`):** Accent focus halo, hover-only Copy URL button, built-in search bangs (`@yt`, `@gh`, `@rd`, `@w`), and filterable Quick Switcher (`All`, `Audio`, `Sleeping`, `Bookmarks`).
+- **Native Start Page:** Up to 16 quick links (4- or 5-column grid) with 2D spring drag-to-arrange, custom wallpapers with dimmer presets, and optional clock/header toggles.
+
+### Performance & Memory
+- **Instant Background Throttling:** Non-audible background tabs drop to `MemoryUsageTargetLevel::LOW` immediately, then step through Stage 1 `TrySuspend()` and Stage 2 hard-discard (also freeing decoded favicon RAM and D2D GPU bitmaps), with per-site **Never Sleep** protection.
+- **Adaptive RAM Polling & Live Controls:** Scales background polling automatically (5s in Boost Mode, 8s active, 25s unfocused, paused when minimized). Left-click the RAM pill for `browsebai://tasks`, right-click to trim RAM and GPU caches immediately, or middle-click to toggle **Boost Mode (HighQoS)**.
+- **LRU Live-Tab Cap & Pressure Trim:** Automatically discards the oldest eligible idle tab past the live cap (default 10) and trims host + GPU caches under system memory pressure.
+
+### Privacy, Extensions & Updates
+- **Social Seen Blocker & YouTube Ad Guard:** Toggle story seen, message read receipt, and typing indicator blocking alongside YouTube Ad Guard directly from the Tools flyout or Settings.
+- **Built-in Page Translator:** One-click and automatic full-page translation with target language selection right inside the Tools flyout.
 - **Native Chromium Extensions:** Install from Chrome Web Store or Microsoft Edge Add-ons (URL or ID), `.zip` archives, or unpacked folders, with toolbar pinning.
-- **Downloads & IDM Handoff:** Built-in download manager with custom folder support and optional automatic handoff to Internet Download Manager.
-- **SHA-256 Verified Auto-Updater:** Checks GitHub Releases on launch and verifies downloads against `SHA256SUMS.txt` using Windows CNG before updating.
+- **Downloads & SHA-256 Auto-Updater:** Custom download folder support, optional Internet Download Manager (IDM) auto-handoff, and Windows CNG SHA-256 verified GitHub Releases updates.
 
 ## Download & Quick Start
 
-1. Download the latest `BrowseBai-v*-win64.zip` from [GitHub Releases](https://github.com/leebayouk/BrowseBai/releases/latest).
-2. Extract the archive to any folder (keep `BrowseBai.exe` and `WebView2Loader.dll` together) and run `BrowseBai.exe`.
+1. Download `BrowseBai-v*-win64.zip` from [GitHub Releases](https://github.com/leebayouk/BrowseBai/releases/latest).
+2. Extract to any folder (keep `BrowseBai.exe` and `WebView2Loader.dll` together) and launch `BrowseBai.exe`.
 
 **Requirements:** Windows 10 or Windows 11 (64-bit) with [Microsoft Edge WebView2 Evergreen Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/#download-section) (pre-installed on most Windows 10/11 PCs).
 

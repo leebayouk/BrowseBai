@@ -2,6 +2,14 @@
 
 All notable changes to BrowseBai are documented here.
 
+## v4.1.2
+- **Toolbar & Auto-Hide Bug Fixes** (`src/window_actions.cpp`, `src/browser_window.cpp`, `src/window_input.cpp`):
+  - Added immediate `InvalidateAllChrome()` in `toggle_boost_mode` so the toolbar Boost indicator and merged mini RAM/Boost pill repaint immediately on click or middle-click.
+  - Synced `m_lastDownloadsBtnVisible` and `LayoutControls()` on download start/completion (`HandleDownloadEvent`) and when the 5-second done badge expires (`kDownloadBadgeTimerId`) so the auto-hidden Downloads icon appears before flyout anchoring and hides immediately when done.
+- **README, Preview & App Descriptions Polish** (`README.md`, `docs/assets/preview.png`, `src/internal_pages.cpp`, `resources/app.rc.in`, `resources/app.manifest`):
+  - Added a clean True OLED Ultra-Compact UI preview banner (`docs/assets/preview.png`) and redesigned `README.md` with a concise pillar summary table and feature breakdown.
+  - Polished the in-app **Settings -> About** description and Windows executable metadata to match the streamlined v4.1 architecture.
+
 ## v4.1.1
 - **Zero-Allocation Hot-Path Paint Optimizations** (`src/chrome_renderer.hpp`, `src/chrome_renderer.cpp`, `src/chrome_renderer_tabs.cpp`):
   - Eliminated 4 per-frame heap allocations and 2 UTF-8/UTF-16 conversions when painting the unfocused omnibox by caching `m_cachedRawUrlText` + `m_cachedUrlDomainOnly`.
