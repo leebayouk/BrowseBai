@@ -400,9 +400,16 @@ bool ChromeRenderer::EnsureActiveTabGeometry(float w, float h, float rad, float 
 }
 
 void ChromeRenderer::PruneTab(int tab_id) {
+    if (auto it = m_lastTabRects.find(tab_id); it != m_lastTabRects.end()) {
+        if (m_closingTabs.size() < 6 && (it->second.rect.right > it->second.rect.left) && (it->second.rect.bottom > it->second.rect.top)) {
+            m_closingTabs.push_back({it->second.rect, 0.0f, it->second.is_vertical, it->second.is_private});
+        }
+        m_lastTabRects.erase(it);
+    }
     m_faviconCache.erase(tab_id);
     m_tabAnimX.erase(tab_id);
     m_tabAnimY.erase(tab_id);
+    m_tabOpenProgress.erase(tab_id);
     m_hitsDirty = true;
 }
 
@@ -422,6 +429,7 @@ void ChromeRenderer::ReleaseOffscreenStrips() {
 }
 
 void ChromeRenderer::TrimCaches() {
+    m_closingTabs.clear();
     m_textLayoutCache.clear();
     m_textLayoutLru.clear();
     m_cachedUrlLayoutPtr = nullptr;
@@ -432,6 +440,8 @@ void ChromeRenderer::TrimCaches() {
 }
 
 void ChromeRenderer::ReleaseResources() {
+    m_closingTabs.clear();
+    m_lastTabRects.clear();
     m_fullRepaintFrames = 2;
     m_prevDirtyRect = {};
     m_faviconCache.clear();

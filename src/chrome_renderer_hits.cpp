@@ -43,9 +43,10 @@ bool ChromeRenderer::StepTabAnimations(const ChromeRenderState& state, float dt_
         } else {
             auto it = m_tabAnimX.find(tab->id);
             if (it == m_tabAnimX.end()) {
-                const float spawn_x = (tab_count > 1 && i > 0) ? std::max<float>(8.0f * s, target_x - std::min<float>(tw * 0.30f, 36.0f * s)) : target_x;
+                const float spawn_x = (tab_count > 1 && i > 0) ? std::max<float>(8.0f * s, target_x - std::min<float>(tw * 0.32f, 40.0f * s)) : target_x;
                 m_tabAnimX[tab->id] = spawn_x;
-                if (std::abs(spawn_x - target_x) > 0.35f) moving = true;
+                m_tabOpenProgress[tab->id] = (tab_count > 1) ? 0.0f : 1.0f;
+                if (std::abs(spawn_x - target_x) > 0.35f || tab_count > 1) moving = true;
             } else {
                 const float next_x = LerpTabX(it->second, target_x, alpha);
                 if (std::abs(next_x - target_x) > 0.35f) {
@@ -56,8 +57,33 @@ bool ChromeRenderer::StepTabAnimations(const ChromeRenderState& state, float dt_
                     m_hitsDirty = true;
                 }
             }
+            auto op_it = m_tabOpenProgress.find(tab->id);
+            if (op_it == m_tabOpenProgress.end()) {
+                m_tabOpenProgress[tab->id] = 1.0f;
+            } else if (op_it->second < 1.0f) {
+                op_it->second = std::min<float>(1.0f, op_it->second + std::clamp(dt_sec, 0.001f, 0.05f) * 6.8f);
+                if (op_it->second < 1.0f) moving = true;
+                else m_hitsDirty = true;
+            }
         }
         target_x += tw;
+    }
+    const float target_plus_x = std::min<float>(target_x + 4.0f * s, strip_right_limit + 4.0f * s);
+    if (m_newTabBtnAnimX < 0.0f) {
+        m_newTabBtnAnimX = target_plus_x;
+    } else {
+        const float next_px = LerpTabX(m_newTabBtnAnimX, target_plus_x, alpha);
+        if (std::abs(next_px - target_plus_x) > 0.35f) {
+            m_newTabBtnAnimX = next_px;
+            moving = true;
+        } else if (m_newTabBtnAnimX != target_plus_x) {
+            m_newTabBtnAnimX = target_plus_x;
+            m_hitsDirty = true;
+        }
+    }
+    if (m_newTabPop > 0.0f) {
+        m_newTabPop = std::max<float>(0.0f, m_newTabPop - std::clamp(dt_sec, 0.001f, 0.05f) * 7.0f);
+        if (m_newTabPop > 0.0f) moving = true;
     }
     if (moving) m_hitsDirty = true;
     } else {
@@ -171,6 +197,14 @@ bool ChromeRenderer::StepTabAnimations(const ChromeRenderState& state, float dt_
         }
     }
 
+    if (!m_closingTabs.empty()) {
+        const float step_dt = std::clamp(dt_sec, 0.001f, 0.05f) * 7.2f;
+        for (auto& g : m_closingTabs) {
+            g.progress = std::min<float>(1.0f, g.progress + step_dt);
+        }
+        std::erase_if(m_closingTabs, [](const ClosingTabGhost& g) { return g.progress >= 1.0f; });
+        if (!m_closingTabs.empty()) moving = true;
+    }
     // Silky 60fps eased hover fade across toolbar buttons, pills, tabs, and Start Page cards
     if (state.hover.kind != m_lastHoverKind || state.hover.index != m_lastHoverIdx) {
         m_lastHoverKind = state.hover.kind;
@@ -329,6 +363,7 @@ void ChromeRenderer::RebuildHitRegions(const ChromeRenderState& state) {
                     m_hits.push_back({HitKind::TabMute, i, D2D1::RectF(vr.right - 44.0f * s, vcy - 9.0f * s, vr.right - 24.0f * s, vcy + 9.0f * s)});
                 }
             }
+            m_lastTabRects[tab->id] = {vr, true, tab->is_private};
             m_hits.push_back({HitKind::Tab, i, vr});
         }
         const float nt_y = std::min<float>(std::max<float>(vy + 4.0f * s, list_top + 4.0f * s), std::max<float>(list_top + 4.0f * s, rail_bot - 38.0f * s));
@@ -372,7 +407,11 @@ void ChromeRenderer::RebuildHitRegions(const ChromeRenderState& state) {
                     m_tabAnimX[tab->id] = x;
                 }
             }
-            D2D1_RECT_F tr = D2D1::RectF(draw_x, 4.0f * s, draw_x + tw - 4.0f * s, tab_h);
+            const auto op_it = m_tabOpenProgress.find(tab->id);
+            const float open_scale = (op_it != m_tabOpenProgress.end() && op_it->second < 1.0f)
+                ? ComputeTabOpenWidthScale(op_it->second) : 1.0f;
+            const float anim_tw = std::max<float>(24.0f * s, tw * open_scale);
+            D2D1_RECT_F tr = D2D1::RectF(draw_x, 4.0f * s, draw_x + anim_tw - 4.0f * s, tab_h);
             const float tab_cy = (tr.top + tr.bottom) * 0.5f;
             if (tr.right > strip_left && tr.left < strip_right_limit) {
                 D2D1_RECT_F clipped_tr = tr;
@@ -390,6 +429,7 @@ void ChromeRenderer::RebuildHitRegions(const ChromeRenderState& state) {
                         }
                     }
                 }
+                m_lastTabRects[tab->id] = {clipped_tr, false, tab->is_private};
                 m_hits.push_back({HitKind::Tab, i, clipped_tr});
             }
             x += tw;
@@ -404,7 +444,9 @@ void ChromeRenderer::RebuildHitRegions(const ChromeRenderState& state) {
                 m_hits.push_back({HitKind::TabScrollRight, -1, D2D1::RectF(strip_right_limit - 20.0f * s, 5.0f * s, strip_right_limit, tab_h - 5.0f * s)});
             }
         }
-        const float plus_x = std::min<float>(x + 4.0f * s, strip_right_limit + 4.0f * s);
+        const float target_plus_x = std::min<float>(x + 4.0f * s, strip_right_limit + 4.0f * s);
+        if (m_newTabBtnAnimX < 0.0f) m_newTabBtnAnimX = target_plus_x;
+        const float plus_x = std::min<float>(m_newTabBtnAnimX, strip_right_limit + 4.0f * s);
         m_hits.push_back({HitKind::NewTab, -1, D2D1::RectF(plus_x, 5.0f * s, plus_x + 28.0f * s, tab_h - 5.0f * s)});
     }
 

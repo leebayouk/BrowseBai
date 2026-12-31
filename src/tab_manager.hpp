@@ -227,6 +227,7 @@ public:
     bool IsActiveSiteProtected() const;
     bool ToggleSiteProtectedForTab(int index);
     bool SleepTab(int index);
+    bool DiscardTab(int index);
     const std::vector<std::wstring>& ClosedTabs() const { return m_closedTabs; }
 
 

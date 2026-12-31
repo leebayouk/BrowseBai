@@ -1281,7 +1281,8 @@ void TabManager::WireNavigationEvents(BrowserTab& tab, int tab_id) {
                         }
                         if (!t->is_internal_page) {
                             InjectHostSpecificScriptsOnTab(*t);
-                            if (m_config.auto_translate_english && t->webview) {
+                            if (t->webview && ShouldAutoTranslateHost(t->cached_page_host, m_config.auto_translate_english,
+                                                                      m_config.translate_always_sites, m_config.translate_never_sites)) {
                                 EnsureTranslatorScriptOnTab(*t, true, false);
                             }
                             if (IsYouTubeHost(t->cached_page_host) && t->webview) {
@@ -1343,7 +1344,8 @@ void TabManager::WireNavigationEvents(BrowserTab& tab, int tab_id) {
                                     SyncAdShieldForTab(*t);
                                                 }
                                 if (sender && ShouldTriggerSpaAutoTranslate(prev_u8, next_u8)) {
-                                    if (m_config.auto_translate_english) {
+                                    if (ShouldAutoTranslateHost(t->cached_page_host, m_config.auto_translate_english,
+                                                                m_config.translate_always_sites, m_config.translate_never_sites)) {
                                         sender->ExecuteScript(L"(() => { if (window.__bbTrReset) window.__bbTrReset(); window.__bbTrAuto = true; setTimeout(() => { if (window.__bbTrRun) window.__bbTrRun(false); }, 650); })();", nullptr);
                                     } else {
                                         sender->ExecuteScript(L"(() => { if (window.__bbTrReset) window.__bbTrReset(); })();", nullptr);

@@ -260,6 +260,23 @@ AppConfig LoadConfigUnlocked() {
                                              [&](const std::string& p) { return ToLowerAscii(p) == pn_l; });
                 if (!dup) cfg.profiles.push_back(pn);
             }
+        } else if (line.starts_with("profile_accent=")) {
+            const std::string rest = line.substr(15);
+            const size_t eq = rest.find('=');
+            if (eq != std::string::npos && eq > 0) {
+                const std::string p = ToLowerAscii(NormalizeProfileName(rest.substr(0, eq)));
+                if (!p.empty()) cfg.profile_accents[p] = NormalizeAccentId(rest.substr(eq + 1));
+            }
+        } else if (line.starts_with("tr_always=")) {
+            const std::string h = NormalizeProtectedHost(line.substr(10));
+            if (!h.empty() && std::find(cfg.translate_always_sites.begin(), cfg.translate_always_sites.end(), h) == cfg.translate_always_sites.end()) {
+                cfg.translate_always_sites.push_back(h);
+            }
+        } else if (line.starts_with("tr_never=")) {
+            const std::string h = NormalizeProtectedHost(line.substr(9));
+            if (!h.empty() && std::find(cfg.translate_never_sites.begin(), cfg.translate_never_sites.end(), h) == cfg.translate_never_sites.end()) {
+                cfg.translate_never_sites.push_back(h);
+            }
         } else if (line.starts_with("bm=")) {
             const auto body = line.substr(3);
             const auto tab = body.find('\t');
@@ -382,6 +399,15 @@ out << "search_engine=" << cfg.search_engine << "\n";
 for (const auto& pf : cfg.profiles) {
             const std::string pn = NormalizeProfileName(pf);
             if (!pn.empty()) out << "profile=" << pn << "\n";
+        }
+        for (const auto& [pk, acc] : cfg.profile_accents) {
+            out << "profile_accent=" << sanitize(pk) << "=" << NormalizeAccentId(acc) << "\n";
+        }
+        for (const auto& h : cfg.translate_always_sites) {
+            out << "tr_always=" << sanitize(h) << "\n";
+        }
+        for (const auto& h : cfg.translate_never_sites) {
+            out << "tr_never=" << sanitize(h) << "\n";
         }
         for (const auto& bm : cfg.bookmarks) {
             out << "bm=" << sanitize(WideToUtf8(bm.title)) << "\t" << sanitize(WideToUtf8(bm.url)) << "\n";

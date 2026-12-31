@@ -1,5 +1,5 @@
 #pragma once
-// bb-internal-rev: 414-leebayouk
+// bb-internal-rev: 420-leebayouk
 
 #include <cstdint>
 #include <filesystem>
@@ -92,6 +92,9 @@ struct AppConfig {
     std::vector<SavedDownloadItem> saved_downloads;
     std::vector<std::wstring> session_tabs;
     std::vector<std::string> profiles;
+    std::unordered_map<std::string, std::string> profile_accents;
+    std::vector<std::string> translate_always_sites;
+    std::vector<std::string> translate_never_sites;
 };
 
 std::vector<QuickLinkItem> DefaultQuickLinks();

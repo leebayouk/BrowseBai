@@ -152,6 +152,7 @@ void RetireBrowserWindow(BrowserWindow* win);
 void CloseAllWindowsForUpdate();
 size_t GetOpenWindowCount();
 bool AllOtherWindowsClosed(const BrowserWindow* self);
+bool FocusProfileWindow(const std::string& profile_name);
 BrowserWindow* FindTabDropTargetWindow(const BrowserWindow* source, POINT screen_pt);
 
 class BrowserWindow {

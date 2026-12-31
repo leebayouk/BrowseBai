@@ -318,6 +318,20 @@ BrowserWindow* FindTabDropTargetWindow(const BrowserWindow* source, POINT screen
     return nullptr;
 }
 
+bool FocusProfileWindow(const std::string& profile_name) {
+    const std::string target = ToLowerAscii(NormalizeProfileName(profile_name));
+    for (auto& w : g_windows) {
+        if (!w || !w->Hwnd()) continue;
+        if (ToLowerAscii(w->ProfileName()) == target) {
+            HWND hw = w->Hwnd();
+            if (IsIconic(hw)) ShowWindow(hw, SW_RESTORE);
+            SetForegroundWindow(hw);
+            return true;
+        }
+    }
+    return false;
+}
+
 bool AllOtherWindowsClosed(const BrowserWindow* self) {
     size_t others = 0;
     for (const auto& w : g_windows) {

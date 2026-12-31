@@ -2,6 +2,18 @@
 
 All notable changes to BrowseBai are documented here.
 
+## v4.2.0
+- **60fps Tab Open & Close Animations** (`src/core_logic.hpp/.cpp`, `src/chrome_renderer.hpp/.cpp`, `src/chrome_renderer_hits.cpp`, `src/chrome_renderer_tabs.cpp`, `src/window_input.cpp`):
+  - Added smooth 60fps cubic ease-out width expansion (`ComputeTabOpenWidthScale`) for newly opened tabs, smooth sliding for the `+` New Tab button (`m_newTabBtnAnimX`), and an accent ring pop (`TriggerNewTabPop`) on `+` click or `Ctrl+T`.
+  - Added smooth 60fps shrink-and-fade ghost animation (`ComputeTabCloseShrinkScale`) when closing horizontal or vertical tabs while immediately releasing the tab's WebView2 controller.
+- **Smarter Isolated Profiles & Quick Accent Submenu** (`src/main.cpp`, `src/browser_window.hpp/.cpp`, `src/window_actions.cpp`, `src/window_input.cpp`, `src/config.hpp/.cpp`):
+  - Selecting an already-open profile in the toolbar switcher focuses its existing window (`FocusProfileWindow`) instead of spawning a duplicate, with an explicit **New Window (This Profile)** option and `Ctrl+Shift+M` shortcut.
+  - Added per-profile accent color overrides (`profile_accent=<name>=<accent>`) and an in-place **Accent Color** submenu (plus **Reset to Default**) directly inside the toolbar profile switcher.
+- **Task Manager, Translator, Seen Blocker & Omnibox Upgrades** (`src/tab_manager.hpp`, `src/tab_manager_ram.cpp`, `src/tab_manager_events.cpp`, `src/internal_pages.cpp`, `src/browser_window.cpp`):
+  - Added one-click **Discard** (`TabManager::DiscardTab`) next to background tabs in `browsebai://tasks`.
+  - Added per-site auto-translate rules (`tr_always` / `tr_never` via `ShouldAutoTranslateHost`), an active Meta Seen Blocker accent dot on the omnibox Shield icon, and a native **Paste and go** item in the address bar right-click menu.
+- Expanded pure-logic C++20 unit tests to 351 suites (verified under Release and ASan/UBSan).
+
 ## v4.1.4
 - **Custom Taskbar Jump List Icons & Pinned Shortcut AppID Sync** (`resources/app.rc.in`, `assets/task_*.ico`, `src/main.cpp`):
   - Embedded 4 custom multi-size `.ico` resources (`102` New tab `+`, `103` New private tab shield, `104` Task Manager gauge, `105` Settings gear) and referenced them by negative resource ID (`-102` .. `-105`) in `RegisterTaskbarJumpList()` so every Jump List task displays its own distinct icon instead of the BrowseBai logo.

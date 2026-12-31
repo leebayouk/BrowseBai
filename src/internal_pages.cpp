@@ -406,7 +406,7 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
 
       // 7. ABOUT
       << "<div class='set-pane' data-pane='about'>"
-      << "<section class='card'><h2>About BrowseBai <span id='about-ver-badge' class='badge'>v4.1.4</span></h2>"
+      << "<section class='card'><h2>About BrowseBai <span id='about-ver-badge' class='badge'>v4.2.0</span></h2>"
       << "<div class='row set-row' style='flex-direction:column;align-items:stretch;gap:6px'>"
       << "<div class='row-title'>Built by leebayouk &amp; Gemini</div>"
       << "<div class='row-desc'>BrowseBai is an ultra-light, minimalist Windows browser built for speed, low RAM, and zero clutter. Crafted by leebayouk in collaboration with Gemini, it keeps only what matters daily: 56px True OLED chrome, isolated profiles, active RAM &amp; EcoQoS management, Meta/Social Seen Blocker, YouTube Ad Guard, and built-in Page Translation.</div>"
@@ -992,6 +992,7 @@ function renderPage(){
         +`<div class='actions'>`
         +`<button class='btn' onclick="send('jump_tab','${t.tab_index}')">Focus</button>`
         +(!t.active&&!t.suspended&&!t.discarded?`<button class='btn' onclick="send('sleep_tab','${t.tab_index}')">Sleep</button>`:'')
+        +(!t.active&&!t.discarded?`<button class='btn' onclick="send('discard_tab','${t.tab_index}')">Discard</button>`:'')
         +(t.host?`<button class='btn ${t.is_protected?'primary':''}' onclick="send('toggle_tab_protect','${t.tab_index}')">${t.is_protected?'Protected':'Protect'}</button>`:'')
         +`<button class='btn danger' onclick="send('close_tab_idx','${t.tab_index}')">Close</button></div></div>`;
     }).join(''):`<div class='empty'>No tabs open.</div>`;

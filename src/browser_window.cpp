@@ -563,6 +563,9 @@ ChromeRenderState BrowserWindow::BuildRenderState() const {
     }
     st.shield_enabled = !m_tabs || (m_config.seen_block_stories || m_config.seen_block_messages || m_config.seen_block_typing);
     if (const auto* tab = m_tabs ? m_tabs->ActiveTab() : nullptr; tab && !tab->is_internal_page && !tab->is_native_start) {
+        st.active_site_meta_shield = st.shield_enabled && IsMetaSocialHost(tab->cached_page_host);
+    }
+    if (const auto* tab = m_tabs ? m_tabs->ActiveTab() : nullptr; tab && !tab->is_internal_page && !tab->is_native_start) {
         if (m_cachedPermUrlW != tab->url || m_cachedPermCount != m_config.site_permissions.size()) {
             m_cachedPermUrlW = tab->url;
             m_cachedPermCount = m_config.site_permissions.size();
@@ -660,7 +663,7 @@ void BrowserWindow::ShowToast(const std::wstring& message) {
 }
 
 void BrowserWindow::ApplyAccentColor() {
-    const auto pal = GetAccentPalette(m_config.accent_color);
+    const auto pal = GetAccentPalette(ResolveProfileAccentId(m_profileName, m_config.accent_color, m_config.profile_accents));
     m_renderer.SetAccentRgb(pal.rgb);
     m_autoPopup.SetAccentRgb(pal.rgb);
 }
@@ -756,6 +759,38 @@ void BrowserWindow::ShowProfileSwitcherAt(const D2D1_RECT_F& btn_rect) {
         sep.is_separator = true;
         items.push_back(std::move(sep));
     }
+    static constexpr const char* kAccentIds[8] = {"cyan", "frost", "neon", "indigo", "violet", "emerald", "amber", "rose"};
+    const std::string active_acc_id = ResolveProfileAccentId(m_profileName, m_config.accent_color, m_config.profile_accents);
+    {
+        DarkContextMenuItem acc_sub{};
+        acc_sub.id = -500;
+        acc_sub.label = L"Accent Color";
+        acc_sub.shortcut = Utf8ToWide(std::string(GetAccentPalette(active_acc_id).name));
+        for (int ai = 0; ai < 8; ++ai) {
+            const auto pal = GetAccentPalette(kAccentIds[ai]);
+            DarkContextMenuItem c{};
+            c.id = 3000 + ai;
+            c.label = Utf8ToWide(std::string(pal.name));
+            c.is_checked = (active_acc_id == kAccentIds[ai]);
+            acc_sub.children.push_back(std::move(c));
+        }
+        if (!m_profileName.empty() && m_config.profile_accents.contains(cur_l)) {
+            DarkContextMenuItem sep_a{}; sep_a.is_separator = true;
+            acc_sub.children.push_back(std::move(sep_a));
+            DarkContextMenuItem rst{};
+            rst.id = 3099;
+            rst.label = L"Reset to Default";
+            acc_sub.children.push_back(std::move(rst));
+        }
+        items.push_back(std::move(acc_sub));
+    }
+    {
+        DarkContextMenuItem nw{};
+        nw.id = 2000;
+        nw.label = L"New Window (This Profile)";
+        nw.shortcut = L"Ctrl+N";
+        items.push_back(std::move(nw));
+    }
     {
         DarkContextMenuItem priv{};
         priv.id = 2001;
@@ -770,19 +805,36 @@ void BrowserWindow::ShowProfileSwitcherAt(const D2D1_RECT_F& btn_rect) {
         items.push_back(std::move(mgr));
     }
     const float sc = m_renderer.Metrics().scale;
-    const uint32_t acc = GetAccentPalette(m_config.accent_color).rgb;
+    const uint32_t acc = GetAccentPalette(active_acc_id).rgb;
     m_ctxMenu.Show(m_hInst, m_hwnd, pt.x, pt.y, true, sc, acc, std::move(items),
         [this](int cmd) {
             if (cmd == 1000) {
-                const std::string def_p;
-                LaunchNewWindow(m_config.home_url, false, nullptr, nullptr, &def_p);
-                m_sounds.Play(UiSoundKind::TabOpen);
-                ShowToast(L"Opened Default profile window.");
+                if (!FocusProfileWindow("")) {
+                    const std::string def_p;
+                    LaunchNewWindow(m_config.home_url, false, nullptr, nullptr, &def_p);
+                    m_sounds.Play(UiSoundKind::TabOpen);
+                    ShowToast(L"Opened Default profile window.");
+                }
             } else if (cmd >= 1001 && cmd < 1001 + static_cast<int>(m_config.profiles.size())) {
                 const std::string pn = m_config.profiles[static_cast<size_t>(cmd - 1001)];
-                LaunchNewWindow(m_config.home_url, false, nullptr, nullptr, &pn);
+                if (!FocusProfileWindow(pn)) {
+                    LaunchNewWindow(m_config.home_url, false, nullptr, nullptr, &pn);
+                    m_sounds.Play(UiSoundKind::TabOpen);
+                    ShowToast(L"Opened profile: " + Utf8ToWide(pn));
+                }
+            } else if (cmd >= 3000 && cmd < 3008) {
+                HandleInternalUiAction("set_accent", kAccentIds[cmd - 3000]);
+                ShowToast(L"Accent color: " + Utf8ToWide(std::string(GetAccentPalette(kAccentIds[cmd - 3000]).name)));
+            } else if (cmd == 3099 && !m_profileName.empty()) {
+                m_config.profile_accents.erase(ToLowerAscii(m_profileName));
+                ApplyAccentColor();
+                ScheduleConfigSave();
+                InvalidateAllChrome();
+                if (m_tabs) m_tabs->PushSnapshotToInternalTabs();
+                ShowToast(L"Profile accent reset to default.");
+            } else if (cmd == 2000) {
+                LaunchNewWindow(m_config.home_url, false);
                 m_sounds.Play(UiSoundKind::TabOpen);
-                ShowToast(L"Opened profile: " + Utf8ToWide(pn));
             } else if (cmd == 2001 && m_tabs) {
                 m_tabs->CreateTab(m_config.home_url, true, true);
                 FocusNewTabSearch();
@@ -1869,6 +1921,49 @@ LRESULT CALLBACK BrowserWindow::UrlEditProc(HWND hwnd, UINT msg, WPARAM wp, LPAR
             SendMessageW(hwnd, EM_SETSEL, 0, -1);
         }
         return res;
+    }
+    if (msg == WM_CONTEXTMENU) {
+        POINT pt{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+        if (pt.x == -1 && pt.y == -1) {
+            RECT r{}; GetWindowRect(hwnd, &r);
+            pt.x = r.left + 12; pt.y = r.bottom + 2;
+        }
+        std::wstring clip;
+        if (OpenClipboard(hwnd)) {
+            if (HANDLE hd = GetClipboardData(CF_UNICODETEXT)) {
+                if (const wchar_t* s = static_cast<const wchar_t*>(GlobalLock(hd))) {
+                    clip.assign(s);
+                    GlobalUnlock(hd);
+                }
+            }
+            CloseClipboard();
+        }
+        while (!clip.empty() && (clip.back() == L'\r' || clip.back() == L'\n' || clip.back() == L' ')) clip.pop_back();
+        const bool has_clip = !clip.empty();
+        std::vector<DarkContextMenuItem> items = {
+            {1, L"Cut", L"Ctrl+X", false, false, false, false},
+            {2, L"Copy", L"Ctrl+C", false, false, false, false},
+            {3, L"Paste", L"Ctrl+V", false, false, false, false},
+        };
+        if (has_clip) {
+            items.push_back({4, L"Paste and go", L"", false, false, false, false});
+        }
+        items.push_back({0, L"", L"", true, false, false, false});
+        items.push_back({5, L"Select all", L"Ctrl+A", false, false, false, false});
+        const float sc = self->m_renderer.Metrics().scale;
+        const uint32_t acc = GetAccentPalette(ResolveProfileAccentId(self->m_profileName, self->m_config.accent_color, self->m_config.profile_accents)).rgb;
+        self->m_ctxMenu.Show(self->m_hInst, self->m_hwnd, pt.x, pt.y, false, sc, acc, std::move(items), [self, hwnd, clip](int cmd) {
+            if (cmd == 1) SendMessageW(hwnd, WM_CUT, 0, 0);
+            else if (cmd == 2) SendMessageW(hwnd, WM_COPY, 0, 0);
+            else if (cmd == 3) SendMessageW(hwnd, WM_PASTE, 0, 0);
+            else if (cmd == 4 && !clip.empty() && self->m_tabs) {
+                self->HideAutocomplete();
+                self->m_tabs->NavigateActive(clip);
+                SetFocus(self->m_hwnd);
+            }
+            else if (cmd == 5) SendMessageW(hwnd, EM_SETSEL, 0, -1);
+        });
+        return 0;
     }
     if (msg == WM_KILLFOCUS) {
         self->m_urlSelectAllOnMouseUp = false;

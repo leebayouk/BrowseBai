@@ -37,6 +37,13 @@ bool BrowserWindow::HandleAccelerator(UINT vk, bool ctrl, bool shift) {
     if (vk == 'P' && !shift) { m_tabs->ShowPrintDialog(); return true; }
     if (vk == 'U' && !shift) { m_tabs->ViewPageSource(); return true; }
 if (vk == 'Y' && shift && !m_isFullscreen) { ToggleVerticalTabs(); return true; }
+    if (vk == 'M' && shift && !m_isFullscreen) {
+        D2D1_RECT_F prc{};
+        if (m_renderer.GetHitRect(HitKind::ProfileSwitcher, prc)) {
+            ShowProfileSwitcherAt(prc);
+        }
+        return true;
+    }
     if (vk == VK_DELETE && shift) {
         m_tabs->ClearBrowsingDataNow([this, alive = m_alive](bool ok) {
             if (!alive->load(std::memory_order_acquire)) return;
@@ -48,6 +55,8 @@ if (vk == 'Y' && shift && !m_isFullscreen) { ToggleVerticalTabs(); return true; 
     }
     if (vk == 'T' && shift) return m_tabs->ReopenClosedTab();
     if (vk == 'T' && !shift) {
+        m_renderer.TriggerNewTabPop();
+        StartTabAnimTimer();
         m_tabs->CreateTab(m_config.home_url, true, false);
         FocusNewTabSearch();
         return true;
@@ -830,6 +839,9 @@ if (m_dragBookmarkIndex >= 0 && (wp & MK_LBUTTON)) {
             else if (hit.kind == HitKind::Maximize) ShowWindow(m_hwnd, IsZoomed(m_hwnd) ? SW_RESTORE : SW_MAXIMIZE);
             else if (hit.kind == HitKind::Close) PostMessageW(m_hwnd, WM_CLOSE, 0, 0);
             else if (hit.kind == HitKind::NewTab && m_tabs) {
+                m_sounds.Play(UiSoundKind::TabOpen);
+                m_renderer.TriggerNewTabPop();
+                StartTabAnimTimer();
                 m_tabs->CreateTab(m_config.home_url, true, false);
                 FocusNewTabSearch();
             }

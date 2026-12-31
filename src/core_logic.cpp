@@ -1968,6 +1968,44 @@ std::string ParseJumpListCommandArg(std::string_view arg) {
     return {};
 }
 
+bool ShouldAutoTranslateHost(std::string_view host, bool global_auto,
+                             const std::vector<std::string>& always_sites,
+                             const std::vector<std::string>& never_sites) {
+    const std::string norm = NormalizeProtectedHost(host);
+    if (norm.empty()) return false;
+    for (const auto& s : never_sites) {
+        if (NormalizeProtectedHost(s) == norm) return false;
+    }
+    for (const auto& s : always_sites) {
+        if (NormalizeProtectedHost(s) == norm) return true;
+    }
+    return global_auto;
+}
+
+float ComputeTabOpenWidthScale(float progress) noexcept {
+    const float t = std::clamp(progress, 0.0f, 1.0f);
+    const float inv = 1.0f - t;
+    const float eased = 1.0f - inv * inv * inv;
+    return 0.35f + 0.65f * eased;
+}
+
+float ComputeTabCloseShrinkScale(float progress) noexcept {
+    const float t = std::clamp(progress, 0.0f, 1.0f);
+    const float inv = 1.0f - t;
+    return inv * inv * inv;
+}
+
+std::string ResolveProfileAccentId(std::string_view profile_name, std::string_view global_accent,
+                                   const std::unordered_map<std::string, std::string>& profile_accents) {
+    const std::string key = ToLowerAscii(NormalizeProfileName(profile_name));
+    if (!key.empty()) {
+        if (auto it = profile_accents.find(key); it != profile_accents.end()) {
+            return NormalizeAccentId(it->second);
+        }
+    }
+    return NormalizeAccentId(global_accent);
+}
+
 bool IsExtensionStoreHost(std::string_view host) noexcept {
     auto eq_ci = [](std::string_view a, std::string_view b) noexcept {
         if (a.size() != b.size()) return false;

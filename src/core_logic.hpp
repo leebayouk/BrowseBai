@@ -458,6 +458,13 @@ bool ShouldShowBookmarksBar(std::string_view mode, bool on_native_start) noexcep
 std::string FormatIdleOmniboxUrl(std::string_view url);
 uint32_t ComputeRamPollIntervalMs(bool window_active, bool window_minimized, bool boost_mode) noexcept;
 std::string ParseJumpListCommandArg(std::string_view arg);
+bool ShouldAutoTranslateHost(std::string_view host, bool global_auto,
+                             const std::vector<std::string>& always_sites,
+                             const std::vector<std::string>& never_sites);
+float ComputeTabOpenWidthScale(float progress) noexcept;
+float ComputeTabCloseShrinkScale(float progress) noexcept;
+std::string ResolveProfileAccentId(std::string_view profile_name, std::string_view global_accent,
+                                   const std::unordered_map<std::string, std::string>& profile_accents);
 bool IsExtensionStoreHost(std::string_view host) noexcept;
 
 struct StoreInstallRequest {

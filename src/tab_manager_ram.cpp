@@ -354,6 +354,17 @@ bool TabManager::SleepTab(int index) {
 }
 
 
+bool TabManager::DiscardTab(int index) {
+    if (index < 0 || index >= static_cast<int>(m_tabs.size())) return false;
+    if (index == m_activeIndex) return false;
+    auto& tab = m_tabs[static_cast<size_t>(index)];
+    if (!tab || !tab->controller || tab->is_native_start || tab->is_discarded) return false;
+    DiscardTabController(*tab);
+    NotifyChanged(false);
+    PushSnapshotToInternalTabs();
+    return true;
+}
+
 void TabManager::SyncAdShieldForTab(BrowserTab& tab) {
     const bool seen_any = m_config.seen_block_stories || m_config.seen_block_messages || m_config.seen_block_typing;
     const bool want = seen_any && !tab.is_internal_page && !tab.is_native_start && IsMetaSocialHost(tab.cached_page_host);

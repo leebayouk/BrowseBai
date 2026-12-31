@@ -73,6 +73,7 @@ BrowseBai strips away Chromium desktop bloat by pairing a custom, hardware-accel
 | `Ctrl+Tab` / `Ctrl+Shift+Tab` | Cycle recently used tabs (MRU) |
 | `Ctrl+1` .. `Ctrl+9` | Jump directly to tab 1–9 |
 | `Ctrl+Shift+Y` | Toggle Vertical Tabs sidebar |
+| `Ctrl+Shift+M` | Open Isolated Profile switcher |
 | `Ctrl+Shift+B` | Toggle Bookmarks Bar |
 | `Ctrl+L` / `Alt+D` | Focus address bar |
 | `Ctrl+F` | Find in page |
@@ -93,7 +94,7 @@ BrowseBai uses CMake, C++20, and MSVC x64 (Visual Studio 2022/2026) with the Mic
 cmake -S . -B build -A x64
 cmake --build build --config Release --parallel -- /nr:false
 
-# 3. Run all 347 pure-logic C++20 unit test suites
+# 3. Run all 351 pure-logic C++20 unit test suites
 ctest --test-dir build -C Release --output-on-failure
 ```
 

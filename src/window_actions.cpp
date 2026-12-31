@@ -10,7 +10,7 @@ UiPageSnapshot BrowserWindow::BuildSnapshot() const {
     s.profiles = m_config.profiles;
     s.search_engine = m_config.search_engine;
     s.custom_search_url = m_config.custom_search_url;
-    s.accent_color = m_config.accent_color;
+    s.accent_color = ResolveProfileAccentId(m_profileName, m_config.accent_color, m_config.profile_accents);
     s.memory_mode = NormalizeMemoryMode(m_config.memory_mode);
     s.start_bg_preset = NormalizeStartBgPreset(m_config.start_bg_preset);
     s.start_card_style = NormalizeStartCardStyle(m_config.start_card_style);
@@ -255,7 +255,12 @@ void BrowserWindow::HandleInternalUiAction(const std::string& action, const std:
     }
 
     if (action == "set_accent") {
-        m_config.accent_color = NormalizeAccentId(value);
+        const std::string norm_acc = NormalizeAccentId(value);
+        if (!m_profileName.empty()) {
+            m_config.profile_accents[ToLowerAscii(m_profileName)] = norm_acc;
+        } else {
+            m_config.accent_color = norm_acc;
+        }
         ApplyAccentColor();
         ScheduleConfigSave();
         InvalidateAllChrome();
@@ -435,6 +440,39 @@ if (action == "set_suspend") {
         RefreshCachedRamMb();
         m_cachedRamMb = static_cast<uint64_t>(std::max<int64_t>(0, QueryCombinedJobRamBytes() / (1024LL * 1024LL)));
         m_tabs->PushSnapshotToInternalTabs(true);
+        return;
+    }
+    if (action == "discard_tab") {
+        try {
+            const int tidx = std::stoi(value);
+            if (m_tabs->DiscardTab(tidx)) {
+                m_sounds.Play(UiSoundKind::Click);
+                ShowToast(L"Tab discarded and RAM reclaimed.");
+            }
+        } catch (...) {}
+        return;
+    }
+    if (action == "set_site_translate") {
+        if (const auto* tab = m_tabs ? m_tabs->ActiveTab() : nullptr; tab && !tab->cached_page_host.empty()) {
+            const std::string host = NormalizeProtectedHost(tab->cached_page_host);
+            auto erase_from = [&](std::vector<std::string>& vec) {
+                vec.erase(std::remove(vec.begin(), vec.end(), host), vec.end());
+            };
+            erase_from(m_config.translate_always_sites);
+            erase_from(m_config.translate_never_sites);
+            if (value == "always") {
+                m_config.translate_always_sites.push_back(host);
+                m_tabs->TranslateActiveTabToEnglish();
+                ShowToast(L"Always auto-translate: " + Utf8ToWide(host));
+            } else if (value == "never") {
+                m_config.translate_never_sites.push_back(host);
+                ShowToast(L"Never auto-translate: " + Utf8ToWide(host));
+            } else {
+                ShowToast(L"Reset translate rule for " + Utf8ToWide(host));
+            }
+            ScheduleConfigSave();
+            m_tabs->PushSnapshotToInternalTabs();
+        }
         return;
     }
     if (action == "sleep_tab") {

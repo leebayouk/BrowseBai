@@ -148,6 +148,7 @@ struct ChromeRenderState {
     UrlSecurityKind url_security = UrlSecurityKind::Internal;
     bool shield_enabled = true;
     bool active_site_has_permissions = false;
+    bool active_site_meta_shield = false;
     bool show_native_start = false;
     uint64_t total_ram_mb = 0;
     bool ram_trim_flash = false;
@@ -236,6 +237,7 @@ public:
     void EnsureHitsFresh(const ChromeRenderState& state) { if (m_hitsDirty) RebuildHitRegions(state); }
     void PruneTab(int tab_id);
     void EvictTabFavicon(int tab_id);
+    void TriggerNewTabPop() noexcept { m_newTabPop = 1.0f; }
     void PruneExtensionIcon(const std::wstring& ext_id);
     bool StepTabAnimations(const ChromeRenderState& state, float dt_sec = 0.016f);
     void RebuildHitRegions(const ChromeRenderState& state);
@@ -355,8 +357,15 @@ private:
     std::vector<uint8_t> m_pendingWallpaperPbgra;
     bool m_wallpaperAttempted = false;
     bool m_brandLogoAttempted = false;
+    struct LastTabRect { D2D1_RECT_F rect{}; bool is_vertical = false; bool is_private = false; };
+    struct ClosingTabGhost { D2D1_RECT_F rect{}; float progress = 0.0f; bool is_vertical = false; bool is_private = false; };
     std::unordered_map<int, float> m_tabAnimX;
     std::unordered_map<int, float> m_tabAnimY;
+    std::unordered_map<int, float> m_tabOpenProgress;
+    std::unordered_map<int, LastTabRect> m_lastTabRects;
+    std::vector<ClosingTabGhost> m_closingTabs;
+    float m_newTabBtnAnimX = -1.0f;
+    float m_newTabPop = 0.0f;
     struct QlAnimPos { float x = 0.0f; float y = 0.0f; };
     std::unordered_map<std::wstring, QlAnimPos> m_qlAnimPos;
     int m_lastQlLayoutW = 0;
