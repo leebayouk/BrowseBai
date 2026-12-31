@@ -68,12 +68,12 @@ void RegisterTaskbarJumpList() {
         return;
     }
 
-    auto add_task = [&](const wchar_t* title, const wchar_t* args) {
+    auto add_task = [&](const wchar_t* title, const wchar_t* args, int icon_res_id) {
         ComPtr<IShellLinkW> link;
         if (FAILED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&link))) || !link) return;
         link->SetPath(exe_path.c_str());
         link->SetArguments(args);
-        link->SetIconLocation(exe_path.c_str(), 0);
+        link->SetIconLocation(exe_path.c_str(), -icon_res_id);
         ComPtr<IPropertyStore> ps;
         if (SUCCEEDED(link.As(&ps)) && ps) {
             PROPVARIANT pv;
@@ -86,10 +86,10 @@ void RegisterTaskbarJumpList() {
         tasks->AddObject(link.Get());
     };
 
-    add_task(L"New tab", L"--new-tab");
-    add_task(L"New private tab", L"--new-private-tab");
-    add_task(L"BrowseBai Task Manager", L"--tasks");
-    add_task(L"Settings", L"--settings");
+    add_task(L"New tab", L"--new-tab", 102);
+    add_task(L"New private tab", L"--new-private-tab", 103);
+    add_task(L"BrowseBai Task Manager", L"--tasks", 104);
+    add_task(L"Settings", L"--settings", 105);
 
     ComPtr<IObjectArray> tasks_arr;
     if (SUCCEEDED(tasks.As(&tasks_arr)) && tasks_arr) {
@@ -99,6 +99,60 @@ void RegisterTaskbarJumpList() {
         }
     }
     pcdl->AbortList();
+}
+
+void SyncPinnedTaskbarShortcuts() {
+    wchar_t* appdata = nullptr;
+    if (FAILED(SHGetKnownFolderPath(FOLDERID_RoamingAppData, 0, nullptr, &appdata)) || !appdata) return;
+    std::filesystem::path pinned_dir = std::filesystem::path(appdata) / L"Microsoft" / L"Internet Explorer" / L"Quick Launch" / L"User Pinned" / L"TaskBar";
+    CoTaskMemFree(appdata);
+
+    std::error_code ec;
+    if (!std::filesystem::exists(pinned_dir, ec)) return;
+
+    wchar_t exe_buf[MAX_PATH]{};
+    const DWORD exe_len = GetModuleFileNameW(nullptr, exe_buf, MAX_PATH);
+    if (exe_len == 0 || exe_len >= MAX_PATH) return;
+    const std::wstring my_exe(exe_buf, exe_len);
+
+    for (const auto& entry : std::filesystem::directory_iterator(pinned_dir, ec)) {
+        if (!entry.is_regular_file()) continue;
+        std::wstring ext = entry.path().extension().wstring();
+        for (auto& ch : ext) ch = static_cast<wchar_t>(towlower(ch));
+        if (ext != L".lnk") continue;
+
+        ComPtr<IShellLinkW> sl;
+        ComPtr<IPersistFile> pf;
+        if (FAILED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&sl))) || !sl) continue;
+        if (FAILED(sl.As(&pf)) || !pf) continue;
+        if (FAILED(pf->Load(entry.path().c_str(), STGM_READWRITE))) continue;
+
+        wchar_t target[MAX_PATH]{};
+        if (FAILED(sl->GetPath(target, MAX_PATH, nullptr, SLGP_RAWPATH))) continue;
+        if (_wcsicmp(target, my_exe.c_str()) != 0) continue;
+
+        ComPtr<IPropertyStore> ps;
+        if (SUCCEEDED(sl.As(&ps)) && ps) {
+            PROPVARIANT cur;
+            PropVariantInit(&cur);
+            bool already_matches = false;
+            if (SUCCEEDED(ps->GetValue(PKEY_AppUserModel_ID, &cur))) {
+                if (cur.vt == VT_LPWSTR && cur.pwszVal && wcscmp(cur.pwszVal, kAppUserModelId) == 0) {
+                    already_matches = true;
+                }
+                PropVariantClear(&cur);
+            }
+            if (!already_matches) {
+                PROPVARIANT pv;
+                if (SUCCEEDED(InitPropVariantFromString(kAppUserModelId, &pv))) {
+                    if (SUCCEEDED(ps->SetValue(PKEY_AppUserModel_ID, pv)) && SUCCEEDED(ps->Commit())) {
+                        pf->Save(entry.path().c_str(), TRUE);
+                    }
+                    PropVariantClear(&pv);
+                }
+            }
+        }
+    }
 }
 
 HANDLE g_appJob = nullptr;
@@ -406,7 +460,10 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmd_line, int) {
     }
 
     const bool ole_ok = SUCCEEDED(OleInitialize(nullptr));
-    if (ole_ok) browsebai::RegisterTaskbarJumpList();
+    if (ole_ok) {
+        browsebai::SyncPinnedTaskbarShortcuts();
+        browsebai::RegisterTaskbarJumpList();
+    }
     int code = 0;
     if (browsebai::OpenInProcessWindow(hInst, startup_url, skip_auto_update, initial_private)) {
         code = browsebai::RunAppMessageLoop();

@@ -2,6 +2,11 @@
 
 All notable changes to BrowseBai are documented here.
 
+## v4.1.4
+- **Custom Taskbar Jump List Icons & Pinned Shortcut AppID Sync** (`resources/app.rc.in`, `assets/task_*.ico`, `src/main.cpp`):
+  - Embedded 4 custom multi-size `.ico` resources (`102` New tab `+`, `103` New private tab shield, `104` Task Manager gauge, `105` Settings gear) and referenced them by negative resource ID (`-102` .. `-105`) in `RegisterTaskbarJumpList()` so every Jump List task displays its own distinct icon instead of the BrowseBai logo.
+  - Added `SyncPinnedTaskbarShortcuts()` on startup to automatically stamp `PKEY_AppUserModel_ID = leebayouk.BrowseBai` onto any existing pinned `BrowseBai.exe` taskbar `.lnk` shortcut so pinned and running icons stay merged.
+
 ## v4.1.3
 - **Unified Windows Taskbar Icon & Jump List** (`src/main.cpp`, `src/browser_window.hpp/.cpp`, `src/window_input.cpp`, `src/core_logic.hpp/.cpp`, `CMakeLists.txt`):
   - Bound every browser window's `IPropertyStore` (`PKEY_AppUserModel_ID`, `PKEY_AppUserModel_RelaunchCommand`, `PKEY_AppUserModel_RelaunchDisplayNameResource`, `PKEY_AppUserModel_RelaunchIconResource`) to `leebayouk.BrowseBai` (and cleared it on `WM_DESTROY`) so pinned taskbar shortcuts and running windows merge cleanly into one single taskbar button.
