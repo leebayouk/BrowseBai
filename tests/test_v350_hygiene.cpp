@@ -91,10 +91,5 @@ void RunV350HygieneSuites() {
         assert(!Base64EncodeBytes(key, sizeof(key)).empty());
     }
 
-    // 217. v3.5.0: Hover tooltip label for icon-only Shield still reports exact blocked counts
-    {
-        assert(FormatShieldPillLabel(true, 0, false) == "Shield: Active");
-        assert(FormatShieldPillLabel(true, 1, false) == "Shield: Active (1 blocked)");
-        assert(FormatShieldPillLabel(false, 5, false) == "Shield: Paused");
-    }
+
 }

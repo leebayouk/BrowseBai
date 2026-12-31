@@ -174,18 +174,6 @@ std::string_view GetSearchEngineName(std::string_view engine_id) {
     return "Google";
 }
 
-std::string ResolveSplitPaneUrl(std::string_view engine_id, std::string_view custom_search_url) {
-    if (engine_id == "duckduckgo") return "https://duckduckgo.com/";
-    if (engine_id == "brave") return "https://search.brave.com/";
-    if (engine_id == "bing") return "https://www.bing.com/";
-    if (engine_id == "startpage") return "https://www.startpage.com/";
-    if (engine_id == "custom") {
-        const std::string origin = ExtractPreconnectOrigin(custom_search_url);
-        if (!origin.empty()) return origin + "/";
-    }
-    return "https://www.google.com/";
-}
-
 bool CanOpenDownloadFile(bool is_completed, bool has_save_path, bool file_exists) noexcept {
     return is_completed && has_save_path && file_exists;
 }
@@ -1610,26 +1598,6 @@ std::string FindInlineAutocompleteUrl(std::string_view typed,
     return {};
 }
 
-bool IsValidBackupFileContent(std::string_view content) {
-    if (content.empty() || content.size() > 8u * 1024u * 1024u) return false;
-    bool has_known_key = false;
-    size_t pos = 0;
-    while (pos < content.size()) {
-        size_t nl = content.find('\n', pos);
-        std::string_view line = (nl == std::string_view::npos) ? content.substr(pos) : content.substr(pos, nl - pos);
-        if (!line.empty() && line.back() == '\r') line.remove_suffix(1);
-        if (line.starts_with("search_engine=") || line.starts_with("accent_color=") ||
-            line.starts_with("bookmark=") || line.starts_with("quick_link=") ||
-            line.starts_with("ad_shield=") || line.starts_with("memory_mode=")) {
-            has_known_key = true;
-            break;
-        }
-        if (nl == std::string_view::npos) break;
-        pos = nl + 1;
-    }
-    return has_known_key;
-}
-
 std::string BuildFileUrlFromPath(std::string_view local_path) {
     std::string p = Trim(local_path);
     if (p.empty()) return {};
@@ -1837,34 +1805,6 @@ std::string NormalizeTranslateLangCode(std::string_view raw_lang) {
         if (t == a) return std::string(a);
     }
     return "en";
-}
-
-std::string SanitizeDownloadFilename(std::string_view raw, std::string_view default_ext) {
-    std::string out;
-    out.reserve(std::min<size_t>(raw.size(), 96u) + default_ext.size() + 2u);
-    for (char c : raw) {
-        const unsigned char uc = static_cast<unsigned char>(c);
-        if (uc < 0x20u || uc == 0x7Fu) continue;
-        if (c == '\\' || c == '/' || c == ':' || c == '*' || c == '?' ||
-            c == '"' || c == '<' || c == '>' || c == '|') {
-            out.push_back('_');
-        } else {
-            out.push_back(c);
-        }
-        if (out.size() >= 84u) break;
-    }
-    out = Trim(out);
-    while (!out.empty() && (out.back() == '.' || out.back() == ' ')) out.pop_back();
-    if (out.empty()) out = "FB-Story";
-    std::string ext = ToLowerAscii(Trim(default_ext));
-    if (!ext.empty() && ext.front() != '.') ext.insert(ext.begin(), '.');
-    if (!ext.empty()) {
-        const std::string low = ToLowerAscii(out);
-        const bool has_known_ext = low.ends_with(".mp4") || low.ends_with(".jpg") ||
-                                   low.ends_with(".jpeg") || low.ends_with(".png") || low.ends_with(".webp");
-        if (!has_known_ext) out.append(ext);
-    }
-    return out;
 }
 
 std::string ExtractExePathFromShellCommand(std::string_view cmd) {

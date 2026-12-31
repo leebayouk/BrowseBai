@@ -285,15 +285,16 @@ void ChromeRenderer::DrawTopChrome(const ChromeRenderState& state, const ChromeL
                      D2D1::RectF(pill_left + 8.0f * s, lay.url_pill.top, pill_left + 28.0f * s, lay.url_pill.bottom),
                      state.url_focused);
 
-    // Unfocused URL display: clean domain-only when minimal_url_bar is on (expands on hover/focus)
+    // Unfocused URL display: zero per-frame allocations via raw URL + mode cache
     if (!state.url_focused && !state.show_native_start && !state.active_url_text.empty() && m_textFormat && m_dwrite) {
         const bool copy_visible = (state.hover.kind == HitKind::UrlBar || state.hover.kind == HitKind::CopyUrl);
         const bool use_domain_only = state.minimal_url_bar && !copy_visible;
-        const std::wstring disp_url = use_domain_only
-            ? Utf8ToWide(FormatIdleOmniboxUrl(WideToUtf8(std::wstring(state.active_url_text))))
-            : std::wstring(state.active_url_text);
-        if (m_cachedUrlText != disp_url) {
-            m_cachedUrlText = disp_url;
+        if (m_cachedRawUrlText != state.active_url_text || m_cachedUrlDomainOnly != use_domain_only) {
+            m_cachedRawUrlText.assign(state.active_url_text);
+            m_cachedUrlDomainOnly = use_domain_only;
+            m_cachedUrlText = use_domain_only
+                ? Utf8ToWide(FormatIdleOmniboxUrl(WideToUtf8(m_cachedRawUrlText)))
+                : m_cachedRawUrlText;
             const auto parts = SplitUrlForDomainHighlight(WideToUtf8(m_cachedUrlText));
             m_cachedUrlPrefLen = static_cast<UINT32>(Utf8ToWide(parts.prefix).size());
             m_cachedUrlDomLen = static_cast<UINT32>(Utf8ToWide(parts.domain).size());
@@ -946,7 +947,11 @@ void ChromeRenderer::DrawTopChrome(const ChromeRenderState& state, const ChromeL
                     m_brDynamic->SetColor(D2D1::ColorF(m_accentRgb, 0.95f));
                     m_rt->FillEllipse(D2D1::Ellipse({dx, dy}, 2.6f * s, 2.6f * s), m_brDynamic.Get());
                     if (m_badgeFormat) {
-                        const std::wstring pw = Utf8ToWide(std::string(state.active_profile_name));
+                        if (m_cachedProfileNameSrc != state.active_profile_name) {
+                    m_cachedProfileNameSrc.assign(state.active_profile_name);
+                    m_cachedProfileNameW = Utf8ToWide(m_cachedProfileNameSrc);
+                }
+                const std::wstring& pw = m_cachedProfileNameW;
                         const D2D1_RECT_F trc = D2D1::RectF(hreg.rect.left + 14.0f * s, hreg.rect.top, hreg.rect.right - 6.0f * s, hreg.rect.bottom);
                         m_rt->DrawTextW(pw.c_str(), static_cast<UINT32>(pw.size()), m_badgeFormat.Get(),
                                         trc, hovered ? m_brText.Get() : m_brMuted.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);

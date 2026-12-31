@@ -41,7 +41,6 @@ struct StartPageGridLayout {
     float grid_bottom_y = 0.0f;
 };
 
-std::string FormatShieldPillLabel(bool enabled, int blocked_count, bool compact = false);
 StartBottomDockLayout ComputeStartBottomDockLayout(float start_w, float start_h,
                                                    float grid_bottom_y, float scale);
 StartPageGridLayout ComputeStartPageGridLayout(float vp_w, float area_h, int ql_count,

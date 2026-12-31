@@ -320,7 +320,6 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
       << "<section class='card'><h2>Search &amp; Startup</h2>"
       << "<div class='row set-row'><div><div class='row-title'>Default Search Engine</div><div class='row-desc'>Address bar, New Tab, and @yt/@gh/@rd/@w quick search shortcuts</div></div><div id='se-pills' class='pills'></div></div>"
       << "<div class='row set-row' style='flex-direction:column;align-items:stretch;gap:6px'><div class='row-title'>Custom Search Engine URL (use %s for query)</div><div class='actions'><input id='inp-custom-se' class='inp' placeholder='https://example.com/search?q=%s' onkeydown=\"if(event.key==='Enter')send('set_custom_search',this.value)\"><button class='btn primary' onclick=\"send('set_custom_search',document.getElementById('inp-custom-se').value)\">Save URL</button></div></div>"
-      << "<div class='row set-row' style='flex-direction:column;align-items:stretch;gap:6px'><div class='row-title'>Address Bar Search Keywords</div><div class='row-desc'>Built-in: yt, gh, rd, w, wiki, ddg (plus @ aliases). Add custom prefixes below (e.g. mdn + https://developer.mozilla.org/en-US/search?q=%s)</div><div class='actions'><input id='inp-kw-key' class='inp' style='max-width:110px' placeholder='Keyword (e.g. mdn)'><input id='inp-kw-url' class='inp' placeholder='https://site.com/search?q=%s' onkeydown=\"if(event.key==='Enter'){const k=document.getElementById('inp-kw-key');send('add_search_keyword',k.value+'\\t'+this.value);k.value='';this.value='';}\"><button class='btn primary' onclick=\"const k=document.getElementById('inp-kw-key'),u=document.getElementById('inp-kw-url');send('add_search_keyword',k.value+'\\t'+u.value);k.value='';u.value='';\">Add</button></div><div id='kw-list' class='list'></div></div>"
       << "<div class='row set-row'><div><div class='row-title'>Restore Open Tabs on Startup</div><div class='row-desc'>Reopen your previous tabs automatically</div></div><label class='switch'><input id='chk-restore' type='checkbox' onchange=\"send('toggle_restore',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
       << "</section>"
       << "<section class='card'><h2>Isolated Profiles <span id='active-prof-badge' class='badge'>Default</span></h2>"
@@ -407,7 +406,7 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
 
       // 7. ABOUT
       << "<div class='set-pane' data-pane='about'>"
-      << "<section class='card'><h2>About BrowseBai <span id='about-ver-badge' class='badge'>v4.1.0</span></h2>"
+      << "<section class='card'><h2>About BrowseBai <span id='about-ver-badge' class='badge'>v4.1.1</span></h2>"
       << "<div class='row set-row' style='flex-direction:column;align-items:stretch;gap:6px'>"
       << "<div class='row-title'>Built by leebayouk &amp; Gemini</div>"
       << "<div class='row-desc'>BrowseBai is a personal, no-bloat Windows browser crafted by leebayouk in collaboration with Gemini. Every update was shaped by real daily driving, benchmarking, and iterative refinement to keep browsing fast, quiet, and visually clean.</div>"
@@ -1024,8 +1023,7 @@ std::string BuildToolbarFlyoutHtml(std::string_view kind, const UiPageSnapshot& 
     const std::string acc = std::string(GetAccentPalette(snap.accent_color).hex);
     const std::string snap_json = SerializeSnapshotJson(snap);
     std::string kind_s = "bookmarks";
-    if (kind == "downloads" || kind == "extensions" || kind == "history" || kind == "shield" ||
-        kind == "media" || kind == "shortcuts") {
+    if (kind == "downloads" || kind == "extensions" || kind == "history" || kind == "shield") {
         kind_s = std::string(kind);
     }
 
@@ -1085,8 +1083,6 @@ body{background:var(--bg);color:var(--tx);width:100%;overflow-x:hidden;user-sele
 .ft{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 10px;border-top:1px solid var(--bd);background:var(--bg)}
 .ft-link{background:transparent;border:none;color:var(--ac);font-size:11px;font-weight:600;cursor:pointer;padding:2px 4px;border-radius:5px}
 .ft-link:hover{background:rgba(255,255,255,.06)}
-.subtabs{display:grid;grid-template-columns:repeat(2,1fr);gap:4px;padding:6px 8px 0}
-.subtabs .btn{padding:4px 6px;font-size:11px;text-align:center}
 .sel{background:var(--card2);color:var(--tx);border:1px solid var(--bd);border-radius:6px;padding:2px 4px;font-size:10.5px;font-weight:600;outline:none;cursor:pointer}
 .qstrip .btn{display:inline-flex;align-items:center;justify-content:center;gap:4px}
 .svg-ico{width:13px;height:13px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
@@ -1096,13 +1092,13 @@ body{background:var(--bg);color:var(--tx);width:100%;overflow-x:hidden;user-sele
       << "</style></head><body><div class='wrap' id='app'></div><script>"
       << "let KIND='" << kind_s << "';"
       << "let STATE=" << snap_json << ";"
-      << "let FILTER='';let BMTAB='bm';"
+      << "let FILTER='';"
       << R"JS(
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function escJsAttr(s){return esc(String(s==null?'':s).split('\\').join('\\\\').split("'").join("\\'").split('\r').join('\\r').split('\n').join('\\n'));}
 function fmtB(b){if(!b||b<=0)return '0 B';const u=['B','KB','MB','GB'];let i=0,v=b;while(v>=1024&&i<3){v/=1024;i++;}return (i?v.toFixed(1):v)+' '+u[i];}
 function send(act,val=''){if(window.chrome&&window.chrome.webview){window.chrome.webview.postMessage('flyout:'+act+'::'+val);}}
-function switchView(k,sub){if(k)KIND=k;if(sub)BMTAB=sub;FILTER='';render();requestAnimationFrame(()=>send('resize_flyout'));}
+function switchView(k,sub){if(k)KIND=k;FILTER='';render();requestAnimationFrame(()=>send('resize_flyout'));}
 function onFilter(el){FILTER=el.value.trim().toLowerCase();renderListOnly();}
 function renderListOnly(){
   const listEl=document.getElementById('fly-list'); if(!listEl) return;
@@ -1229,7 +1225,7 @@ function render(){
   }
 }
 window.__bbUpdate=function(next){STATE=next;const ae=document.activeElement;const q=document.querySelector('.qbox');const hadFocus=q&&(ae===q);if(hadFocus&&document.getElementById('fly-list')){renderListOnly();return;}render();};
-window.__bbSetFlyout=function(k,next){BMTAB='bm';KIND=k;STATE=next;FILTER='';render();};
+window.__bbSetFlyout=function(k,next){KIND=k;STATE=next;FILTER='';render();};
 render();
 )JS"
       << "</script></body></html>";

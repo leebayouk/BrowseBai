@@ -353,21 +353,6 @@ std::string NormalizeStartHeaderStyle(std::string_view raw_id) {
     return "logo";
 }
 
-bool IsStartBgSnowEnabled(std::string_view preset_id) noexcept {
-    if (preset_id.size() < 6) return false;
-    size_t s = 0, e = preset_id.size();
-    while (s < e && (preset_id[s] == ' ' || preset_id[s] == '\t')) ++s;
-    while (e > s && (preset_id[e - 1] == ' ' || preset_id[e - 1] == '\t')) --e;
-    if (e - s != 6) return false;
-    static constexpr char kWinter[7] = "winter";
-    for (size_t i = 0; i < 6; ++i) {
-        char c = preset_id[s + i];
-        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c + ('a' - 'A'));
-        if (c != kWinter[i]) return false;
-    }
-    return true;
-}
-
 bool ShouldShowDownloadDoneBadge(uint64_t completed_at_ms, uint64_t now_ms, uint64_t duration_ms) noexcept {
     if (completed_at_ms == 0 || duration_ms == 0 || now_ms < completed_at_ms) return false;
     return (now_ms - completed_at_ms) < duration_ms;
@@ -524,12 +509,6 @@ int ComputeActiveIndexAfterClose(int active_index, int closed_index, int new_cou
 }
 
 
-float ComputeSplitRatioFromPointer(float pointer_x, float viewport_left, float viewport_width) {
-    const float w = std::max<float>(1.0f, viewport_width);
-    return ClampSplitRatio((pointer_x - viewport_left) / w);
-}
-
-
 bool ShouldShowZoomPill(double active_zoom, double baseline_zoom) {
     return std::abs(active_zoom - baseline_zoom) > 0.01;
 }
@@ -549,21 +528,6 @@ float ComputeTabStripScrollStep(float current_scroll, float delta, float max_scr
     if (max_scroll <= 0.0f) return 0.0f;
     return std::clamp(current_scroll + delta, 0.0f, max_scroll);
 }
-
-
-size_t SelectLruEvictionIndex(const std::vector<uint64_t>& last_used_stamps) {
-    if (last_used_stamps.empty()) return 0;
-    size_t best_idx = 0;
-    uint64_t best_stamp = last_used_stamps[0];
-    for (size_t i = 1; i < last_used_stamps.size(); ++i) {
-        if (last_used_stamps[i] < best_stamp) {
-            best_stamp = last_used_stamps[i];
-            best_idx = i;
-        }
-    }
-    return best_idx;
-}
-
 
 
 float ComputeDownloadProgressFraction(int64_t bytes_received, int64_t total_bytes, bool completed) {
@@ -945,16 +909,6 @@ std::string DeriveShortcutTitleFromUrl(std::string_view url) {
     return label;
 }
 
-
-std::string FormatShieldPillLabel(bool enabled, int blocked_count, bool compact) {
-    if (!enabled) return "Shield: Paused";
-    if (blocked_count > 0) {
-        const std::string cnt = (blocked_count > 999) ? "999+" : std::to_string(blocked_count);
-        return compact ? ("Shield: " + cnt + " Blocked")
-                       : ("Shield: Active (" + cnt + " blocked)");
-    }
-    return "Shield: Active";
-}
 
 StartBottomDockLayout ComputeStartBottomDockLayout(float start_w, float start_h,
                                                    float grid_bottom_y, float scale) {

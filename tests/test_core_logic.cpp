@@ -479,8 +479,6 @@ void RunCoreLogicSuites() {
     const std::string fly_hi = BuildToolbarFlyoutHtml("history", snap);
     assert(fly_hi.find("let KIND='history';") != std::string::npos);
     assert(fly_hi.find("Search recent history") != std::string::npos);
-    const std::string fly_me = BuildToolbarFlyoutHtml("media", snap);
-    assert(fly_me.find("let KIND='media';") != std::string::npos);
 
     // 37. v1.7.1: Live Memory & Tab State panel + Neon option in Settings
     const std::string st171 = BuildInternalPageHtml(kSettingsUrl, snap);
@@ -790,9 +788,6 @@ void RunCoreLogicSuites() {
     assert(ResolveBookmarkDeleteIndex("HTTPS://YOUTUBE.COM/", bm_urls) == 2);
     assert(ResolveBookmarkDeleteIndex("", bm_urls) == -1);
 
-    // 78. v2.2.1: ComputeSplitRatioFromPointer & ShouldShowZoomPill baseline logic
-    assert(std::abs(ComputeSplitRatioFromPointer(600.0f, 200.0f, 800.0f) - 0.5f) < 0.001f);
-    assert(ComputeSplitRatioFromPointer(100.0f, 200.0f, 800.0f) == ClampSplitRatio(-0.125f));
     assert(!ShouldShowZoomPill(1.10, 1.10));
     assert(ShouldShowZoomPill(1.20, 1.10));
     assert(ShouldShowZoomPill(1.00, 1.10));

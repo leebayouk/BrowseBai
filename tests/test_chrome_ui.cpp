@@ -49,9 +49,9 @@ void RunChromeUiSuites() {
     // 104. v2.5.0: Version string bumped to 2.5.0 in UiPageSnapshot & Settings page
     {
         UiPageSnapshot s250;
-        assert(s250.app_version == "4.1.0");
+        assert(s250.app_version == "4.1.1");
         const std::string j250 = SerializeSnapshotJson(s250);
-        assert(j250.find("\"app_version\":\"4.1.0\"") != std::string::npos);
+        assert(j250.find("\"app_version\":\"4.1.1\"") != std::string::npos);
     }
 
     // 106. v2.5.0: All 6 toolbar flyouts still emit clean escJsAttr & render()
@@ -204,13 +204,7 @@ void RunChromeUiSuites() {
 
 
 
-    // 120. v2.7.0: IsValidBackupFileContent validates portable backup files
-    {
-        assert(IsValidBackupFileContent("search_engine=google\naccent_color=cyan\n"));
-        assert(IsValidBackupFileContent("bookmark=GitHub\thttps://github.com\r\n"));
-        assert(!IsValidBackupFileContent(""));
-        assert(!IsValidBackupFileContent("<html>not a backup</html>"));
-    }
+
 
 
 
@@ -929,14 +923,7 @@ void RunChromeUiSuites() {
     }
 
     
-    // 200. v3.4.0: FormatShieldPillLabel formats full and compact shield pills cleanly
-    {
-        assert(FormatShieldPillLabel(true, 14, false) == "Shield: Active (14 blocked)");
-        assert(FormatShieldPillLabel(true, 0, false) == "Shield: Active");
-        assert(FormatShieldPillLabel(false, 14, false) == "Shield: Paused");
-        assert(FormatShieldPillLabel(true, 14, true) == "Shield: 14 Blocked");
-        assert(FormatShieldPillLabel(true, 1500, true) == "Shield: 999+ Blocked");
-    }
+
 
     // 201. v3.5.0: ComputeChromeLayout places minimal icon-only shield_pill inside url_pill without overlapping edit or zoom
     {

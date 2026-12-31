@@ -130,7 +130,6 @@ struct BrowserTab {
     std::string cached_page_host;
     std::wstring helper_script_id;
     bool favicon_pending = false;
-    uint64_t next_refresh_ms = 0;
     TabFavicon favicon{};
 
     Microsoft::WRL::ComPtr<ICoreWebView2Controller> controller;

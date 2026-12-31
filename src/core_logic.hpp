@@ -69,7 +69,6 @@ struct ParsedStoreRequest {
 
 std::string_view GetSearchEngineTemplate(std::string_view engine_id);
 std::string_view GetSearchEngineName(std::string_view engine_id);
-std::string ResolveSplitPaneUrl(std::string_view engine_id, std::string_view custom_search_url = "");
 bool CanOpenDownloadFile(bool is_completed, bool has_save_path, bool file_exists) noexcept;
 bool IsDownloadedBodyComplete(size_t received_bytes, int64_t expected_content_length) noexcept;
 bool IsPathUnderDirectory(std::string_view path_lower, std::string_view dir_lower) noexcept;
@@ -270,7 +269,6 @@ struct StartBgPreset {
 
 std::string NormalizeStartBgPreset(std::string_view raw_id);
 StartBgPreset GetStartBgPreset(std::string_view id);
-bool IsStartBgSnowEnabled(std::string_view preset_id) noexcept;
 std::string NormalizeStartCardStyle(std::string_view raw_id);
 std::string NormalizeChromeCornerStyle(std::string_view raw_id);
 float ResolveChromeCornerRadius(std::string_view corner_style, float base_px, float height_px, float scale) noexcept;
@@ -315,7 +313,6 @@ bool ShouldAutoHideDownloadFlyout(bool is_auto_peek, bool pointer_inside_popup) 
 
 int ComputeActiveIndexAfterClose(int active_index, int closed_index, int new_count);
 int ResolveBookmarkDeleteIndex(std::string_view value, const std::vector<std::string>& urls);
-float ComputeSplitRatioFromPointer(float pointer_x, float viewport_left, float viewport_width);
 bool ShouldShowZoomPill(double active_zoom, double baseline_zoom);
 
 
@@ -328,7 +325,6 @@ bool ValidateZipCentralDirectory(const uint8_t* cd_data, size_t cd_size,
 
 
 float ComputeTabStripScrollStep(float current_scroll, float delta, float max_scroll);
-size_t SelectLruEvictionIndex(const std::vector<uint64_t>& last_used_stamps);
 
 
 float ComputeDownloadProgressFraction(int64_t bytes_received, int64_t total_bytes, bool completed);
@@ -345,10 +341,8 @@ std::string NormalizeAddressInputWithCustom(std::string_view raw_input,
                                             std::string_view engine_id,
                                             std::string_view custom_search_url);
 std::string NormalizeTranslateLangCode(std::string_view raw_lang);
-std::string SanitizeDownloadFilename(std::string_view raw, std::string_view default_ext);
 std::string FindInlineAutocompleteUrl(std::string_view typed,
                                       const std::vector<AutocompleteCandidate>& candidates);
-bool IsValidBackupFileContent(std::string_view content);
 int ClampReorderIndex(size_t count, int target_idx);
 int ClampTabDragTargetIndex(int drag_index, int target_index, int tab_count, int pinned_count, bool dragged_is_pinned);
 float ComputeDraggedTabX(float pointer_x, float grab_offset_x, float min_x, float max_x);

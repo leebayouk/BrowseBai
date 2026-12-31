@@ -2,6 +2,16 @@
 
 All notable changes to BrowseBai are documented here.
 
+## v4.1.1
+- **Zero-Allocation Hot-Path Paint Optimizations** (`src/chrome_renderer.hpp`, `src/chrome_renderer.cpp`, `src/chrome_renderer_tabs.cpp`):
+  - Eliminated 4 per-frame heap allocations and 2 UTF-8/UTF-16 conversions when painting the unfocused omnibox by caching `m_cachedRawUrlText` + `m_cachedUrlDomainOnly`.
+  - Eliminated per-frame `std::string` / `Utf8ToWide()` allocations on the toolbar Profile Switcher pill by caching `m_cachedProfileNameSrc` -> `m_cachedProfileNameW`.
+- **Broken UI & Dead Code Cleanup** (`src/internal_pages.cpp`, `src/tab_manager.hpp`, `src/chrome_renderer.hpp`, `src/core_logic.hpp/.cpp`, `src/core_ui_math.hpp/.cpp`):
+  - Removed the orphaned "Address Bar Search Keywords" Settings row (`add_search_keyword` had no backend handler after v4.0.3).
+  - Removed dead `"media"` / `"shortcuts"` flyout kinds, unused `.subtabs` CSS, and dead `BMTAB` JS state from `BuildToolbarFlyoutHtml()`.
+  - Removed dead fields (`BrowserTab::next_refresh_ms`, `ChromeRenderer::m_scratchSub`) and 7 dead pure-logic functions left over from removed features (`ResolveSplitPaneUrl`, `ComputeSplitRatioFromPointer`, `IsStartBgSnowEnabled`, `SelectLruEvictionIndex`, `SanitizeDownloadFilename`, `IsValidBackupFileContent`, `FormatShieldPillLabel`).
+- Verified 346 active pure-logic C++20 unit test suites under Release and ASan/UBSan.
+
 ## v4.1.0
 - **Ultra-Compact Mode & Merged Performance Pill** (`src/chrome_layout.hpp/.cpp`, `src/chrome_renderer.cpp`, `src/chrome_renderer_hits.cpp`, `src/chrome_renderer_tabs.cpp`, `src/window_input.cpp`):
   - Trimmed horizontal Compact Mode from 64px to **56px** (26px tab strip + 30px nav bar), vertical-tabs Compact Mode to **32px**, and compact toolbar buttons from 30dp to **26dp**.
