@@ -1,5 +1,7 @@
 #include "browser_window.hpp"
 #include <ole2.h>
+#include <shlobj.h>
+#include <knownfolders.h>
 #include <shobjidl.h>
 #include <propkey.h>
 #include <propvarutil.h>
