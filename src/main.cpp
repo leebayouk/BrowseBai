@@ -1,9 +1,105 @@
 #include "browser_window.hpp"
 #include <ole2.h>
+#include <shobjidl.h>
+#include <propkey.h>
+#include <propvarutil.h>
 
 using Microsoft::WRL::ComPtr;
 
 namespace browsebai {
+
+constexpr wchar_t kAppUserModelId[] = L"leebayouk.BrowseBai";
+
+void ApplyWindowTaskbarIdentity(HWND hwnd) {
+    if (!hwnd) return;
+    ComPtr<IPropertyStore> pps;
+    if (FAILED(SHGetPropertyStoreForWindow(hwnd, IID_PPV_ARGS(&pps))) || !pps) return;
+
+    wchar_t exe_buf[MAX_PATH]{};
+    const DWORD len = GetModuleFileNameW(nullptr, exe_buf, MAX_PATH);
+    const std::wstring exe_path = (len > 0 && len < MAX_PATH) ? std::wstring(exe_buf, len) : std::wstring{};
+
+    auto set_str_prop = [&](const PROPERTYKEY& key, const std::wstring& val) {
+        PROPVARIANT pv;
+        if (SUCCEEDED(InitPropVariantFromString(val.c_str(), &pv))) {
+            pps->SetValue(key, pv);
+            PropVariantClear(&pv);
+        }
+    };
+    set_str_prop(PKEY_AppUserModel_ID, kAppUserModelId);
+    set_str_prop(PKEY_AppUserModel_RelaunchDisplayNameResource, L"BrowseBai");
+    if (!exe_path.empty()) {
+        set_str_prop(PKEY_AppUserModel_RelaunchCommand, L"\"" + exe_path + L"\"");
+        set_str_prop(PKEY_AppUserModel_RelaunchIconResource, exe_path + L",0");
+    }
+    pps->Commit();
+}
+
+void ClearWindowTaskbarIdentity(HWND hwnd) {
+    if (!hwnd) return;
+    ComPtr<IPropertyStore> pps;
+    if (FAILED(SHGetPropertyStoreForWindow(hwnd, IID_PPV_ARGS(&pps))) || !pps) return;
+    PROPVARIANT pv;
+    PropVariantInit(&pv);
+    pps->SetValue(PKEY_AppUserModel_ID, pv);
+    pps->SetValue(PKEY_AppUserModel_RelaunchCommand, pv);
+    pps->SetValue(PKEY_AppUserModel_RelaunchDisplayNameResource, pv);
+    pps->SetValue(PKEY_AppUserModel_RelaunchIconResource, pv);
+    pps->Commit();
+}
+
+void RegisterTaskbarJumpList() {
+    wchar_t exe_buf[MAX_PATH]{};
+    const DWORD len = GetModuleFileNameW(nullptr, exe_buf, MAX_PATH);
+    if (len == 0 || len >= MAX_PATH) return;
+    const std::wstring exe_path(exe_buf, len);
+
+    ComPtr<ICustomDestinationList> pcdl;
+    if (FAILED(CoCreateInstance(CLSID_DestinationList, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&pcdl))) || !pcdl) return;
+    pcdl->SetAppID(kAppUserModelId);
+
+    UINT max_slots = 0;
+    ComPtr<IObjectArray> removed;
+    if (FAILED(pcdl->BeginList(&max_slots, IID_PPV_ARGS(&removed)))) return;
+
+    ComPtr<IObjectCollection> tasks;
+    if (FAILED(CoCreateInstance(CLSID_EnumerableObjectCollection, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&tasks))) || !tasks) {
+        pcdl->AbortList();
+        return;
+    }
+
+    auto add_task = [&](const wchar_t* title, const wchar_t* args) {
+        ComPtr<IShellLinkW> link;
+        if (FAILED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&link))) || !link) return;
+        link->SetPath(exe_path.c_str());
+        link->SetArguments(args);
+        link->SetIconLocation(exe_path.c_str(), 0);
+        ComPtr<IPropertyStore> ps;
+        if (SUCCEEDED(link.As(&ps)) && ps) {
+            PROPVARIANT pv;
+            if (SUCCEEDED(InitPropVariantFromString(title, &pv))) {
+                ps->SetValue(PKEY_Title, pv);
+                PropVariantClear(&pv);
+            }
+            ps->Commit();
+        }
+        tasks->AddObject(link.Get());
+    };
+
+    add_task(L"New tab", L"--new-tab");
+    add_task(L"New private tab", L"--new-private-tab");
+    add_task(L"BrowseBai Task Manager", L"--tasks");
+    add_task(L"Settings", L"--settings");
+
+    ComPtr<IObjectArray> tasks_arr;
+    if (SUCCEEDED(tasks.As(&tasks_arr)) && tasks_arr) {
+        if (SUCCEEDED(pcdl->AddUserTasks(tasks_arr.Get()))) {
+            pcdl->CommitList();
+            return;
+        }
+    }
+    pcdl->AbortList();
+}
 
 HANDLE g_appJob = nullptr;
 HANDLE g_singleInstanceMutex = nullptr;
@@ -204,6 +300,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmd_line, int) {
     SetCurrentProcessExplicitAppUserModelID(L"leebayouk.BrowseBai");
 
     bool force_new_window = false;
+    bool initial_private = false;
     bool skip_auto_update = false;
     uint32_t updated_from_pid = 0;
     std::wstring startup_url;
@@ -213,12 +310,21 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmd_line, int) {
         if (argv) {
             for (int i = 1; i < argc; ++i) {
                 std::wstring arg(argv[i]);
+                const std::string jl_cmd = browsebai::ParseJumpListCommandArg(browsebai::WideToUtf8(arg));
                 if (arg == L"--new-window") {
                     force_new_window = true;
                 } else if (arg == L"--skip-auto-update") {
                     skip_auto_update = true;
                 } else if (arg.starts_with(L"--updated-from-pid=")) {
                     updated_from_pid = browsebai::ParseUpdatedFromPidArg(browsebai::WideToUtf8(arg));
+                } else if (jl_cmd == "new_tab") {
+                    startup_url = browsebai::kNewTabUrlW;
+                } else if (jl_cmd == "new_private_tab") {
+                    initial_private = true;
+                } else if (jl_cmd == "tasks") {
+                    startup_url = browsebai::kTasksUrlW;
+                } else if (jl_cmd == "settings") {
+                    startup_url = browsebai::kSettingsUrlW;
                 } else if (startup_url.empty() && !arg.starts_with(L"--")) {
                     const std::string norm = browsebai::NormalizeShellLaunchTarget(browsebai::WideToUtf8(arg));
                     startup_url = norm.empty() ? arg : browsebai::Utf8ToWide(norm);
@@ -260,6 +366,11 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmd_line, int) {
                     cds.lpData = startup_url.empty() ? nullptr : const_cast<wchar_t*>(startup_url.c_str());
                     SendMessageTimeoutW(existing, WM_COPYDATA, 0, reinterpret_cast<LPARAM>(&cds),
                                         SMTO_ABORTIFHUNG, 1500, nullptr);
+                } else if (initial_private) {
+                    COPYDATASTRUCT cds{};
+                    cds.dwData = browsebai::kCopyDataPrivateTabMagic;
+                    SendMessageTimeoutW(existing, WM_COPYDATA, 0, reinterpret_cast<LPARAM>(&cds),
+                                        SMTO_ABORTIFHUNG, 1500, nullptr);
                 } else if (!startup_url.empty()) {
                     COPYDATASTRUCT cds{};
                     cds.dwData = browsebai::kCopyDataUrlMagic;
@@ -295,8 +406,9 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmd_line, int) {
     }
 
     const bool ole_ok = SUCCEEDED(OleInitialize(nullptr));
-int code = 0;
-    if (browsebai::OpenInProcessWindow(hInst, startup_url, skip_auto_update)) {
+    if (ole_ok) browsebai::RegisterTaskbarJumpList();
+    int code = 0;
+    if (browsebai::OpenInProcessWindow(hInst, startup_url, skip_auto_update, initial_private)) {
         code = browsebai::RunAppMessageLoop();
     }
     browsebai::ShutdownGlobalWorkers();

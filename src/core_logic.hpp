@@ -457,6 +457,7 @@ std::string NormalizeBookmarksBarMode(std::string_view raw);
 bool ShouldShowBookmarksBar(std::string_view mode, bool on_native_start) noexcept;
 std::string FormatIdleOmniboxUrl(std::string_view url);
 uint32_t ComputeRamPollIntervalMs(bool window_active, bool window_minimized, bool boost_mode) noexcept;
+std::string ParseJumpListCommandArg(std::string_view arg);
 bool IsExtensionStoreHost(std::string_view host) noexcept;
 
 struct StoreInstallRequest {

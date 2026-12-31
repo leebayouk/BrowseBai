@@ -1959,6 +1959,15 @@ uint32_t ComputeRamPollIntervalMs(bool window_active, bool window_minimized, boo
     return boost_mode ? 5000u : 8000u;
 }
 
+std::string ParseJumpListCommandArg(std::string_view arg) {
+    const std::string low = ToLowerAscii(Trim(arg));
+    if (low == "--new-tab") return "new_tab";
+    if (low == "--new-private-tab" || low == "--inprivate") return "new_private_tab";
+    if (low == "--tasks" || low == "--task-manager") return "tasks";
+    if (low == "--settings") return "settings";
+    return {};
+}
+
 bool IsExtensionStoreHost(std::string_view host) noexcept {
     auto eq_ci = [](std::string_view a, std::string_view b) noexcept {
         if (a.size() != b.size()) return false;

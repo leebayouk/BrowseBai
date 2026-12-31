@@ -45,6 +45,9 @@ namespace browsebai {
 
 inline constexpr ULONG_PTR kCopyDataUrlMagic = 0x42425552u;       // "BBUR"
 inline constexpr ULONG_PTR kCopyDataNewWindowMagic = 0x42424E57u; // "BBNW"
+inline constexpr ULONG_PTR kCopyDataPrivateTabMagic = 0x42425054u; // "BBPT"
+void ApplyWindowTaskbarIdentity(HWND hwnd);
+void ClearWindowTaskbarIdentity(HWND hwnd);
 constexpr UINT_PTR kSuspendTimerId = 1;
 constexpr UINT_PTR kLoadAnimTimerId = 2;
 constexpr UINT_PTR kTabAnimTimerId = 3;

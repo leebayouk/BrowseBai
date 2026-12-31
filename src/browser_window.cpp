@@ -73,6 +73,7 @@ bool BrowserWindow::Create(HINSTANCE hInst, const std::wstring& startup_url, boo
         init_x, init_y, 1280, 820,
         nullptr, nullptr, hInst, this);
     if (!m_hwnd) return false;
+    ApplyWindowTaskbarIdentity(m_hwnd);
 
     m_dpi = GetDpiForWindow(m_hwnd);
     if (m_dpi == 0) m_dpi = 96;

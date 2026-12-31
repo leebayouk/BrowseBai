@@ -2,6 +2,12 @@
 
 All notable changes to BrowseBai are documented here.
 
+## v4.1.3
+- **Unified Windows Taskbar Icon & Jump List** (`src/main.cpp`, `src/browser_window.hpp/.cpp`, `src/window_input.cpp`, `src/core_logic.hpp/.cpp`, `CMakeLists.txt`):
+  - Bound every browser window's `IPropertyStore` (`PKEY_AppUserModel_ID`, `PKEY_AppUserModel_RelaunchCommand`, `PKEY_AppUserModel_RelaunchDisplayNameResource`, `PKEY_AppUserModel_RelaunchIconResource`) to `leebayouk.BrowseBai` (and cleared it on `WM_DESTROY`) so pinned taskbar shortcuts and running windows merge cleanly into one single taskbar button.
+  - Registered a native Windows Taskbar Jump List (`ICustomDestinationList`) on right-click with **New tab** (`--new-tab`), **New private tab** (`--new-private-tab`), **BrowseBai Task Manager** (`--tasks`), and **Settings** (`--settings`), wired for both cold launches and single-instance `WM_COPYDATA` handoff.
+- Added `ParseJumpListCommandArg()` unit test suite (347 active C++20 suites passing).
+
 ## v4.1.2
 - **Toolbar & Auto-Hide Bug Fixes** (`src/window_actions.cpp`, `src/browser_window.cpp`, `src/window_input.cpp`):
   - Added immediate `InvalidateAllChrome()` in `toggle_boost_mode` so the toolbar Boost indicator and merged mini RAM/Boost pill repaint immediately on click or middle-click.

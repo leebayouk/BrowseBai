@@ -108,6 +108,15 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                 LaunchNewWindow(url);
                 return TRUE;
             }
+            if (cds && cds->dwData == kCopyDataPrivateTabMagic) {
+                if (IsIconic(m_hwnd)) ShowWindow(m_hwnd, SW_RESTORE);
+                SetForegroundWindow(m_hwnd);
+                if (m_tabs) {
+                    m_tabs->CreateTab(m_config.home_url, true, true);
+                    FocusNewTabSearch();
+                }
+                return TRUE;
+            }
             if (cds && cds->dwData == kCopyDataUrlMagic && cds->lpData && cds->cbData >= sizeof(wchar_t)) {
                 const size_t chars = cds->cbData / sizeof(wchar_t);
                 std::wstring url(reinterpret_cast<const wchar_t*>(cds->lpData), chars);
@@ -115,8 +124,15 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
                 if (IsIconic(m_hwnd)) ShowWindow(m_hwnd, SW_RESTORE);
                 SetForegroundWindow(m_hwnd);
                 if (!url.empty() && m_tabs) {
-                    const std::string norm = NormalizeShellLaunchTarget(WideToUtf8(url));
-                    m_tabs->CreateTab(norm.empty() ? url : Utf8ToWide(norm), true, false);
+                    if (url == kNewTabUrlW) {
+                        m_tabs->CreateTab(m_config.home_url, true, false);
+                        FocusNewTabSearch();
+                    } else if (url == kTasksUrlW || url == kSettingsUrlW) {
+                        m_tabs->OpenOrFocusInternalTab(url);
+                    } else {
+                        const std::string norm = NormalizeShellLaunchTarget(WideToUtf8(url));
+                        m_tabs->CreateTab(norm.empty() ? url : Utf8ToWide(norm), true, false);
+                    }
                 }
                 return TRUE;
             }
@@ -1240,6 +1256,7 @@ return 0;
             return 0;
 
         case WM_DESTROY:
+            ClearWindowTaskbarIdentity(m_hwnd);
             if (m_alive) m_alive->store(false, std::memory_order_release);
             StopNetworkChangeMonitor();
             if (m_dropTarget) { RevokeDragDrop(m_hwnd); m_dropTarget.Reset(); }
