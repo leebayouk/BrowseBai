@@ -2,6 +2,11 @@
 
 All notable changes to BrowseBai are documented here.
 
+## v4.2.3
+- **Fixed Meta Seen Blocker & YouTube Ad Guard Not Executing (`src/tab_manager_events.cpp`):**
+  - Restored the missing closing `})();` at the end of `helper_script` in `TabManager::WireNavigationEvents()`, which had caused a V8 `SyntaxError: Unexpected end of input` since the v4.0.3 cleanup and prevented the native Facebook/Instagram Stories Seen Blocker, Messenger Read Receipts/Typing Blocker, YouTube Ad Guard, and hover-link preconnect from running.
+  - Audited every injected JS IIFE across all `src/tab_manager*.cpp` files to confirm valid closures.
+
 ## v4.2.2
 - **Fixed Native Facebook Stories Seen Blocker** (`src/tab_manager_events.cpp`, `src/core_logic.hpp`, `src/core_shield.cpp`):
   - Fixed the `media_id` false-bypass bug where Facebook Story GraphQL mutations containing `media_id` in their variables were misclassified by `isSendPayload()` as outgoing DM uploads and allowed through; story-seen blocking now evaluates before `isSendPayload()`.

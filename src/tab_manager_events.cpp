@@ -1160,6 +1160,7 @@ void TabManager::WireNavigationEvents(BrowserTab& tab, int tab_id) {
     else { bindYt(); }
     window.addEventListener('yt-navigate-finish', () => { if (window.__bbYtAdGuard) { ensureYtStyle(); skipActiveAd(); } });
   }
+})();
 )JS";
                 tab.webview->AddScriptToExecuteOnDocumentCreated(
                     helper_script.c_str(),
