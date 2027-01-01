@@ -433,7 +433,7 @@ if (m_dlBadgeTimerActive) {
                 m_dragGrabOffsetY = std::clamp(py - hit.rect.top, 0.0f, std::max<float>(1.0f, hit.rect.bottom - hit.rect.top));
                 m_isDraggingTab = false;
                 SetCapture(m_hwnd);
-            } else if (hit.kind == HitKind::BookmarkBarItem && hit.index >= 0 && hit.index < static_cast<int>(m_config.bookmarks.size())) {
+            } else if (hit.kind == HitKind::BookmarkBarItem && hit.index >= 0 && hit.index < static_cast<int>(ActiveBookmarks().size())) {
                 m_dragBookmarkIndex = hit.index;
                 m_dragStartX = px;
                 m_isDraggingBookmark = false;
@@ -463,18 +463,18 @@ if (m_dragBookmarkIndex >= 0 && (wp & MK_LBUTTON)) {
                 }
                 if (m_isDraggingBookmark) {
                     const auto over = m_renderer.HitTestPoint(px, py);
+                    auto& bms = ActiveBookmarks();
                     if (over.kind == HitKind::BookmarkBarItem && over.index >= 0 &&
                         over.index != m_dragBookmarkIndex &&
-                        over.index < static_cast<int>(m_config.bookmarks.size()) &&
-                        m_dragBookmarkIndex < static_cast<int>(m_config.bookmarks.size())) {
-                        auto item = std::move(m_config.bookmarks[static_cast<size_t>(m_dragBookmarkIndex)]);
-                        m_config.bookmarks.erase(m_config.bookmarks.begin() + m_dragBookmarkIndex);
-                        const int dest = ClampReorderIndex(m_config.bookmarks.size() + 1, over.index);
-                        m_config.bookmarks.insert(m_config.bookmarks.begin() + dest, std::move(item));
-                        ++m_config.bookmarks_gen;
+                        over.index < static_cast<int>(bms.size()) &&
+                        m_dragBookmarkIndex < static_cast<int>(bms.size())) {
+                        auto item = std::move(bms[static_cast<size_t>(m_dragBookmarkIndex)]);
+                        bms.erase(bms.begin() + m_dragBookmarkIndex);
+                        const int dest = ClampReorderIndex(bms.size() + 1, over.index);
+                        bms.insert(bms.begin() + dest, std::move(item));
+                        SaveActiveBookmarks();
                         m_dragBookmarkIndex = dest;
                         RebuildBookmarkIcons();
-                        ScheduleConfigSave();
                         m_renderer.RebuildHitRegions(BuildRenderState());
                         InvalidateAllChrome();
                         if (m_tabs) m_tabs->PushSnapshotToInternalTabs();
@@ -653,8 +653,8 @@ if (m_dragBookmarkIndex >= 0 && (wp & MK_LBUTTON)) {
                         m_hoverWakeTabId = -1;
                     }
                     m_tabHoverCard.Hide();
-                    if (hit.kind == HitKind::BookmarkBarItem && hit.index >= 0 && hit.index < static_cast<int>(m_config.bookmarks.size())) {
-                    const auto& bm = m_config.bookmarks[static_cast<size_t>(hit.index)];
+                    if (hit.kind == HitKind::BookmarkBarItem && hit.index >= 0 && hit.index < static_cast<int>(ActiveBookmarks().size())) {
+                    const auto& bm = ActiveBookmarks()[static_cast<size_t>(hit.index)];
                     std::wstring tip = bm.title + L" (" + bm.url + L")";
                     UpdateTooltipText(tip.c_str());
                 } else if (hit.kind == HitKind::PinnedExtension && hit.index >= 0 && hit.index < static_cast<int>(m_pinnedBadges.size())) {
@@ -755,8 +755,8 @@ if (m_dragBookmarkIndex >= 0 && (wp & MK_LBUTTON)) {
             } else if (hit.kind == HitKind::NewTab) {
                 m_tabs->ReopenClosedTab();
             } else if (hit.kind == HitKind::BookmarkBarItem && hit.index >= 0 &&
-                       hit.index < static_cast<int>(m_config.bookmarks.size())) {
-                m_tabs->CreateTab(m_config.bookmarks[static_cast<size_t>(hit.index)].url, false, false);
+                       hit.index < static_cast<int>(ActiveBookmarks().size())) {
+                m_tabs->CreateTab(ActiveBookmarks()[static_cast<size_t>(hit.index)].url, false, false);
             } else if (hit.kind == HitKind::StartQuickLink && hit.index >= 0 &&
                        hit.index < static_cast<int>(m_config.quick_links.size())) {
                 m_tabs->CreateTab(m_config.quick_links[static_cast<size_t>(hit.index)].url, false, false);
@@ -917,8 +917,8 @@ if (m_dragBookmarkIndex >= 0 && (wp & MK_LBUTTON)) {
                 m_tabs->OpenExtensionPopup(m_hInst, anc.x, anc.y, pe.id, pe.name, pe.enabled, info.url, m_renderer.Metrics().scale);
 
             } else if (hit.kind == HitKind::BookmarkBarItem && hit.index >= 0 &&
-                       hit.index < static_cast<int>(m_config.bookmarks.size()) && m_tabs) {
-                m_tabs->NavigateActive(m_config.bookmarks[static_cast<size_t>(hit.index)].url);
+                       hit.index < static_cast<int>(ActiveBookmarks().size()) && m_tabs) {
+                m_tabs->NavigateActive(ActiveBookmarks()[static_cast<size_t>(hit.index)].url);
             } else if (hit.kind == HitKind::UpdateInstall) {
                 StartUpdateDownloadAsync();
             } else if (hit.kind == HitKind::UpdateSettings && m_tabs) {

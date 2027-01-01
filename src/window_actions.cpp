@@ -374,6 +374,8 @@ if (action == "set_suspend") {
         if (pn.empty()) return;
         const std::string pn_l = ToLowerAscii(pn);
         std::erase_if(m_config.profiles, [&](const std::string& p) { return ToLowerAscii(p) == pn_l; });
+        m_config.profile_accents.erase(pn_l);
+        DeleteProfileLocalData(pn);
         if (ToLowerAscii(m_profileName) == pn_l) {
             m_tabs->DeleteCurrentProfile();
         }
@@ -906,17 +908,17 @@ if (action == "set_start_card_style") {
         return;
     }
     if (action == "delete_bookmark") {
+        auto& bms = ActiveBookmarks();
         std::vector<std::string> bm_urls;
-        bm_urls.reserve(m_config.bookmarks.size());
-        for (const auto& bm : m_config.bookmarks) {
+        bm_urls.reserve(bms.size());
+        for (const auto& bm : bms) {
             bm_urls.push_back(WideToUtf8(bm.url));
         }
         const int idx = ResolveBookmarkDeleteIndex(value, bm_urls);
-        if (idx >= 0 && static_cast<size_t>(idx) < m_config.bookmarks.size()) {
-            m_config.bookmarks.erase(m_config.bookmarks.begin() + idx);
-            ++m_config.bookmarks_gen;
+        if (idx >= 0 && static_cast<size_t>(idx) < bms.size()) {
+            bms.erase(bms.begin() + idx);
+            SaveActiveBookmarks();
             RebuildBookmarkIcons();
-            ScheduleConfigSave();
             InvalidateAllChrome();
             m_tabs->PushSnapshotToInternalTabs();
         }
@@ -1070,17 +1072,17 @@ if (action == "set_start_card_style") {
                 ss << in.rdbuf();
                 const auto imported = ImportBookmarksNetscapeHtml(ss.str());
                 size_t added = 0;
+                auto& bms = ActiveBookmarks();
                 for (const auto& item : imported) {
                     const std::wstring wurl = Utf8ToWide(item.url);
-                    const bool dup = std::any_of(m_config.bookmarks.begin(), m_config.bookmarks.end(),
+                    const bool dup = std::any_of(bms.begin(), bms.end(),
                                                  [&](const BookmarkItem& b) { return b.url == wurl; });
                     if (!dup) {
-                        m_config.bookmarks.push_back({Utf8ToWide(item.title), wurl});
-                ++m_config.bookmarks_gen;
+                        bms.push_back({Utf8ToWide(item.title), wurl});
                         ++added;
                     }
                 }
-                ScheduleConfigSave();
+                SaveActiveBookmarks();
                 LayoutControls();
                 InvalidateAllChrome();
                 RebuildBookmarkIcons();
@@ -1093,9 +1095,10 @@ if (action == "set_start_card_style") {
     if (action == "export_bookmarks") {
         const auto path = BrowseSaveHtml(m_hwnd, L"Export BrowseBai Bookmarks", L"BrowseBai-Bookmarks.html");
         if (!path.empty()) {
+            const auto& bms = ActiveBookmarks();
             std::vector<BookmarkExportItem> items;
-            items.reserve(m_config.bookmarks.size());
-            for (const auto& b : m_config.bookmarks) {
+            items.reserve(bms.size());
+            for (const auto& b : bms) {
                 items.push_back({WideToUtf8(b.title), WideToUtf8(b.url)});
             }
             const std::string html = ExportBookmarksNetscapeHtml(items);
@@ -1192,8 +1195,9 @@ void BrowserWindow::OpenQuickSwitcher() {
                 }
             }
             if (filter_mode == 0 || filter_mode == 3) {
-                for (int i = 0; i < static_cast<int>(m_config.bookmarks.size()); ++i) {
-                    const auto& bm = m_config.bookmarks[static_cast<size_t>(i)];
+                const auto& bms = ActiveBookmarks();
+                for (int i = 0; i < static_cast<int>(bms.size()); ++i) {
+                    const auto& bm = bms[static_cast<size_t>(i)];
                     const int sc_v = ScoreQuickSwitcherMatch(q, WideToUtf8(bm.title), WideToUtf8(bm.url));
                     if (sc_v > 0 && (!q.empty() || filter_mode == 3 || i < 3)) {
                         items.push_back({sc_v + 20, {bm.title.empty() ? bm.url : bm.title, bm.url, L"Bookmark", i, 2}});
@@ -1236,8 +1240,8 @@ void BrowserWindow::OpenQuickSwitcher() {
                 m_tabs->ActivateTab(row.payload_id);
             } else if (row.kind == 1) {
                 m_tabs->CreateTab(row.subtitle, true, false);
-            } else if (row.kind == 2 && row.payload_id >= 0 && row.payload_id < static_cast<int>(m_config.bookmarks.size())) {
-                m_tabs->CreateTab(m_config.bookmarks[static_cast<size_t>(row.payload_id)].url, true, false);
+            } else if (row.kind == 2 && row.payload_id >= 0 && row.payload_id < static_cast<int>(ActiveBookmarks().size())) {
+                m_tabs->CreateTab(ActiveBookmarks()[static_cast<size_t>(row.payload_id)].url, true, false);
             } else if (row.kind == 3) {
                 if (row.payload_id == 101) ToggleVerticalTabs();
                 else if (row.payload_id == 102) HandleInternalUiAction("toggle_compact_mode", m_config.compact_mode ? "0" : "1");

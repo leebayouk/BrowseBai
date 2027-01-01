@@ -503,4 +503,12 @@ void SaveProfileLocalData(const std::string& profile_name, const ProfileLocalDat
     }
 }
 
+void DeleteProfileLocalData(const std::string& profile_name) {
+    const std::string safe = SanitizeProfileFolderName(profile_name);
+    if (safe.empty()) return;
+    std::lock_guard<std::mutex> lk(ConfigIoMutex());
+    std::error_code ec;
+    std::filesystem::remove_all(GetAppDataDir() / L"Profiles" / Utf8ToWide(safe), ec);
+}
+
 } // namespace browsebai

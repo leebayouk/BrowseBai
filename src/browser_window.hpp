@@ -249,6 +249,7 @@ private:
     uint32_t ActiveAccentRgb() const;
     std::vector<BookmarkItem>& ActiveBookmarks();
     const std::vector<BookmarkItem>& ActiveBookmarks() const;
+    void SaveActiveBookmarks();
     void RefreshDefaultBrowserStatusCache() const;
     void ApplyAccentColor();
     void ApplyChromeTheme();

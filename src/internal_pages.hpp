@@ -81,7 +81,7 @@ struct UiProcessEntry {
 };
 
 struct UiPageSnapshot {
-    std::string app_version = "4.2.1";
+    std::string app_version = "4.2.2";
     std::string active_profile;
     std::vector<std::string> profiles;
     std::string search_engine = "google";

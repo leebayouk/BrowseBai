@@ -2,6 +2,16 @@
 
 All notable changes to BrowseBai are documented here.
 
+## v4.2.2
+- **Fixed Native Facebook Stories Seen Blocker** (`src/tab_manager_events.cpp`, `src/core_logic.hpp`, `src/core_shield.cpp`):
+  - Fixed the `media_id` false-bypass bug where Facebook Story GraphQL mutations containing `media_id` in their variables were misclassified by `isSendPayload()` as outgoing DM uploads and allowed through; story-seen blocking now evaluates before `isSendPayload()`.
+  - Added `X-FB-Friendly-Name` header interception in both `fetch()` (`init.headers` and `Request.headers`) and `XMLHttpRequest.prototype.setRequestHeader()`, URL-decoding of form payloads, and expanded Facebook Story mutation coverage (`StoriesUpdateSeenStateMutation`, `StoriesReaderUpdateSeenStateMutation`, `stories_update_seen_state`, `StoriesBucketMarkReadMutation`, `StoryCardSeenMutation`, `StoriesSuspenseSeenState`, `StoriesViewerSeenState`, `MarkStoryAsSeen`).
+  - Removed leftover dead Facebook Story Downloader response cloning (`r.clone().text()` / XHR `load` up to 3 MB per `/api/graphql` request), reducing RAM and CPU usage while browsing Facebook.
+- **Per-Profile Bookmarks & Profile Deletion Fixes** (`src/browser_window.hpp/.cpp`, `src/browser_window_icons.cpp`, `src/window_actions.cpp`, `src/window_async.cpp`, `src/window_input.cpp`, `src/config.hpp/.cpp`):
+  - Unified all remaining Bookmark Bar, autocomplete, Quick Switcher, edit/delete, drag-reorder, and import/export paths onto `ActiveBookmarks()` + `SaveActiveBookmarks()` so named profiles never read or mutate the Default profile's bookmarks.
+  - Added `DeleteProfileLocalData()` and accent cleanup in `delete_profile` so deleting a profile removes its `Profiles/<name>` folder and `profile_accent` entry cleanly.
+- Expanded pure-logic C++20 unit tests to 357 suites (verified under Release and ASan/UBSan).
+
 ## v4.2.1
 - **Audit Bug Fixes & Dead-Code Cleanup** (`src/browser_window.hpp/.cpp`, `src/browser_window_icons.cpp`, `src/window_actions.cpp`, `src/window_async.cpp`, `src/window_input.cpp`, `src/chrome_renderer_hits.cpp`, `src/tab_manager_events.cpp`, `src/tab_manager_flyouts.cpp`):
   - Fixed omnibox right-click menu hiding `m_urlEdit` on focus loss (`m_urlCtxMenuOpen`), restored edit focus after Cut/Copy/Paste/Select all, and trimmed multi-line clipboard content to the first line via `SanitizePasteAndGoText()`.

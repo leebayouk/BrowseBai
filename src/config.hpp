@@ -1,5 +1,5 @@
 #pragma once
-// bb-internal-rev: 421-leebayouk
+// bb-internal-rev: 422-leebayouk
 
 #include <cstdint>
 #include <filesystem>
@@ -111,6 +111,7 @@ AppConfig LoadConfig();
 void SaveConfig(const AppConfig& cfg);
 ProfileLocalData LoadProfileLocalData(const std::string& profile_name);
 void SaveProfileLocalData(const std::string& profile_name, const ProfileLocalData& data);
+void DeleteProfileLocalData(const std::string& profile_name);
 
 std::string WideToUtf8(const std::wstring& w);
 std::wstring Utf8ToWide(const std::string& s);

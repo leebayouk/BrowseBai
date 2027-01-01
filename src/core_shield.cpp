@@ -452,8 +452,13 @@ bool ShouldBlockMetaSeenUrlWide(std::wstring_view url, std::string_view page_hos
         if (contains_ci(L"/stories/reel/seen") ||
             contains_ci(L"polarisstoriesv3seenmutation") ||
             contains_ci(L"storiesupdateseenstatemutation") ||
+            contains_ci(L"storiesreaderupdateseenstatemutation") ||
+            contains_ci(L"stories_update_seen_state") ||
+            contains_ci(L"storiesbucketmarkreadmutation") ||
+            contains_ci(L"storycardseenmutation") ||
             contains_ci(L"directstoryseenmutation") ||
-            contains_ci(L"mark_story_seen")) {
+            contains_ci(L"mark_story_seen") ||
+            contains_ci(L"markstoryasseen")) {
             return true;
         }
     }
@@ -485,6 +490,81 @@ bool ShouldBlockMetaSeenUrlWide(std::wstring_view url, std::string_view page_hos
     return false;
 }
 
+
+
+bool ShouldBlockMetaSeenPayload(std::string_view url, std::string_view payload,
+                                bool block_stories, bool block_messages, bool block_typing,
+                                bool is_ws) noexcept {
+    if (!block_stories && !block_messages && !block_typing) return false;
+    if (IsMetaUploadOrMediaUrl(url)) return false;
+    auto low_ch = [](char c) noexcept {
+        return (c >= 'A' && c <= 'Z') ? static_cast<char>(c + ('a' - 'A')) : c;
+    };
+    auto has_ci = [&](std::string_view hay, std::string_view needle) noexcept {
+        if (needle.empty() || hay.size() < needle.size()) return false;
+        for (size_t i = 0; i + needle.size() <= hay.size(); ++i) {
+            bool ok = true;
+            for (size_t j = 0; j < needle.size(); ++j) {
+                if (low_ch(hay[i + j]) != needle[j]) { ok = false; break; }
+            }
+            if (ok) return true;
+        }
+        return false;
+    };
+    auto either_has = [&](std::string_view needle) noexcept {
+        return has_ci(url, needle) || has_ci(payload, needle);
+    };
+
+    // Stories check runs BEFORE IsMetaMessageSendPayload so story GraphQL variables containing
+    // "media_id" or "story_media_id" are never misclassified as outgoing DM media uploads.
+    if (block_stories) {
+        if (either_has("storiesupdateseenstatemutation") ||
+            either_has("storiesreaderupdateseenstatemutation") ||
+            either_has("stories_update_seen_state") ||
+            either_has("storiesbucketmarkreadmutation") ||
+            either_has("storiessuspenseseenstate") ||
+            either_has("storiesviewerseenstate") ||
+            either_has("storycardseenmutation") ||
+            either_has("markstoryasseen") ||
+            either_has("storiesseenstatemutation") ||
+            either_has("polarisstoriesv3seenmutation") ||
+            either_has("directstoryseenmutation") ||
+            either_has("stories/reel/seen") ||
+            either_has("mark_story_seen") ||
+            either_has("reel_seen")) {
+            return true;
+        }
+    }
+
+    if (IsMetaMessageSendPayload(url) || IsMetaMessageSendPayload(payload)) return false;
+
+    if (block_messages) {
+        if (either_has("markthreadasread") || either_has("useigdmarkthreadasread") ||
+            either_has("igdirectitemseenmutation") || either_has("xig_direct_item_seen") ||
+            either_has("send_thread_seen_marker") || either_has("mark_thread_seen") ||
+            either_has("mark_thread_read") || either_has("change_read_status") ||
+            either_has("mark_seen.php") || either_has("delivery_receipts")) {
+            return true;
+        }
+        if ((either_has("\"label\":\"21\"") || either_has("\\\"label\\\":\\\"21\\\"")) &&
+            (either_has("last_read_watermark_ts") || either_has("sync_group"))) {
+            return true;
+        }
+    }
+    if (block_typing) {
+        if (either_has("typing_activity") || either_has("typing_on") ||
+            either_has("send_typing_indicator") || either_has("update_typing_state") ||
+            either_has("messaging/typ.php")) {
+            return true;
+        }
+        if ((either_has("\"label\":\"3\"") || either_has("\\\"label\\\":\\\"3\\\"")) &&
+            either_has("is_typing")) {
+            return true;
+        }
+    }
+    if (is_ws && (block_messages || block_typing) && either_has("co_presence")) return true;
+    return false;
+}
 
 bool IsMetaMessageSendPayload(std::string_view payload) noexcept {
     if (payload.empty()) return false;

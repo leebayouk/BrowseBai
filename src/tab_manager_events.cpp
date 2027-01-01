@@ -926,13 +926,34 @@ void TabManager::WireNavigationEvents(BrowserTab& tab, int tab_id) {
       return '';
     };
     const isSendPayload = (hay) => /"label"\s*:\s*"(?:46|29|30)"|\\"label\\"\s*:\s*\\"(?:46|29|30)\\"|"otid"|\\"otid\\"|send_message|send_messages|send_text|send_media|send_attachment|attachment_fbid|attachment_id|media_id|file_id|upload_id|rupload|upload\.php|mercury\/upload|encrypted_file|media_key|decryption_key|broadcast\/(?:text|media|reel|configure)|send_item/.test(hay);
-    const shouldDrop = (urlStr, payloadStr, isWs) => {
+    const getFriendlyHdr = (hdrs) => {
+      if (!hdrs) return '';
+      try {
+        if (typeof Headers !== 'undefined' && hdrs instanceof Headers) return hdrs.get('x-fb-friendly-name') || '';
+        if (Array.isArray(hdrs)) {
+          for (let i = 0; i < hdrs.length; ++i) {
+            if (hdrs[i] && String(hdrs[i][0] || '').toLowerCase() === 'x-fb-friendly-name') return String(hdrs[i][1] || '');
+          }
+          return '';
+        }
+        if (typeof hdrs === 'object') {
+          for (const k of Object.keys(hdrs)) {
+            if (k.toLowerCase() === 'x-fb-friendly-name') return String(hdrs[k] || '');
+          }
+        }
+      } catch {}
+      return '';
+    };
+    const shouldDrop = (urlStr, payloadStr, isWs, friendlyName) => {
       const c = window.__bbSeenCfg;
       if (!c || (!c.stories && !c.messages && !c.typing)) return false;
       if (isUploadUrl(urlStr)) return false;
-      const hay = (String(urlStr || '') + ' ' + String(payloadStr || '')).toLowerCase();
+      let rawPayload = String(payloadStr || '');
+      if (rawPayload.includes('%')) { try { rawPayload = decodeURIComponent(rawPayload.replace(/\+/g, ' ')); } catch {} }
+      const hay = (String(urlStr || '') + ' ' + String(friendlyName || '') + ' ' + rawPayload).toLowerCase();
+      // Check story seen mutations BEFORE isSendPayload so GraphQL variables with media_id are never bypassed
+      if (c.stories && /polarisstoriesv3seenmutation|storiesupdateseenstatemutation|storiesreaderupdateseenstatemutation|stories_update_seen_state|storiesbucketmarkreadmutation|storiessuspenseseenstate|storiesviewerseenstate|storycardseenmutation|markstoryasseen|storiesseenstatemutation|directstoryseenmutation|stories\/reel\/seen|mark_story_seen|reel_seen/.test(hay)) return true;
       if (isSendPayload(hay)) return false;
-      if (c.stories && /polarisstoriesv3seenmutation|storiesupdateseenstatemutation|directstoryseenmutation|stories\/reel\/seen|mark_story_seen|reel_seen/.test(hay)) return true;
       if (c.messages) {
         if (/markthreadasread|useigdmarkthreadasread|igdirectitemseenmutation|xig_direct_item_seen|send_thread_seen_marker|mark_thread_seen|mark_thread_read|change_read_status|mark_seen\.php|delivery_receipts/.test(hay)) return true;
         if ((/"label"\s*:\s*"21"|\\"label\\"\s*:\s*\\"21\\"/.test(hay)) && /last_read_watermark_ts|sync_group/.test(hay)) return true;
@@ -950,32 +971,31 @@ void TabManager::WireNavigationEvents(BrowserTab& tab, int tab_id) {
         if (seenActive()) {
           try {
             const u = typeof input === 'string' ? input : (input && input.url ? input.url : '');
+            const fn = getFriendlyHdr(init && init.headers) || (input && input.headers ? getFriendlyHdr(input.headers) : '');
             const rawBody = init ? init.body : null;
             if (!isUploadUrl(u) && !isBinaryOrUploadBody(rawBody)) {
               const b = rawBody ? toTxt(rawBody) : '';
-              if (shouldDrop(u, b, false)) {
+              if (shouldDrop(u, b, false, fn)) {
                 return Promise.resolve(new Response('{"status":"ok","data":{}}', {status: 200, headers: {'Content-Type': 'application/json'}}));
               }
             }
           } catch {}
         }
-        const p = origFetch.apply(this, arguments);
-        try {
-          const u = typeof input === 'string' ? input : (input && input.url ? input.url : '');
-          if (u && /\/api\/graphql/i.test(u) && !isUploadUrl(u) && /(^|\.)(facebook\.com|fb\.com)$/.test(host)) {
-            p.then(r => { if (r && r.ok) r.clone().text().then(t => { if (!t || t.length >= 3000000) return; if (window.__bbHarvestFbText) window.__bbHarvestFbText(t); else if (t.includes('browser_native_') || t.includes('playable_url') || t.includes('dash_manifest') || t.includes('progressive_url')) { const q = window.__bbFbPendingTexts || (window.__bbFbPendingTexts = []); q.push(t); if (q.length > 10) q.shift(); } }).catch(() => {}); }).catch(() => {});
-          }
-        } catch {}
-        return p;
+        return origFetch.apply(this, arguments);
       };
     }
     const xOpen = XMLHttpRequest.prototype.open;
+    const xSetHdr = XMLHttpRequest.prototype.setRequestHeader;
     const xSend = XMLHttpRequest.prototype.send;
-    XMLHttpRequest.prototype.open = function(_m, u) { this.__bbUrl = u || ''; return xOpen.apply(this, arguments); };
+    XMLHttpRequest.prototype.open = function(_m, u) { this.__bbUrl = u || ''; this.__bbFriendly = ''; return xOpen.apply(this, arguments); };
+    XMLHttpRequest.prototype.setRequestHeader = function(k, v) {
+      if (k && String(k).toLowerCase() === 'x-fb-friendly-name') this.__bbFriendly = String(v || '');
+      return xSetHdr.apply(this, arguments);
+    };
     XMLHttpRequest.prototype.send = function(body) {
       if (seenActive()) {
         try {
-          if (!isUploadUrl(this.__bbUrl) && !isBinaryOrUploadBody(body) && shouldDrop(this.__bbUrl, toTxt(body), false)) {
+          if (!isUploadUrl(this.__bbUrl) && !isBinaryOrUploadBody(body) && shouldDrop(this.__bbUrl, toTxt(body), false, this.__bbFriendly)) {
             Object.defineProperty(this, 'readyState', {configurable: true, value: 4});
             Object.defineProperty(this, 'status', {configurable: true, value: 200});
             Object.defineProperty(this, 'responseText', {configurable: true, value: '{"status":"ok","data":{}}'});
@@ -987,13 +1007,6 @@ void TabManager::WireNavigationEvents(BrowserTab& tab, int tab_id) {
           }
         } catch {}
       }
-      try {
-        if (this.__bbUrl && /\/api\/graphql/i.test(String(this.__bbUrl)) && !isUploadUrl(this.__bbUrl) && /(^|\.)(facebook\.com|fb\.com)$/.test(host)) {
-          this.addEventListener('load', function() {
-            try { if (this.responseType === '' || this.responseType === 'text') { const t = this.responseText; if (!t || t.length >= 3000000) return; if (window.__bbHarvestFbText) window.__bbHarvestFbText(t); else if (t.includes('browser_native_') || t.includes('playable_url') || t.includes('dash_manifest') || t.includes('progressive_url')) { const q = window.__bbFbPendingTexts || (window.__bbFbPendingTexts = []); q.push(t); if (q.length > 10) q.shift(); } } } catch {}
-          }, {once: true});
-        }
-      } catch {}
       return xSend.apply(this, arguments);
     };
     if (navigator && typeof navigator.sendBeacon === 'function') {

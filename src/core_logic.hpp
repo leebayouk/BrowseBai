@@ -484,6 +484,9 @@ bool IsYouTubeHost(std::string_view host) noexcept;
 bool ShouldHandleNetworkChange(uint64_t now_ms, uint64_t last_handled_ms, uint64_t cooldown_ms = 2500ULL) noexcept;
 bool ShouldBlockMetaSeenUrlWide(std::wstring_view url, std::string_view page_host,
                                 bool block_stories, bool block_messages, bool block_typing) noexcept;
+bool ShouldBlockMetaSeenPayload(std::string_view url, std::string_view payload,
+                                bool block_stories, bool block_messages, bool block_typing,
+                                bool is_ws = false) noexcept;
 bool IsMetaUploadOrMediaUrl(std::string_view url) noexcept;
 bool IsMetaMessageSendPayload(std::string_view payload) noexcept;
 

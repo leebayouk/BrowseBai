@@ -679,6 +679,16 @@ const std::vector<BookmarkItem>& BrowserWindow::ActiveBookmarks() const {
     return m_tabs ? m_tabs->ActiveBookmarks() : m_config.bookmarks;
 }
 
+void BrowserWindow::SaveActiveBookmarks() {
+    ++m_config.bookmarks_gen;
+    m_autoPoolDirty = true;
+    if (!m_profileName.empty() && m_tabs) {
+        m_tabs->SaveProfileBookmarksNow();
+    } else {
+        ScheduleConfigSave();
+    }
+}
+
 void BrowserWindow::RefreshDefaultBrowserStatusCache() const {
     m_cachedDefaultBrowser = QueryDefaultBrowserStatus();
     m_defaultBrowserQueried = true;
@@ -1347,23 +1357,24 @@ void BrowserWindow::UpdateAutocomplete() {
         return;
     }
 
+    const auto& cur_bms = ActiveBookmarks();
     if (m_autoPoolDirty ||
         m_autoPoolQlCount != m_config.quick_links.size() ||
-        m_autoPoolBmCount != m_config.bookmarks.size() ||
+        m_autoPoolBmCount != cur_bms.size() ||
         m_autoPoolHistCount != m_config.history.size()) {
         m_autoPoolCache.clear();
-        m_autoPoolCache.reserve(m_config.quick_links.size() + m_config.bookmarks.size() + m_config.history.size());
+        m_autoPoolCache.reserve(m_config.quick_links.size() + cur_bms.size() + m_config.history.size());
         for (const auto& ql : m_config.quick_links) {
             m_autoPoolCache.push_back({WideToUtf8(ql.title), WideToUtf8(ql.url), true});
         }
-        for (const auto& bm : m_config.bookmarks) {
+        for (const auto& bm : cur_bms) {
             m_autoPoolCache.push_back({WideToUtf8(bm.title), WideToUtf8(bm.url), true});
         }
         for (auto it = m_config.history.rbegin(); it != m_config.history.rend(); ++it) {
             m_autoPoolCache.push_back({WideToUtf8(it->title), WideToUtf8(it->url), false});
         }
         m_autoPoolQlCount = m_config.quick_links.size();
-        m_autoPoolBmCount = m_config.bookmarks.size();
+        m_autoPoolBmCount = cur_bms.size();
         m_autoPoolHistCount = m_config.history.size();
         m_autoPoolDirty = false;
     }

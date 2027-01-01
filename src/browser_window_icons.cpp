@@ -280,7 +280,7 @@ void BrowserWindow::RebuildQuickLinkIcons() {
 void BrowserWindow::RebuildBookmarkIcons() {
     std::vector<std::string> to_load;
     std::vector<QuickLinkIconBadge> next;
-    next.reserve(m_config.bookmarks.size());
+    next.reserve(ActiveBookmarks().size());
     for (const auto& bm : ActiveBookmarks()) {
         const std::string host = ExtractHost(WideToUtf8(bm.url));
         QuickLinkIconBadge badge;
@@ -398,9 +398,10 @@ void BrowserWindow::ShowAddQuickLinkPopup() {
     const int x = rc.left + std::max<int>(12, ((rc.right - rc.left) - pw) / 2);
     const int y = rc.top + std::max<int>(90, ((rc.bottom - rc.top) - ph) / 2);
     ShowWindow(m_qlUrlEdit, SW_SHOW);
-    if (m_editingBookmarkIndex >= 0 && m_editingBookmarkIndex < static_cast<int>(m_config.bookmarks.size())) {
-        SetWindowTextW(m_qlTitleEdit, m_config.bookmarks[static_cast<size_t>(m_editingBookmarkIndex)].title.c_str());
-        SetWindowTextW(m_qlUrlEdit, m_config.bookmarks[static_cast<size_t>(m_editingBookmarkIndex)].url.c_str());
+    const auto& cur_bms = ActiveBookmarks();
+    if (m_editingBookmarkIndex >= 0 && m_editingBookmarkIndex < static_cast<int>(cur_bms.size())) {
+        SetWindowTextW(m_qlTitleEdit, cur_bms[static_cast<size_t>(m_editingBookmarkIndex)].title.c_str());
+        SetWindowTextW(m_qlUrlEdit, cur_bms[static_cast<size_t>(m_editingBookmarkIndex)].url.c_str());
     } else if (m_editingQuickLinkIndex >= 0 && m_editingQuickLinkIndex < static_cast<int>(m_config.quick_links.size())) {
         SetWindowTextW(m_qlTitleEdit, m_config.quick_links[static_cast<size_t>(m_editingQuickLinkIndex)].title.c_str());
         SetWindowTextW(m_qlUrlEdit, m_config.quick_links[static_cast<size_t>(m_editingQuickLinkIndex)].url.c_str());
@@ -426,13 +427,13 @@ const std::string raw_url = WideToUtf8(ubuf);
     }
     const std::string url = NormalizeAddressInputWithCustom(raw_url, m_config.search_engine, m_config.custom_search_url);
     const std::wstring title = tbuf[0] ? std::wstring(tbuf) : Utf8ToWide(url);
-    if (m_editingBookmarkIndex >= 0 && m_editingBookmarkIndex < static_cast<int>(m_config.bookmarks.size())) {
-        m_config.bookmarks[static_cast<size_t>(m_editingBookmarkIndex)] = {title, Utf8ToWide(url)};
-        ++m_config.bookmarks_gen;
+    auto& cur_bms = ActiveBookmarks();
+    if (m_editingBookmarkIndex >= 0 && m_editingBookmarkIndex < static_cast<int>(cur_bms.size())) {
+        cur_bms[static_cast<size_t>(m_editingBookmarkIndex)] = {title, Utf8ToWide(url)};
+        SaveActiveBookmarks();
         RebuildBookmarkIcons();
         m_editingBookmarkIndex = -1;
-    m_editingQuickLinkIndex = -1;
-        ScheduleConfigSave();
+        m_editingQuickLinkIndex = -1;
         if (m_tabs) m_tabs->PushSnapshotToInternalTabs();
         ShowToast(L"Bookmark updated.");
     } else if (m_editingQuickLinkIndex >= 0 && m_editingQuickLinkIndex < static_cast<int>(m_config.quick_links.size())) {

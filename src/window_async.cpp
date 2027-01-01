@@ -11,7 +11,7 @@ void BrowserWindow::HandleRightClickContextMenu(int px, int py) {
     const uint32_t acc = ActiveAccentRgb();
 
     if (hit.kind == HitKind::BookmarkBarItem && hit.index >= 0 &&
-        hit.index < static_cast<int>(m_config.bookmarks.size())) {
+        hit.index < static_cast<int>(ActiveBookmarks().size())) {
         const int bm_idx = hit.index;
         std::vector<DarkContextMenuItem> items = {
             {1, L"Open in New Tab", L"", false, false, false, false},
@@ -21,19 +21,20 @@ void BrowserWindow::HandleRightClickContextMenu(int px, int py) {
             {4, L"Remove Bookmark", L"", false, false, true, false},
         };
         m_ctxMenu.Show(m_hInst, m_hwnd, pt.x, pt.y, false, sc, acc, std::move(items), [this, bm_idx](int cmd) {
-            if (!m_tabs || bm_idx < 0 || bm_idx >= static_cast<int>(m_config.bookmarks.size())) return;
+            auto& bms = ActiveBookmarks();
+            if (!m_tabs || bm_idx < 0 || bm_idx >= static_cast<int>(bms.size())) return;
             if (cmd == 1) {
-                m_tabs->CreateTab(m_config.bookmarks[static_cast<size_t>(bm_idx)].url, false, false);
+                m_tabs->CreateTab(bms[static_cast<size_t>(bm_idx)].url, false, false);
             } else if (cmd == 2) {
                 m_editingBookmarkIndex = bm_idx;
                 ShowAddQuickLinkPopup();
             } else if (cmd == 3) {
-                CopyTextToClipboard(m_hwnd, m_config.bookmarks[static_cast<size_t>(bm_idx)].url);
+                CopyTextToClipboard(m_hwnd, bms[static_cast<size_t>(bm_idx)].url);
                 ShowToast(L"Copied bookmark link.");
             } else if (cmd == 4) {
-                m_config.bookmarks.erase(m_config.bookmarks.begin() + bm_idx);
-                ++m_config.bookmarks_gen;
-                ScheduleConfigSave();
+                bms.erase(bms.begin() + bm_idx);
+                SaveActiveBookmarks();
+                RebuildBookmarkIcons();
                 m_renderer.MarkHitsDirty();
                 InvalidateAllChrome();
                 m_tabs->PushSnapshotToInternalTabs();
