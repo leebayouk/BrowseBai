@@ -153,6 +153,20 @@ void CloseAllWindowsForUpdate();
 size_t GetOpenWindowCount();
 bool AllOtherWindowsClosed(const BrowserWindow* self);
 bool FocusProfileWindow(const std::string& profile_name);
+struct OpenWindowTabRef {
+    HWND hwnd = nullptr;
+    int tab_index = 0;
+    std::string profile_name;
+    std::wstring title;
+    std::wstring url;
+    bool is_active = false;
+    bool is_playing_audio = false;
+    bool is_muted = false;
+    bool is_suspended = false;
+    bool is_discarded = false;
+};
+std::vector<OpenWindowTabRef> CollectAllOpenWindowTabs(HWND exclude_hwnd = nullptr);
+bool FocusWindowAndTab(HWND target_hwnd, int tab_index);
 BrowserWindow* FindTabDropTargetWindow(const BrowserWindow* source, POINT screen_pt);
 
 class BrowserWindow {
@@ -168,6 +182,8 @@ public:
                 bool initial_private = false, std::unique_ptr<BrowserTab> adopted_tab = nullptr,
                 const POINT* spawn_screen_pt = nullptr, const std::string& profile_name = {});
     const std::string& ProfileName() const { return m_profileName; }
+    const TabManager* Tabs() const { return m_tabs.get(); }
+    void FocusTabByIndex(int tab_index);
 
 
 
@@ -250,6 +266,13 @@ private:
     std::vector<BookmarkItem>& ActiveBookmarks();
     const std::vector<BookmarkItem>& ActiveBookmarks() const;
     void SaveActiveBookmarks();
+    std::vector<HistoryItem>& ActiveHistory();
+    const std::vector<HistoryItem>& ActiveHistory() const;
+    std::wstring& ActiveDownloadDir();
+    const std::wstring& ActiveDownloadDir() const;
+    void SaveActiveProfileData();
+    ExtensionLaunchInfo GetCachedExtensionLaunchInfo(const std::wstring& ext_id, const std::wstring& ext_name);
+    void SyncTaskbarDownloadProgress();
     void RefreshDefaultBrowserStatusCache() const;
     void ApplyAccentColor();
     void ApplyChromeTheme();
@@ -538,6 +561,8 @@ private:
     std::vector<PinnedExtBadge> m_pinnedBadges;
     std::vector<QuickLinkIconBadge> m_quickLinkIcons;
     std::vector<QuickLinkIconBadge> m_bookmarkIcons;
+    std::unordered_map<std::wstring, ExtensionLaunchInfo> m_extLaunchCache;
+    Microsoft::WRL::ComPtr<ITaskbarList3> m_taskbarList;
     uint64_t m_extIconGen = 1;
     uint64_t m_qlIconGen = 1;
     uint64_t m_bmIconGen = 1;

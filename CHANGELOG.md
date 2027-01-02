@@ -2,6 +2,22 @@
 
 All notable changes to BrowseBai are documented here.
 
+## v4.3.0
+- **Core Performance, VRAM & Engine Optimizations** (`src/chrome_renderer.hpp/.cpp`, `src/chrome_renderer_hits.cpp`, `src/core_ui_math.hpp/.cpp`, `src/core_shield.cpp`, `src/tab_manager.cpp`, `src/tab_manager_ram.cpp`, `src/window_input.cpp`):
+  - **Dynamic DirectComposition Swapchain Height (`ComputeSwapChainTargetHeight`):** Sizes the GPU swapchain strictly to `(width x top_chrome_h)` on horizontal web tabs instead of full window height (cutting chrome swapchain VRAM by up to ~95%, e.g. 16.6 MB -> 0.86 MB at 1080p) and releases the swapchain completely on minimize.
+  - **Fixed Ultra-Light Mode Engine Activation:** Wired `SharedWebViewEnvState::ultralight` from `m_config.memory_mode` before `StartSharedWebViewEnvAttempt()` so Ultra-Light's 64 MB disk cache, 16 MB media cache, `--renderer-process-limit=6`, and prerender blocking actually activate.
+  - **Stronger Chromium Background Throttling:** Enabled `UseEcoQoSForBackgroundProcess`, `IntensiveWakeUpThrottling`, and `QuickIntensiveWakeUpThrottlingAfterLoading`, disabled background `MediaRouter`/`DialMediaRouteProvider` discovery, and disabled `Prerender2`/`SpeculationRulesPrefetchFuture` in Ultra-Light mode.
+  - **Instant Fullscreen-Game RAM Release:** Added `TabManager::SoftSuspendBackgroundTabsNow()` triggered immediately alongside GPU/host trimming whenever an external fullscreen D3D app or game launches.
+  - **Zero UI-Thread Stutters:** Offloaded named-profile saves onto `GlobalConfigWorker()` with generation guards (`SaveProfileLocalDataIfLatest`), cached `FindExtensionLaunchInfo()` per extension ID (`m_extLaunchCache`), replaced remaining synchronous `QueryCombinedJobRamBytes()` calls in `window_actions.cpp` with async updates, skipped redundant 30s host checks while minimized, and reused `m_pinnedIdxScratch` in vertical tab hit-testing.
+- **New Features & Multi-Window Profile Isolation** (`src/config.hpp/.cpp`, `src/main.cpp`, `src/browser_window.hpp/.cpp`, `src/tab_manager.hpp/.cpp`, `src/tab_manager_events.cpp`, `src/tab_manager_downloads.cpp`, `src/window_actions.cpp`, `src/internal_pages.hpp/.cpp`, `src/ui_popups.hpp`):
+  - **Shared Multi-Window Profile Store + Per-Profile History & Download Folder:** Named profiles now share live `ProfileLocalData` across multiple windows of the same profile and isolate bookmarks, browsing history, session tabs, and optional custom download folders under `Profiles/<name>/profile_data.ini`.
+  - **Cross-Window & Cross-Profile Quick Switcher (`Ctrl+K`):** Search and jump directly to tabs in any open BrowseBai window or profile (`CollectAllOpenWindowTabs` / `FocusWindowAndTab`).
+  - **Native Windows Taskbar Download Progress (`ITaskbarList3`):** Displays live green/amber download progress directly on the BrowseBai taskbar icon (`ComputeTaskbarDownloadProgress`) with 0% idle overhead.
+  - **Settings Controls:** Exposed **Max Live Tabs (LRU Cap)** (`Off / 6 / 10 / 16`) and **Heavy-Tab Auto-Sleep** (`Off / 200 MB / 300 MB / 500 MB`, plus live tab MB display in tab hover cards) under **Settings -> Performance**, and **Form Autofill** + **Password Autosave** (`ICoreWebView2Settings4`) under **Settings -> Privacy**.
+- **Dead-Code Removal** (`src/window_dialogs.hpp/.cpp`, `src/tab_manager_flyouts.cpp`):
+  - Removed 4 orphaned dialog/clipboard helpers (`BrowseSaveBackup`, `BrowseOpenBackup`, `BrowseSaveFile`, `CopyPngBytesToClipboard`), unused `wincodec.h` include in `window_dialogs.cpp`, and dead flyout action strings.
+- Expanded pure-logic C++20 unit tests to 364 suites (verified under Release and ASan/UBSan).
+
 ## v4.2.4
 - **Fixed Closed Tabs Reappearing After Closing App or Shutting Down PC** (`src/tab_manager.hpp/.cpp`, `src/tab_manager_downloads.cpp`, `src/tab_manager_events.cpp`, `src/browser_window.hpp/.cpp`, `src/window_input.cpp`, `src/config.hpp/.cpp`):
   - Fixed the root cause in `TabManager::SaveSessionTabs()` + `FlushConfigSave()`: closing all tabs cleared `session_tabs` in memory without setting `m_configDirty = true`, so `WM_CLOSE` skipped writing `config.ini` when no other setting or history entry had changed. `SaveSessionTabs()` now marks config dirty whenever `session_tabs` changes, and `WM_CLOSE` / `WM_ENDSESSION` force-flushes the final save (`FlushConfigSave(true, true)`).

@@ -229,17 +229,37 @@ double TabManager::ActiveZoomFactor() const {
 }
 
 std::vector<BookmarkItem>& TabManager::ActiveBookmarks() {
-    return m_profileName.empty() ? m_config.bookmarks : m_profileData.bookmarks;
+    return (m_profileName.empty() || !m_profileData) ? m_config.bookmarks : m_profileData->bookmarks;
 }
 
 const std::vector<BookmarkItem>& TabManager::ActiveBookmarks() const {
-    return m_profileName.empty() ? m_config.bookmarks : m_profileData.bookmarks;
+    return (m_profileName.empty() || !m_profileData) ? m_config.bookmarks : m_profileData->bookmarks;
 }
 
-void TabManager::SaveProfileBookmarksNow() {
-    if (!m_profileName.empty()) {
-        SaveProfileLocalData(m_profileName, m_profileData);
-    }
+std::vector<HistoryItem>& TabManager::ActiveHistory() {
+    return (m_profileName.empty() || !m_profileData) ? m_config.history : m_profileData->history;
+}
+
+const std::vector<HistoryItem>& TabManager::ActiveHistory() const {
+    return (m_profileName.empty() || !m_profileData) ? m_config.history : m_profileData->history;
+}
+
+std::wstring& TabManager::ActiveDownloadDir() {
+    return (m_profileName.empty() || !m_profileData) ? m_config.custom_download_dir : m_profileData->custom_download_dir;
+}
+
+const std::wstring& TabManager::ActiveDownloadDir() const {
+    return (m_profileName.empty() || !m_profileData) ? m_config.custom_download_dir : m_profileData->custom_download_dir;
+}
+
+void TabManager::SaveProfileDataAsync() {
+    if (m_profileName.empty() || !m_profileData) return;
+    const uint64_t gen = NextProfileSaveGen(m_profileName);
+    std::string pname = m_profileName;
+    ProfileLocalData snap = *m_profileData;
+    GlobalConfigWorker().Enqueue([pname = std::move(pname), snap = std::move(snap), gen]() {
+        SaveProfileLocalDataIfLatest(pname, snap, gen);
+    });
 }
 
 bool TabManager::IsActiveTabBookmarked() const {
@@ -273,7 +293,7 @@ bool TabManager::ToggleActiveTabBookmark() {
     }
     ++m_config.bookmarks_gen;
     if (!m_profileName.empty()) {
-        SaveProfileBookmarksNow();
+        SaveProfileDataAsync();
     } else if (m_onConfigDirty) {
         m_onConfigDirty();
     } else {
@@ -395,7 +415,7 @@ void TabManager::DismissDownloadById(int dl_id) {
 }
 
 void TabManager::SaveSessionTabs(bool flush_profile_disk) {
-    auto& dst = m_profileName.empty() ? m_config.session_tabs : m_profileData.session_tabs;
+    auto& dst = (m_profileName.empty() || !m_profileData) ? m_config.session_tabs : m_profileData->session_tabs;
     std::vector<std::wstring> next;
     if (m_config.restore_session) {
         next.reserve(m_tabs.size());
@@ -417,15 +437,11 @@ void TabManager::SaveSessionTabs(bool flush_profile_disk) {
     if (changed) {
         dst = std::move(next);
     }
-    if (!m_profileName.empty()) {
+    if (!m_profileName.empty() && m_profileData) {
         if (flush_profile_disk) {
-            SaveProfileLocalData(m_profileName, m_profileData);
+            SaveProfileLocalData(m_profileName, *m_profileData);
         } else if (changed) {
-            std::string pname = m_profileName;
-            ProfileLocalData snap = m_profileData;
-            GlobalConfigWorker().Enqueue([pname = std::move(pname), snap = std::move(snap)]() {
-                SaveProfileLocalData(pname, snap);
-            });
+            SaveProfileDataAsync();
         }
     } else if (changed && m_onConfigDirty) {
         m_onConfigDirty();
@@ -433,7 +449,7 @@ void TabManager::SaveSessionTabs(bool flush_profile_disk) {
 }
 
 void TabManager::SyncSessionTabsDebounced() {
-    const auto& dst = m_profileName.empty() ? m_config.session_tabs : m_profileData.session_tabs;
+    const auto& dst = (m_profileName.empty() || !m_profileData) ? m_config.session_tabs : m_profileData->session_tabs;
     if (!m_config.restore_session && dst.empty()) return;
     SaveSessionTabs(false);
 }

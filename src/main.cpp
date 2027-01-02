@@ -318,6 +318,33 @@ BrowserWindow* FindTabDropTargetWindow(const BrowserWindow* source, POINT screen
     return nullptr;
 }
 
+std::vector<OpenWindowTabRef> CollectAllOpenWindowTabs(HWND exclude_hwnd) {
+    std::vector<OpenWindowTabRef> out;
+    for (const auto& w : g_windows) {
+        if (!w || !w->Hwnd() || w->Hwnd() == exclude_hwnd || !w->Tabs()) continue;
+        const auto& tabs = w->Tabs()->Tabs();
+        const int ai = w->Tabs()->ActiveIndex();
+        for (int i = 0; i < static_cast<int>(tabs.size()); ++i) {
+            const auto& t = tabs[static_cast<size_t>(i)];
+            if (!t) continue;
+            out.push_back({w->Hwnd(), i, w->ProfileName(), t->title, t->url,
+                           i == ai, t->is_playing_audio, t->is_muted, t->is_suspended, t->is_discarded});
+        }
+    }
+    return out;
+}
+
+bool FocusWindowAndTab(HWND target_hwnd, int tab_index) {
+    if (!target_hwnd) return false;
+    for (auto& w : g_windows) {
+        if (w && w->Hwnd() == target_hwnd) {
+            w->FocusTabByIndex(tab_index);
+            return true;
+        }
+    }
+    return false;
+}
+
 bool FocusProfileWindow(const std::string& profile_name) {
     const std::string target = ToLowerAscii(NormalizeProfileName(profile_name));
     for (auto& w : g_windows) {

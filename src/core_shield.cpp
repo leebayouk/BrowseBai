@@ -265,15 +265,15 @@ std::string_view DefaultWebView2BrowserArgs(bool ultralight) noexcept {
                "--disable-component-update --disable-domain-reliability --metrics-recording-only "
                "--no-first-run --disable-speech-api --disk-cache-size=67108864 --media-cache-size=16777216 "
                "--renderer-process-limit=6 --enable-smooth-scrolling "
-               "--enable-features=BackForwardCache,FluentOverlayScrollbar,FluentScrollbar,OverlayScrollbar:mode/overlay "
-               "--disable-features=msEdgeSidebarV2,msEdgeCollections,msEdgeShoppingAssistant,msEdgeReadAloud,msEdgeDiscover,Translate,OptimizationHints,AutofillServerCommunication,InterestFeedContentSuggestions,MediaEngagementBypassAutoplayPolicies";
+               "--enable-features=BackForwardCache,UseEcoQoSForBackgroundProcess,IntensiveWakeUpThrottling,QuickIntensiveWakeUpThrottlingAfterLoading,FluentOverlayScrollbar,FluentScrollbar,OverlayScrollbar:mode/overlay "
+               "--disable-features=MediaRouter,DialMediaRouteProvider,Prerender2,SpeculationRulesPrefetchFuture,msEdgeSidebarV2,msEdgeCollections,msEdgeShoppingAssistant,msEdgeReadAloud,msEdgeDiscover,Translate,OptimizationHints,AutofillServerCommunication,InterestFeedContentSuggestions,MediaEngagementBypassAutoplayPolicies";
     }
     return "--disable-background-networking --disable-sync --disable-breakpad "
            "--disable-component-update --disable-domain-reliability --metrics-recording-only "
            "--no-first-run --disable-speech-api --disk-cache-size=104857600 --media-cache-size=33554432 "
            "--enable-smooth-scrolling "
-           "--enable-features=BackForwardCache,FluentOverlayScrollbar,FluentScrollbar,OverlayScrollbar:mode/overlay "
-           "--disable-features=msEdgeSidebarV2,msEdgeCollections,msEdgeShoppingAssistant,msEdgeReadAloud,msEdgeDiscover,Translate,OptimizationHints,AutofillServerCommunication,InterestFeedContentSuggestions,MediaEngagementBypassAutoplayPolicies";
+           "--enable-features=BackForwardCache,UseEcoQoSForBackgroundProcess,IntensiveWakeUpThrottling,QuickIntensiveWakeUpThrottlingAfterLoading,FluentOverlayScrollbar,FluentScrollbar,OverlayScrollbar:mode/overlay "
+           "--disable-features=MediaRouter,DialMediaRouteProvider,msEdgeSidebarV2,msEdgeCollections,msEdgeShoppingAssistant,msEdgeReadAloud,msEdgeDiscover,Translate,OptimizationHints,AutofillServerCommunication,InterestFeedContentSuggestions,MediaEngagementBypassAutoplayPolicies";
 }
 
 

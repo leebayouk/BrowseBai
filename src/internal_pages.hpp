@@ -81,7 +81,7 @@ struct UiProcessEntry {
 };
 
 struct UiPageSnapshot {
-    std::string app_version = "4.2.4";
+    std::string app_version = "4.3.0";
     std::string active_profile;
     std::vector<std::string> profiles;
     std::string search_engine = "google";
@@ -101,6 +101,10 @@ struct UiPageSnapshot {
     std::string custom_download_dir;
     uint64_t idle_suspend_minutes = 10;
     uint64_t hard_discard_minutes = 30;
+    size_t max_live_tabs = 10;
+    uint64_t heavy_tab_sleep_mb = 300;
+    bool autofill_enabled = true;
+    bool password_autosave = false;
     bool prefer_dark_web = true;
     bool restore_session = false;
     bool clear_on_exit = false;

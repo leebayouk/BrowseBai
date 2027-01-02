@@ -369,6 +369,8 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
       << "<div class='row set-row'><div><div class='row-title'>Memory Mode</div><div class='row-desc'>Balanced keeps a fast pool; Ultra-Light closes idle controllers immediately</div></div><div id='mem-mode-pills' class='pills'></div></div>"
       << "<div class='row set-row'><div><div class='row-title'>Auto-Suspend Idle Background Tabs</div><div class='row-desc'>Stage 1: pauses scripts via TrySuspend while preserving scroll state</div></div><div id='ram-pills' class='pills'></div></div>"
       << "<div class='row set-row'><div><div class='row-title'>Hard Discard Sleeping Tabs</div><div class='row-desc'>Stage 2: closes long-sleeping background WebViews to reclaim 100% renderer RAM</div></div><div id='discard-pills' class='pills'></div></div>"
+      << "<div class='row set-row'><div><div class='row-title'>Max Live Tabs (LRU Cap)</div><div class='row-desc'>Automatically discards the oldest eligible idle tab once this many tabs are live</div></div><div id='maxlive-pills' class='pills'></div></div>"
+      << "<div class='row set-row'><div><div class='row-title'>Heavy-Tab Auto-Sleep</div><div class='row-desc'>Fast-suspends idle background tabs exceeding this RAM threshold after 2 minutes</div></div><div id='heavy-pills' class='pills'></div></div>"
       << "</section>"
       << "<section class='card'><h2>RAM Guard Exceptions (Never Sleep)</h2>"
       << "<div class='row set-row' style='flex-direction:column;align-items:stretch;gap:6px'><div class='row-title'>Protect active web apps from RAM trimming &amp; tab sleep</div><div class='row-desc'>Sites listed here stay at full memory priority and never auto-suspend (e.g. gemini.google.com)</div><div class='actions'><input id='inp-never-sleep' class='inp' placeholder='e.g. gemini.google.com' onkeydown=\"if(event.key==='Enter'&&this.value.trim()){send('add_never_sleep',this.value);this.value='';}\"><button class='btn primary' onclick=\"const el=document.getElementById('inp-never-sleep');send('add_never_sleep',el.value);el.value=''\">Protect Site</button></div><div class='pills' style='margin-top:4px'><button class='pill' onclick=\"send('add_never_sleep','gemini.google.com')\">+ gemini.google.com</button><button class='pill' onclick=\"send('add_never_sleep','discord.com')\">+ discord.com</button><button class='pill' onclick=\"send('add_never_sleep','music.youtube.com')\">+ music.youtube.com</button></div></div>"
@@ -380,6 +382,8 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
       << "<section class='card'><h2>Privacy</h2>"
       << "<div class='row set-row'><div><div class='row-title'>YouTube Ad Guard (Wi-Fi / Premium Safeguard)</div><div class='row-desc'>Strips YouTube ad placements and auto-skips fallback ads even when switching Wi-Fi/WLAN or if extensions pause</div></div><label class='switch'><input id='chk-yt-adguard' type='checkbox' onchange=\"send('toggle_yt_ad_guard',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
       << "<div class='row set-row'><div><div class='row-title'>Clear Cache on Exit</div><div class='row-desc'>Clears only disk cache automatically on close (keeps cookies, logins, history, saved passwords, downloads, and site storage intact)</div></div><label class='switch'><input id='chk-clear-exit' type='checkbox' onchange=\"send('toggle_clear_exit',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
+      << "<div class='row set-row'><div><div class='row-title'>Form Autofill</div><div class='row-desc'>Allow WebView2 to suggest and save general form entries (names, emails, addresses)</div></div><label class='switch'><input id='chk-autofill' type='checkbox' onchange=\"send('toggle_autofill',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
+      << "<div class='row set-row'><div><div class='row-title'>Password Autosave</div><div class='row-desc'>Prompt to save and autofill website passwords inside the active profile</div></div><label class='switch'><input id='chk-pw-save' type='checkbox' onchange=\"send('toggle_password_autosave',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
       << "</section>"
       << "<section class='card'><h2>Social Seen Blocker (Instagram, Facebook &amp; Messenger)</h2>"
       << "<div class='row set-row'><div><div class='row-title'>Hide Story Seen</div><div class='row-desc'>Blocks story view receipts on Instagram and Facebook stories</div></div><label class='switch'><input id='chk-seen-stories' type='checkbox' onchange=\"send('toggle_seen_stories',this.checked?'1':'0')\"><span class='slider'></span></label></div>"
@@ -407,14 +411,14 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
 
       // 7. ABOUT
       << "<div class='set-pane' data-pane='about'>"
-      << "<section class='card'><h2>About BrowseBai <span id='about-ver-badge' class='badge'>v4.2.4</span></h2>"
+      << "<section class='card'><h2>About BrowseBai <span id='about-ver-badge' class='badge'>v4.3.0</span></h2>"
       << "<div class='row set-row' style='flex-direction:column;align-items:stretch;gap:6px'>"
       << "<div class='row-title'>Built by leebayouk &amp; Gemini</div>"
       << "<div class='row-desc'>BrowseBai is an ultra-light, minimalist Windows browser built for speed, low RAM, and zero clutter. Crafted by leebayouk in collaboration with Gemini, it keeps only what matters daily: 56px True OLED chrome, isolated profiles, active RAM &amp; EcoQoS management, Meta/Social Seen Blocker, YouTube Ad Guard, and built-in Page Translation.</div>"
       << "</div>"
       << "<div class='row set-row' style='flex-direction:column;align-items:stretch;gap:6px'>"
       << "<div class='row-title'>How BrowseBai Was Made</div>"
-      << "<div class='row-desc'>Written from scratch in modern C++20 on Win32, Direct3D 11, Direct2D, and DirectComposition flip-model rendering, paired with the system Microsoft Edge WebView2 Evergreen Runtime. All windows and isolated profiles share one native host process with zero-allocation hot-path painting, adaptive RAM polling, surgical dirty-rect repaints, and 346 automated C++20 unit test suites verified via CMake and MSVC x64 on GitHub Actions.</div>"
+      << "<div class='row-desc'>Written from scratch in modern C++20 on Win32, Direct3D 11, Direct2D, and DirectComposition flip-model rendering, paired with the system Microsoft Edge WebView2 Evergreen Runtime. All windows and isolated profiles share one native host process with zero-allocation hot-path painting, adaptive RAM polling, surgical dirty-rect repaints, and automated C++20 unit test suites verified via CMake and MSVC x64 on GitHub Actions.</div>"
       << "</div>"
       << "<div class='row set-row'><div><div class='row-title'>Open Source &amp; Releases</div><div class='row-desc'>MIT License · Source code, changelogs, and signed-hash Windows releases on GitHub</div></div>"
       << "<div class='actions'><button class='btn' onclick=\"send('open_url','https://github.com/leebayouk/BrowseBai/releases')\">Releases</button><button class='btn primary' onclick=\"send('open_url','https://github.com/leebayouk/BrowseBai')\">GitHub Repo</button></div></div>"
@@ -490,6 +494,8 @@ function render(){
   const mmEl=document.getElementById('mem-mode-pills'); if(mmEl) mmEl.innerHTML=MEM_MODES.map(([id,lbl])=>`<button class="pill ${(STATE.memory_mode||'balanced')===id?'active':''}" onclick="send('set_memory_mode','${id}')">${lbl}</button>`).join('');
   document.getElementById('ram-pills').innerHTML=RAM_OPTS.map(([m,lbl])=>`<button class="pill ${STATE.idle_suspend_minutes===m?'active':''}" onclick="send('set_suspend','${m}')">${lbl}</button>`).join('');
   document.getElementById('discard-pills').innerHTML=DISCARD_OPTS.map(([m,lbl])=>`<button class="pill ${STATE.hard_discard_minutes===m?'active':''}" onclick="send('set_discard','${m}')">${lbl}</button>`).join('');
+  const mlEl=document.getElementById('maxlive-pills'); if(mlEl) mlEl.innerHTML=[[6,'6'],[10,'10'],[16,'16'],[0,'Off']].map(([n,lbl])=>`<button class="pill ${(STATE.max_live_tabs||0)===n?'active':''}" onclick="send('set_max_live_tabs','${n}')">${lbl}</button>`).join('');
+  const hvEl=document.getElementById('heavy-pills'); if(hvEl) hvEl.innerHTML=[[200,'200 MB'],[300,'300 MB'],[500,'500 MB'],[0,'Off']].map(([n,lbl])=>`<button class="pill ${(STATE.heavy_tab_sleep_mb||0)===n?'active':''}" onclick="send('set_heavy_tab_mb','${n}')">${lbl}</button>`).join('');
   const activeTabs=Math.max(0,(STATE.open_tabs||0)-(STATE.suspended_tabs||0)-(STATE.discarded_tabs||0));
   const rcEl=document.getElementById('ram-cards');
   if(rcEl){
@@ -559,6 +565,8 @@ function render(){
   document.getElementById('chk-autoupd').checked=!!STATE.auto_install_updates;
   const ueEl=document.getElementById('chk-upd-exit'); if(ueEl) ueEl.checked=!!STATE.apply_update_on_exit;
   document.getElementById('chk-clear-exit').checked=!!STATE.clear_on_exit;
+  const afEl=document.getElementById('chk-autofill'); if(afEl) afEl.checked=(STATE.autofill_enabled!==false);
+  const pwEl=document.getElementById('chk-pw-save'); if(pwEl) pwEl.checked=!!STATE.password_autosave;
   document.getElementById('ver-title').textContent=`BrowseBai v${STATE.app_version} • GitHub SHA-256 Auto-Updater`;
   const avb=document.getElementById('about-ver-badge'); if(avb) avb.textContent='v'+(STATE.app_version||'4.0.2');
   document.getElementById('upd-status').textContent=STATE.update_status||'Click Check for Updates to query github.com/leebayouk/BrowseBai';
@@ -830,6 +838,10 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
     j.push_back(']');
     j.append(",\"idle_suspend_minutes\":"); append_u64(snap.idle_suspend_minutes);
     j.append(",\"hard_discard_minutes\":"); append_u64(snap.hard_discard_minutes);
+    j.append(",\"max_live_tabs\":"); append_u64(snap.max_live_tabs);
+    j.append(",\"heavy_tab_sleep_mb\":"); append_u64(snap.heavy_tab_sleep_mb);
+    j.append(",\"autofill_enabled\":"); append_bool(snap.autofill_enabled);
+    j.append(",\"password_autosave\":"); append_bool(snap.password_autosave);
     j.append(",\"prefer_dark_web\":"); append_bool(snap.prefer_dark_web);
     j.append(",\"restore_session\":"); append_bool(snap.restore_session);
     j.append(",\"clear_on_exit\":"); append_bool(snap.clear_on_exit);

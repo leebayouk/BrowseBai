@@ -164,6 +164,7 @@ bool BrowserWindow::Create(HINSTANCE hInst, const std::wstring& startup_url, boo
                 m_renderer.MarkHitsDirty();
             }
             UpdateLoadingTimer();
+            SyncTaskbarDownloadProgress();
             const int cur_tid = (m_tabs->ActiveTab()) ? m_tabs->ActiveTab()->id : -1;
             if (m_findBar.IsVisible() && cur_tid != m_lastFindTabId) {
                 CloseFindBar();
@@ -679,13 +680,94 @@ const std::vector<BookmarkItem>& BrowserWindow::ActiveBookmarks() const {
     return m_tabs ? m_tabs->ActiveBookmarks() : m_config.bookmarks;
 }
 
+void BrowserWindow::FocusTabByIndex(int tab_index) {
+    if (m_hwnd) {
+        if (IsIconic(m_hwnd)) ShowWindow(m_hwnd, SW_RESTORE);
+        SetForegroundWindow(m_hwnd);
+    }
+    if (m_tabs && tab_index >= 0 && tab_index < static_cast<int>(m_tabs->Tabs().size())) {
+        m_tabs->ActivateTab(tab_index);
+    }
+}
+
 void BrowserWindow::SaveActiveBookmarks() {
     ++m_config.bookmarks_gen;
     m_autoPoolDirty = true;
     if (!m_profileName.empty() && m_tabs) {
-        m_tabs->SaveProfileBookmarksNow();
+        m_tabs->SaveProfileDataAsync();
     } else {
         ScheduleConfigSave();
+    }
+}
+
+std::vector<HistoryItem>& BrowserWindow::ActiveHistory() {
+    return m_tabs ? m_tabs->ActiveHistory() : m_config.history;
+}
+
+const std::vector<HistoryItem>& BrowserWindow::ActiveHistory() const {
+    return m_tabs ? m_tabs->ActiveHistory() : m_config.history;
+}
+
+std::wstring& BrowserWindow::ActiveDownloadDir() {
+    return m_tabs ? m_tabs->ActiveDownloadDir() : m_config.custom_download_dir;
+}
+
+const std::wstring& BrowserWindow::ActiveDownloadDir() const {
+    return m_tabs ? m_tabs->ActiveDownloadDir() : m_config.custom_download_dir;
+}
+
+void BrowserWindow::SaveActiveProfileData() {
+    if (!m_profileName.empty() && m_tabs) {
+        m_tabs->SaveProfileDataAsync();
+    } else {
+        ScheduleConfigSave();
+    }
+}
+
+ExtensionLaunchInfo BrowserWindow::GetCachedExtensionLaunchInfo(const std::wstring& ext_id, const std::wstring& ext_name) {
+    if (auto it = m_extLaunchCache.find(ext_id); it != m_extLaunchCache.end()) {
+        return it->second;
+    }
+    auto info = FindExtensionLaunchInfo(ext_id, ext_name);
+    m_extLaunchCache[ext_id] = info;
+    return info;
+}
+
+void BrowserWindow::SyncTaskbarDownloadProgress() {
+    if (!m_hwnd || !m_tabs) return;
+    uint64_t rec = 0, tot = 0;
+    bool has_in_prog = false, has_paused = false;
+    for (const auto& d : m_tabs->Downloads()) {
+        if (!d) continue;
+        if (d->status == DownloadStatus::InProgress) {
+            has_in_prog = true;
+            if (d->bytes_received > 0) rec += static_cast<uint64_t>(d->bytes_received);
+            if (d->total_bytes > 0) tot += static_cast<uint64_t>(d->total_bytes);
+        } else if (d->status == DownloadStatus::Paused) {
+            has_paused = true;
+            if (d->bytes_received > 0) rec += static_cast<uint64_t>(d->bytes_received);
+            if (d->total_bytes > 0) tot += static_cast<uint64_t>(d->total_bytes);
+        }
+    }
+    const auto tp = ComputeTaskbarDownloadProgress(rec, tot, has_in_prog, has_paused);
+    if (tp.state == 0 && !m_taskbarList) return;
+    if (!m_taskbarList) {
+        Microsoft::WRL::ComPtr<ITaskbarList3> tbl;
+        if (SUCCEEDED(CoCreateInstance(CLSID_TaskbarList, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&tbl))) && tbl) {
+            if (SUCCEEDED(tbl->HrInit())) m_taskbarList = std::move(tbl);
+        }
+    }
+    if (!m_taskbarList) return;
+    if (tp.state == 0) {
+        m_taskbarList->SetProgressState(m_hwnd, TBPF_NOPROGRESS);
+    } else if (tp.state == 1) {
+        m_taskbarList->SetProgressState(m_hwnd, TBPF_INDETERMINATE);
+    } else if (tp.state == 3) {
+        m_taskbarList->SetProgressState(m_hwnd, TBPF_PAUSED);
+        m_taskbarList->SetProgressValue(m_hwnd, tp.completed, tp.total);
+    } else {
+        m_taskbarList->SetProgressState(m_hwnd, TBPF_NORMAL);
+        m_taskbarList->SetProgressValue(m_hwnd, tp.completed, tp.total);
     }
 }
 
@@ -1111,6 +1193,7 @@ void BrowserWindow::HandleDownloadEvent(int, DownloadStatus status, const std::w
             LayoutControls();
         }
     }
+    SyncTaskbarDownloadProgress();
     if (status == DownloadStatus::InProgress) {
         PeekDownloadsFlyout(kDownloadAutoPeekStartMs);
     } else if (status == DownloadStatus::Completed) {
@@ -1359,24 +1442,25 @@ void BrowserWindow::UpdateAutocomplete() {
     }
 
     const auto& cur_bms = ActiveBookmarks();
+    const auto& cur_hist = ActiveHistory();
     if (m_autoPoolDirty ||
         m_autoPoolQlCount != m_config.quick_links.size() ||
         m_autoPoolBmCount != cur_bms.size() ||
-        m_autoPoolHistCount != m_config.history.size()) {
+        m_autoPoolHistCount != cur_hist.size()) {
         m_autoPoolCache.clear();
-        m_autoPoolCache.reserve(m_config.quick_links.size() + cur_bms.size() + m_config.history.size());
+        m_autoPoolCache.reserve(m_config.quick_links.size() + cur_bms.size() + cur_hist.size());
         for (const auto& ql : m_config.quick_links) {
             m_autoPoolCache.push_back({WideToUtf8(ql.title), WideToUtf8(ql.url), true});
         }
         for (const auto& bm : cur_bms) {
             m_autoPoolCache.push_back({WideToUtf8(bm.title), WideToUtf8(bm.url), true});
         }
-        for (auto it = m_config.history.rbegin(); it != m_config.history.rend(); ++it) {
+        for (auto it = cur_hist.rbegin(); it != cur_hist.rend(); ++it) {
             m_autoPoolCache.push_back({WideToUtf8(it->title), WideToUtf8(it->url), false});
         }
         m_autoPoolQlCount = m_config.quick_links.size();
         m_autoPoolBmCount = cur_bms.size();
-        m_autoPoolHistCount = m_config.history.size();
+        m_autoPoolHistCount = cur_hist.size();
         m_autoPoolDirty = false;
     }
     const auto& pool = m_autoPoolCache;
@@ -1477,6 +1561,7 @@ void BrowserWindow::RefreshExtensionsAndMaybeDetect(bool run_detector) {
     m_tabs->GetInstalledExtensions([this, alive = m_alive, run_detector](std::vector<ExtensionInfo> exts) {
         if (!alive->load(std::memory_order_acquire)) return;
         m_cachedExtensions = std::move(exts);
+        m_extLaunchCache.clear();
 
         // Offload registry sync & staged extension folder probing to background worker
         {

@@ -86,5 +86,6 @@ ModalRectPx ClampPopupRectToWorkArea(int desired_left, int desired_top, int widt
                                      int work_l, int work_t, int work_r, int work_b,
                                      int margin = 8) noexcept;
 int ClassifyRamBadgeLevel(uint64_t ram_mb) noexcept;
+int ComputeSwapChainTargetHeight(int client_h, int top_chrome_h, bool show_native_start, int left_rail_w) noexcept;
 
 } // namespace browsebai

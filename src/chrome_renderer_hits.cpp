@@ -314,24 +314,24 @@ void ChromeRenderer::RebuildHitRegions(const ChromeRenderState& state) {
         const int tab_count = state.tabs ? static_cast<int>(state.tabs->Tabs().size()) : 0;
 
         if (!compact_rail && filter_w.empty() && state.tabs) {
-            std::vector<int> pinned_idxs;
+            m_pinnedIdxScratch.clear();
             for (int i = 0; i < tab_count; ++i) {
-                if (state.tabs->Tabs()[i]->is_pinned) pinned_idxs.push_back(i);
+                if (state.tabs->Tabs()[i]->is_pinned) m_pinnedIdxScratch.push_back(i);
             }
-            if (!pinned_idxs.empty()) {
+            if (!m_pinnedIdxScratch.empty()) {
                 const int cols = 4;
                 const float gpad = 8.0f * s;
                 const float ggap = 4.0f * s;
                 const float tile_w = std::max<float>(24.0f * s, (lw - gpad * 2.0f - ggap * (cols - 1)) / static_cast<float>(cols));
                 const float tile_h = 32.0f * s;
-                for (size_t pi = 0; pi < pinned_idxs.size(); ++pi) {
+                for (size_t pi = 0; pi < m_pinnedIdxScratch.size(); ++pi) {
                     const int col = static_cast<int>(pi) % cols;
                     const int row = static_cast<int>(pi) / cols;
                     const float tx = gpad + static_cast<float>(col) * (tile_w + ggap);
                     const float ty = list_top + static_cast<float>(row) * (tile_h + ggap);
-                    m_hits.push_back({HitKind::Tab, pinned_idxs[pi], D2D1::RectF(tx, ty, tx + tile_w, ty + tile_h)});
+                    m_hits.push_back({HitKind::Tab, m_pinnedIdxScratch[pi], D2D1::RectF(tx, ty, tx + tile_w, ty + tile_h)});
                 }
-                const int rows = (static_cast<int>(pinned_idxs.size()) + cols - 1) / cols;
+                const int rows = (static_cast<int>(m_pinnedIdxScratch.size()) + cols - 1) / cols;
                 list_top += static_cast<float>(rows) * (tile_h + ggap) + 6.0f * s;
             }
         }

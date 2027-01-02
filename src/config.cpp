@@ -155,6 +155,12 @@ AppConfig LoadConfigUnlocked() {
             try { cfg.hard_discard_minutes = ClampIdleMinutes(std::stoull(line.substr(17))); } catch (...) {}
         } else if (line.starts_with("max_live_tabs=")) {
             try { cfg.max_live_tabs = ClampMaxLiveTabs(static_cast<size_t>(std::stoull(line.substr(14)))); } catch (...) {}
+        } else if (line.starts_with("heavy_tab_sleep_mb=")) {
+            try { cfg.heavy_tab_sleep_mb = ClampHeavyTabSleepMb(std::stoull(line.substr(19))); } catch (...) {}
+        } else if (line.starts_with("autofill_enabled=")) {
+            cfg.autofill_enabled = (line.substr(17) != "0");
+        } else if (line.starts_with("password_autosave=")) {
+            cfg.password_autosave = (line.substr(18) == "1");
         } else if (line.starts_with("prefer_dark=")) {
             cfg.prefer_dark_web = (line.substr(12) != "0");
         } else if (line.starts_with("restore_session=")) {
@@ -353,6 +359,9 @@ void SaveConfigUnlocked(const AppConfig& cfg) {
         out << "suspend_min=" << ClampIdleMinutes(cfg.idle_suspend_minutes) << "\n";
         out << "hard_discard_min=" << ClampIdleMinutes(cfg.hard_discard_minutes) << "\n";
         out << "max_live_tabs=" << ClampMaxLiveTabs(cfg.max_live_tabs) << "\n";
+        out << "heavy_tab_sleep_mb=" << ClampHeavyTabSleepMb(cfg.heavy_tab_sleep_mb) << "\n";
+        out << "autofill_enabled=" << (cfg.autofill_enabled ? "1" : "0") << "\n";
+        out << "password_autosave=" << (cfg.password_autosave ? "1" : "0") << "\n";
         out << "prefer_dark=" << (cfg.prefer_dark_web ? "1" : "0") << "\n";
         out << "restore_session=" << (cfg.restore_session ? "1" : "0") << "\n";
         out << "clear_on_exit=" << (cfg.clear_on_exit ? "1" : "0") << "\n";
@@ -486,6 +495,42 @@ void SaveConfigIfLatest(const AppConfig& cfg, uint64_t gen) {
     SaveConfigUnlocked(cfg);
 }
 
+namespace {
+std::unordered_map<std::string, std::shared_ptr<ProfileLocalData>>& SharedProfileStore() {
+    static std::unordered_map<std::string, std::shared_ptr<ProfileLocalData>> s_store;
+    return s_store;
+}
+std::unordered_map<std::string, uint64_t>& ProfileSaveGens() {
+    static std::unordered_map<std::string, uint64_t> s_gens;
+    return s_gens;
+}
+void SaveProfileLocalDataUnlocked(const std::string& safe, const ProfileLocalData& data) {
+    std::error_code ec;
+    const auto dir = GetAppDataDir() / L"Profiles" / Utf8ToWide(safe);
+    std::filesystem::create_directories(dir, ec);
+    const auto tmp = dir / L"profile_data.ini.tmp";
+    const auto dst = dir / L"profile_data.ini";
+    std::ostringstream out;
+    if (!data.custom_download_dir.empty()) {
+        out << "download_dir=" << SanitizeConfigValue(Trim(WideToUtf8(data.custom_download_dir))) << "\n";
+    }
+    for (const auto& st : data.session_tabs) {
+        out << "session=" << SanitizeConfigValue(WideToUtf8(st)) << "\n";
+    }
+    for (const auto& bm : data.bookmarks) {
+        out << "bm=" << SanitizeConfigValue(WideToUtf8(bm.title)) << "\t"
+            << SanitizeConfigValue(WideToUtf8(bm.url)) << "\n";
+    }
+    const size_t max_hist = 150;
+    const size_t start = data.history.size() > max_hist ? data.history.size() - max_hist : 0;
+    for (size_t i = start; i < data.history.size(); ++i) {
+        out << "hist=" << SanitizeConfigValue(WideToUtf8(data.history[i].title)) << "\t"
+            << SanitizeConfigValue(WideToUtf8(data.history[i].url)) << "\n";
+    }
+    WriteFileDurableAtomic(tmp, dst, out.str());
+}
+} // namespace
+
 ProfileLocalData LoadProfileLocalData(const std::string& profile_name) {
     ProfileLocalData data;
     const std::string safe = SanitizeProfileFolderName(profile_name);
@@ -499,7 +544,9 @@ ProfileLocalData LoadProfileLocalData(const std::string& profile_name) {
     while (std::getline(in, raw_line)) {
         const std::string line(StripConfigLineEndingAndBom(raw_line, first));
         first = false;
-        if (line.starts_with("session=")) {
+        if (line.starts_with("download_dir=")) {
+            data.custom_download_dir = Utf8ToWide(Trim(line.substr(13)));
+        } else if (line.starts_with("session=")) {
             const auto u = line.substr(8);
             if (!u.empty()) data.session_tabs.push_back(Utf8ToWide(u));
         } else if (line.starts_with("bm=")) {
@@ -508,35 +555,59 @@ ProfileLocalData LoadProfileLocalData(const std::string& profile_name) {
             if (tab != std::string::npos) {
                 data.bookmarks.push_back({Utf8ToWide(body.substr(0, tab)), Utf8ToWide(body.substr(tab + 1))});
             }
+        } else if (line.starts_with("hist=")) {
+            const auto body = line.substr(5);
+            const auto tab = body.find('\t');
+            if (tab != std::string::npos) {
+                data.history.push_back({Utf8ToWide(body.substr(0, tab)), Utf8ToWide(body.substr(tab + 1))});
+            }
         }
     }
     return data;
+}
+
+std::shared_ptr<ProfileLocalData> GetSharedProfileLocalData(const std::string& profile_name) {
+    const std::string safe = SanitizeProfileFolderName(profile_name);
+    if (safe.empty()) return nullptr;
+    auto& store = SharedProfileStore();
+    if (auto it = store.find(safe); it != store.end() && it->second) {
+        return it->second;
+    }
+    auto ptr = std::make_shared<ProfileLocalData>(LoadProfileLocalData(profile_name));
+    store[safe] = ptr;
+    return ptr;
+}
+
+uint64_t NextProfileSaveGen(const std::string& profile_name) {
+    const std::string safe = SanitizeProfileFolderName(profile_name);
+    if (safe.empty()) return 0;
+    std::lock_guard<std::mutex> lk(ConfigIoMutex());
+    return ++ProfileSaveGens()[safe];
 }
 
 void SaveProfileLocalData(const std::string& profile_name, const ProfileLocalData& data) {
     const std::string safe = SanitizeProfileFolderName(profile_name);
     if (safe.empty()) return;
     std::lock_guard<std::mutex> lk(ConfigIoMutex());
-    std::error_code ec;
-    const auto dir = GetAppDataDir() / L"Profiles" / Utf8ToWide(safe);
-    std::filesystem::create_directories(dir, ec);
-    const auto tmp = dir / L"profile_data.ini.tmp";
-    const auto dst = dir / L"profile_data.ini";
-    std::ostringstream out;
-    for (const auto& st : data.session_tabs) {
-        out << "session=" << SanitizeConfigValue(WideToUtf8(st)) << "\n";
-    }
-    for (const auto& bm : data.bookmarks) {
-        out << "bm=" << SanitizeConfigValue(WideToUtf8(bm.title)) << "\t"
-            << SanitizeConfigValue(WideToUtf8(bm.url)) << "\n";
-    }
-    WriteFileDurableAtomic(tmp, dst, out.str());
+    ++ProfileSaveGens()[safe];
+    SaveProfileLocalDataUnlocked(safe, data);
+}
+
+void SaveProfileLocalDataIfLatest(const std::string& profile_name, const ProfileLocalData& data, uint64_t gen) {
+    const std::string safe = SanitizeProfileFolderName(profile_name);
+    if (safe.empty()) return;
+    std::lock_guard<std::mutex> lk(ConfigIoMutex());
+    const uint64_t latest = ProfileSaveGens()[safe];
+    if (!ShouldOverwriteConfigGen(gen, latest)) return;
+    SaveProfileLocalDataUnlocked(safe, data);
 }
 
 void DeleteProfileLocalData(const std::string& profile_name) {
     const std::string safe = SanitizeProfileFolderName(profile_name);
     if (safe.empty()) return;
+    SharedProfileStore().erase(safe);
     std::lock_guard<std::mutex> lk(ConfigIoMutex());
+    ++ProfileSaveGens()[safe];
     std::error_code ec;
     std::filesystem::remove_all(GetAppDataDir() / L"Profiles" / Utf8ToWide(safe), ec);
 }

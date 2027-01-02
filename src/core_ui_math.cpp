@@ -393,6 +393,12 @@ int ClassifyRamBadgeLevel(uint64_t ram_mb) noexcept {
     return 0;
 }
 
+int ComputeSwapChainTargetHeight(int client_h, int top_chrome_h, bool show_native_start, int left_rail_w) noexcept {
+    const int h = std::max<int>(1, client_h);
+    if (show_native_start || left_rail_w > 0 || top_chrome_h <= 0) return h;
+    return std::clamp<int>(top_chrome_h, 1, h);
+}
+
 float ComputeHoverCardStatusPillWidth(float card_w, float pad_x, float scale, size_t label_len, bool has_protected_badge) noexcept {
     const float s = std::clamp(scale, 1.0f, 3.0f);
     const float reserved_right = has_protected_badge ? (74.0f * s) : 0.0f;

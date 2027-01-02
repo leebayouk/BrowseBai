@@ -235,6 +235,7 @@ struct QuickSwitcherRow {
     std::wstring badge;
     int payload_id = 0;
     int kind = 0; // 0=tab, 1=closed, 2=bookmark, 3=command
+    HWND target_hwnd = nullptr;
 };
 
 class QuickSwitcherPopup {

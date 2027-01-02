@@ -416,10 +416,7 @@ void TabManager::OpenToolbarFlyout(HINSTANCE hInst, int anchor_right_x, int anch
                                          act == "open_ext_popup" || act == "import_bookmarks" ||
                                          act == "jump_tab" || act == "reopen_tab" || act == "pick_download_dir" ||
                                          act == "open_find_bar" ||
-                                         act == "trigger_pip" || act == "print_page" || act == "translate_active_tab" ||
-                                         act == "save_pdf" ||
-                                         act == "open_read_later" ||
-                                         act == "save_fb_story");
+                                         act == "trigger_pip" || act == "print_page" || act == "translate_active_tab");
                                     if (should_close) {
                                         CloseExtensionPopup();
                                     }

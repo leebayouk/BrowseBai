@@ -308,9 +308,8 @@ if (m_dlBadgeTimerActive) {
                     m_autoPoolCache.clear();
                     m_autoPoolCache.shrink_to_fit();
                     m_autoPoolDirty = true;
-                    m_renderer.ReleaseOffscreenStrips();
                     m_renderer.ReleaseStartWallpaper();
-                    m_renderer.TrimCaches();
+                    m_renderer.ReleaseResources();
                     TrimSharedGpuMemory();
                     if (m_tabs) m_tabs->SetWindowMinimized(true);
                     if (!m_config.boost_mode) {
@@ -632,6 +631,9 @@ if (m_dragBookmarkIndex >= 0 && (wp & MK_LBUTTON)) {
                     const std::string host = !host_ref.empty() ? host_ref : ExtractHost(WideToUtf8(t->url));
                     card.host = host.empty() ? t->url : Utf8ToWide(host);
                     card.status_label = Utf8ToWide(st_info.label);
+                    if (t->ram_mb > 0 && !t->is_discarded) {
+                        card.status_label += L" \u00B7 " + std::to_wstring(t->ram_mb) + L" MB";
+                    }
                     card.status_rgb = st_info.color_rgb;
                     card.is_private = t->is_private;
                     card.is_protected = m_tabs->IsTabProtectedFromSleep(t.get());
@@ -911,7 +913,7 @@ if (m_dragBookmarkIndex >= 0 && (wp & MK_LBUTTON)) {
             } else if (hit.kind == HitKind::PinnedExtension && hit.index >= 0 &&
                        hit.index < static_cast<int>(m_pinnedBadges.size()) && m_tabs) {
                 const auto& pe = m_pinnedBadges[static_cast<size_t>(hit.index)];
-                auto info = FindExtensionLaunchInfo(pe.id, pe.name);
+                auto info = GetCachedExtensionLaunchInfo(pe.id, pe.name);
                 POINT anc{static_cast<LONG>(hit.rect.right), static_cast<LONG>(hit.rect.bottom + 4.0f)};
                 ClientToScreen(m_hwnd, &anc);
                 m_tabs->OpenExtensionPopup(m_hInst, anc.x, anc.y, pe.id, pe.name, pe.enabled, info.url, m_renderer.Metrics().scale);
@@ -1015,6 +1017,7 @@ if (m_dragBookmarkIndex >= 0 && (wp & MK_LBUTTON)) {
         case WM_TIMER:
             if (wp == kSuspendTimerId && m_tabs) {
                 m_tabs->CheckIdleSuspension();
+                if (m_isMinimized) return 0;
                 QUERY_USER_NOTIFICATION_STATE quns = QUNS_ACCEPTS_NOTIFICATIONS;
                 const bool ext_fs = SUCCEEDED(SHQueryUserNotificationState(&quns)) &&
                     ShouldPauseForExternalFullscreen(static_cast<int>(quns), m_isWindowActive, m_isMinimized, m_config.boost_mode);
@@ -1022,7 +1025,13 @@ if (m_dragBookmarkIndex >= 0 && (wp & MK_LBUTTON)) {
                     m_externalFullscreen = ext_fs;
                     SetHostEcoQoS(ext_fs);
                     m_tabs->SetWindowMinimized(ext_fs);
-                        }
+                    if (ext_fs) {
+                        m_tabs->SoftSuspendBackgroundTabsNow();
+                        m_renderer.TrimCaches();
+                        TrimSharedGpuMemory();
+                        TrimHostWorkingSet();
+                    }
+                }
                 if (!m_config.boost_mode) {
                     MEMORYSTATUSEX mem_st{};
                     mem_st.dwLength = sizeof(mem_st);
@@ -1318,6 +1327,7 @@ return 0;
             m_ctxMenu.Hide();
             m_quickSwitcher.Hide();
             m_findBar.Hide(false);
+            m_taskbarList.Reset();
             m_tabs.reset();
             m_renderer.ReleaseResources();
             FlushConfigSave(AllOtherWindowsClosed(this));

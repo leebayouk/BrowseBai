@@ -1,8 +1,9 @@
 #pragma once
-// bb-internal-rev: 424-leebayouk
+// bb-internal-rev: 430-leebayouk
 
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -38,6 +39,9 @@ struct AppConfig {
     uint64_t idle_suspend_minutes = 10; // 0 = off
     uint64_t hard_discard_minutes = 30; // 0 = off (Stage 2 full controller close)
     size_t max_live_tabs = 10; // 0 = unlimited; LRU auto-discard cap (4..32)
+    uint64_t heavy_tab_sleep_mb = 300; // 0 = off; fast-suspend idle bg tabs over threshold
+    bool autofill_enabled = true;
+    bool password_autosave = false;
     bool prefer_dark_web = true;
     bool restore_session = false;
     bool clear_on_exit = false;
@@ -104,7 +108,9 @@ std::filesystem::path GetAppDataDir();
 std::filesystem::path GetExeDir();
 struct ProfileLocalData {
     std::vector<BookmarkItem> bookmarks;
+    std::vector<HistoryItem> history;
     std::vector<std::wstring> session_tabs;
+    std::wstring custom_download_dir;
 };
 
 AppConfig LoadConfig();
@@ -112,7 +118,10 @@ uint64_t NextConfigSaveGen() noexcept;
 void SaveConfig(const AppConfig& cfg);
 void SaveConfigIfLatest(const AppConfig& cfg, uint64_t gen);
 ProfileLocalData LoadProfileLocalData(const std::string& profile_name);
+std::shared_ptr<ProfileLocalData> GetSharedProfileLocalData(const std::string& profile_name);
+uint64_t NextProfileSaveGen(const std::string& profile_name);
 void SaveProfileLocalData(const std::string& profile_name, const ProfileLocalData& data);
+void SaveProfileLocalDataIfLatest(const std::string& profile_name, const ProfileLocalData& data, uint64_t gen);
 void DeleteProfileLocalData(const std::string& profile_name);
 
 std::string WideToUtf8(const std::wstring& w);

@@ -233,7 +233,7 @@ TabManager::TabManager(HWND parent_hwnd, AppConfig& config, const std::string& p
       m_alive(std::make_shared<std::atomic<bool>>(true)) {
     g_liveTabManagers.fetch_add(1, std::memory_order_acq_rel);
     if (!m_profileName.empty()) {
-        m_profileData = LoadProfileLocalData(m_profileName);
+        m_profileData = GetSharedProfileLocalData(m_profileName);
     }
     const uint64_t seed = GetTickCount64() ^
         (static_cast<uint64_t>(GetCurrentProcessId()) << 17) ^
@@ -410,8 +410,8 @@ void TabManager::Initialize(std::function<void(bool sync_url_bar)> on_state_chan
     } else if (initial_private) {
         CreateTab(m_config.home_url, true, true);
         EnsureEnvironmentInitialized();
-    } else if (m_config.restore_session && !(m_profileName.empty() ? m_config.session_tabs : m_profileData.session_tabs).empty()) {
-        const auto& sess = m_profileName.empty() ? m_config.session_tabs : m_profileData.session_tabs;
+    } else if (m_config.restore_session && !((m_profileName.empty() || !m_profileData) ? m_config.session_tabs : m_profileData->session_tabs).empty()) {
+        const auto& sess = (m_profileName.empty() || !m_profileData) ? m_config.session_tabs : m_profileData->session_tabs;
         for (size_t i = 0; i < sess.size(); ++i) {
             const auto rec = ParseSessionTabRecord(WideToUtf8(sess[i]));
             if (rec.url.empty()) continue;
@@ -488,6 +488,7 @@ void TabManager::EnsureEnvironmentInitialized() {
     m_envInitializing = true;
     shared.waiters.push_back(std::move(on_ready));
     if (shared.initializing) return;
+    shared.ultralight = (NormalizeMemoryMode(m_config.memory_mode) == "ultralight");
     shared.initializing = true;
     shared.retry_attempt = 0;
     StartSharedWebViewEnvAttempt();
@@ -751,6 +752,14 @@ void TabManager::ApplyProfileSettingsToTab(ICoreWebView2* webview) {
     ComPtr<ICoreWebView2Profile3> profile3;
     if (SUCCEEDED(profile.As(&profile3)) && profile3) {
         profile3->put_PreferredTrackingPreventionLevel(COREWEBVIEW2_TRACKING_PREVENTION_LEVEL_NONE);
+    }
+    ComPtr<ICoreWebView2Settings> settings;
+    if (SUCCEEDED(webview->get_Settings(&settings)) && settings) {
+        ComPtr<ICoreWebView2Settings4> settings4;
+        if (SUCCEEDED(settings.As(&settings4)) && settings4) {
+            settings4->put_IsGeneralAutofillEnabled(m_config.autofill_enabled ? TRUE : FALSE);
+            settings4->put_IsPasswordAutosaveEnabled(m_config.password_autosave ? TRUE : FALSE);
+        }
     }
 
 }
@@ -1238,8 +1247,13 @@ void TabManager::ResizeViewport(const RECT& bounds) {
 void TabManager::FlushDirtyConfig() {
     if (m_historyDirty) {
         m_historyDirty = false;
-        if (m_onConfigDirty) m_onConfigDirty();
-        else SaveConfig(m_config);
+        if (!m_profileName.empty() && m_profileData) {
+            SaveProfileDataAsync();
+        } else if (m_onConfigDirty) {
+            m_onConfigDirty();
+        } else {
+            SaveConfig(m_config);
+        }
     }
 }
 

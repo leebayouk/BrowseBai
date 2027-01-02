@@ -104,12 +104,12 @@ void BrowserWindow::HandleRightClickContextMenu(int px, int py) {
         m_ctxMenu.Show(m_hInst, m_hwnd, pt.x, pt.y, true, sc, acc, std::move(items), [this, pe, badge_rc](int cmd) {
             if (!m_tabs) return;
             if (cmd == 1) {
-                auto info = FindExtensionLaunchInfo(pe.id, pe.name);
+                auto info = GetCachedExtensionLaunchInfo(pe.id, pe.name);
                 POINT anc{static_cast<LONG>(badge_rc.right), static_cast<LONG>(badge_rc.bottom + 4.0f)};
                 ClientToScreen(m_hwnd, &anc);
                 m_tabs->OpenExtensionPopup(m_hInst, anc.x, anc.y, pe.id, pe.name, pe.enabled, info.url, m_renderer.Metrics().scale);
             } else if (cmd == 4) {
-                auto info = FindExtensionLaunchInfo(pe.id, pe.name);
+                auto info = GetCachedExtensionLaunchInfo(pe.id, pe.name);
                 if (!info.url.empty()) m_tabs->CreateTab(info.url, true, false);
                 else m_tabs->OpenOrFocusInternalTab(kExtensionsUrlW);
             } else if (cmd == 2) {

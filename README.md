@@ -94,7 +94,7 @@ BrowseBai uses CMake, C++20, and MSVC x64 (Visual Studio 2022/2026) with the Mic
 cmake -S . -B build -A x64
 cmake --build build --config Release --parallel -- /nr:false
 
-# 3. Run all 359 pure-logic C++20 unit test suites
+# 3. Run all 364 pure-logic C++20 unit test suites
 ctest --test-dir build -C Release --output-on-failure
 ```
 

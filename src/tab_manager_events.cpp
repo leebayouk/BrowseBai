@@ -706,9 +706,10 @@ void TabManager::WireDownloadEvents(BrowserTab& tab) {
                             INT64 total_bytes_dl = 0;
                             op->get_TotalBytesToReceive(&total_bytes_dl);
 
-                            if (!m_config.custom_download_dir.empty()) {
+                            const std::wstring& eff_dl_dir = ActiveDownloadDir().empty() ? m_config.custom_download_dir : ActiveDownloadDir();
+                            if (!eff_dl_dir.empty()) {
                                 std::error_code dir_ec;
-                                std::filesystem::path custom_dir(m_config.custom_download_dir);
+                                std::filesystem::path custom_dir(eff_dl_dir);
                                 std::filesystem::create_directories(custom_dir, dir_ec);
                                 if (std::filesystem::exists(custom_dir, dir_ec) && std::filesystem::is_directory(custom_dir, dir_ec)) {
                                     std::filesystem::path candidate = custom_dir / fname;
@@ -1268,12 +1269,12 @@ void TabManager::WireNavigationEvents(BrowserTab& tab, int tab_id) {
                         }
 
                         if (!t->is_private && IsRestorableTabUrl(page_utf8)) {
-                            if (m_config.history.empty() || m_config.history.back().url != t->url) {
-                                m_config.history.push_back({t->title, t->url});
-                                if (ShouldTrimRuntimeHistory(m_config.history.size(), kMaxRuntimeHistoryItems)) {
-                                    const size_t excess = m_config.history.size() - kMaxRuntimeHistoryItems;
-                                    m_config.history.erase(m_config.history.begin(),
-                                                           m_config.history.begin() + static_cast<ptrdiff_t>(excess));
+                            auto& hist = ActiveHistory();
+                            if (hist.empty() || hist.back().url != t->url) {
+                                hist.push_back({t->title, t->url});
+                                if (ShouldTrimRuntimeHistory(hist.size(), kMaxRuntimeHistoryItems)) {
+                                    const size_t excess = hist.size() - kMaxRuntimeHistoryItems;
+                                    hist.erase(hist.begin(), hist.begin() + static_cast<ptrdiff_t>(excess));
                                 }
                                 m_historyDirty = true;
                             }
@@ -1398,8 +1399,9 @@ void TabManager::WireNavigationEvents(BrowserTab& tab, int tab_id) {
                                 t->title = title_raw[0] ? title_raw : L"New Tab";
                             }
                             CoTaskMemFree(title_raw);
-                            if (!t->is_private && !m_config.history.empty() && m_config.history.back().url == t->url) {
-                                m_config.history.back().title = t->title;
+                            auto& hist = ActiveHistory();
+                            if (!t->is_private && !hist.empty() && hist.back().url == t->url) {
+                                hist.back().title = t->title;
                                 m_historyDirty = true;
                             }
                             NotifyChanged(false);

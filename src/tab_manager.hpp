@@ -177,7 +177,11 @@ public:
     void RefreshTabRamAttributionAsync();
     std::vector<BookmarkItem>& ActiveBookmarks();
     const std::vector<BookmarkItem>& ActiveBookmarks() const;
-    void SaveProfileBookmarksNow();
+    std::vector<HistoryItem>& ActiveHistory();
+    const std::vector<HistoryItem>& ActiveHistory() const;
+    std::wstring& ActiveDownloadDir();
+    const std::wstring& ActiveDownloadDir() const;
+    void SaveProfileDataAsync();
     bool TerminateProcessByPid(uint32_t pid);
     static void ReleaseSharedEnvironment();
     void NavigateActive(const std::wstring& raw_input);
@@ -193,6 +197,8 @@ public:
     void ApplyChromeTheme();
     void PreconnectOrigin(const std::string& origin);
     size_t DiscardAllBackgroundTabs();
+    void SoftSuspendBackgroundTabsNow();
+    void EnforceLiveTabCapNow() { EnforceLiveTabCap(); }
     void FlushDirtyConfig();
     const std::string& ProfileName() const { return m_profileName; }
     bool DeleteCurrentProfile();
@@ -350,7 +356,8 @@ private:
     HWND m_hwnd = nullptr;
     AppConfig& m_config;
     std::string m_profileName;
-    ProfileLocalData m_profileData;
+    std::shared_ptr<ProfileLocalData> m_profileData;
+    uint64_t m_lastHeavyRamScanMs = 0;
     RECT m_viewport{};
     Microsoft::WRL::ComPtr<ICoreWebView2Environment> m_env;
     std::vector<std::unique_ptr<BrowserTab>> m_tabs;

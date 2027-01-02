@@ -22,9 +22,14 @@ UiPageSnapshot BrowserWindow::BuildSnapshot() const {
     s.start_wallpaper_path = WideToUtf8(m_config.start_wallpaper_path);
     s.start_grid_cols = NormalizeStartGridCols(m_config.start_grid_cols);
     s.start_wallpaper_dim = NormalizeWallpaperDim(m_config.start_wallpaper_dim);
-    s.custom_download_dir = WideToUtf8(m_config.custom_download_dir);
+    const std::wstring& eff_dl = ActiveDownloadDir().empty() ? m_config.custom_download_dir : ActiveDownloadDir();
+    s.custom_download_dir = WideToUtf8(eff_dl);
     s.idle_suspend_minutes = m_config.idle_suspend_minutes;
     s.hard_discard_minutes = m_config.hard_discard_minutes;
+    s.max_live_tabs = ClampMaxLiveTabs(m_config.max_live_tabs);
+    s.heavy_tab_sleep_mb = ClampHeavyTabSleepMb(m_config.heavy_tab_sleep_mb);
+    s.autofill_enabled = m_config.autofill_enabled;
+    s.password_autosave = m_config.password_autosave;
     s.prefer_dark_web = m_config.prefer_dark_web;
     s.restore_session = m_config.restore_session;
     s.clear_on_exit = m_config.clear_on_exit;
@@ -55,9 +60,6 @@ s.boost_mode = m_config.boost_mode;
     s.open_tabs = m_tabs ? m_tabs->Tabs().size() : 0;
     s.suspended_tabs = m_tabs ? m_tabs->SuspendedTabCount() : 0;
     s.discarded_tabs = m_tabs ? m_tabs->DiscardedTabCount() : 0;
-    if (m_cachedRamMb == 0) {
-        m_cachedRamMb = static_cast<uint64_t>(std::max<int64_t>(0, QueryCombinedJobRamBytes() / (1024LL * 1024LL)));
-    }
     s.total_ram_mb = m_cachedRamMb;
     s.open_windows = GetOpenWindowCount();
     if (!m_defaultBrowserQueried) {
@@ -105,8 +107,9 @@ s.boost_mode = m_config.boost_mode;
     for (const auto& bm : bms) {
         s.bookmarks.push_back({WideToUtf8(bm.title), WideToUtf8(bm.url)});
     }
-    s.history.reserve(m_config.history.size());
-    for (const auto& h : m_config.history) {
+    const auto& hist = ActiveHistory();
+    s.history.reserve(hist.size());
+    for (const auto& h : hist) {
         s.history.push_back({WideToUtf8(h.title), WideToUtf8(h.url)});
     }
     s.extensions.reserve(m_cachedExtensions.size());
@@ -184,7 +187,7 @@ void BrowserWindow::HandleInternalUiAction(const std::string& action, const std:
         for (const auto& e : m_cachedExtensions) {
             if (e.id == eid) { ename = e.name; enabled = e.enabled; break; }
         }
-        const auto info = FindExtensionLaunchInfo(eid, ename);
+        const auto info = GetCachedExtensionLaunchInfo(eid, ename);
         RECT rc{};
         GetClientRect(m_hwnd, &rc);
         const auto ext_lay = m_renderer.ComputeLayout(BuildRenderState(), MeasureEditTextHeight());
@@ -343,6 +346,37 @@ if (action == "set_suspend") {
         m_tabs->PushSnapshotToInternalTabs();
         return;
     }
+    if (action == "set_max_live_tabs") {
+        try { m_config.max_live_tabs = ClampMaxLiveTabs(static_cast<size_t>(std::stoull(value))); } catch (...) {}
+        m_sounds.Play(UiSoundKind::Click);
+        ScheduleConfigSave();
+        m_tabs->EnforceLiveTabCapNow();
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "set_heavy_tab_mb") {
+        try { m_config.heavy_tab_sleep_mb = ClampHeavyTabSleepMb(std::stoull(value)); } catch (...) {}
+        m_sounds.Play(UiSoundKind::Click);
+        ScheduleConfigSave();
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "toggle_autofill") {
+        m_config.autofill_enabled = (value == "1" || value == "true");
+        m_sounds.Play(UiSoundKind::Click);
+        ScheduleConfigSave();
+        m_tabs->ApplyProfilePreferences();
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
+    if (action == "toggle_password_autosave") {
+        m_config.password_autosave = (value == "1" || value == "true");
+        m_sounds.Play(UiSoundKind::Click);
+        ScheduleConfigSave();
+        m_tabs->ApplyProfilePreferences();
+        m_tabs->PushSnapshotToInternalTabs();
+        return;
+    }
     if (action == "create_profile") {
         const std::string pn = NormalizeProfileName(value);
         if (pn.empty()) {
@@ -446,8 +480,7 @@ if (action == "set_suspend") {
         return;
     }
     if (action == "refresh_tasks") {
-        RefreshCachedRamMb();
-        m_cachedRamMb = static_cast<uint64_t>(std::max<int64_t>(0, QueryCombinedJobRamBytes() / (1024LL * 1024LL)));
+        RefreshCachedRamMbAsync();
         m_tabs->RefreshTabRamAttributionAsync();
         m_tabs->PushSnapshotToInternalTabs(true);
         return;
@@ -510,7 +543,8 @@ if (action == "set_suspend") {
             const uint32_t pid = static_cast<uint32_t>(std::stoul(value));
             if (m_tabs->TerminateProcessByPid(pid)) {
                 ShowToast(L"Ended WebView2 process " + std::to_wstring(pid) + L".");
-                m_cachedRamMb = static_cast<uint64_t>(std::max<int64_t>(0, QueryCombinedJobRamBytes() / (1024LL * 1024LL)));
+                RefreshCachedRamMbAsync();
+                m_tabs->RefreshTabRamAttributionAsync();
                 m_tabs->PushSnapshotToInternalTabs(true);
             }
         } catch (...) {}
@@ -925,8 +959,9 @@ if (action == "set_start_card_style") {
         return;
     }
     if (action == "clear_history") {
-        m_config.history.clear();
-        ScheduleConfigSave();
+        ActiveHistory().clear();
+        m_autoPoolDirty = true;
+        SaveActiveProfileData();
         m_tabs->PushSnapshotToInternalTabs();
         return;
     }
@@ -1118,10 +1153,10 @@ if (action == "set_start_card_style") {
         return;
     }
     if (action == "pick_download_dir") {
-        const auto dir = BrowseSelectFolder(m_hwnd, L"Select Default Download Folder");
+        const auto dir = BrowseSelectFolder(m_hwnd, L"Select Download Folder");
         if (!dir.empty()) {
-            m_config.custom_download_dir = dir.wstring();
-            ScheduleConfigSave();
+            ActiveDownloadDir() = dir.wstring();
+            SaveActiveProfileData();
             m_bannerNotice = L"Download folder set to: " + dir.filename().wstring();
             ShowToast(m_bannerNotice);
             m_tabs->PushSnapshotToInternalTabs();
@@ -1129,9 +1164,9 @@ if (action == "set_start_card_style") {
         return;
     }
     if (action == "reset_download_dir") {
-        m_config.custom_download_dir.clear();
-        ScheduleConfigSave();
-        m_bannerNotice = L"Reset download folder to Windows default.";
+        ActiveDownloadDir().clear();
+        SaveActiveProfileData();
+        m_bannerNotice = L"Reset download folder to default.";
         ShowToast(m_bannerNotice);
         m_tabs->PushSnapshotToInternalTabs();
         return;
@@ -1142,6 +1177,7 @@ if (action == "set_start_card_style") {
     if (action == "dl_dismiss") {
         try {
             m_tabs->DismissDownloadById(std::stoi(value));
+            SyncTaskbarDownloadProgress();
             LayoutControls();
             InvalidateAllChrome();
         } catch (...) {}
@@ -1181,6 +1217,15 @@ void BrowserWindow::OpenQuickSwitcher() {
                         std::wstring bdg = (i == m_tabs->ActiveIndex()) ? L"Active"
                             : (t->is_discarded ? L"Discarded" : (t->is_suspended ? L"Sleeping" : (t->is_playing_audio ? L"Audio" : L"Tab")));
                         items.push_back({sc_v + 40, {t->title.empty() ? L"New Tab" : t->title, t->url, bdg, i, 0}});
+                    }
+                }
+                for (const auto& ot : CollectAllOpenWindowTabs(m_hwnd)) {
+                    if (filter_mode == 1 && !ot.is_playing_audio && !ot.is_muted) continue;
+                    if (filter_mode == 2 && !ot.is_suspended && !ot.is_discarded) continue;
+                    const int sc_v = ScoreQuickSwitcherMatch(q, WideToUtf8(ot.title), WideToUtf8(ot.url));
+                    if (sc_v > 0) {
+                        std::wstring bdg = ot.profile_name.empty() ? L"Window" : Utf8ToWide(ot.profile_name);
+                        items.push_back({sc_v + 32, {ot.title.empty() ? L"New Tab" : ot.title, ot.url, bdg, ot.tab_index, 0, ot.hwnd}});
                     }
                 }
                 if (filter_mode == 0) {
@@ -1237,6 +1282,10 @@ void BrowserWindow::OpenQuickSwitcher() {
         [this](const QuickSwitcherRow& row) {
             if (!m_tabs) return;
             if (row.kind == 0) {
+                if (row.target_hwnd && row.target_hwnd != m_hwnd) {
+                    FocusWindowAndTab(row.target_hwnd, row.payload_id);
+                    return;
+                }
                 m_tabs->ActivateTab(row.payload_id);
             } else if (row.kind == 1) {
                 m_tabs->CreateTab(row.subtitle, true, false);

@@ -472,6 +472,17 @@ std::string GetSiteTranslateRule(std::string_view host,
 std::string SanitizeProfileFolderName(std::string_view profile_name);
 bool ShouldOverwriteConfigGen(uint64_t snapshot_gen, uint64_t latest_gen) noexcept;
 bool ShouldPersistSessionOnWindowClose(bool is_named_profile, bool all_other_windows_closed) noexcept;
+uint64_t ClampHeavyTabSleepMb(uint64_t raw_mb) noexcept;
+bool ShouldFastSuspendHeavyTab(const TabSuspendState& state, uint64_t now_ms,
+                               uint64_t tab_ram_mb, uint64_t threshold_mb,
+                               uint64_t fast_idle_ms = 120000ULL) noexcept;
+struct TaskbarProgressState {
+    int state = 0; // 0=none, 1=indeterminate, 2=normal, 3=paused
+    uint64_t completed = 0;
+    uint64_t total = 0;
+};
+TaskbarProgressState ComputeTaskbarDownloadProgress(uint64_t active_rec, uint64_t active_tot,
+                                                    bool has_in_progress, bool has_paused) noexcept;
 bool IsExtensionStoreHost(std::string_view host) noexcept;
 
 struct StoreInstallRequest {

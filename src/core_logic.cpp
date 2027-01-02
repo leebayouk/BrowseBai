@@ -2055,6 +2055,30 @@ bool ShouldPersistSessionOnWindowClose(bool is_named_profile, bool all_other_win
     return is_named_profile || all_other_windows_closed;
 }
 
+uint64_t ClampHeavyTabSleepMb(uint64_t raw_mb) noexcept {
+    if (raw_mb == 0) return 0;
+    return std::clamp<uint64_t>(raw_mb, 150ULL, 2048ULL);
+}
+
+bool ShouldFastSuspendHeavyTab(const TabSuspendState& state, uint64_t now_ms,
+                               uint64_t tab_ram_mb, uint64_t threshold_mb,
+                               uint64_t fast_idle_ms) noexcept {
+    if (threshold_mb == 0 || tab_ram_mb < threshold_mb) return false;
+    return ShouldSuspendTab(state, now_ms, fast_idle_ms);
+}
+
+TaskbarProgressState ComputeTaskbarDownloadProgress(uint64_t active_rec, uint64_t active_tot,
+                                                    bool has_in_progress, bool has_paused) noexcept {
+    if (!has_in_progress && !has_paused) return {0, 0, 0};
+    if (has_paused && !has_in_progress) {
+        const uint64_t tot = active_tot > 0 ? active_tot : 100ULL;
+        const uint64_t rec = active_tot > 0 ? std::min<uint64_t>(active_rec, active_tot) : 50ULL;
+        return {3, rec, tot};
+    }
+    if (active_tot == 0) return {1, 0, 0};
+    return {2, std::min<uint64_t>(active_rec, active_tot), active_tot};
+}
+
 bool IsExtensionStoreHost(std::string_view host) noexcept {
     auto eq_ci = [](std::string_view a, std::string_view b) noexcept {
         if (a.size() != b.size()) return false;

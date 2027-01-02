@@ -844,10 +844,11 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state, const R
     const float wf = static_cast<float>(w);
     const ChromeLayoutResult lay = ComputeLayout(state);
     const int top_h = lay.top_total_h;
-
-    if (!EnsureRenderTarget(w, h)) return;
-
     const int left_w = lay.left_rail_w;
+    const int swap_h = ComputeSwapChainTargetHeight(h, top_h, state.show_native_start, left_w);
+
+    if (!EnsureRenderTarget(w, swap_h)) return;
+
     const int rail_top_y = lay.rail_top_y;
     const int bot_h = lay.bottom_h;
     const int rail_h = std::max<int>(1, h - rail_top_y - bot_h);
@@ -859,15 +860,16 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state, const R
 
     const bool use_dcomp = (m_d2dContext && m_swapChain);
     const bool need_full = (m_fullRepaintFrames > 0) || (use_dcomp && !m_swapHasPresented);
-    int present_arr[4] = {0, 0, w, h};
-    int draw_arr[4] = {0, 0, w, h};
+    const int target_h = use_dcomp ? swap_h : h;
+    int present_arr[4] = {0, 0, w, target_h};
+    int draw_arr[4] = {0, 0, w, target_h};
     const int* dirty_ptr = nullptr;
     bool has_present_dirty = false;
     if (!need_full && dirty_rc && dirty_rc->right > dirty_rc->left && dirty_rc->bottom > dirty_rc->top) {
         present_arr[0] = std::clamp<int>(static_cast<int>(dirty_rc->left), 0, w);
-        present_arr[1] = std::clamp<int>(static_cast<int>(dirty_rc->top), 0, h);
+        present_arr[1] = std::clamp<int>(static_cast<int>(dirty_rc->top), 0, target_h);
         present_arr[2] = std::clamp<int>(static_cast<int>(dirty_rc->right), present_arr[0], w);
-        present_arr[3] = std::clamp<int>(static_cast<int>(dirty_rc->bottom), present_arr[1], h);
+        present_arr[3] = std::clamp<int>(static_cast<int>(dirty_rc->bottom), present_arr[1], target_h);
         if (present_arr[2] > present_arr[0] && present_arr[3] > present_arr[1]) {
             has_present_dirty = true;
             draw_arr[0] = present_arr[0];

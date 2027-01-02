@@ -27,6 +27,12 @@ void TabManager::CheckIdleSuspension() {
     const uint64_t base_suspend_ms = m_config.idle_suspend_minutes * 60ULL * 1000ULL;
     const uint64_t suspend_ms = ComputeEffectiveSuspendThresholdMs(base_suspend_ms, mem_load_pct);
     const uint64_t discard_ms = m_config.hard_discard_minutes * 60ULL * 1000ULL;
+    const uint64_t heavy_mb = ClampHeavyTabSleepMb(m_config.heavy_tab_sleep_mb);
+    if (heavy_mb > 0 && m_tabs.size() > 1 && (!m_hwnd || !IsIconic(m_hwnd)) &&
+        (m_lastHeavyRamScanMs == 0 || (now >= m_lastHeavyRamScanMs && (now - m_lastHeavyRamScanMs) >= 60000ULL))) {
+        m_lastHeavyRamScanMs = now;
+        RefreshTabRamAttributionAsync();
+    }
     auto alive = m_alive;
 
     for (int i = 0; i < static_cast<int>(m_tabs.size()); ++i) {
@@ -59,8 +65,10 @@ void TabManager::CheckIdleSuspension() {
             continue;
         }
 
-        // Stage 1: Soft Suspend via WebView2 TrySuspend() (automatically drops MemoryUsageTargetLevel to LOW)
-        if (!ShouldSuspendTab(st, now, suspend_ms) || !tab->webview) continue;
+        // Stage 1: Soft Suspend via WebView2 TrySuspend() (normal idle OR fast 2-min heavy-tab auto-sleep)
+        const bool due_suspend = ShouldSuspendTab(st, now, suspend_ms) ||
+            ShouldFastSuspendHeavyTab(st, now, tab->ram_mb, heavy_mb, 120000ULL);
+        if (!due_suspend || !tab->webview) continue;
 
         ComPtr<ICoreWebView2_3> wv3;
         if (SUCCEEDED(tab->webview.As(&wv3)) && wv3) {
@@ -211,6 +219,31 @@ void TabManager::DiscardTabController(BrowserTab& tab) {
     tab.favicon.height = 0;
     ++tab.favicon.generation;
     if (m_onTabDiscarded) m_onTabDiscarded(tab.id);
+}
+
+void TabManager::SoftSuspendBackgroundTabsNow() {
+    auto alive = m_alive;
+    for (int i = 0; i < static_cast<int>(m_tabs.size()); ++i) {
+        auto& tab = m_tabs[static_cast<size_t>(i)];
+        if (!tab || !tab->webview || i == m_activeIndex || tab->is_native_start || tab->is_internal_page) continue;
+        if (tab->is_suspended || tab->is_discarded || tab->is_pinned || tab->is_playing_audio || IsTabProtectedFromSleep(tab.get())) continue;
+        ComPtr<ICoreWebView2_3> wv3;
+        if (SUCCEEDED(tab->webview.As(&wv3)) && wv3) {
+            const int tid = tab->id;
+            wv3->TrySuspend(Callback<ICoreWebView2TrySuspendCompletedHandler>(
+                [this, alive, tid](HRESULT err, BOOL ok) -> HRESULT {
+                    if (!alive->load(std::memory_order_acquire)) return S_OK;
+                    if (SUCCEEDED(err) && ok) {
+                        if (BrowserTab* t = FindTabById(tid); t && ActiveTab() != t) {
+                            t->is_suspended = true;
+                            t->low_mem_target = true;
+                            NotifyChanged(false);
+                        }
+                    }
+                    return S_OK;
+                }).Get());
+        }
+    }
 }
 
 size_t TabManager::DiscardAllBackgroundTabs() {
