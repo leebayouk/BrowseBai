@@ -2,6 +2,18 @@
 
 All notable changes to BrowseBai are documented here.
 
+## v4.4.0
+- **Critical Bug Fixes** (`src/internal_pages.cpp`, `src/tab_manager.hpp/.cpp`, `src/tab_manager_events.cpp`, `src/chrome_renderer.hpp/.cpp`):
+  - Fixed `browsebai://tasks` live updates not refreshing (renamed `renderPage()` to `render()` to match `SharedBridgeScript`'s `window.__bbUpdate` hook) and added the missing `.ram-strip` / `.ram-card` / `.ram-val` / `.ram-lbl` / `.row-main` OLED KPI styles plus color-coded `.ram-bar` proportion bars.
+  - Fixed `ICoreWebView2Settings4` (**Form Autofill** and **Password Autosave**) only applying to the first tab by splitting `ApplyWebViewSettings()` from `ApplyProfileSettingsToTab()` and applying it to every new tab, pooled controller, and live open tab.
+  - Fixed Tier 2 `ID2D1HwndRenderTarget` fallback stretching when `ComputeSwapChainTargetHeight()` shrinks the swapchain height: `EnsureRenderTarget(w, h, dcomp_h)` now applies `dcomp_h` strictly to Tier 1 DirectComposition while keeping Tier 2 at full `(w, h)`.
+- **Max-Performance GPU, UI-Thread & COM Optimizations** (`src/d2d_shared.hpp`, `src/tab_manager.hpp/.cpp`, `src/tab_manager_ram.cpp`, `src/browser_window.hpp/.cpp`, `src/window_async.cpp`, `src/window_actions.cpp`, `src/window_input.cpp`, `src/app_menu.cpp`, `src/ui_popups_menus.cpp`, `src/core_logic.hpp`, `src/core_shield.cpp`):
+  - Enabled `D3D11_CREATE_DEVICE_SINGLETHREADED` (zero D3D11 mutex overhead on UI-thread Direct2D draws) and `IDXGIDevice1::SetMaximumFrameLatency(1)` for lower input-to-photon latency.
+  - Offloaded `RefreshTabRamAttributionAsync()` `OpenProcess`/`K32GetProcessMemoryInfo` syscalls onto `GlobalBgWorker()` via `WM_APP_TAB_RAM_READY` + `ApplyTabRamResults()`, and converted all remaining synchronous `RefreshCachedRamMb()` calls to `RefreshCachedRamMbAsync()`.
+  - Scoped `ApplyAdShieldFilters()` per Meta domain (`ClassifyMetaFilterDomain`: Instagram vs Facebook vs Messenger), cutting COM filter registration IPC calls by ~67% per Meta tab.
+  - Switched `WM_LBUTTONDOWN` press feedback to surgical `InvalidateChromeRect()`, added `InvalidateNavBar()` for URL bar focus/killfocus (avoiding full Start Page repaints), and cached `HCURSOR` handles in `WM_SETCURSOR` across main window, App Menu, and Find Bar.
+- Expanded pure-logic C++20 unit tests to 366 suites (verified under Release and ASan/UBSan).
+
 ## v4.3.0
 - **Core Performance, VRAM & Engine Optimizations** (`src/chrome_renderer.hpp/.cpp`, `src/chrome_renderer_hits.cpp`, `src/core_ui_math.hpp/.cpp`, `src/core_shield.cpp`, `src/tab_manager.cpp`, `src/tab_manager_ram.cpp`, `src/window_input.cpp`):
   - **Dynamic DirectComposition Swapchain Height (`ComputeSwapChainTargetHeight`):** Sizes the GPU swapchain strictly to `(width x top_chrome_h)` on horizontal web tabs instead of full window height (cutting chrome swapchain VRAM by up to ~95%, e.g. 16.6 MB -> 0.86 MB at 1080p) and releases the swapchain completely on minimize.

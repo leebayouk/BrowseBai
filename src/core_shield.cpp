@@ -378,6 +378,26 @@ bool ShouldHandleNetworkChange(uint64_t now_ms, uint64_t last_handled_ms, uint64
     return (now_ms - last_handled_ms) >= cooldown_ms;
 }
 
+int ClassifyMetaFilterDomain(std::string_view host) noexcept {
+    if (host.empty()) return 0;
+    auto low_ch = [](char c) noexcept {
+        return (c >= 'A' && c <= 'Z') ? static_cast<char>(c + ('a' - 'A')) : c;
+    };
+    auto match_domain = [&](std::string_view dom) noexcept {
+        if (host.size() < dom.size()) return false;
+        const size_t off = host.size() - dom.size();
+        if (off > 0 && host[off - 1] != '.') return false;
+        for (size_t i = 0; i < dom.size(); ++i) {
+            if (low_ch(host[off + i]) != dom[i]) return false;
+        }
+        return true;
+    };
+    if (match_domain("instagram.com")) return 1;
+    if (match_domain("messenger.com")) return 3;
+    if (match_domain("facebook.com") || match_domain("fb.com")) return 2;
+    return 0;
+}
+
 bool IsMetaSocialHost(std::string_view host) noexcept {
     if (host.empty()) return false;
     auto low_ch = [](char c) noexcept {

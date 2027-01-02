@@ -1335,7 +1335,8 @@ LRESULT CALLBACK FindBarPopup::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
         }
         case WM_SETCURSOR:
             if (LOWORD(lp) == HTCLIENT && self->m_hoverBtn != 0) {
-                SetCursor(LoadCursorW(nullptr, IDC_HAND));
+                static HCURSOR s_hand = LoadCursorW(nullptr, IDC_HAND);
+                SetCursor(s_hand);
                 return TRUE;
             }
             break;

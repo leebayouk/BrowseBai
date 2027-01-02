@@ -184,12 +184,14 @@ LRESULT BrowserWindow::HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
 
         case WM_SETCURSOR:
             if (LOWORD(lp) == HTCLIENT && !m_isFullscreen) {
-if (m_hover.kind == HitKind::StartSearch || m_hover.kind == HitKind::UrlBar) {
-                    SetCursor(LoadCursorW(nullptr, IDC_IBEAM));
+                static HCURSOR s_curIbeam = LoadCursorW(nullptr, IDC_IBEAM);
+                static HCURSOR s_curHand = LoadCursorW(nullptr, IDC_HAND);
+                if (m_hover.kind == HitKind::StartSearch || m_hover.kind == HitKind::UrlBar) {
+                    SetCursor(s_curIbeam);
                     return TRUE;
                 }
                 if (IsClickableHit(m_hover.kind)) {
-                    SetCursor(LoadCursorW(nullptr, IDC_HAND));
+                    SetCursor(s_curHand);
                     return TRUE;
                 }
             }
@@ -417,7 +419,7 @@ if (m_dlBadgeTimerActive) {
             if (hit.kind == HitKind::None && ActiveSearchEdit() != nullptr) {
                 SetFocus(m_hwnd);
             }
-            if (hit.kind != HitKind::None) InvalidateAllChrome();
+            if (hit.kind != HitKind::None) InvalidateChromeRect(hit.rect, 12);
             if (hit.kind == HitKind::Tab && m_tabs) {
                 if (hit.index >= 0 && hit.index < static_cast<int>(m_tabs->Tabs().size()) &&
                     hit.index != m_tabs->ActiveIndex()) {
@@ -959,8 +961,8 @@ if (m_dragBookmarkIndex >= 0 && (wp & MK_LBUTTON)) {
             const int code = HIWORD(wp);
             if (cid == kUrlEditId) {
                 if (code == EN_CHANGE) UpdateAutocomplete();
-                else if (code == EN_SETFOCUS) { SyncUrlEditVisibility(); InvalidateAllChrome(); }
-                else if (code == EN_KILLFOCUS) { HideAutocomplete(); SyncUrlEditVisibility(); InvalidateAllChrome(); }
+                else if (code == EN_SETFOCUS) { SyncUrlEditVisibility(); InvalidateNavBar(); }
+                else if (code == EN_KILLFOCUS) { HideAutocomplete(); SyncUrlEditVisibility(); InvalidateNavBar(); }
             } else if (cid == kStartSearchEditId) {
                 if (code == EN_CHANGE) UpdateAutocomplete();
                 else if (code == EN_SETFOCUS) { SyncStartSearchEditVisibility(); InvalidateAllChrome(); }

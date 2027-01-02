@@ -112,6 +112,7 @@ struct BrowserTab {
     bool is_internal_page = false;
     bool is_native_start = false;
     bool ad_filter_attached = false;
+    int ad_filter_domain = 0;
     bool find_events_wired = false;
     bool low_mem_target = false;
     bool snapshot_dirty = false;
@@ -174,7 +175,14 @@ public:
     }
     bool HasProtectedOrAudibleLiveTab() const;
     std::vector<UiProcessEntry> CollectProcessList() const;
+    struct TabRamAttributionItem {
+        int tab_id = 0;
+        uint64_t ram_mb = 0;
+        uint32_t renderer_pid = 0;
+    };
     void RefreshTabRamAttributionAsync();
+    void ApplyTabRamResults(const std::vector<TabRamAttributionItem>& results);
+    void SetTabRamReadyHandler(std::function<void(std::vector<TabRamAttributionItem>&&)> cb) { m_onTabRamReady = std::move(cb); }
     std::vector<BookmarkItem>& ActiveBookmarks();
     const std::vector<BookmarkItem>& ActiveBookmarks() const;
     std::vector<HistoryItem>& ActiveHistory();
@@ -324,6 +332,7 @@ private:
     void UnregisterTabTokens(BrowserTab& tab);
     void UnregisterDownloadTokens(DownloadItem& item);
     void ApplyProfileSettingsToTab(ICoreWebView2* webview);
+    void ApplyWebViewSettings(ICoreWebView2* webview);
     void FetchFaviconForTab(int tab_id);
     void NavigateTabToCurrentUrl(BrowserTab* tab);
     HRESULT CreateControllerForProfile(HWND target_hwnd, bool is_private,
@@ -444,6 +453,7 @@ private:
     std::function<void(int, int, std::string&&, bool)> m_onTranslateReady;
     std::function<void(int, DownloadStatus, const std::wstring&)> m_onDownloadEvent;
     std::function<void(int)> m_onTabDiscarded;
+    std::function<void(std::vector<TabRamAttributionItem>&&)> m_onTabRamReady;
 };
 
 } // namespace browsebai

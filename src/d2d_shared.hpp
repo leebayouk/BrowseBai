@@ -72,7 +72,7 @@ inline bool EnsureSharedGpuDevices() {
         D3D_FEATURE_LEVEL_10_1, D3D_FEATURE_LEVEL_10_0,
         D3D_FEATURE_LEVEL_9_3,  D3D_FEATURE_LEVEL_9_1
     };
-    const UINT flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
+    const UINT flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_SINGLETHREADED;
     Microsoft::WRL::ComPtr<ID3D11Device> dev;
     HRESULT hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, flags,
                                    kLevels, ARRAYSIZE(kLevels), D3D11_SDK_VERSION,
@@ -84,6 +84,10 @@ inline bool EnsureSharedGpuDevices() {
 
     Microsoft::WRL::ComPtr<IDXGIDevice> dxgi;
     if (FAILED(dev.As(&dxgi)) || !dxgi) { st.gpu_failed = true; return false; }
+    Microsoft::WRL::ComPtr<IDXGIDevice1> dxgi1;
+    if (SUCCEEDED(dxgi.As(&dxgi1)) && dxgi1) {
+        dxgi1->SetMaximumFrameLatency(1);
+    }
 
     Microsoft::WRL::ComPtr<ID2D1Device> d2d_dev;
     if (FAILED(f1->CreateDevice(dxgi.Get(), d2d_dev.GetAddressOf())) || !d2d_dev) {

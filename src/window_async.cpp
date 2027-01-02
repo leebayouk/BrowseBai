@@ -488,6 +488,19 @@ bool BrowserWindow::HandleAsyncAppMessage(UINT msg, WPARAM wp, LPARAM lp, LRESUL
                         InvalidateChromeRect(rrc, 6);
                     }
                 }
+                if (m_tabs && m_tabs->ActiveTab() && m_tabs->ActiveTab()->url == kTasksUrlW) {
+                    m_tabs->PushSnapshotToInternalTabs();
+                }
+            }
+            out_res = 0;
+            return true;
+        }
+
+        case WM_APP_TAB_RAM_READY: {
+            std::unique_ptr<std::vector<TabManager::TabRamAttributionItem>> items(
+                reinterpret_cast<std::vector<TabManager::TabRamAttributionItem>*>(lp));
+            if (items && m_tabs) {
+                m_tabs->ApplyTabRamResults(*items);
             }
             out_res = 0;
             return true;

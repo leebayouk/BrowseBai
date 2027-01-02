@@ -411,7 +411,7 @@ std::string BuildSettingsPage(const UiPageSnapshot& snap) {
 
       // 7. ABOUT
       << "<div class='set-pane' data-pane='about'>"
-      << "<section class='card'><h2>About BrowseBai <span id='about-ver-badge' class='badge'>v4.3.0</span></h2>"
+      << "<section class='card'><h2>About BrowseBai <span id='about-ver-badge' class='badge'>v4.4.0</span></h2>"
       << "<div class='row set-row' style='flex-direction:column;align-items:stretch;gap:6px'>"
       << "<div class='row-title'>Built by leebayouk &amp; Gemini</div>"
       << "<div class='row-desc'>BrowseBai is an ultra-light, minimalist Windows browser built for speed, low RAM, and zero clutter. Crafted by leebayouk in collaboration with Gemini, it keeps only what matters daily: 56px True OLED chrome, isolated profiles, active RAM &amp; EcoQoS management, Meta/Social Seen Blocker, YouTube Ad Guard, and built-in Page Translation.</div>"
@@ -970,7 +970,18 @@ std::string SerializeSnapshotJson(const UiPageSnapshot& snap) {
 std::string BuildTasksPage(const UiPageSnapshot& snap) {
     std::ostringstream h;
     h << "<!doctype html><html lang='en'><head><meta charset='utf-8'><title>Task Manager - BrowseBai</title><style>"
-      << kSharedCss << "</style></head><body>"
+      << kSharedCss
+      << ".ram-strip{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}"
+      << ".ram-card{background:var(--card);border:1px solid var(--border);border-radius:9px;padding:10px 12px}"
+      << ".ram-val{font-size:18px;font-weight:700;color:var(--accent);line-height:1.2}"
+      << ".ram-lbl{font-size:11px;color:var(--muted);margin-top:3px}"
+      << ".row-main{min-width:0;flex:1}"
+      << ".row-title{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}"
+      << ".ram-bar{height:4px;background:var(--card);border-radius:99px;overflow:hidden;margin-top:5px;max-width:260px}"
+      << ".ram-bar>div{height:100%;border-radius:99px;background:var(--accent);transition:width .2s ease}"
+      << ".ram-bar.warn>div{background:var(--warn)}.ram-bar.hi>div{background:var(--danger)}"
+      << "@media(max-width:680px){.ram-strip{grid-template-columns:repeat(2,1fr)}}"
+      << "</style></head><body>"
       << TopNavHtml("tasks")
       << "<main class='container'>"
       << "<section class='card'><div style='display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap'>"
@@ -981,11 +992,13 @@ std::string BuildTasksPage(const UiPageSnapshot& snap) {
       << "<section class='card'><h2>Open Tabs (Current Window)</h2><div id='tm-tabs' class='list'></div></section>"
       << "<section class='card'><h2>BrowseBai Engine Processes</h2><div id='tm-procs' class='list'></div></section>"
       << "</main>" << SharedBridgeScript(snap) << R"JS(<script>
-function renderPage(){
+function ramCls(mb){return mb>=400?'hi':(mb>=200?'warn':'');}
+function render(){
   const tabs=STATE.task_tabs||[];
   const procs=STATE.processes||[];
   let liveCnt=0,sleepCnt=0,discCnt=0;
   tabs.forEach(t=>{if(t.discarded)discCnt++;else if(t.suspended)sleepCnt++;else liveCnt++;});
+  const totalMb=Math.max(1,STATE.total_ram_mb||1);
   const sumEl=document.getElementById('tm-summary');
   if(sumEl) sumEl.textContent=`${liveCnt} live · ${sleepCnt} sleeping · ${discCnt} discarded · processes sorted by highest RAM`;
   const kpiEl=document.getElementById('tm-kpis');
@@ -1008,7 +1021,9 @@ function renderPage(){
       else if(t.low_mem) badges.push('Low Mem');
       if(t.ram_mb>0) badges.push(t.ram_mb+' MB');
       const sub=(t.host||'Internal Page')+(badges.length?(' · '+badges.join(' · ')):'');
-      return `<div class='row'><div class='row-main'><div class='row-title'>${esc(t.title||'New Tab')}</div><div class='row-desc'>${esc(sub)}</div></div>`
+      const pct=t.ram_mb>0?Math.min(100,Math.max(3,Math.round(t.ram_mb*100/totalMb))):0;
+      const bar=t.ram_mb>0?`<div class='ram-bar ${ramCls(t.ram_mb)}'><div style='width:${pct}%'></div></div>`:'';
+      return `<div class='row'><div class='row-main'><div class='row-title'>${esc(t.title||'New Tab')}</div><div class='row-desc'>${esc(sub)}</div>${bar}</div>`
         +`<div class='actions'>`
         +`<button class='btn' onclick="send('jump_tab','${t.tab_index}')">Focus</button>`
         +(!t.active&&!t.suspended&&!t.discarded?`<button class='btn' onclick="send('sleep_tab','${t.tab_index}')">Sleep</button>`:'')
@@ -1019,12 +1034,16 @@ function renderPage(){
   }
   const pEl=document.getElementById('tm-procs');
   if(pEl){
-    pEl.innerHTML=procs.length?procs.map(p=>`<div class='row'><div class='row-main'><div class='row-title'>${esc(p.kind)} <span style='color:var(--muted);font-weight:500'>PID ${p.pid}</span></div><div class='row-desc'>Working Set: ${p.ram_mb} MB</div></div>`
-      +`<div class='actions'>`+(p.can_kill?`<button class='btn danger' onclick="send('kill_process','${p.pid}')">End Process</button>`:`<span class='row-desc'>Core</span>`)+`</div></div>`).join('')
+    const maxP=procs.reduce((m,p)=>Math.max(m,p.ram_mb||0),1);
+    pEl.innerHTML=procs.length?procs.map(p=>{
+      const pct=Math.min(100,Math.max(2,Math.round((p.ram_mb||0)*100/maxP)));
+      return `<div class='row'><div class='row-main'><div class='row-title'>${esc(p.kind)} <span style='color:var(--muted);font-weight:500'>PID ${p.pid}</span></div><div class='row-desc'>Working Set: ${p.ram_mb} MB</div><div class='ram-bar ${ramCls(p.ram_mb||0)}'><div style='width:${pct}%'></div></div></div>`
+        +`<div class='actions'>`+(p.can_kill?`<button class='btn danger' onclick="send('kill_process','${p.pid}')">End Process</button>`:`<span class='row-desc'>Core</span>`)+`</div></div>`;
+    }).join('')
       :`<div class='empty'>No WebView2 engine processes active yet.</div>`;
   }
 }
-renderPage();
+render();
 </script></body></html>)JS";
     return h.str();
 }

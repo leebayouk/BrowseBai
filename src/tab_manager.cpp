@@ -753,15 +753,26 @@ void TabManager::ApplyProfileSettingsToTab(ICoreWebView2* webview) {
     if (SUCCEEDED(profile.As(&profile3)) && profile3) {
         profile3->put_PreferredTrackingPreventionLevel(COREWEBVIEW2_TRACKING_PREVENTION_LEVEL_NONE);
     }
+}
+
+void TabManager::ApplyWebViewSettings(ICoreWebView2* webview) {
+    if (!webview) return;
     ComPtr<ICoreWebView2Settings> settings;
     if (SUCCEEDED(webview->get_Settings(&settings)) && settings) {
+        settings->put_AreDefaultContextMenusEnabled(TRUE);
+        settings->put_IsStatusBarEnabled(FALSE);
+        settings->put_AreDevToolsEnabled(TRUE);
+        settings->put_IsWebMessageEnabled(TRUE);
         ComPtr<ICoreWebView2Settings4> settings4;
         if (SUCCEEDED(settings.As(&settings4)) && settings4) {
             settings4->put_IsGeneralAutofillEnabled(m_config.autofill_enabled ? TRUE : FALSE);
             settings4->put_IsPasswordAutosaveEnabled(m_config.password_autosave ? TRUE : FALSE);
         }
+        ComPtr<ICoreWebView2Settings6> settings6;
+        if (SUCCEEDED(settings.As(&settings6)) && settings6) {
+            settings6->put_IsSwipeNavigationEnabled(FALSE);
+        }
     }
-
 }
 
 void TabManager::ApplyChromeTheme() {
@@ -787,12 +798,14 @@ void TabManager::ApplyProfilePreferences() {
     bool applied_default = false;
     for (auto& tab : m_tabs) {
         if (!tab || !tab->webview) continue;
+        ApplyWebViewSettings(tab->webview.Get());
         if (!tab->is_private) {
             if (applied_default) continue;
             applied_default = true;
         }
         ApplyProfileSettingsToTab(tab->webview.Get());
     }
+    if (m_pooledWebView) ApplyWebViewSettings(m_pooledWebView.Get());
     if (applied_default) m_profilePrefsApplied = true;
 }
 
@@ -958,57 +971,59 @@ void TabManager::NavigateTabToCurrentUrl(BrowserTab* tab) {
 
 void TabManager::ApplyAdShieldFilters(BrowserTab& tab, bool enable) {
     if (!tab.webview) return;
-    // Narrow URL globs for Meta Seen/Typing endpoints ONLY — never wildcard L"*" so
-    // binary/multipart file uploads (rupload.facebook.com, /upload, fbcdn.net) bypass WebResourceRequested IPC completely.
-    static constexpr const wchar_t* kSeenFilterPatterns[] = {
+    static constexpr const wchar_t* kIgPatterns[] = {
         L"*://*.instagram.com/*stories/reel/seen*",
         L"*://*.instagram.com/*mark_story_seen*",
         L"*://*.instagram.com/*mark_thread_seen*",
         L"*://*.instagram.com/*send_thread_seen_marker*",
         L"*://*.instagram.com/*send_typing_indicator*",
+    };
+    static constexpr const wchar_t* kFbPatterns[] = {
         L"*://*.facebook.com/*change_read_status*",
         L"*://*.facebook.com/*mark_seen.php*",
         L"*://*.facebook.com/*delivery_receipts*",
         L"*://*.facebook.com/*messaging/typ.php*",
+        L"*://*.fb.com/*change_read_status*",
+        L"*://*.fb.com/*delivery_receipts*",
+    };
+    static constexpr const wchar_t* kMsgPatterns[] = {
         L"*://*.messenger.com/*change_read_status*",
         L"*://*.messenger.com/*mark_seen.php*",
         L"*://*.messenger.com/*delivery_receipts*",
         L"*://*.messenger.com/*messaging/typ.php*",
-        L"*://*.fb.com/*change_read_status*",
-        L"*://*.fb.com/*delivery_receipts*",
     };
     static constexpr COREWEBVIEW2_WEB_RESOURCE_CONTEXT kSeenContexts[] = {
         COREWEBVIEW2_WEB_RESOURCE_CONTEXT_XML_HTTP_REQUEST,
         COREWEBVIEW2_WEB_RESOURCE_CONTEXT_FETCH,
         COREWEBVIEW2_WEB_RESOURCE_CONTEXT_PING,
     };
+    const int want_domain = enable ? ClassifyMetaFilterDomain(TabHostUtf8(tab)) : 0;
+    if (want_domain == tab.ad_filter_domain) return;
     ComPtr<ICoreWebView2_22> wv22;
     const bool has_wv22 = SUCCEEDED(tab.webview.As(&wv22)) && wv22;
-    if (enable && !tab.ad_filter_attached) {
-        for (const wchar_t* pat : kSeenFilterPatterns) {
+    auto apply_domain = [&](int dom, bool add) {
+        const wchar_t* const* pats = nullptr;
+        size_t n = 0;
+        if (dom == 1) { pats = kIgPatterns; n = std::size(kIgPatterns); }
+        else if (dom == 2) { pats = kFbPatterns; n = std::size(kFbPatterns); }
+        else if (dom == 3) { pats = kMsgPatterns; n = std::size(kMsgPatterns); }
+        else return;
+        for (size_t i = 0; i < n; ++i) {
             for (auto ctx : kSeenContexts) {
                 if (has_wv22) {
-                    wv22->AddWebResourceRequestedFilterWithRequestSourceKinds(
-                        pat, ctx, COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_DOCUMENT);
+                    if (add) wv22->AddWebResourceRequestedFilterWithRequestSourceKinds(pats[i], ctx, COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_DOCUMENT);
+                    else wv22->RemoveWebResourceRequestedFilterWithRequestSourceKinds(pats[i], ctx, COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_DOCUMENT);
                 } else {
-                    tab.webview->AddWebResourceRequestedFilter(pat, ctx);
+                    if (add) tab.webview->AddWebResourceRequestedFilter(pats[i], ctx);
+                    else tab.webview->RemoveWebResourceRequestedFilter(pats[i], ctx);
                 }
             }
         }
-        tab.ad_filter_attached = true;
-    } else if (!enable && tab.ad_filter_attached) {
-        for (const wchar_t* pat : kSeenFilterPatterns) {
-            for (auto ctx : kSeenContexts) {
-                if (has_wv22) {
-                    wv22->RemoveWebResourceRequestedFilterWithRequestSourceKinds(
-                        pat, ctx, COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_DOCUMENT);
-                } else {
-                    tab.webview->RemoveWebResourceRequestedFilter(pat, ctx);
-                }
-            }
-        }
-        tab.ad_filter_attached = false;
-    }
+    };
+    if (tab.ad_filter_domain != 0) apply_domain(tab.ad_filter_domain, false);
+    if (want_domain != 0) apply_domain(want_domain, true);
+    tab.ad_filter_domain = want_domain;
+    tab.ad_filter_attached = (want_domain != 0);
 }
 
 void TabManager::SyncAdShieldFilters() {
@@ -1099,17 +1114,7 @@ void TabManager::PrewarmPooledController() {
                 ComPtr<ICoreWebView2> wv;
                 controller->get_CoreWebView2(&wv);
                 if (wv) {
-                    ComPtr<ICoreWebView2Settings> settings;
-                    if (SUCCEEDED(wv->get_Settings(&settings)) && settings) {
-                        settings->put_AreDefaultContextMenusEnabled(TRUE);
-                        settings->put_IsStatusBarEnabled(FALSE);
-                        settings->put_AreDevToolsEnabled(TRUE);
-                        settings->put_IsWebMessageEnabled(TRUE);
-                        ComPtr<ICoreWebView2Settings6> settings6;
-                        if (SUCCEEDED(settings.As(&settings6)) && settings6) {
-                            settings6->put_IsSwipeNavigationEnabled(FALSE);
-                        }
-                    }
+                    ApplyWebViewSettings(wv.Get());
                     ComPtr<ICoreWebView2_19> wv19;
                     if (SUCCEEDED(wv.As(&wv19)) && wv19) {
                         wv19->put_MemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW);

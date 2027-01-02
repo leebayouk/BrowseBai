@@ -213,17 +213,7 @@ void TabManager::ConfigureAttachedController(int tab_id, ICoreWebView2Controller
                     }).Get(), &tab->tokens.zoom);
 
             if (!already_preconfigured) {
-                ComPtr<ICoreWebView2Settings> settings;
-                if (SUCCEEDED(tab->webview->get_Settings(&settings)) && settings) {
-                    settings->put_AreDefaultContextMenusEnabled(TRUE);
-                    settings->put_IsStatusBarEnabled(FALSE);
-                    settings->put_AreDevToolsEnabled(TRUE);
-                    settings->put_IsWebMessageEnabled(TRUE);
-                    ComPtr<ICoreWebView2Settings6> settings6;
-                    if (SUCCEEDED(settings.As(&settings6)) && settings6) {
-                        settings6->put_IsSwipeNavigationEnabled(FALSE);
-                    }
-                }
+                ApplyWebViewSettings(tab->webview.Get());
             }
 
             WireResourceShieldEvents(*tab, tab_id);

@@ -493,6 +493,7 @@ struct StoreInstallRequest {
 
 StoreInstallRequest ParseStoreInstallMessage(std::string_view msg, std::string_view expected_nonce);
 bool IsMetaSocialHost(std::string_view host) noexcept;
+int ClassifyMetaFilterDomain(std::string_view host) noexcept; // 0=none, 1=instagram, 2=facebook/fb, 3=messenger
 bool IsYouTubeHost(std::string_view host) noexcept;
 bool ShouldHandleNetworkChange(uint64_t now_ms, uint64_t last_handled_ms, uint64_t cooldown_ms = 2500ULL) noexcept;
 bool ShouldBlockMetaSeenUrlWide(std::wstring_view url, std::string_view page_host,

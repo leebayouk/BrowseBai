@@ -514,11 +514,12 @@ bool ChromeRenderer::BindSwapChainTargetBitmap() {
     return true;
 }
 
-bool ChromeRenderer::EnsureRenderTarget(int w, int h) {
+bool ChromeRenderer::EnsureRenderTarget(int w, int h, int dcomp_h) {
+    const int eff_dcomp_h = std::max<int>(1, dcomp_h);
     if (m_rt) {
-        if (m_d2dContext && m_swapChain && w > 0 && h > 0) {
+        if (m_d2dContext && m_swapChain && w > 0 && eff_dcomp_h > 0) {
             const UINT uw = static_cast<UINT>(w);
-            const UINT uh = static_cast<UINT>(h);
+            const UINT uh = static_cast<UINT>(eff_dcomp_h);
             if (m_swapW != uw || m_swapH != uh) {
                 m_d2dContext->SetTarget(nullptr);
                 m_swapTargetBitmap.Reset();
@@ -568,7 +569,7 @@ bool ChromeRenderer::EnsureRenderTarget(int w, int h) {
                 SUCCEEDED(adapter->GetParent(IID_PPV_ARGS(&dxgi_factory))) && dxgi_factory) {
                 DXGI_SWAP_CHAIN_DESC1 scd{};
                 scd.Width = static_cast<UINT>(w);
-                scd.Height = static_cast<UINT>(h);
+                scd.Height = static_cast<UINT>(eff_dcomp_h);
                 scd.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
                 scd.SampleDesc.Count = 1;
                 scd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
@@ -593,7 +594,7 @@ bool ChromeRenderer::EnsureRenderTarget(int w, int h) {
                     m_dcompTarget = std::move(target);
                     m_dcompVisual = std::move(visual);
                     m_swapW = static_cast<UINT>(w);
-                    m_swapH = static_cast<UINT>(h);
+                    m_swapH = static_cast<UINT>(eff_dcomp_h);
                     m_swapHasPresented = false;
                     if (BindSwapChainTargetBitmap()) {
                         m_rt = m_d2dContext;
@@ -847,7 +848,7 @@ void ChromeRenderer::Paint(HDC paint_dc, const ChromeRenderState& state, const R
     const int left_w = lay.left_rail_w;
     const int swap_h = ComputeSwapChainTargetHeight(h, top_h, state.show_native_start, left_w);
 
-    if (!EnsureRenderTarget(w, swap_h)) return;
+    if (!EnsureRenderTarget(w, h, swap_h)) return;
 
     const int rail_top_y = lay.rail_top_y;
     const int bot_h = lay.bottom_h;

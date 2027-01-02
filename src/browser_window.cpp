@@ -129,6 +129,11 @@ bool BrowserWindow::Create(HINSTANCE hInst, const std::wstring& startup_url, boo
         if (!alive->load(std::memory_order_acquire)) return;
         m_renderer.EvictTabFavicon(tab_id);
     });
+    m_tabs->SetTabRamReadyHandler([alive = m_alive, hwnd = m_hwnd](std::vector<TabManager::TabRamAttributionItem>&& items) {
+        if (!alive->load(std::memory_order_acquire)) return;
+        PostOwnedMessage(hwnd, WM_APP_TAB_RAM_READY,
+                         std::make_unique<std::vector<TabManager::TabRamAttributionItem>>(std::move(items)), alive);
+    });
     m_tabs->Initialize(
         [this](bool sync_url) {
             const bool perm_now = (m_tabs->ActivePermissionPrompt() != nullptr);
@@ -979,7 +984,7 @@ void BrowserWindow::ShowAppMenuAt(const D2D1_RECT_F& btn_rect) {
     st.vertical_tabs_enabled = m_config.vertical_tabs_enabled;
     st.compact_mode = m_config.compact_mode;
     st.update_available = m_lastUpdate.update_available;
-    if (m_cachedRamMb == 0) RefreshCachedRamMb();
+    if (m_cachedRamMb == 0) RefreshCachedRamMbAsync();
     st.combined_ram_bytes = static_cast<int64_t>(m_cachedRamMb) * 1024LL * 1024LL;
     st.zoom_percent = static_cast<int>(std::lround((m_tabs ? m_tabs->ActiveZoomFactor() : 1.0) * 100.0));
     st.default_zoom_percent = static_cast<int>(std::lround(ActiveTabBaselineZoom() * 100.0));
@@ -1848,6 +1853,18 @@ void BrowserWindow::InvalidateHoverTransition(const HitRegion& prev_hit, const H
         if (m_renderer.GetHitRect(HitKind::CopyUrl, crc)) InvalidateChromeRect(crc, 6);
         D2D1_RECT_F urc{};
         if (m_renderer.GetHitRect(HitKind::UrlBar, urc)) InvalidateChromeRect(urc, 6);
+    }
+}
+
+void BrowserWindow::InvalidateNavBar() {
+    if (!m_hwnd || m_isFullscreen) return;
+    RECT rc{};
+    GetClientRect(m_hwnd, &rc);
+    RECT nav_rc{0, std::max<int>(0, m_cachedNavBarY - 2), rc.right, m_cachedNavBarY + m_cachedNavBarH + 2};
+    if (nav_rc.bottom > nav_rc.top && nav_rc.right > nav_rc.left) {
+        InvalidateRect(m_hwnd, &nav_rc, FALSE);
+    } else {
+        InvalidateAllChrome();
     }
 }
 

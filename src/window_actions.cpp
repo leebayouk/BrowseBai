@@ -167,8 +167,8 @@ void BrowserWindow::HandleInternalUiAction(const std::string& action, const std:
     if (action == "open_internal") {
         const std::wstring target = Utf8ToWide(value);
         if (target == kExtensionsUrlW) RefreshExtensionsAndMaybeDetect(false);
-        if (target == kSettingsUrlW) { RefreshCachedRamMb(); RefreshDefaultBrowserStatusCache(); }
-        if (target == kTasksUrlW) { RefreshCachedRamMb(); m_tabs->RefreshTabRamAttributionAsync(); }
+        if (target == kSettingsUrlW) { RefreshCachedRamMbAsync(); RefreshDefaultBrowserStatusCache(); }
+        if (target == kTasksUrlW) { RefreshCachedRamMbAsync(); m_tabs->RefreshTabRamAttributionAsync(); }
         m_tabs->OpenOrFocusInternalTab(target);
         return;
     }
@@ -428,7 +428,7 @@ if (action == "set_suspend") {
             }
             m_tabs->EvictStalePooledController(true);
             TrimHostWorkingSet();
-            RefreshCachedRamMb();
+            RefreshCachedRamMbAsync();
             m_bannerNotice = L"Memory Mode set to Ultra-Light (standby pools disabled).";
         } else {
             m_bannerNotice = L"Memory Mode set to Balanced.";
@@ -442,7 +442,7 @@ if (action == "set_suspend") {
         m_renderer.TrimCaches();
         TrimSharedGpuMemory();
         TrimHostWorkingSet();
-        RefreshCachedRamMb();
+        RefreshCachedRamMbAsync();
         m_ramTrimFlash = true;
         if (m_hwnd) {
             SetTimer(m_hwnd, kRamFlashTimerId, 650, nullptr);

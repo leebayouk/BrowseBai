@@ -256,7 +256,7 @@ private:
         Microsoft::WRL::ComPtr<ID2D1Bitmap> bitmap;
     };
 
-    bool EnsureRenderTarget(int w, int h);
+    bool EnsureRenderTarget(int w, int h, int dcomp_h);
     bool BindSwapChainTargetBitmap();
     void BuildCachedGeometries();
     void RecreateTextFormats();

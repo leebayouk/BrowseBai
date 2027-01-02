@@ -463,6 +463,7 @@ void TabManager::HandleBrowserProcessCrash() {
         if (!tab) continue;
         tab->tokens = {};
         tab->ad_filter_attached = false;
+        tab->ad_filter_domain = 0;
         tab->find_events_wired = false;
         tab->helper_script_id.clear();
         tab->controller.Reset();
@@ -622,6 +623,19 @@ std::vector<UiProcessEntry> TabManager::CollectProcessList() const {
 }
 
 
+void TabManager::ApplyTabRamResults(const std::vector<TabRamAttributionItem>& results) {
+    for (auto& t : m_tabs) {
+        if (t) { t->ram_mb = 0; t->renderer_pid = 0; }
+    }
+    for (const auto& r : results) {
+        if (BrowserTab* t = FindTabById(r.tab_id); t && !t->is_discarded && !t->is_native_start) {
+            t->ram_mb = r.ram_mb;
+            t->renderer_pid = r.renderer_pid;
+        }
+    }
+    PushSnapshotToInternalTabs(true);
+}
+
 void TabManager::RefreshTabRamAttributionAsync() {
     if (!m_env) return;
     ComPtr<ICoreWebView2Environment13> env13;
@@ -631,23 +645,12 @@ void TabManager::RefreshTabRamAttributionAsync() {
         Callback<ICoreWebView2GetProcessExtendedInfosCompletedHandler>(
             [this, alive](HRESULT err, ICoreWebView2ProcessExtendedInfoCollection* col) -> HRESULT {
                 if (!alive->load(std::memory_order_acquire) || FAILED(err) || !col) return S_OK;
-                for (auto& t : m_tabs) {
-                    if (t) { t->ram_mb = 0; t->renderer_pid = 0; }
-                }
                 UINT32 cnt = 0;
                 if (FAILED(col->get_Count(&cnt))) return S_OK;
-                auto read_ws_mb = [](DWORD pid) -> uint64_t {
-                    HANDLE hp = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ, FALSE, pid);
-                    if (!hp) return 0;
-                    PROCESS_MEMORY_COUNTERS_EX pmc{};
-                    pmc.cb = sizeof(pmc);
-                    uint64_t mb = 0;
-                    if (K32GetProcessMemoryInfo(hp, reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&pmc), sizeof(pmc))) {
-                        mb = static_cast<uint64_t>(pmc.WorkingSetSize / (1024ULL * 1024ULL));
-                    }
-                    CloseHandle(hp);
-                    return mb;
-                };
+                struct MatchedTabPid { int tab_id; uint32_t pid; };
+                std::vector<MatchedTabPid> matches;
+                matches.reserve(m_tabs.size());
+                std::unordered_set<int> matched_ids;
                 for (UINT32 i = 0; i < cnt; ++i) {
                     ComPtr<ICoreWebView2ProcessExtendedInfo> ext;
                     if (FAILED(col->GetValueAtIndex(i, &ext)) || !ext) continue;
@@ -663,7 +666,6 @@ void TabManager::RefreshTabRamAttributionAsync() {
                     if (FAILED(ext->get_AssociatedFrameInfos(&frames)) || !frames) continue;
                     ComPtr<ICoreWebView2FrameInfoCollectionIterator> it;
                     if (FAILED(frames->GetIterator(&it)) || !it) continue;
-                    const uint64_t proc_mb = read_ws_mb(static_cast<DWORD>(pid));
                     BOOL has_cur = FALSE;
                     while (SUCCEEDED(it->get_HasCurrent(&has_cur)) && has_cur) {
                         ComPtr<ICoreWebView2FrameInfo> fi;
@@ -673,11 +675,11 @@ void TabManager::RefreshTabRamAttributionAsync() {
                                 const std::wstring f_url(src_raw);
                                 CoTaskMemFree(src_raw);
                                 const std::string f_host = ExtractHost(WideToUtf8(f_url));
-                                for (auto& t : m_tabs) {
+                                for (const auto& t : m_tabs) {
                                     if (!t || t->is_discarded || t->is_native_start || t->is_internal_page) continue;
-                                    if (t->url == f_url || (!f_host.empty() && t->cached_page_host == f_host && t->ram_mb == 0)) {
-                                        t->ram_mb = proc_mb;
-                                        t->renderer_pid = static_cast<uint32_t>(pid);
+                                    if (t->url == f_url || (!f_host.empty() && t->cached_page_host == f_host && !matched_ids.contains(t->id))) {
+                                        matched_ids.insert(t->id);
+                                        matches.push_back({t->id, static_cast<uint32_t>(pid)});
                                     }
                                 }
                             }
@@ -686,7 +688,35 @@ void TabManager::RefreshTabRamAttributionAsync() {
                         if (FAILED(it->MoveNext(&moved)) || !moved) break;
                     }
                 }
-                PushSnapshotToInternalTabs(true);
+                if (!m_onTabRamReady) return S_OK;
+                auto cb = m_onTabRamReady;
+                GlobalBgWorker().Enqueue([alive, matches = std::move(matches), cb = std::move(cb)]() {
+                    if (!alive->load(std::memory_order_acquire)) return;
+                    std::unordered_map<uint32_t, uint64_t> pid_mb;
+                    pid_mb.reserve(matches.size());
+                    for (const auto& m : matches) {
+                        if (pid_mb.contains(m.pid)) continue;
+                        uint64_t mb = 0;
+                        HANDLE hp = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ, FALSE, m.pid);
+                        if (hp) {
+                            PROCESS_MEMORY_COUNTERS_EX pmc{};
+                            pmc.cb = sizeof(pmc);
+                            if (K32GetProcessMemoryInfo(hp, reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&pmc), sizeof(pmc))) {
+                                mb = static_cast<uint64_t>(pmc.WorkingSetSize / (1024ULL * 1024ULL));
+                            }
+                            CloseHandle(hp);
+                        }
+                        pid_mb[m.pid] = mb;
+                    }
+                    std::vector<TabRamAttributionItem> out;
+                    out.reserve(matches.size());
+                    for (const auto& m : matches) {
+                        out.push_back({m.tab_id, pid_mb[m.pid], m.pid});
+                    }
+                    if (alive->load(std::memory_order_acquire)) {
+                        cb(std::move(out));
+                    }
+                });
                 return S_OK;
             }).Get());
 }

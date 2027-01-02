@@ -81,6 +81,7 @@ constexpr UINT WM_APP_EXT_FOLDERS_SYNC = WM_APP + 24;
 constexpr UINT WM_APP_TRANSLATE_RESULT = WM_APP + 25;
 constexpr UINT WM_APP_RAM_READY = WM_APP + 26;
 constexpr UINT WM_APP_NETWORK_CHANGED = WM_APP + 27;
+constexpr UINT WM_APP_TAB_RAM_READY = WM_APP + 28;
 
 
 struct TranslateResultPayload {
@@ -372,6 +373,7 @@ private:
     void InvalidateHoverTransition(const HitRegion& prev_hit, const HitRegion& next_hit);
 
     void InvalidateTabStrip();
+    void InvalidateNavBar();
     void InvalidateLoadingProgressBar();
 
     void SyncUrlBarFromActiveTab();
