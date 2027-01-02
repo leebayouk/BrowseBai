@@ -412,7 +412,6 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmd_line, int) {
             CloseHandle(hOld);
         }
     }
-    browsebai::CleanupOldUpdateFiles();
 
     // Single-instance handoff (even --new-window opens an in-process window sharing the WebView2 engine)
     {
@@ -476,12 +475,13 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmd_line, int) {
     }
 
     const bool ole_ok = SUCCEEDED(OleInitialize(nullptr));
-    if (ole_ok) {
-        browsebai::SyncPinnedTaskbarShortcuts();
-        browsebai::RegisterTaskbarJumpList();
-    }
     int code = 0;
     if (browsebai::OpenInProcessWindow(hInst, startup_url, skip_auto_update, initial_private)) {
+        browsebai::GlobalBgWorker().Enqueue([]() { browsebai::CleanupOldUpdateFiles(); });
+        if (ole_ok) {
+            browsebai::SyncPinnedTaskbarShortcuts();
+            browsebai::RegisterTaskbarJumpList();
+        }
         code = browsebai::RunAppMessageLoop();
     }
     browsebai::ShutdownGlobalWorkers();

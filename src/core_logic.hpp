@@ -470,6 +470,8 @@ std::string GetSiteTranslateRule(std::string_view host,
                                  const std::vector<std::string>& always_sites,
                                  const std::vector<std::string>& never_sites);
 std::string SanitizeProfileFolderName(std::string_view profile_name);
+bool ShouldOverwriteConfigGen(uint64_t snapshot_gen, uint64_t latest_gen) noexcept;
+bool ShouldPersistSessionOnWindowClose(bool is_named_profile, bool all_other_windows_closed) noexcept;
 bool IsExtensionStoreHost(std::string_view host) noexcept;
 
 struct StoreInstallRequest {

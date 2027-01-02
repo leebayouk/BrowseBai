@@ -79,6 +79,7 @@ void TabManager::ToggleTabPin(int index) {
     if (index < 0 || index >= static_cast<int>(m_tabs.size())) return;
     m_tabs[index]->is_pinned = !m_tabs[index]->is_pinned;
     NotifyChanged(false);
+    SyncSessionTabsDebounced();
 }
 
 void TabManager::DuplicateTab(int index) {
@@ -118,6 +119,7 @@ void TabManager::CloseOtherTabs(int index) {
         if (m_tabs[static_cast<size_t>(i)]->id == keep_id) { new_active = i; break; }
     }
     ActivateTab(new_active);
+    SyncSessionTabsDebounced();
 }
 
 void TabManager::CloseTabsToRight(int index) {
@@ -136,6 +138,7 @@ void TabManager::CloseTabsToRight(int index) {
         if (m_tabs[static_cast<size_t>(i)]->id == active_id) { new_active = i; break; }
     }
     ActivateTab(new_active);
+    SyncSessionTabsDebounced();
 }
 
 void TabManager::AdjustZoom(double delta) {
@@ -391,11 +394,11 @@ void TabManager::DismissDownloadById(int dl_id) {
     PushSnapshotToInternalTabs();
 }
 
-void TabManager::SaveSessionTabs() {
+void TabManager::SaveSessionTabs(bool flush_profile_disk) {
     auto& dst = m_profileName.empty() ? m_config.session_tabs : m_profileData.session_tabs;
-    dst.clear();
+    std::vector<std::wstring> next;
     if (m_config.restore_session) {
-        dst.reserve(m_tabs.size());
+        next.reserve(m_tabs.size());
         for (const auto& tab : m_tabs) {
             if (tab && !tab->is_private) {
                 const std::string tab_u8 = WideToUtf8(tab->url);
@@ -405,14 +408,34 @@ void TabManager::SaveSessionTabs() {
                 rec.pinned = tab->is_pinned;
                 const std::string encoded = SerializeSessionTabRecord(rec);
                 if (!encoded.empty()) {
-                    dst.push_back(Utf8ToWide(encoded));
+                    next.push_back(Utf8ToWide(encoded));
                 }
             }
         }
     }
-    if (!m_profileName.empty()) {
-        SaveProfileLocalData(m_profileName, m_profileData);
+    const bool changed = (next != dst);
+    if (changed) {
+        dst = std::move(next);
     }
+    if (!m_profileName.empty()) {
+        if (flush_profile_disk) {
+            SaveProfileLocalData(m_profileName, m_profileData);
+        } else if (changed) {
+            std::string pname = m_profileName;
+            ProfileLocalData snap = m_profileData;
+            GlobalConfigWorker().Enqueue([pname = std::move(pname), snap = std::move(snap)]() {
+                SaveProfileLocalData(pname, snap);
+            });
+        }
+    } else if (changed && m_onConfigDirty) {
+        m_onConfigDirty();
+    }
+}
+
+void TabManager::SyncSessionTabsDebounced() {
+    const auto& dst = m_profileName.empty() ? m_config.session_tabs : m_profileData.session_tabs;
+    if (!m_config.restore_session && dst.empty()) return;
+    SaveSessionTabs(false);
 }
 
 size_t TabManager::CloseDuplicateTabs() {
@@ -441,6 +464,7 @@ size_t TabManager::CloseDuplicateTabs() {
             }
         }
         ActivateTab(new_active);
+        SyncSessionTabsDebounced();
     }
     return closed;
 }

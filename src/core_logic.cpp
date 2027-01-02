@@ -2047,6 +2047,14 @@ std::string SanitizeProfileFolderName(std::string_view profile_name) {
     return out;
 }
 
+bool ShouldOverwriteConfigGen(uint64_t snapshot_gen, uint64_t latest_gen) noexcept {
+    return snapshot_gen >= latest_gen;
+}
+
+bool ShouldPersistSessionOnWindowClose(bool is_named_profile, bool all_other_windows_closed) noexcept {
+    return is_named_profile || all_other_windows_closed;
+}
+
 bool IsExtensionStoreHost(std::string_view host) noexcept {
     auto eq_ci = [](std::string_view a, std::string_view b) noexcept {
         if (a.size() != b.size()) return false;

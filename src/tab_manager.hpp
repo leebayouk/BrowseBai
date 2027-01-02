@@ -276,7 +276,8 @@ public:
     void DismissDownloadById(int dl_id);
 
     // Session & Privacy
-    void SaveSessionTabs();
+    void SaveSessionTabs(bool flush_profile_disk = true);
+    void SyncSessionTabsDebounced();
     void ClearBrowsingDataNow(std::function<void(bool ok)> on_done);
     void ClearCacheOnExit(std::function<void(bool ok)> on_done);
     void TranslateActiveTabToEnglish();

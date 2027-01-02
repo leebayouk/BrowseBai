@@ -231,7 +231,7 @@ bool BrowserWindow::Create(HINSTANCE hInst, const std::wstring& startup_url, boo
     }
     if (!m_skipAutoUpdate) StartUpdateCheckAsync(false);
 
-    m_cachedRamMb = static_cast<uint64_t>(std::max<int64_t>(0, QueryCombinedJobRamBytes() / (1024LL * 1024LL)));
+    RefreshCachedRamMbAsync();
     SetHostEcoQoS(false);
     StartNetworkChangeMonitor();
     SetTimer(m_hwnd, kSuspendTimerId, 30000, nullptr);
@@ -735,16 +735,17 @@ void BrowserWindow::ScheduleConfigSave() {
     }
 }
 
-void BrowserWindow::FlushConfigSave(bool sync) {
+void BrowserWindow::FlushConfigSave(bool sync, bool force) {
     if (m_hwnd) KillTimer(m_hwnd, kConfigSaveTimerId);
-    if (m_configDirty) {
+    if (m_configDirty || force) {
         m_configDirty = false;
         if (sync) {
             SaveConfig(m_config);
         } else {
+            const uint64_t gen = NextConfigSaveGen();
             AppConfig snap = m_config;
-            GlobalConfigWorker().Enqueue([snap = std::move(snap)]() {
-                SaveConfig(snap);
+            GlobalConfigWorker().Enqueue([snap = std::move(snap), gen]() {
+                SaveConfigIfLatest(snap, gen);
             });
         }
     }

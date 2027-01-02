@@ -1249,12 +1249,34 @@ return 0;
             return 0;
         }
 
+        case WM_QUERYENDSESSION:
+            return TRUE;
+
+        case WM_ENDSESSION:
+            if (wp == TRUE) {
+                const bool is_last = AllOtherWindowsClosed(this);
+                if (m_tabs) {
+                    if (ShouldPersistSessionOnWindowClose(!m_profileName.empty(), is_last)) {
+                        m_tabs->SaveSessionTabs(true);
+                    }
+                    m_tabs->FlushDirtyConfig();
+                }
+                FlushConfigSave(true, is_last || m_configDirty);
+                if (is_last && HasStagedUpdateForExit()) {
+                    ApplyStagedUpdateOnExit();
+                }
+            }
+            return 0;
+
         case WM_CLOSE:
             if (m_tabs) {
-                m_tabs->SaveSessionTabs();
+                const bool is_last = AllOtherWindowsClosed(this);
+                if (ShouldPersistSessionOnWindowClose(!m_profileName.empty(), is_last)) {
+                    m_tabs->SaveSessionTabs(true);
+                }
                 m_tabs->FlushDirtyConfig();
-                FlushConfigSave(true);
-                if (AllOtherWindowsClosed(this) && HasStagedUpdateForExit()) {
+                FlushConfigSave(true, is_last || m_configDirty);
+                if (is_last && HasStagedUpdateForExit()) {
                     ApplyStagedUpdateOnExit();
                 }
                 if (m_config.clear_on_exit && !m_clearingBeforeExit && AllOtherWindowsClosed(this)) {

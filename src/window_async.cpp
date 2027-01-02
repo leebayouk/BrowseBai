@@ -243,10 +243,10 @@ bool BrowserWindow::HandleAsyncAppMessage(UINT msg, WPARAM wp, LPARAM lp, LRESUL
                             return true;
                         }
                         if (m_tabs) {
-                            m_tabs->SaveSessionTabs();
+                            m_tabs->SaveSessionTabs(true);
                             m_tabs->FlushDirtyConfig();
                         }
-                        FlushConfigSave(true);
+                        FlushConfigSave(true, true);
                         ReleaseSingleInstanceMutex();
                         DisableJobKillOnCloseForUpdate();
                         if (info->needs_relaunch) {

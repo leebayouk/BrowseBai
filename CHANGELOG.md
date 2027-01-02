@@ -2,6 +2,17 @@
 
 All notable changes to BrowseBai are documented here.
 
+## v4.2.4
+- **Fixed Closed Tabs Reappearing After Closing App or Shutting Down PC** (`src/tab_manager.hpp/.cpp`, `src/tab_manager_downloads.cpp`, `src/tab_manager_events.cpp`, `src/browser_window.hpp/.cpp`, `src/window_input.cpp`, `src/config.hpp/.cpp`):
+  - Fixed the root cause in `TabManager::SaveSessionTabs()` + `FlushConfigSave()`: closing all tabs cleared `session_tabs` in memory without setting `m_configDirty = true`, so `WM_CLOSE` skipped writing `config.ini` when no other setting or history entry had changed. `SaveSessionTabs()` now marks config dirty whenever `session_tabs` changes, and `WM_CLOSE` / `WM_ENDSESSION` force-flushes the final save (`FlushConfigSave(true, true)`).
+  - Added `WM_QUERYENDSESSION` and `WM_ENDSESSION` handlers so direct Windows shutdown/restart saves the latest open/closed tab state synchronously instead of terminating without saving.
+  - Added debounced incremental session syncing (`SyncSessionTabsDebounced()`) on tab close, close-others/right/duplicates, pin toggle, and navigation so disk stays in sync within 500ms.
+  - Added monotonic save generations (`NextConfigSaveGen()` / `SaveConfigIfLatest()`) so queued older async snapshots in `GlobalConfigWorker()` can never overwrite a newer synchronous save, plus `FlushFileBuffers()` before atomic `MoveFileExW(..., MOVEFILE_WRITE_THROUGH)` for power-off durability.
+- **Startup & Multi-Window Close Optimizations** (`src/main.cpp`, `src/browser_window.cpp`, `src/tab_manager.cpp`):
+  - Eliminated a 1.5s UI freeze when closing secondary or profile windows by only waiting on WebView2's browser process (capped to 800ms) when the final `TabManager` instance closes.
+  - Moved `SyncPinnedTaskbarShortcuts()`, `RegisterTaskbarJumpList()`, and async `CleanupOldUpdateFiles()` after `OpenInProcessWindow()` so the window paints immediately on cold launch, and switched initial RAM measurement in `BrowserWindow::Create()` to `RefreshCachedRamMbAsync()`.
+- Expanded pure-logic C++20 unit tests to 359 suites (verified under Release and ASan/UBSan).
+
 ## v4.2.3
 - **Fixed Meta Seen Blocker & YouTube Ad Guard Not Executing (`src/tab_manager_events.cpp`):**
   - Restored the missing closing `})();` at the end of `helper_script` in `TabManager::WireNavigationEvents()`, which had caused a V8 `SyntaxError: Unexpected end of input` since the v4.0.3 cleanup and prevented the native Facebook/Instagram Stories Seen Blocker, Messenger Read Receipts/Typing Blocker, YouTube Ad Guard, and hover-link preconnect from running.

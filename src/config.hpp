@@ -1,5 +1,5 @@
 #pragma once
-// bb-internal-rev: 423-leebayouk
+// bb-internal-rev: 424-leebayouk
 
 #include <cstdint>
 #include <filesystem>
@@ -108,7 +108,9 @@ struct ProfileLocalData {
 };
 
 AppConfig LoadConfig();
+uint64_t NextConfigSaveGen() noexcept;
 void SaveConfig(const AppConfig& cfg);
+void SaveConfigIfLatest(const AppConfig& cfg, uint64_t gen);
 ProfileLocalData LoadProfileLocalData(const std::string& profile_name);
 void SaveProfileLocalData(const std::string& profile_name, const ProfileLocalData& data);
 void DeleteProfileLocalData(const std::string& profile_name);

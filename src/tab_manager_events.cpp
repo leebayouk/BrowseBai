@@ -1321,6 +1321,7 @@ void TabManager::WireNavigationEvents(BrowserTab& tab, int tab_id) {
                         }
                         t->is_navigating = false;
                         FetchFaviconForTab(tab_id);
+                        SyncSessionTabsDebounced();
                         NotifyChanged(true);
                         return S_OK;
                     }).Get(), &tab.tokens.nav_done);

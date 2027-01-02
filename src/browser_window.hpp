@@ -256,7 +256,7 @@ private:
 
     void ScheduleConfigSave();
 
-    void FlushConfigSave(bool sync = false);
+    void FlushConfigSave(bool sync = false, bool force = false);
 
     void LaunchNewWindow(const std::wstring& initial_url = L"", bool initial_private = false,
                          std::unique_ptr<BrowserTab> adopted_tab = nullptr, const POINT* spawn_pt = nullptr,

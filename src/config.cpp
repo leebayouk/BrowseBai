@@ -6,6 +6,7 @@
 #include <shlobj.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cstdio>
 #include <fstream>
@@ -90,6 +91,43 @@ namespace {
 std::mutex& ConfigIoMutex() {
     static std::mutex s_mu;
     return s_mu;
+}
+
+std::atomic<uint64_t>& ConfigSaveGen() {
+    static std::atomic<uint64_t> s_gen{0};
+    return s_gen;
+}
+
+bool WriteFileDurableAtomic(const std::filesystem::path& tmp, const std::filesystem::path& dst, const std::string& bytes) {
+    std::error_code ec;
+    HANDLE hf = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (hf == INVALID_HANDLE_VALUE) return false;
+    const char* ptr = bytes.data();
+    size_t remaining = bytes.size();
+    bool write_ok = true;
+    while (remaining > 0) {
+        const DWORD chunk = static_cast<DWORD>(std::min<size_t>(remaining, 1024u * 1024u));
+        DWORD written = 0;
+        if (!WriteFile(hf, ptr, chunk, &written, nullptr) || written == 0) {
+            write_ok = false;
+            break;
+        }
+        ptr += written;
+        remaining -= written;
+    }
+    if (write_ok) {
+        FlushFileBuffers(hf);
+    }
+    CloseHandle(hf);
+    if (!write_ok) {
+        std::filesystem::remove(tmp, ec);
+        return false;
+    }
+    if (!MoveFileExW(tmp.c_str(), dst.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        std::filesystem::remove(tmp, ec);
+        return false;
+    }
+    return true;
 }
 
 AppConfig LoadConfigUnlocked() {
@@ -310,10 +348,8 @@ void SaveConfigUnlocked(const AppConfig& cfg) {
     auto sanitize = [](std::string_view s) { return SanitizeConfigValue(s); };
     std::error_code ec;
 
+    std::ostringstream out;
     {
-        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-        if (!out.is_open()) return;
-
         out << "suspend_min=" << ClampIdleMinutes(cfg.idle_suspend_minutes) << "\n";
         out << "hard_discard_min=" << ClampIdleMinutes(cfg.hard_discard_minutes) << "\n";
         out << "max_live_tabs=" << ClampMaxLiveTabs(cfg.max_live_tabs) << "\n";
@@ -420,17 +456,9 @@ for (const auto& pf : cfg.profiles) {
         for (size_t i = start; i < cfg.history.size(); ++i) {
             out << "hist=" << sanitize(WideToUtf8(cfg.history[i].title)) << "\t" << sanitize(WideToUtf8(cfg.history[i].url)) << "\n";
         }
-        out.flush();
-        if (!out.good()) {
-            out.close();
-            std::filesystem::remove(tmp, ec);
-            return;
-        }
     }
-
-    if (!MoveFileExW(tmp.c_str(), dst.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
-        std::filesystem::remove(tmp, ec);
-    }
+    (void)ec;
+    WriteFileDurableAtomic(tmp, dst, out.str());
 }
 
 } // namespace
@@ -440,8 +468,21 @@ AppConfig LoadConfig() {
     return LoadConfigUnlocked();
 }
 
+uint64_t NextConfigSaveGen() noexcept {
+    return ConfigSaveGen().fetch_add(1, std::memory_order_acq_rel) + 1;
+}
+
 void SaveConfig(const AppConfig& cfg) {
     std::lock_guard<std::mutex> lk(ConfigIoMutex());
+    ConfigSaveGen().fetch_add(1, std::memory_order_acq_rel);
+    SaveConfigUnlocked(cfg);
+}
+
+void SaveConfigIfLatest(const AppConfig& cfg, uint64_t gen) {
+    std::lock_guard<std::mutex> lk(ConfigIoMutex());
+    if (!ShouldOverwriteConfigGen(gen, ConfigSaveGen().load(std::memory_order_acquire))) {
+        return;
+    }
     SaveConfigUnlocked(cfg);
 }
 
@@ -481,26 +522,15 @@ void SaveProfileLocalData(const std::string& profile_name, const ProfileLocalDat
     std::filesystem::create_directories(dir, ec);
     const auto tmp = dir / L"profile_data.ini.tmp";
     const auto dst = dir / L"profile_data.ini";
-    {
-        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-        if (!out.is_open()) return;
-        for (const auto& st : data.session_tabs) {
-            out << "session=" << SanitizeConfigValue(WideToUtf8(st)) << "\n";
-        }
-        for (const auto& bm : data.bookmarks) {
-            out << "bm=" << SanitizeConfigValue(WideToUtf8(bm.title)) << "\t"
-                << SanitizeConfigValue(WideToUtf8(bm.url)) << "\n";
-        }
-        out.flush();
-        if (!out.good()) {
-            out.close();
-            std::filesystem::remove(tmp, ec);
-            return;
-        }
+    std::ostringstream out;
+    for (const auto& st : data.session_tabs) {
+        out << "session=" << SanitizeConfigValue(WideToUtf8(st)) << "\n";
     }
-    if (!MoveFileExW(tmp.c_str(), dst.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
-        std::filesystem::remove(tmp, ec);
+    for (const auto& bm : data.bookmarks) {
+        out << "bm=" << SanitizeConfigValue(WideToUtf8(bm.title)) << "\t"
+            << SanitizeConfigValue(WideToUtf8(bm.url)) << "\n";
     }
+    WriteFileDurableAtomic(tmp, dst, out.str());
 }
 
 void DeleteProfileLocalData(const std::string& profile_name) {

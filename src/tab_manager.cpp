@@ -222,11 +222,16 @@ std::string TabHostUtf8(const BrowserTab& tab) {
     return !tab.cached_page_host.empty() ? tab.cached_page_host : ExtractHost(WideToUtf8(tab.url));
 }
 
+namespace {
+std::atomic<int> g_liveTabManagers{0};
+} // namespace
+
 TabManager::TabManager(HWND parent_hwnd, AppConfig& config, const std::string& profile_name)
     : m_hwnd(parent_hwnd),
       m_config(config),
       m_profileName(NormalizeProfileName(profile_name)),
       m_alive(std::make_shared<std::atomic<bool>>(true)) {
+    g_liveTabManagers.fetch_add(1, std::memory_order_acq_rel);
     if (!m_profileName.empty()) {
         m_profileData = LoadProfileLocalData(m_profileName);
     }
@@ -268,12 +273,13 @@ TabManager::~TabManager() {
     m_tabs.clear();
     m_env.Reset();
 
-    // Give WebView2's browser process up to 1.5s to flush Preferences & installed extensions to disk
-    // before wWinMain closes the Job Object handle.
-    if (m_browserPid != 0) {
+    const int remaining_mgrs = g_liveTabManagers.fetch_sub(1, std::memory_order_acq_rel) - 1;
+    // Only wait for WebView2's browser process to flush Preferences when the LAST window closes
+    // (eliminates a 1.5s UI freeze when closing secondary or profile windows).
+    if (remaining_mgrs <= 0 && m_browserPid != 0) {
         HANDLE hBrowser = OpenProcess(SYNCHRONIZE, FALSE, m_browserPid);
         if (hBrowser) {
-            WaitForSingleObject(hBrowser, 1500);
+            WaitForSingleObject(hBrowser, 800);
             CloseHandle(hBrowser);
         }
     }
@@ -591,6 +597,7 @@ void TabManager::CloseTab(int index) {
     if (m_tabs.empty()) {
         m_activeIndex = -1;
         CreateTab(m_config.home_url, true, false);
+        SyncSessionTabsDebounced();
         return;
     }
     int parent_idx_after = -1;
@@ -604,6 +611,7 @@ void TabManager::CloseTab(int index) {
     }
     m_activeIndex = ComputeActiveIndexAfterCloseWithParent(m_activeIndex, index, parent_idx_after, static_cast<int>(m_tabs.size()));
     ActivateTab(m_activeIndex);
+    SyncSessionTabsDebounced();
 }
 
 bool TabManager::ReopenClosedTab() {
@@ -1125,6 +1133,7 @@ void TabManager::NavigateActive(const std::wstring& raw_input) {
         }
         LayoutVisibleControllers();
         NotifyChanged(true);
+        SyncSessionTabsDebounced();
         return;
     }
 
